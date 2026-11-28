@@ -1208,6 +1208,26 @@ function getAllRowsCachedRead_(sheetName, key) {
 // any of the four screens show.
 function getStartupBundle(payload) {
   applyPhoneTimeZone_(payload && payload.tz);   // the person's own zone, before anything works out "today" (PersonDefaults.gs)
+  // Ready answer (faster start step C, part 2): when nothing changed since it was worked out, hand back the stored one (ReadyAnswers.gs).
+  runHealsOnce_();   // still runs on a ready start; it moves the change counter if it changes anything
+  var label = perfTime_('ready label', function () { return readyAnswerLabel_('bundle', payload); });
+  var seq = DATA_CHANGE_SEQ_;
+  if (!(payload && payload.fresh)) {
+    var ready = perfTime_('ready read', function () { return readyAnswerGet_(label); });
+    if (ready) {
+      perfPart_('ready hit', 0);
+      // The one part worked out from the clock: "no good bank e-mail scan for 6 hours" must show even though nothing changed (a stopped
+      // timer is exactly when the counter stops moving). Settings only, no tab read (EmailHealth.gs).
+      if (ready.meta && ready.meta.emailInfo) ready.meta.emailInfo.health = featureOn_('gmail') ? emailHealthForApp_() : null;
+      return ready;
+    }
+  }
+  var built = getStartupBundleFresh_(payload);
+  perfTime_('ready store', function () { readyAnswerPut_(label, built, 'bundle', payload, seq); });
+  return built;
+}
+
+function getStartupBundleFresh_(payload) {
   // Each sheet is read from Google once for the WHOLE request, getMeta included (2026-11-19): getMeta alone read Entries three
   // times (last income per person, paused and Annual programmed items) and the list a fourth; on the owner's real Sheet the start
   // took 34-53 s and the app gave up at 25 s, so it kept showing its saved copy. getMeta's self-heals are safe under the memory:

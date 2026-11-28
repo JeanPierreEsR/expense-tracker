@@ -428,7 +428,8 @@ function buildServices(state) {
         return [...crypto.createHash(alg).update(String(input)).digest()].map((b) => (b > 127 ? b - 256 : b));
       },
       newBlob: (data, contentType, name) => ({
-        data, contentType, name, getName: () => name,
+        data, contentType, name, getName: () => name, getContentType: () => contentType,
+        getBytes: () => [...(typeof data === "string" ? Buffer.from(data, "utf8") : Buffer.from(Array.from(data, (b) => b & 255)))].map((b) => (b > 127 ? b - 256 : b)),
         getDataAsString: (charset) => (typeof data === "string" ? data
           : Buffer.from(Array.from(data, (b) => b & 255)).toString(/iso-8859-1|latin1|windows-1252/i.test(charset || "") ? "latin1" : "utf8"))
       }),
@@ -437,7 +438,17 @@ function buildServices(state) {
       base64DecodeWebSafe: (s) => { if (!/^[A-Za-z0-9_-]*={0,2}$/.test(String(s))) throw new Error("Exception: Could not decode string."); return [...Buffer.from(String(s), "base64url")].map((b) => (b > 127 ? b - 256 : b)); },
       base64Encode: (x) => Buffer.from(typeof x === "string" ? x : Buffer.from(x)).toString("base64"),
       base64EncodeWebSafe: (x) => Buffer.from(typeof x === "string" ? x : Buffer.from(x)).toString("base64url"),
-      parseCsv: () => unsupported("Utilities.parseCsv")
+      parseCsv: () => unsupported("Utilities.parseCsv"),
+      // Ready answers (ReadyAnswers.gs): like Google's, gzip takes and gives a Blob; ungzip wants a gzip Blob.
+      gzip(blob) {
+        const out = require("zlib").gzipSync(Buffer.from(blob.getBytes().map((b) => b & 255)));
+        return this.newBlob([...out].map((b) => (b > 127 ? b - 256 : b)), "application/x-gzip");
+      },
+      ungzip(blob) {
+        if (blob.getContentType && blob.getContentType() !== "application/x-gzip") throw new Error("Exception: Invalid argument: blob");
+        const out = require("zlib").gunzipSync(Buffer.from(blob.getBytes().map((b) => b & 255)));
+        return this.newBlob([...out].map((b) => (b > 127 ? b - 256 : b)));
+      }
     },
     PropertiesService: {
       getScriptProperties: () => store(props),

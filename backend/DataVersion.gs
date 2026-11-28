@@ -59,7 +59,9 @@ var DATA_CHANGE_KEY_ = 'DATA_CHANGE_VERSION';
 // checks that the start's answers never read them; a tab added here must stay unread by them.
 var DATA_CHANGE_IGNORED_TABS_ = ['Perf Reports', 'Beta Events', 'Statement Samples', 'Bank Samples', 'Feedback'];
 var DATA_CHANGE_ONCE_ = null;
+var DATA_CHANGE_SEQ_ = 0;   // every change, in memory, even when the counter is already moved for this request (ReadyAnswers.gs)
 function noteDataChange_() {
+  DATA_CHANGE_SEQ_++;
   if (DATA_CHANGE_ONCE_ === 'done') return;
   if (DATA_CHANGE_ONCE_ === 'on') DATA_CHANGE_ONCE_ = 'done';
   bumpVersion_(DATA_CHANGE_KEY_);
