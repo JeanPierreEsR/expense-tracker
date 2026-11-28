@@ -30242,7 +30242,7 @@ async function openPaidPicker_(item, currency, isIncome) {
       row.style.cursor = "pointer";
       row.innerHTML = `
         <div class="link-candidate-text">
-          <div class="link-candidate-date">${listDate_(e.date)} · ${escapeHtml(e.currency)} ${moneyFmt(e.amount)}</div>
+          <div class="link-candidate-date">${listDate_(e.date)} · ${escapeHtml(e.currency)} ${moneyFmt(e.amount)}${e.payer_name ? " · " + escapeHtml(tr("paid.fromPayer", { name: e.payer_name })) : ""}</div>
           <div class="link-candidate-desc">${escapeHtml(e.description || e.category_name || tr("review.noDescription"))}</div>
         </div>`;
       row.addEventListener("click", () => {
@@ -36492,8 +36492,11 @@ function joinPurchaseLoans_(list) {
 function buildLoanDetailRow_(l, friendId, friendName) {
   const kind = l.direction === "they_owe_me" ? "owed-to-me" : "i-owe";
   const sign = l.direction === "they_owe_me" ? "+" : "−";
+  // A forgiven loan shows its whole amount (testers 2.85.0, Lucho: "+PEN 0.12 · Forgiven" read as a 0.12 loan); after repayments, how much was forgiven.
+  const forgivenPart = l.status === "forgiven" && l.settled > 0.004 && l.remaining > 0.004
+    ? tr("loanDetail.forgivenPart", { cur: l.currency, amount: moneyFmt(l.remaining) }) : "";
   const statusNote = l.status === "forgiven"
-    ? (l.forgiveness_entry_id ? tr("loanDetail.forgivenRecorded") : tr("loanDetail.forgiven"))
+    ? [forgivenPart, l.forgiveness_entry_id ? tr("loanDetail.forgivenRecorded") : tr("loanDetail.forgiven")].filter(Boolean).join(" · ")
     : l.remaining <= 0.004
       ? tr("loanDetail.fullyRepaid")
       : [
@@ -36521,7 +36524,7 @@ function buildLoanDetailRow_(l, friendId, friendName) {
     <div class="loan-detail-row-main">
       <div class="loan-detail-row-top">
         <span class="loan-detail-row-desc">${escapeHtml(l.description || (l.origin === "entry" ? tr("loanDetail.sharedExpense") : tr("loan.word")))}<span class="loan-detail-row-chevron">›</span></span>
-        <span class="loan-detail-row-amount ${kind}">${sign}${escapeHtml(l.currency)} ${moneyFmt(l.remaining > 0.004 ? l.remaining : l.amount)}</span>
+        <span class="loan-detail-row-amount ${kind}">${sign}${escapeHtml(l.currency)} ${moneyFmt(l.status !== "forgiven" && l.remaining > 0.004 ? l.remaining : l.amount)}</span>
       </div>
       <div class="loan-detail-row-meta">${l.schedule ? escapeHtml(tr("loanDetail.received", { date: listDate_(l.date) })) : listDate_(l.date)}${l.opening === "1" || l.opening === 1 ? " · " + escapeHtml(tr("loanDetail.fromBefore")) : ""}${statusNote ? " · " + statusNote : ""}${loanProjectPillHtml_(l)}</div>
     </div>
@@ -39248,11 +39251,13 @@ function syncChooseForgive_(ctx, limited, assignments) {
   const row = chooseEl_(ctx, "forgive-row");
   if (!row) return;
   const short = chooseShortfall_(ctx, assignments);
-  const show = limited && !ctx.ticked && !!((meta && meta.capabilities) || {}).repayForgiveRest && short > 0.004 && short < SMALL_REST_MAX_ - 0.004;
+  const recorded = !!(ctx.ticked && ctx.ticked());   // a recorded repayment's list (it re-applies, never forgives)
+  const show = limited && !recorded && !!((meta && meta.capabilities) || {}).repayForgiveRest && short > 0.004 && short < SMALL_REST_MAX_ - 0.004;
   row.hidden = !show;
   if (!show) return;
   chooseEl_(ctx, "forgive-text").textContent = tr("settle.forgiveRest", { amount: `${ctx.cur()} ${moneyFmt(short)}` });
   chooseEl_(ctx, "forgive").checked = !ctx.forgiveOff;
+  return short;
 }
 // What the save sends: true when the line is showing and ticked.
 function chooseForgiveOn_(ctx) {
@@ -39265,8 +39270,9 @@ function chooseForgiveOn_(ctx) {
 function chooseLoading_(ctx, on) {
   const el = chooseEl_(ctx, "loading");
   if (!el) return;
-  if (on) el.textContent = tr("settle.loansLoading");
-  el.hidden = !on;
+  // Never hidden: emptied (testers 2.85.0, Paola: a live region that appears already filled is often not read aloud).
+  const text = on ? tr("settle.loansLoading") : "";
+  if (el.textContent !== text) el.textContent = text;
 }
 // "Pay only the selected loans" (owner, 2026-11-28): in every loan list (the Loans sheet, Home's "+" and an entry turned into a
 // repayment, Needs review → Mark as repayment), where the backend takes `limit` (`repayLimit`). On: nothing spills onto the other loans; what the ticked ones cannot take is the extra.
@@ -39301,10 +39307,12 @@ function renderChooseSummary_(ctx) {
   const limited = chooseLimitOn_(ctx);
   const hint = chooseEl_(ctx, "hint");
   if (hint) hint.textContent = tr(limited ? "apply.hint" : "settle.chooseHint");   // no "the rest goes to the others" while it does not
-  syncChooseForgive_(ctx, limited, assignments);
+  const forgiving = syncChooseForgive_(ctx, limited, assignments);
   if (limited) {
     const gap = Math.round(Math.max(0, paid - assigned) * 100) / 100;
     const line = assignments.length ? [tr("settle.chooseAssigned", { assigned: `${cur} ${moneyFmt(assigned)}` })] : [tr("reassign.limitNone")];
+    // The summary is read aloud as it changes; the forgive line under it is not (testers 2.85.0, Paola): it says what Save will do.
+    if (forgiving && !ctx.forgiveOff) line.push(tr("settle.forgiveSummary", { amount: `${cur} ${moneyFmt(forgiving)}` }));
     if (assignments.length && gap > 0.004) line.push(tr(ctx.dir() === "they_owe_me" ? "reassign.limitGapIncome" : "reassign.limitGapExpense", { amount: `${cur} ${moneyFmt(gap)}` }));
     chooseEl_(ctx, "summary").textContent = line.join(" · ");
     return;
@@ -40240,7 +40248,7 @@ document.getElementById("review-transfer-choose-limit").addEventListener("change
 document.getElementById("settlement-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_SHEET_));
 document.getElementById("entry-repay-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_ENTRY_));
 [CHOOSE_SHEET_, CHOOSE_ENTRY_, CHOOSE_REVIEW_].forEach((ctx) => {
-  chooseEl_(ctx, "forgive").addEventListener("change", (e) => { ctx.forgiveOff = !e.target.checked; });
+  chooseEl_(ctx, "forgive").addEventListener("change", (e) => { ctx.forgiveOff = !e.target.checked; renderChooseSummary_(ctx); });
 });
 document.getElementById("review-transfer-amount").addEventListener("input", () => {
   if (!document.getElementById("review-transfer-choose-panel").hidden) renderChooseSummary_(CHOOSE_REVIEW_);

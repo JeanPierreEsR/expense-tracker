@@ -744,3 +744,17 @@ test("without forgive_rest, or with a rest of 1.00 or more, nothing is forgiven"
   assert.equal(pay(true).forgiven.length, 0, "1.50 left is more than a rounding difference");
   assert.notEqual(rt.rows("Loans").find((l) => l.id === a.id).status, "forgiven");
 });
+
+test("forgiving books cents, and a loan's amount is kept to the cent (testers 2.85.0, Elena)", () => {
+  const { rt, data } = freshApp();
+  const friend = newFriend(rt);
+  const a = cashLoan(rt, data, friend, 100.4, "2026-09-01");
+  const b = cashLoan(rt, data, friend, 50.2, "2026-09-02");
+  const out = rt.api("recordRepayment", { friend_id: friend.id, direction: "they_owe_me", amount: 150, date: today(), currency: "PEN",
+    payment_method_id: data.pms[3].id, limit: true, forgive_rest: true, overpay_pending_ok: true,
+    allocations: [{ loan_id: a.id, amount: 100.4 }, { loan_id: b.id, amount: 49.6 }] });
+  const e = rt.rows("Entries").find((x) => x.id === out.forgiven[0].entry_id);
+  assert.equal(Number(e.amount), 0.6, "0.60 exactly, no float noise");
+  const odd = rt.api("addLoan", { friend_id: friend.id, direction: "they_owe_me", amount: 20.995, currency: "PEN", date: today(), payment_method_id: data.pms[3].id });
+  assert.equal(Number(rt.rows("Loans").find((l) => l.id === odd.id).amount), 21);
+});

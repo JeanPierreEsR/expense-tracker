@@ -221,7 +221,9 @@ function handleWhatsAppInbound_(p) {
   // "The bot's last message" is the one the person saw before writing: not the cards the catch-up is about to send.
   p.lastTarget = whatsappLastTarget_();
   p.lastOut = waProp_('WA_LAST_OUT');   // the bot's last message whatever it was about: "deshacer" without replying (BotUndo.gs)
-  whatsappCatchUp_(false, wasClosed);
+  var undoing = (p.type === 'text' || (p.type === undefined && !!p.text)) && botUndoWord_(p.text);
+  // An "undo" first, then the catch-up (testers 2.85.0: a repayment's extra got its card, then the undo removed it: a dead button).
+  if (!undoing) whatsappCatchUp_(false, wasClosed);
   var isText = p.type === 'text' || (p.type === undefined && !!p.text);
   if (!botTourBefore_(isText ? p.text : '', p, firstEver, !!p.context_id)) {
     if (p.type === 'interactive' || p.type === 'button') whatsappTap_(String(p.reply_id || ''), p);
@@ -229,6 +231,7 @@ function handleWhatsAppInbound_(p) {
     else if (p.type === 'image' && p.media_id) whatsappPhotoIn_(p);
     else botText_(tr_('whatsapp.onlyText'), p.id);
   }
+  if (undoing) whatsappCatchUp_(false, wasClosed);   // anything still waiting without a card, now that the undo is done
   botTourAfter_();
   return { handled: true };
 }
