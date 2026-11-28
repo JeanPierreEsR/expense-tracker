@@ -286,9 +286,9 @@ function unappliedPaymentDescription_(friendPaid, what, friendName, currency, am
 // Column marking a loan as "paid earlier, no loan": a JSON map {repayment transfer entry id: amount}. Self-heals; when it is
 // first created, the "Refund: …" loans an earlier release made are recognised, reworded, and matched to their repayment.
 function ensureLoansUnappliedColumn_() {
-  var sheet = getSheet('Loans');
+  var sheet = headerSheet_('Loans');
   var headers = getHeaders(sheet);
-  if (headers.indexOf('unapplied_sources') === -1) sheet.getRange(1, headers.length + 1).setValue('unapplied_sources');
+  if (headers.indexOf('unapplied_sources') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('unapplied_sources'));
   adoptOldRefundLoans_();
 }
 
@@ -429,10 +429,10 @@ function transferCategoryId_() {
 // the expense/income entry its forgiveness booked.
 function ensureLoansForgivenessEntryColumn_() {
   if (memoHasColumns_('Loans', ['forgiveness_entry_id'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Loans');
+  var sheet = headerSheet_('Loans');
   var headers = getHeaders(sheet);
   if (headers.indexOf('forgiveness_entry_id') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('forgiveness_entry_id');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('forgiveness_entry_id'));
   }
 }
 
@@ -442,10 +442,10 @@ function ensureLoansForgivenessEntryColumn_() {
 // toward what is settled, so every balance already derived from the settled totals shrinks by itself.
 function ensureLoansForgivenPartsColumn_() {
   if (memoHasColumns_('Loans', ['forgiven_parts'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Loans');
+  var sheet = headerSheet_('Loans');
   var headers = getHeaders(sheet);
   if (headers.indexOf('forgiven_parts') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('forgiven_parts');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('forgiven_parts'));
   }
 }
 
@@ -522,9 +522,9 @@ function firstUseDate_() {
 // Column marking a loan as "existed before the app" (opening debt): it has no money entry. Self-healing like the other Loans columns.
 function ensureLoansOpeningColumn_() {
   if (memoHasColumns_('Loans', ['opening'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Loans');
+  var sheet = headerSheet_('Loans');
   var headers = getHeaders(sheet);
-  if (headers.indexOf('opening') === -1) sheet.getRange(1, headers.length + 1).setValue('opening');
+  if (headers.indexOf('opening') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('opening'));
 }
 
 function isOpeningLoan_(loan) {
@@ -533,19 +533,19 @@ function isOpeningLoan_(loan) {
 
 function ensureLoansTransferEntryColumn_() {
   if (memoHasColumns_('Loans', ['transfer_entry_id'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Loans');
+  var sheet = headerSheet_('Loans');
   var headers = getHeaders(sheet);
   if (headers.indexOf('transfer_entry_id') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('transfer_entry_id');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('transfer_entry_id'));
   }
 }
 
 function ensureSettlementsTransferEntryColumn_() {
   if (memoHasColumns_('Settlements', ['transfer_entry_id'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Settlements');
+  var sheet = headerSheet_('Settlements');
   var headers = getHeaders(sheet);
   if (headers.indexOf('transfer_entry_id') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('transfer_entry_id');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('transfer_entry_id'));
   }
 }
 
@@ -553,9 +553,9 @@ function ensureSettlementsTransferEntryColumn_() {
 // repayment can be shown and edited as ONE total (owner's request, 2026-10-27).
 function ensureSettlementsGapColumn_() {
   if (memoHasColumns_('Settlements', ['gap_entry_id'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Settlements');
+  var sheet = headerSheet_('Settlements');
   var headers = getHeaders(sheet);
-  if (headers.indexOf('gap_entry_id') === -1) sheet.getRange(1, headers.length + 1).setValue('gap_entry_id');
+  if (headers.indexOf('gap_entry_id') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('gap_entry_id'));
 }
 
 // The live gap entry of a repayment's rows (null when none, or when the entry was deleted).
@@ -572,9 +572,9 @@ function gapEntryOfRows_(rows) {
 // "limited" = this repayment was set to pay ONLY its selected loans (1), so reopening it shows that choice again.
 function ensureSettlementsLimitedColumn_() {
   if (memoHasColumns_('Settlements', ['limited'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Settlements');
+  var sheet = headerSheet_('Settlements');
   var headers = getHeaders(sheet);
-  if (headers.indexOf('limited') === -1) sheet.getRange(1, headers.length + 1).setValue('limited');
+  if (headers.indexOf('limited') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('limited'));
 }
 
 function createTransferEntry_(fields) {
@@ -961,10 +961,10 @@ function getLoanDeleteInfo(payload) {
 
 function ensureSettlementsOffsetColumn_() {
   if (memoHasColumns_('Settlements', ['offset_loan_id'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Settlements');
+  var sheet = headerSheet_('Settlements');
   var headers = getHeaders(sheet);
   if (headers.indexOf('offset_loan_id') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('offset_loan_id');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('offset_loan_id'));
   }
 }
 

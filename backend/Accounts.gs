@@ -139,12 +139,12 @@ function plainNickname_(s) {
 // The three columns that remember how an account's name was made (older sheets get them on first use).
 function ensurePaymentMethodAliasColumns_() {
   if (memoHasColumns_('Payment Methods', ['alias_kind', 'alias_auto', 'alias_show_last4'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Payment Methods');
+  var sheet = headerSheet_('Payment Methods');
   var headers = getHeaders(sheet);
   var added = false;
   ['alias_kind', 'alias_auto', 'alias_show_last4'].forEach(function (col) {
     if (headers.indexOf(col) === -1) {
-      sheet.getRange(1, headers.length + 1).setValue(col);
+      sheet.getRange(1, headers.length + 1).setValue(headerAdded_(col));
       headers.push(col);
       added = true;
     }
@@ -156,10 +156,10 @@ function ensurePaymentMethodAliasColumns_() {
 // "none" = the person cleared the list on purpose. alias_kind keeps naming the account and choosing its Yape / Plin boxes.
 function ensurePaymentMethodCurrenciesColumn_() {
   if (memoHasColumns_('Payment Methods', ['currencies'])) return;
-  var sheet = getSheet('Payment Methods');
+  var sheet = headerSheet_('Payment Methods');
   var headers = getHeaders(sheet);
   if (headers.indexOf('currencies') !== -1) return;
-  sheet.getRange(1, headers.length + 1).setValue('currencies');
+  sheet.getRange(1, headers.length + 1).setValue(headerAdded_('currencies'));
   if (ROWS_MEMO_) delete ROWS_MEMO_['Payment Methods'];
   bumpStructureVersion_();
 }

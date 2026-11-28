@@ -180,7 +180,9 @@ class FakeSheet {
   }
   _write(row, col, vals) {
     stats.writes++;
-    if (!(this.fresh === stats.requestSeq && row === 1) && !(stats.changeIgnored || []).includes(this.name)) stats.dataWrites = (stats.dataWrites || 0) + 1;   // a new tab's header is not data
+    // Only the header row (row 1, one row) is not data: a new tab's headers, a missing column's name (headerSheet_ in Api.gs). A write that starts at
+    // row 1 and covers more rows (a whole-tab rewrite) counts.
+    if (!(row === 1 && vals.length === 1) && !(stats.changeIgnored || []).includes(this.name)) stats.dataWrites = (stats.dataWrites || 0) + 1;
     if (process.env.CHANGE_DEBUG) (stats.writeStacks = stats.writeStacks || []).push(this.name + ': ' + new Error().stack.split('\n').filter((l) => /\.gs:/.test(l)).slice(0, 4).map((l) => l.trim().replace(/^at /, '')).join(' < '));
     vals.forEach((rv) => { stats.cellsWritten += rv.length; });
     vals.forEach((rv, i) => {

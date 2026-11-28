@@ -25,8 +25,8 @@ var PAY_KIND_PACKS_ = { sales: ['Sales', '🏪'], freelance: ['Freelance', '💻
 function ensureCategoriesIncomeKindColumn_() {
   var headers = ensureCategoriesHiddenColumn_();
   if (headers.indexOf('income_kind') === -1) {
-    var sheet = getSheet('Categories');
-    sheet.getRange(1, headers.length + 1).setValue('income_kind');
+    var sheet = headerSheet_('Categories');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('income_kind'));
     headers.push('income_kind');
     if (ROWS_MEMO_) delete ROWS_MEMO_['Categories'];
   }
