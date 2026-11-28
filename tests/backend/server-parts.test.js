@@ -17,7 +17,9 @@ test("the start's reply says where its server time went: steps, getMeta parts an
   assert.ok(Array.isArray(parts) && parts.length > 0 && parts.length <= 20);
   const labels = parts.map((p) => p[0]);
   assert.ok(labels.includes("step getMeta"), labels.join(", "));
-  assert.ok(labels.some((l) => /^read Entries/.test(l)), "the Entries read is timed");
+  // A sheet read is timed (checked on its own: on made-up data a read takes 0-2 ms and may fall outside the 20 longest).
+  const read = JSON.parse(JSON.stringify(rt.run("PERF_PARTS_ = []; getAllRows('Entries'); var __r = PERF_PARTS_.map(function (p) { return p[0]; }); PERF_PARTS_ = null; __r")));
+  assert.ok(read.includes("read Entries") && read.includes("rows Entries"), read.join(", "));
   parts.forEach((p) => assert.ok(typeof p[1] === "number" && p[1] >= 0));
   for (let i = 1; i < parts.length; i++) assert.ok(parts[i - 1][1] >= parts[i][1], "longest first");
   assert.ok(!labels.some((l) => /\d{4}|@/.test(l.replace(/×\d+$/, ""))), "labels are names, no data");
