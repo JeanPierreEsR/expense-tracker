@@ -469,17 +469,19 @@
     "split.openBill": { en: "Split a bill by items…", es: "Repartir una boleta por ítems…" },
     // What's new window after an update (owner, 2026-11-28; notes listed in whats-new.js)
     "whatsNew.title": { en: "What's new", es: "Novedades" },
-    "whatsNew.lead": { en: "Your app was updated. Here is what's new:", es: "Tu app se actualizó. Esto es lo nuevo:" },
     "whatsNew.showMe": { en: "Show me", es: "Muéstrame" },
+    "whatsNew.next": { en: "Next", es: "Siguiente" },
+    "whatsNew.step": { en: "{n} of {total}", es: "{n} de {total}" },
     "whatsNew.draft": { en: "Draft", es: "Borrador" },
-    "whatsNew.split-categories.title": { en: "One purchase, several categories", es: "Una compra, varias categorías" },
-    "whatsNew.split-categories.body": { en: "In the + form, tap “Split into categories” to divide one purchase, like a supermarket bill with food and things for the home.", es: "En el formulario +, toca “Dividir en categorías” para repartir una compra, como una boleta del súper con comida y cosas para la casa." },
-    "whatsNew.refunds.title": { en: "Refunds on a purchase", es: "Reembolsos de una compra" },
-    "whatsNew.refunds.body": { en: "Open a purchase and tap “Refund…” under the amount to record money that came back, even before it arrives.", es: "Abre una compra y toca “Reembolso…” debajo del monto para anotar el dinero que volvió, incluso antes de que llegue." },
-    "whatsNew.split-income.title": { en: "Share an income with a friend", es: "Comparte un ingreso con un amigo" },
-    "whatsNew.split-income.body": { en: "When part of an income belongs to a friend, split it: their part becomes money you owe them.", es: "Cuando parte de un ingreso es de un amigo, repártelo: su parte queda como dinero que le debes." },
-    "whatsNew.pay-selected.title": { en: "Repay only the loans you pick", es: "Paga solo los préstamos que eliges" },
-    "whatsNew.pay-selected.body": { en: "A repayment now pays only the loans you select, and a small rest left over can be forgiven.", es: "Ahora un pago cubre solo los préstamos que seleccionas, y un pequeño resto que quede se puede perdonar." },
+    // Each note: a title of at most 5 words and ONE sentence of at most 12 words, in both languages (tests/backend/whats-new.test.js).
+    "whatsNew.split-categories.title": { en: "Split one purchase", es: "Divide una compra" },
+    "whatsNew.split-categories.body": { en: "One receipt, several categories: tap “Split into categories” in the + form.", es: "Una boleta, varias categorías: toca “Dividir en categorías” en el formulario +." },
+    "whatsNew.refunds.title": { en: "Record a refund", es: "Anota un reembolso" },
+    "whatsNew.refunds.body": { en: "Open a purchase and tap “Refund…” under the amount.", es: "Abre una compra y toca “Reembolso…” debajo del monto." },
+    "whatsNew.split-income.title": { en: "Share an income", es: "Comparte un ingreso" },
+    "whatsNew.split-income.body": { en: "Your friend's part becomes money you owe them.", es: "La parte de tu amigo queda como dinero que le debes." },
+    "whatsNew.pay-selected.title": { en: "Pick which loans you pay", es: "Elige qué préstamos pagas" },
+    "whatsNew.pay-selected.body": { en: "Tick a loan: the repayment pays only the loans ticked.", es: "Marca un préstamo: el repago cubre solo los marcados." },
 
     // Split by category (owner's plan, 2026-11-27)
     "parts.open": { en: "Split into categories", es: "Dividir en categorías" },

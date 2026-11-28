@@ -17149,23 +17149,44 @@ function whatsNewMaybe_(tries) {
   showWhatsNew_(fresh.slice(0, WHATS_NEW_MAX_));
   teachSpotVisit_ = teachVisit_;   // no bubble or yellow card on top of it
 }
+// One feature at a time: its animation (tour-scenes.js, scene "new.<id>") on top, then the title, the sentence and "Show me"; "Next"
+// (and a swipe) goes to the next one, "Got it" on the last closes. A tap on the animation replays it.
 function showWhatsNew_(list) {
   const backdrop = document.getElementById("whats-new-backdrop");
-  const box = document.getElementById("whats-new-list");
-  box.innerHTML = list.map((n) => `<li class="whats-new-item">
-      <span class="whats-new-icon">${lineIcon_(n.icon || "rocket")}</span>
-      <div class="whats-new-text">
-        <strong>${escapeHtml(tr("whatsNew." + n.id + ".title"))}</strong>${n.ok ? "" : ` <span class="whats-new-draft">${escapeHtml(tr("whatsNew.draft"))}</span>`}
-        <p>${escapeHtml(tr("whatsNew." + n.id + ".body"))}</p>
-        ${n.go ? `<button type="button" class="whats-new-go" data-go="${escapeHtml(n.go)}">${escapeHtml(tr("whatsNew.showMe"))} ›</button>` : ""}
-      </div>
-    </li>`).join("");
-  const close = () => { backdrop.hidden = true; };
-  document.getElementById("whats-new-ok").onclick = close;
-  document.getElementById("whats-new-close").onclick = close;
-  box.querySelectorAll(".whats-new-go").forEach((b) => { b.onclick = () => { close(); whatsNewGo_(b.dataset.go); }; });
+  const el = (k) => document.getElementById("whats-new-" + k);
+  let at = 0;
+  const show = (i) => {
+    at = i;
+    const n = list[i];
+    el("name").innerHTML = escapeHtml(tr("whatsNew." + n.id + ".title")) + (n.ok ? "" : ` <span class="whats-new-draft">${escapeHtml(tr("whatsNew.draft"))}</span>`);
+    el("body").textContent = tr("whatsNew." + n.id + ".body");
+    el("go").style.visibility = n.go ? "" : "hidden";   // keeps its place, so the window does not jump between features
+    el("go").textContent = tr("whatsNew.showMe") + " ›";
+    el("go").onclick = () => { close(); whatsNewGo_(n.go); };
+    el("dots").hidden = list.length < 2;
+    el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
+    el("dots").innerHTML = list.map((x, j) => `<span class="whats-new-dot${j === i ? " on" : ""}"></span>`).join("");
+    el("ok").textContent = i < list.length - 1 ? tr("whatsNew.next") : tr("common.gotIt");
+    if (typeof TourScenes !== "undefined") TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_());
+  };
+  const close = () => { backdrop.hidden = true; if (typeof TourScenes !== "undefined") TourScenes.stop(); };
+  el("ok").onclick = () => { if (at < list.length - 1) show(at + 1); else close(); };
+  el("close").onclick = close;
+  // A sideways swipe on the window moves between the features.
+  const modal = backdrop.querySelector(".whats-new-modal");
+  let x0 = null, y0 = null;
+  modal.ontouchstart = (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; };
+  modal.ontouchend = (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+    if (dx < 0 && at < list.length - 1) show(at + 1);
+    else if (dx > 0 && at > 0) show(at - 1);
+  };
   bringModalToFront_(backdrop);
   backdrop.hidden = false;
+  show(0);   // after it is on screen: the animation is sized to the window's width
 }
 function whatsNewGo_(go) {
   if (go === "new-entry") { const fab = document.getElementById("fab-new-entry"); if (fab && !fab.hidden) fab.click(); return; }

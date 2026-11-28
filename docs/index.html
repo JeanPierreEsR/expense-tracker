@@ -5092,13 +5092,19 @@
     </div>
   </div>
 
-  <!-- What's new after an update (owner, 2026-11-28): shown once on Home, at most 3 features; filled by showWhatsNew_ in app.js -->
+  <!-- What's new after an update (owner, 2026-11-28): shown once on Home, at most 3 features, one at a time; the animation is the
+       biggest part, with a short title and one short sentence under it. Filled by showWhatsNew_ in app.js. -->
   <div id="whats-new-backdrop" class="currency-modal-backdrop" hidden>
-    <div class="currency-modal" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
+    <div class="currency-modal whats-new-modal" role="dialog" aria-modal="true" aria-labelledby="whats-new-title">
       <div class="currency-modal-header"><span id="whats-new-title" data-i18n="whatsNew.title">What's new</span><button type="button" class="currency-modal-close" id="whats-new-close" data-i18n-aria-label="common.close" aria-label="Close">✕</button></div>
-      <p class="hint" data-i18n="whatsNew.lead">Your app was updated. Here is what's new:</p>
-      <ol class="whats-new-list" id="whats-new-list"></ol>
-      <button type="button" class="primary" id="whats-new-ok" data-i18n="common.gotIt">Got it</button>
+      <div class="whats-new-stage" id="whats-new-stage"></div>
+      <h3 class="whats-new-name" id="whats-new-name" aria-live="polite"></h3>
+      <p class="whats-new-body" id="whats-new-body"></p>
+      <button type="button" class="whats-new-go" id="whats-new-go"></button>
+      <div class="whats-new-foot">
+        <div class="whats-new-dots" id="whats-new-dots"></div>
+        <button type="button" class="primary" id="whats-new-ok" data-i18n="common.gotIt">Got it</button>
+      </div>
     </div>
   </div>
   <div id="update-modal-backdrop" class="currency-modal-backdrop" hidden>
