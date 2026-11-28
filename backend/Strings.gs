@@ -876,6 +876,8 @@ var BACKEND_STRINGS_ = {
   "desc.transferLeg": { en: "Transfer: {text}", es: "Transferencia: {text}" },
   "desc.exchangeOut": { en: "Currency exchange: {cur} sent", es: "Cambio de moneda: salida de {cur}" },
   "desc.exchangeIn": { en: "Currency exchange: {cur} received", es: "Cambio de moneda: entrada de {cur}" },
+  "desc.cardlessRequest": { en: "Cash-free withdrawal: request only, not a confirmation", es: "Retiro sin tarjeta: solo la solicitud, no confirma el retiro" },
+  "desc.cardlessRequestOther": { en: "Cash-free withdrawal for someone else: request only, not a confirmation", es: "Retiro sin tarjeta para otra persona: solo la solicitud, no confirma el retiro" },
   "desc.exchangeHouse": { en: "Currency exchange ({name})", es: "Cambio de moneda ({name})" },
   "xch.sideOut": { en: "the money that left", es: "el dinero que salió" },
   "xch.sideIn": { en: "the money that arrived", es: "el dinero que llegó" },
