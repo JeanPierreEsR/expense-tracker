@@ -1,0 +1,22 @@
+// "What's new" window (owner, 2026-11-28): after an update, Home shows at most 3 new features, most important first, once, one at a
+// time. The ANIMATION is the most prominent part (owner): every note has its scene "new.<id>" in tour-scenes.js (drawn with the
+// app's own pieces, showing the feature's result), and few words: a title of at most 5 words and one sentence of at most 12.
+// One note per feature worth announcing (small fixes get none). The chat that builds a feature adds its note here as a DRAFT
+// (`ok: false`) with both texts in strings.js (`whatsNew.<id>.title` / `whatsNew.<id>.body`); the owner approves the wording and
+// the chat sets `ok: true`. A draft shows only on the owner's copy (marked "Draft"); friends see approved notes only, so approve
+// before a promote (promote.sh warns about drafts).
+//   id     unique, never reused (the phone remembers which ids it has shown)
+//   rank   1 = most important; among unseen notes the 3 with the lowest rank show (newest first on a tie)
+//   added  the day the note was written (YYYY-MM-DD)
+//   go     optional "Show me": it takes the person straight to the BUTTON the feature is about and points at it (owner,
+//          2026-11-28). A name in WHATS_NEW_GO_ (app.js: how to open the screen, and the button) + the bubble's words
+//          `whatsNew.<id>.here` in strings.js.
+// Remove notes older than about three months.
+(function (root) {
+  root.WHATS_NEW = [
+    { id: "split-categories", rank: 1, added: "2026-11-28", go: "parts", ok: true },
+    { id: "refunds", rank: 2, added: "2026-11-28", go: "refund", ok: true },
+    { id: "split-income", rank: 3, added: "2026-11-28", go: "split-income", ok: true },
+    { id: "pay-selected", rank: 4, added: "2026-11-28", go: "repay", ok: true }
+  ];
+})(typeof window !== "undefined" ? window : globalThis);

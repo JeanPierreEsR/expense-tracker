@@ -182,6 +182,10 @@ if [ -z "$RESUME" ]; then
   grep -E "^ℹ (tests|pass|fail)" "$LOG1" || true
   (cd "$SRC" && GMAIL_READER=readonly node --test tests/backend/ > "$LOG2" 2>&1) || { tail -40 "$LOG2"; die "Tests FAILED with the new e-mail reader for release $REL — nothing was changed."; }
 
+  # "What's new" notes still waiting for the owner's OK are not shown to friends (docs/whats-new.js): say which, so they can be approved first.
+  DRAFTS="$(grep -E 'ok: false' "$SRC/docs/whats-new.js" 2>/dev/null | sed -E 's/.*id: "([^"]+)".*/\1/' | tr '\n' ' ' || true)"
+  [ -z "$DRAFTS" ] || echo "⚠ What's new notes not approved yet (friends will NOT see them): $DRAFTS"
+
   PIN="$(git -C "$SRC" log -1 --format=%H -- backend/)"
   [ -n "$PIN" ] || die "Could not find the backend commit for release $REL."
   OLDPIN="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('pin',''))" "$W/docs/setup/pin.json" 2>/dev/null || true)"

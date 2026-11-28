@@ -467,6 +467,27 @@
 
     // ---- split ----
     "split.openBill": { en: "Split a bill by items…", es: "Repartir una boleta por ítems…" },
+    // What's new window after an update (owner, 2026-11-28; notes listed in whats-new.js)
+    "whatsNew.title": { en: "What's new", es: "Novedades" },
+    "whatsNew.showMe": { en: "Show me", es: "Muéstrame" },
+    "whatsNew.next": { en: "Next", es: "Siguiente" },
+    "whatsNew.step": { en: "{n} of {total}", es: "{n} de {total}" },
+    "whatsNew.draft": { en: "Draft", es: "Borrador" },
+    "whatsNew.pickFirst": { en: "Pick a category first.", es: "Primero elige una categoría." },
+    // Each note: a title of at most 5 words and ONE sentence of at most 12 words, in both languages (tests/backend/whats-new.test.js).
+    "whatsNew.split-categories.title": { en: "Split one purchase", es: "Divide una compra" },
+    "whatsNew.split-categories.body": { en: "One receipt, several categories: tap “Split into categories” in the + form.", es: "Una boleta, varias categorías: toca “Dividir en categorías” en el formulario +." },
+    "whatsNew.split-categories.here": { en: "Tap here to split this purchase into categories.", es: "Toca aquí para dividir esta compra en categorías." },
+    "whatsNew.refunds.title": { en: "Record a refund", es: "Anota un reembolso" },
+    "whatsNew.refunds.body": { en: "Open a purchase and tap “Refund…” under the amount.", es: "Abre una compra y toca “Reembolso…” debajo del monto." },
+    "whatsNew.refunds.here": { en: "Tap here to record money that came back.", es: "Toca aquí para anotar el dinero que volvió." },
+    "whatsNew.split-income.title": { en: "Share an income", es: "Comparte un ingreso" },
+    "whatsNew.split-income.body": { en: "Your friend's part becomes money you owe them.", es: "La parte de tu amigo queda como dinero que le debes." },
+    "whatsNew.split-income.here": { en: "Turn this on to share the income with a friend.", es: "Activa esto para compartir el ingreso con un amigo." },
+    "whatsNew.pay-selected.title": { en: "Pick which loans you pay", es: "Elige qué préstamos pagas" },
+    "whatsNew.pay-selected.body": { en: "Tick a loan: the repayment pays only the loans ticked.", es: "Marca un préstamo: el repago cubre solo los marcados." },
+    "whatsNew.pay-selected.here": { en: "Choose a friend, then tick the loans this repayment pays.", es: "Elige un amigo y marca los préstamos que cubre este repago." },
+
     // Split by category (owner's plan, 2026-11-27)
     "parts.open": { en: "Split into categories", es: "Dividir en categorías" },
     "parts.title": { en: "Categories in this purchase", es: "Categorías de esta compra" },

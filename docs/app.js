@@ -11540,6 +11540,7 @@ function refreshHomeGlance_(force) {
   setTimeout(practiceDLeftover_, 22000);
   setTimeout(() => { if (typeof window.statementsPracticeLeftover_ === "function") window.statementsPracticeLeftover_(); }, 24000);
   setTimeout(retryWaitingSaves_, 500);   // saves waiting for a connection
+  setTimeout(() => whatsNewMaybe_(0), 1500);   // after an update: the "What's new" window, once
   // One already on its way may have left before the change this refresh is for: when it lands, ask once more.
   // (only if something was saved since it left: a second call for the same figures cost prepaid data on every save, Wilmer 2026-11-09)
   if (homeGlanceBusy_) { if (force && apiWriteGen_ !== homeGlanceGen_) homeGlanceAgain_ = true; return homeGlanceBusy_; }
@@ -17119,6 +17120,139 @@ function promptBackendUpdateOnce_(latest) {
   try { localStorage.setItem("etUpdatePrompted", latest); } catch (e) { /* ignore */ }
   openUpdateModal_();
 }
+// ---- What's new (owner, 2026-11-28) ----
+// After an update, Home shows ONE window in front of it with at most 3 new features (lowest rank first), once: every unseen note is
+// marked seen when it shows, so a phone that skipped several updates sees the 3 most important of all of them and no second window.
+// A phone that first opened the app today has nothing "new": its notes are marked seen silently. Never during a tutorial, over the
+// welcome or another window, in Edit mode or off Home (it tries again at Home's next refresh); a visit that showed it teaches nothing
+// else. Notes: docs/whats-new.js (drafts, `ok: false`, show only on the owner's copy).
+const WHATS_NEW_SEEN_KEY_ = "whatsNewSeen", WHATS_NEW_MAX_ = 3;
+let whatsNewRetry_ = null;
+function whatsNewMaybe_(tries) {
+  clearTimeout(whatsNewRetry_);
+  const notes = (window.WHATS_NEW || []).filter((n) => n && n.id);
+  if (!notes.length || !meta) return;
+  const seen = popGet_(WHATS_NEW_SEEN_KEY_, null);
+  if (!seen && popFirstUse_() === todayLocalISO()) { popSet_(WHATS_NEW_SEEN_KEY_, notes.map((n) => n.id)); return; }
+  const own = perfIsOwnerCopy_();
+  const fresh = notes.filter((n) => (n.ok || own) && !(seen || []).includes(n.id));
+  if (!fresh.length) return;
+  const welcome = document.getElementById("welcome-overlay");
+  if (document.getElementById("screen-entries").hidden || (welcome && !welcome.hidden) || Spotlight.isRunning() || editModeOn_()
+    || document.querySelector(".currency-modal-backdrop:not([hidden])") || document.hidden) {
+    // something else is on screen: look again every 5 s for 2 minutes (a question answered, a window closed), then at Home's next refresh
+    if ((tries || 0) < 24) whatsNewRetry_ = setTimeout(() => whatsNewMaybe_((tries || 0) + 1), 5000);
+    return;
+  }
+  popSet_(WHATS_NEW_SEEN_KEY_, [...new Set([...(seen || []), ...fresh.map((n) => n.id)])]);
+  fresh.sort((a, b) => (a.rank || 99) - (b.rank || 99) || String(b.added || "").localeCompare(String(a.added || "")));
+  showWhatsNew_(fresh.slice(0, WHATS_NEW_MAX_));
+  teachSpotVisit_ = teachVisit_;   // no bubble or yellow card on top of it
+}
+// One feature at a time: its animation (tour-scenes.js, scene "new.<id>") on top, then the title, the sentence and "Show me"; "Next"
+// (and a swipe) goes to the next one, "Got it" on the last closes. A tap on the animation replays it.
+function showWhatsNew_(list) {
+  const backdrop = document.getElementById("whats-new-backdrop");
+  const el = (k) => document.getElementById("whats-new-" + k);
+  let at = 0;
+  const show = (i) => {
+    at = i;
+    const n = list[i];
+    el("name").innerHTML = escapeHtml(tr("whatsNew." + n.id + ".title")) + (n.ok ? "" : ` <span class="whats-new-draft">${escapeHtml(tr("whatsNew.draft"))}</span>`);
+    el("body").textContent = tr("whatsNew." + n.id + ".body");
+    const go = n.go && whatsNewGoReady_(n);
+    el("go").style.visibility = go ? "" : "hidden";   // keeps its place, so the window does not jump between features
+    el("go").textContent = tr("whatsNew.showMe") + " ›";
+    el("go").onclick = () => { close(); whatsNewGo_(n); };
+    el("dots").hidden = list.length < 2;
+    el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
+    el("dots").innerHTML = list.map((x, j) => `<span class="whats-new-dot${j === i ? " on" : ""}"></span>`).join("");
+    el("ok").textContent = i < list.length - 1 ? tr("whatsNew.next") : tr("common.gotIt");
+    if (typeof TourScenes !== "undefined") TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_());
+  };
+  const close = () => { backdrop.hidden = true; if (typeof TourScenes !== "undefined") TourScenes.stop(); };
+  el("ok").onclick = () => { if (at < list.length - 1) show(at + 1); else close(); };
+  el("close").onclick = close;
+  // A sideways swipe on the window moves between the features.
+  const modal = backdrop.querySelector(".whats-new-modal");
+  let x0 = null, y0 = null;
+  modal.ontouchstart = (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; };
+  modal.ontouchend = (e) => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
+    x0 = null;
+    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
+    if (dx < 0 && at < list.length - 1) show(at + 1);
+    else if (dx > 0 && at > 0) show(at - 1);
+  };
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+  show(0);   // after it is on screen: the animation is sized to the window's width
+}
+// "Show me" takes the person straight to the button the feature is about (owner, 2026-11-28): it opens the screen or window, opens
+// the tab or fold on the way, scrolls the button into view, makes it pulse and points at it with a small bubble ("Got it" or any tap
+// closes it). A note's `go` names one of these; `ready()` false hides "Show me" (e.g. no purchase to refund yet).
+const WHATS_NEW_GO_ = {
+  // The + form: "Split into categories".
+  parts: { open: () => whatsNewNewEntry_("expense"), target: "#parts-open-btn" },
+  // The newest purchase's edit window: "Refund…".
+  refund: {
+    ready: () => refundsOn_() && !!whatsNewPurchase_(),
+    open: () => { const e = whatsNewPurchase_(); if (e) openEditPopup(e); },
+    target: "#refund-open-btn"
+  },
+  // The + form on Income, More details open: "Split this…".
+  "split-income": { open: () => { whatsNewNewEntry_("income"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
+  // The + form on Transfer → Repayments: the friend, whose loans then list with their ticks.
+  repay: {
+    open: () => {
+      whatsNewNewEntry_("transfer");
+      const kind = document.getElementById("transfer-kind");
+      if (kind && kind.value !== "repayment") { kind.value = "repayment"; kind.dispatchEvent(new Event("change", { bubbles: true })); }
+    },
+    target: "#repayment-friend"
+  }
+};
+function whatsNewNewEntry_(type) {
+  const fab = document.getElementById("fab-new-entry");
+  if (fab && !fab.hidden) fab.click();
+  const tab = document.querySelector(`#entry-card .type-tab[data-type="${type}"]`) || document.querySelector(`.type-tab[data-type="${type}"]`);
+  if (tab && !tab.classList.contains("active")) tab.click();
+}
+function whatsNewPurchase_() {
+  return (lastRenderedEntries_ || []).find((e) => e && e.type === "expense" && e.status !== "pending" && !e.refund_of && Number(e.amount) > 0 && !e._queueStatus);
+}
+function whatsNewGoReady_(n) { const g = WHATS_NEW_GO_[n.go]; return !!g && (!g.ready || g.ready()); }
+async function whatsNewGo_(n) {
+  const g = WHATS_NEW_GO_[n.go];
+  if (!g) return;
+  if (document.getElementById("screen-entries").hidden) showScreen("entries");
+  g.open();
+  const shown = (el) => el && el.getClientRects().length ? el : null;
+  const find = () => shown(typeof g.target === "function" ? g.target() : document.querySelector(g.target));
+  const sheetOpen = () => !document.getElementById("edit-entry-modal-backdrop").hidden;
+  // The + form opens on the category grid; its buttons appear once a category is picked. The bubble points at the grid first
+  // ("Pick a category first"), then at the button when it appears. Closing the window or two minutes without a pick stops it.
+  let el = null, pointedAtGrid = false;
+  for (let i = 0; i < 1200 && !(el = find()); i++) {
+    if (i > 5 && !sheetOpen()) return;
+    const grid = shown(document.getElementById("category-picker"));
+    if (grid && !pointedAtGrid && i > 2) {
+      pointedAtGrid = true;
+      popTipClose_();
+      popTipShow_({ key: "whatsNew.grid", cont: true, target: "#category-picker", text: tr("whatsNew.pickFirst") }, grid);
+    }
+    await sleep(100);
+  }
+  if (!el) return;
+  popTipClose_();
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.add("whats-new-pulse");
+  setTimeout(() => el.classList.remove("whats-new-pulse"), 2600);
+  await sleep(450);   // the scroll settles before the bubble measures where the button is
+  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, text: tr("whatsNew." + n.id + ".here") }, el);
+}
+
 // Paired screens: remember which backend this phone is on (the channel script at the top of index.html reads it to pick the matching screens), and a frozen
 // older copy (stable-<version>/) whose backend has since been updated moves on to the current stable/ copy, which sends it to the right pair.
 function syncPairWithBackend_() {

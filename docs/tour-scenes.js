@@ -216,6 +216,7 @@
       else catIcon(cat, o.cat, "entry-cat-icon");
       cat.appendChild(document.createTextNode(o.name || ctx.tr(CATS[o.cat][1])));
       if (o.desc) h("div", "entry-desc", o.desc, l);
+      if (o.parts) r.partsLine = h("div", "entry-desc entry-parts", o.parts, l);   // a purchase split into categories
       h("div", "entry-meta", fmtDay(0) + " · " + (o.acct || ctx.tr("accounts.type.cash")), l);   // the account, as real rows show it (a transfer: the account it left)
       const a = h("div", "entry-amount", null, r);
       h("span", "primary-amt" + (o.sign === "+" ? " income" : ""), o.amt, a);
@@ -725,6 +726,95 @@
         [1600, () => { p.arrow.hidden = false; }],
         [2000, () => { p.review.hidden = false; p.review.classList.add("ts-pop"); }],
         [4200, () => {}]
+      ];
+    }
+  };
+
+  // ---- "What's new" window (owner, 2026-11-28): one short picture per new feature, the most prominent part of the window. Drawn a
+  // little shorter than the tour's (h 420) so the title, the sentence and the buttons fit under it on a small iPhone. ----
+  const WN_H = 420;
+  function wnHome(stage, ctx) {
+    const p = device(stage, ctx, { nav: "entries", fab: true, h: WN_H });
+    p.list = entriesCard(p.scroll, ctx);   // the new entry alone: a second row ran under the round "+"
+    return p;
+  }
+  // One purchase, several categories: the purchase arrives on Home, then its line of parts ("Groceries 80.00 · Home 40.00").
+  SCENES["new.split-categories"] = {
+    hold: 3500,
+    build(stage, ctx) { return wnHome(stage, ctx); },
+    timeline(p, ctx) {
+      return [[0, () => {}], [700, () => {
+        p.row = p.list.add({ cat: "home", desc: ctx.tr("scene.descShop"), parts: ctx.tr("scene.cat.home") + " " + ctx.money(80) + " · " + ctx.tr("scene.cat.shopping") + " " + ctx.money(40), amt: out(ctx, 120), net: -120 }, true);   // (short names: the parts line is cut at the screen's edge, "Supermercado" was)
+        p.row.partsLine.style.visibility = "hidden";
+      }], [1700, () => { p.row.partsLine.style.visibility = ""; p.row.partsLine.classList.add("ts-blink"); }]];
+    }
+  };
+  // A refund on a purchase: the purchase is on Home; the "Refunded" line arrives under it.
+  SCENES["new.refunds"] = {
+    hold: 3500,
+    build(stage, ctx) {
+      const p = wnHome(stage, ctx);
+      p.row = p.list.add({ cat: "shopping", amt: out(ctx, 120), net: -120 });
+      return p;
+    },
+    timeline(p, ctx) {
+      return [[0, () => { (p.row.querySelector(".ts-refund") || { remove() {} }).remove(); }], [900, () => {
+        const line = h("div", "entry-desc ts-refund ts-enter", ctx.tr("refund.rowRefunded", { amount: ctx.home + " " + ctx.money(30) }), null);
+        p.row.querySelector(".entry-meta").before(line);
+      }]];
+    }
+  };
+  // An income shared with a friend: the friend's part arrives in the Loans tab's "You owe" card.
+  SCENES["new.split-income"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "loans", h: WN_H });
+      const c = cardHead(p.scroll, tr("loans.youOwe"), ["plus"]);
+      p.totalRow = h("div", "budgets-summary-row", null, c.card); p.totalRow.hidden = true;
+      h("span", "budgets-summary-label", tr("loans.totalYouOwe"), p.totalRow);
+      p.total = h("span", "loan-total-values", "", p.totalRow);
+      p.list = h("div", null, null, c.card);
+      p.empty = h("p", "hint", tr("loans.noneYouOwe"), c.card);
+      return p;
+    },
+    timeline(p, ctx) {
+      return [[0, () => {}], [800, () => {
+        p.empty.hidden = true; p.totalRow.hidden = false;
+        const r = h("div", "loan-row ts-enter", null, p.list);
+        h("span", "loan-row-name", "Ana", r);
+        h("span", "loan-row-amount i-owe", out(ctx, 100), r);
+        p.total.textContent = out(ctx, 100);
+      }]];
+    }
+  };
+  // Pay only the loans you pick: ticking a loan turns "Pay only the selected loans" on, and the payment goes to that loan only.
+  SCENES["new.pay-selected"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "loans", h: WN_H });
+      cardHead(p.scroll, tr("loans.owesYou"), ["plus"]);
+      const s = sheetOpen(p, tr("transfer.kind.repayment"));
+      p.rows = [[-20, tr("scene.cat.restaurants"), 40], [-6, tr("loanDetail.sharedExpense"), 25]].map(([d, what, amt]) => {
+        const row = h("label", "settle-choose-row", null, s);
+        const box = h("input", null, null, row); box.type = "checkbox"; box.tabIndex = -1;
+        h("span", null, tr("reassign.rowLeft", { date: fmtDay(d), what, cur: ctx.home, amount: ctx.money(amt) }), row);
+        const assigned = h("span", "settle-choose-assigned", "", row);
+        return { box, assigned, amt };
+      });
+      const lim = h("div", "reassign-limit-box", null, s);
+      const label = h("label", "reassign-limit-label", null, lim);
+      p.limit = h("input", null, null, label); p.limit.type = "checkbox"; p.limit.tabIndex = -1;
+      h("span", null, tr("reassign.limit"), label);
+      return p;
+    },
+    timeline(p, ctx) {
+      const first = p.rows[0];
+      return [
+        [0, () => { p.rows.forEach((r) => { r.box.checked = false; r.assigned.textContent = ""; }); p.limit.checked = false; }],
+        [900, () => { first.box.checked = true; }],
+        [1500, () => { p.limit.checked = true; first.assigned.textContent = ctx.home + " " + ctx.money(first.amt); first.assigned.classList.add("ts-blink"); }]
       ];
     }
   };
