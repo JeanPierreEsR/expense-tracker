@@ -4550,3 +4550,14 @@ body.company-demo #more-signout-btn { display: none; }
 /* "Mark as paid…" opens at its full height (owner, 2026-11-28): a sheet sits at the bottom of the screen, so the list arriving
    later grew it upward and moved "Record the payment…" away from the finger, which then picked an entry. */
 #paid-picker-modal-backdrop .currency-modal { height: 75vh; height: 75dvh; box-sizing: border-box; }
+
+/* What's new after an update (owner, 2026-11-28): at most 3 features, each with its line icon, title, one sentence and an optional "Show me". */
+.whats-new-list { list-style: none; margin: 4px 0 6px; padding: 0; }
+.whats-new-item { display: flex; gap: 12px; align-items: flex-start; padding: 12px 0; border-top: 1px solid var(--border); }
+.whats-new-item:first-child { border-top: 0; }
+.whats-new-icon { flex: none; width: 40px; height: 40px; border-radius: 50%; background: var(--accent-bg); color: var(--accent); display: flex; align-items: center; justify-content: center; }
+.whats-new-text { flex: 1; min-width: 0; }
+.whats-new-text strong { font-size: 1rem; }
+.whats-new-text p { margin: 4px 0 0; font-size: 0.875rem; line-height: 1.4; color: var(--text-2); }
+.whats-new-draft { font-size: 0.75rem; font-weight: 600; color: var(--warn-text); background: var(--warn-bg); border-radius: var(--r-pill); padding: 1px 8px; vertical-align: middle; }
+button.whats-new-go { background: none; border: 0; padding: 0; margin: 0; min-height: 44px; color: var(--accent); font-size: 0.875rem; font-weight: 600; text-align: left; width: auto; }

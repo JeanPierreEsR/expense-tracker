@@ -11540,6 +11540,7 @@ function refreshHomeGlance_(force) {
   setTimeout(practiceDLeftover_, 22000);
   setTimeout(() => { if (typeof window.statementsPracticeLeftover_ === "function") window.statementsPracticeLeftover_(); }, 24000);
   setTimeout(retryWaitingSaves_, 500);   // saves waiting for a connection
+  setTimeout(() => whatsNewMaybe_(0), 1500);   // after an update: the "What's new" window, once
   // One already on its way may have left before the change this refresh is for: when it lands, ask once more.
   // (only if something was saved since it left: a second call for the same figures cost prepaid data on every save, Wilmer 2026-11-09)
   if (homeGlanceBusy_) { if (force && apiWriteGen_ !== homeGlanceGen_) homeGlanceAgain_ = true; return homeGlanceBusy_; }
@@ -17119,6 +17120,60 @@ function promptBackendUpdateOnce_(latest) {
   try { localStorage.setItem("etUpdatePrompted", latest); } catch (e) { /* ignore */ }
   openUpdateModal_();
 }
+// ---- What's new (owner, 2026-11-28) ----
+// After an update, Home shows ONE window in front of it with at most 3 new features (lowest rank first), once: every unseen note is
+// marked seen when it shows, so a phone that skipped several updates sees the 3 most important of all of them and no second window.
+// A phone that first opened the app today has nothing "new": its notes are marked seen silently. Never during a tutorial, over the
+// welcome or another window, in Edit mode or off Home (it tries again at Home's next refresh); a visit that showed it teaches nothing
+// else. Notes: docs/whats-new.js (drafts, `ok: false`, show only on the owner's copy).
+const WHATS_NEW_SEEN_KEY_ = "whatsNewSeen", WHATS_NEW_MAX_ = 3;
+let whatsNewRetry_ = null;
+function whatsNewMaybe_(tries) {
+  clearTimeout(whatsNewRetry_);
+  const notes = (window.WHATS_NEW || []).filter((n) => n && n.id);
+  if (!notes.length || !meta) return;
+  const seen = popGet_(WHATS_NEW_SEEN_KEY_, null);
+  if (!seen && popFirstUse_() === todayLocalISO()) { popSet_(WHATS_NEW_SEEN_KEY_, notes.map((n) => n.id)); return; }
+  const own = perfIsOwnerCopy_();
+  const fresh = notes.filter((n) => (n.ok || own) && !(seen || []).includes(n.id));
+  if (!fresh.length) return;
+  const welcome = document.getElementById("welcome-overlay");
+  if (document.getElementById("screen-entries").hidden || (welcome && !welcome.hidden) || Spotlight.isRunning() || editModeOn_()
+    || document.querySelector(".currency-modal-backdrop:not([hidden])") || document.hidden) {
+    // something else is on screen: look again every 5 s for 2 minutes (a question answered, a window closed), then at Home's next refresh
+    if ((tries || 0) < 24) whatsNewRetry_ = setTimeout(() => whatsNewMaybe_((tries || 0) + 1), 5000);
+    return;
+  }
+  popSet_(WHATS_NEW_SEEN_KEY_, [...new Set([...(seen || []), ...fresh.map((n) => n.id)])]);
+  fresh.sort((a, b) => (a.rank || 99) - (b.rank || 99) || String(b.added || "").localeCompare(String(a.added || "")));
+  showWhatsNew_(fresh.slice(0, WHATS_NEW_MAX_));
+  teachSpotVisit_ = teachVisit_;   // no bubble or yellow card on top of it
+}
+function showWhatsNew_(list) {
+  const backdrop = document.getElementById("whats-new-backdrop");
+  const box = document.getElementById("whats-new-list");
+  box.innerHTML = list.map((n) => `<li class="whats-new-item">
+      <span class="whats-new-icon">${lineIcon_(n.icon || "rocket")}</span>
+      <div class="whats-new-text">
+        <strong>${escapeHtml(tr("whatsNew." + n.id + ".title"))}</strong>${n.ok ? "" : ` <span class="whats-new-draft">${escapeHtml(tr("whatsNew.draft"))}</span>`}
+        <p>${escapeHtml(tr("whatsNew." + n.id + ".body"))}</p>
+        ${n.go ? `<button type="button" class="whats-new-go" data-go="${escapeHtml(n.go)}">${escapeHtml(tr("whatsNew.showMe"))} ›</button>` : ""}
+      </div>
+    </li>`).join("");
+  const close = () => { backdrop.hidden = true; };
+  document.getElementById("whats-new-ok").onclick = close;
+  document.getElementById("whats-new-close").onclick = close;
+  box.querySelectorAll(".whats-new-go").forEach((b) => { b.onclick = () => { close(); whatsNewGo_(b.dataset.go); }; });
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+function whatsNewGo_(go) {
+  if (go === "new-entry") { const fab = document.getElementById("fab-new-entry"); if (fab && !fab.hidden) fab.click(); return; }
+  if (go.startsWith("#")) { showScreen("more"); const row = document.querySelector(go); if (row && !row.hidden) row.click(); return; }
+  const tab = document.querySelector(`.nav-btn[data-screen="${go}"]:not([hidden])`);
+  if (tab) tab.click(); else showTab_(go);
+}
+
 // Paired screens: remember which backend this phone is on (the channel script at the top of index.html reads it to pick the matching screens), and a frozen
 // older copy (stable-<version>/) whose backend has since been updated moves on to the current stable/ copy, which sends it to the right pair.
 function syncPairWithBackend_() {

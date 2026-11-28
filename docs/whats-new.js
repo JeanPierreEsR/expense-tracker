@@ -1,0 +1,19 @@
+// "What's new" window (owner, 2026-11-28): after an update, Home shows at most 3 new features, most important first, once.
+// One note per feature worth announcing (small fixes get none). The chat that builds a feature adds its note here as a DRAFT
+// (`ok: false`) with both texts in strings.js (`whatsNew.<id>.title` / `whatsNew.<id>.body`); the owner approves the wording and
+// the chat sets `ok: true`. A draft shows only on the owner's copy (marked "Draft"); friends see approved notes only, so approve
+// before a promote (promote.sh warns about drafts).
+//   id     unique, never reused (the phone remembers which ids it has shown)
+//   rank   1 = most important; among unseen notes the 3 with the lowest rank show (newest first on a tie)
+//   added  the day the note was written (YYYY-MM-DD)
+//   icon   a line icon name (LINE_ICONS_ in app.js)
+//   go     optional "Show me": "new-entry" (the + form), a main screen ("loans", "budgets"…), or "#<id>" of a More row
+// Remove notes older than about three months.
+(function (root) {
+  root.WHATS_NEW = [
+    { id: "split-categories", rank: 1, added: "2026-11-28", icon: "tag", go: "new-entry", ok: false },
+    { id: "refunds", rank: 2, added: "2026-11-28", icon: "undo", ok: false },
+    { id: "split-income", rank: 3, added: "2026-11-28", icon: "users", go: "new-entry", ok: false },
+    { id: "pay-selected", rank: 4, added: "2026-11-28", icon: "coin", go: "loans", ok: false }
+  ];
+})(typeof window !== "undefined" ? window : globalThis);
