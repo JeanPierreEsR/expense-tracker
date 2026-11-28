@@ -273,8 +273,10 @@ function botActionEnd_(kind) {
     if (billsDropped) info.billsDropped = true;
     if (act.habits.length) info.habits = act.habits;
     if (act.extra) Object.keys(act.extra).forEach(function (k) { info[k] = act.extra[k]; });
+    var rowId = Utilities.getUuid();
+    BOT_LAST_ACTION_ROW_ = rowId;   // an alert this action sets off is part of it (botAlertsIfDue_)
     appendRowObject('Bot Actions', {
-      id: Utilities.getUuid(), at: nowStamp_(), bot: botIsWa_() ? 'whatsapp' : 'telegram', kind: kind || act.kind,
+      id: rowId, at: nowStamp_(), bot: botIsWa_() ? 'whatsapp' : 'telegram', kind: kind || act.kind,
       entry_ids: Object.keys(entryIds).join(','), msgs: act.msgs.concat(sent).join(','),
       info: JSON.stringify(info), before: before, after: JSON.stringify(diff.after),
       deleted_batch: act.batch || '', undone_at: '', undo_msgs: ''
@@ -499,6 +501,7 @@ function botUndoDoneText_(kind, info) {
   }
   if (kind === 'confirm') return tr_('botUndo.confirm', { what: what });
   if (kind === 'confirmAll') return tr_('botUndo.confirmAll', { n: info.n || 0 });
+  if (kind === 'linkAll') return tr_('botUndo.linkAll');
   if (kind === 'forgive') return tr_('botUndo.forgive', { friend: info.friend || '' });   // the small rest a "Forgive" button closed (RepayIntent.gs)
   var fields = (info.fields || []).map(function (f) { return tr_('botUndo.f.' + f); });
   var text = fields.length
@@ -522,7 +525,7 @@ function botUndoMessage_(targetId, replyTo) {
   BOT_MSG_CAPTURE_ = [];
   try {
     // "Confirm all ready" put back: one answer, no card for each of them ("pendientes" shows them again).
-    if (found.row.kind === 'confirmAll') botText_(res.text, replyTo);
+    if (found.row.kind === 'confirmAll' || found.row.kind === 'linkAll') botText_(res.text, replyTo);
     else botUndoAnswerOne_(found.row, res, targetId, replyTo);
   } finally {
     var sent = BOT_MSG_CAPTURE_ || [];
@@ -590,11 +593,44 @@ function botDeleteMessage_(targetId, replyTo) {
 // over gets its alert now, and one back under loses its notice (testers, 2026-11-22: the red notice stayed after "deshacer").
 // Never inside the action's lock: each check takes and releases the script lock itself.
 // Set by a recorded bot action ('change') or an undo ('force'); run by doPost once the bot's answer is sent and no lock is held.
+// An alert sent here belongs to what set it off (owner, 2026-11-28): it becomes the bot's last message, so a plain "deshacer" after it
+// (or one replied to it) used to find nothing. Its message ids are added to the action's messages (after an undo: to the undo's), so
+// "deshacer" undoes that action (or answers "already undone").
 var BOT_ALERTS_DUE_ = '';
+var BOT_LAST_ACTION_ROW_ = '';   // the Bot Actions row this request recorded
+var BOT_LAST_UNDO_ROW_ = '';     // the Bot Actions row this request undid
 function botAlertsIfDue_() {
   var due = BOT_ALERTS_DUE_;
+  var force = due === 'force';
+  var rowId = force ? BOT_LAST_UNDO_ROW_ : BOT_LAST_ACTION_ROW_;
   BOT_ALERTS_DUE_ = '';
-  if (due) botAlertsAfter_(due === 'force');
+  BOT_LAST_ACTION_ROW_ = '';
+  BOT_LAST_UNDO_ROW_ = '';
+  if (!due) return;
+  var mine = !BOT_MSG_CAPTURE_ && !!rowId;
+  if (mine) BOT_MSG_CAPTURE_ = [];
+  try {
+    botAlertsAfter_(force);
+  } finally {
+    if (mine) {
+      var sent = BOT_MSG_CAPTURE_ || [];
+      BOT_MSG_CAPTURE_ = null;
+      if (sent.length) botAddActionMsgs_(rowId, force ? 'undo_msgs' : 'msgs', sent);
+    }
+  }
+}
+
+function botAddActionMsgs_(rowId, column, ids) {
+  try {
+    var sheet = getSheet('Bot Actions');
+    var headers = getHeaders(sheet);
+    var rowIndex = findRowIndexById(sheet, headers, rowId);
+    if (rowIndex === -1) return;
+    var cell = sheet.getRange(rowIndex, headers.indexOf(column) + 1);
+    var had = String(cell.getValue() || '');
+    cell.setValue((had ? had + ',' : '') + ids.map(String).join(','));
+    if (ROWS_MEMO_) delete ROWS_MEMO_['Bot Actions'];
+  } catch (err) { console.error('alert messages not linked to their action: ' + err); }
 }
 
 // force (an undo, rare): even when a check ran a moment ago, since that check saw the world before the undo.
@@ -607,6 +643,7 @@ function botAlertsAfter_(force) {
 }
 
 function botMarkUndone_(id, msgIds) {
+  BOT_LAST_UNDO_ROW_ = id;
   var sheet = getSheet('Bot Actions');
   var headers = getHeaders(sheet);
   var rowIndex = findRowIndexById(sheet, headers, id);

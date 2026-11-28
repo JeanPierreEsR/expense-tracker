@@ -139,7 +139,10 @@ test("Telegram: the same button and words", () => {
   mine.forEach((e) => assert.equal(rt.rows("Entries").find((x) => x.id === e.id).status, "confirmed"));
   const answer = sentIds.find((m) => /Confirmed 2:/.test(m.text));
   assert.ok(answer, "the answer lists them");
-  say("deshacer", answer.id);   // a budget alert may come after the answer: replying to it is the sure way
+  // A budget alert came after the answer (this made-up copy is over several budgets): it is now the bot's last message, and a plain
+  // "deshacer" still undoes what set it off.
+  assert.ok(/budget/.test(sentIds[sentIds.length - 1].text), "an alert came last");
+  say("deshacer");
   mine.forEach((e) => assert.equal(rt.rows("Entries").find((x) => x.id === e.id).status, "pending"));
 });
 
@@ -172,4 +175,62 @@ test("'pendings' (plural) lists the waiting transactions like 'pending', on both
   const cards = rt.svc.fetchLog.filter((f) => String(f.url).endsWith("/sendMessage")).map((f) => JSON.parse(f.options.payload))
     .filter((m) => m.reply_markup && m.reply_markup.inline_keyboard[0].some((b) => /^confirm:/.test(b.callback_data)));
   assert.equal(cards.length, Math.min(5, waiting));
+});
+
+// ---- the grouped Programmed-item question after Confirm all ready, and alerts that follow an action ----
+const { today } = require("./helpers");
+const month = today().slice(0, 7);
+function planWorld() {
+  const channels = require("../harness/channels");
+  const { rt } = freshApp({ entries: 20 });
+  rt.run(`appendRowObject('Categories', { id: 'cat-sal', name: 'PM salary', type: 'income', icon: '', color: '#ccc', parent_id: '' });`);
+  rt.run(`appendRowObject('Categories', { id: 'cat-gift', name: 'PM gift', type: 'income', icon: '', color: '#ccc', parent_id: '' });`);
+  rt.run(`deleteRowsWhere_('Entries', function () { return true; });`);
+  rt.run(`deleteRowsWhere_('Recurring Expenses', function () { return true; });`);
+  rt.run(`appendRowObject('Recurring Expenses', { id: 'rec-sal', description: 'Salary', category_id: 'cat-sal', amount: 9800, currency: 'PEN', frequency: 'monthly', day: 3, active: 'true', start_date: '${month}-01' });`);
+  const world = channels.attach(rt);
+  linkTelegram(rt, Number(world.TG_CHAT));
+  const add = (id, cat, amount, desc) => rt.run(`appendRowObject('Entries', { id: '${id}', type: 'income', date: '${month}-28', amount: ${amount}, currency: 'PEN', category_id: '${cat}', description: '${desc}', paid_by: 'me', status: 'pending', source: 'email', created_at: '${month}-28T10:00:00' });`);
+  add("pend-sal", "cat-sal", 9800, "Pay Prueba");
+  add("pend-gift", "cat-gift", 50, "Gift Prueba");
+  const entry = (id) => JSON.parse(rt.run(`JSON.stringify(getEntryById_('${id}'))`));
+  const lastBot = () => [...world.chat].reverse().find((c) => c.who === "bot");
+  return { rt, world, entry, lastBot };
+}
+
+test("after Confirm all ready: ONE question for the Programmed items they look like; Link all links them, and undo takes it back", () => {
+  const w = planWorld();
+  w.world.telegramSend({ text: "confirmar todos" });
+  assert.equal(w.entry("pend-sal").status, "confirmed");
+  assert.equal(w.entry("pend-gift").status, "confirmed");
+  const ask = [...w.world.chat].reverse().find((c) => c.who === "bot" && (c.buttons || []).some((b) => /^palink:/.test(b.id)));
+  assert.ok(ask, "the grouped question was sent");
+  assert.match(ask.text, /1 of them looks like one of your Programmed items/);
+  assert.match(ask.text, /Pay Prueba .*→ Salary/);
+  assert.doesNotMatch(ask.text, /Gift Prueba/);
+  assert.deepEqual(ask.buttons.map((b) => b.id.split(":")[0]), ["palink", "pano"], "One by one only from 4 matches");
+  assert.ok(!w.world.chat.some((c) => (c.buttons || []).some((b) => /^plink:/.test(b.id))), "no single questions");
+
+  const linkAll = ask.buttons[0].id;   // (a tap takes the buttons off the message)
+  w.world.telegramSend({ tap: linkAll, to: ask.id });
+  assert.equal(w.entry("pend-sal").recurring_expense_id, "rec-sal");
+  const linkedMsg = w.lastBot();
+  assert.match(linkedMsg.text, /Linked 1/);
+  w.world.telegramSend({ tap: linkAll, to: ask.id });   // a second tap links nothing twice
+  assert.match(w.lastBot().text, /expired/);
+  w.world.telegramSend({ text: "deshacer", to: linkedMsg.id });
+  assert.equal(w.entry("pend-sal").recurring_expense_id || "", "");
+  assert.equal(w.entry("pend-sal").status, "confirmed", "only the link is undone");
+});
+
+test("No changes nothing; One by one sends the usual questions (offered from 4 matches)", () => {
+  const w = planWorld();
+  w.world.telegramSend({ text: "confirm all" });
+  const ask = [...w.world.chat].reverse().find((c) => c.who === "bot" && (c.buttons || []).some((b) => /^palink:/.test(b.id)));
+  const token = ask.buttons[0].id.split(":")[1];
+  w.world.telegramSend({ tap: "pano:" + token, to: ask.id });
+  assert.equal(w.entry("pend-sal").recurring_expense_id || "", "");
+  assert.match(w.lastBot().text, /nothing was linked/);
+  w.world.telegramSend({ tap: "paone:" + token, to: ask.id });
+  assert.ok(w.world.chat.some((c) => (c.buttons || []).some((b) => b.id === "plink:pend-sal")), "the single question");
 });

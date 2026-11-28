@@ -163,7 +163,7 @@ function botResolveCallback_(data) {
 }
 
 // The list actions both bots share (the native ones — confirm, discard, waitpay, ptags, delrep — stay in handleTelegramCallback_).
-var BOT_LIST_ACTIONS_ = /^(?:waedit|wafield|wapage|wapick|wahelp|wamore|waall|waconv|wafp|wacv|wacvx|warl|wart|wars|warf|wafg):/;
+var BOT_LIST_ACTIONS_ = /^(?:waedit|wafield|wapage|wapick|wahelp|wamore|waall|palink|paone|pano|waconv|wafp|wacv|wacvx|warl|wart|wars|warf|wafg):/;
 
 var WA_TELEGRAM_METHODS_ = { sendMessage: 1, answerCallbackQuery: 1, editMessageReplyMarkup: 1, editMessageText: 1 };
 
@@ -363,6 +363,7 @@ function botListTap_(id, p) {
   if (action === 'wahelp') return whatsappOtherChanges_(entryId, p);
   if (action === 'wamore') return parts[1] === 'catch' ? whatsappCatchUp_(true) : whatsappSendPending_(Number(parts[2]) || 0);
   if (action === 'waall') return botConfirmAll_(parts.slice(1).join(':'), p.id);   // "Confirm all ready" (BotConfirmAll.gs)
+  if (action === 'palink' || action === 'paone' || action === 'pano') return botPlanAllTap_(action, parts[1], p);   // its Programmed-item question
   if (action === 'waconv') return whatsappFriendList_(entryId, parts[2], 0, p.id);
   if (action === 'wafp') return whatsappFriendList_(entryId, parts[2], Number(parts[3]) || 0, p.id);
   if (action === 'wacv') return whatsappConvert_(entryId, parts[2], parts.slice(3).join(':'), p);

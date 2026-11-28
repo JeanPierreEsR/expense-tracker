@@ -8,6 +8,10 @@
  * chosen, never a practice's own entry. Each one is confirmed exactly as its card's Confirm would (the card's trip, both sides of a
  * currency exchange). The rest stay waiting and are named by reason. "deshacer" / "undo" puts them all back (BotUndo.gs, kind
  * confirmAll). At most BOT_CONFIRM_ALL_MAX_ per message, so one run stays well inside the time Google gives a request.
+ *
+ * Then ONE question for the Programmed items they look like (owner, 2026-11-28), instead of a single Confirm's "Is this your Salary
+ * for August?" and "Add its tags?" for each: Link all / No (+ One by one from BOT_PLAN_ONE_BY_ONE_FROM_ matches). Worked out again
+ * on the tap, so an old question never links something that changed; "deshacer" takes the links and tags back off (kind linkAll).
  */
 var BOT_CONFIRM_ALL_MAX_ = 20;
 
@@ -84,6 +88,7 @@ function botConfirmAll_(until, replyTo) {
     if (later > 0) text += '\n\n' + tr_('botAll.later', { n: later });
     if (confirmed.length) text += '\n\n' + tr_('botAll.undoHint');
     botText_(text, replyTo);
+    if (confirmed.length) botPlanAskAll_(confirmed.map(function (e) { return e.id; }), replyTo);
   } finally {
     if (recording) botActionEnd_('confirmAll');
   }
@@ -104,4 +109,75 @@ function botConfirmAllKeptText_(kept) {
   });
   if (!parts.length) return '';
   return '\n\n' + tr_('botAll.stillWaiting', { list: parts.join(', ') });
+}
+
+// ---- the grouped Programmed-item question ----
+var BOT_PLAN_ONE_BY_ONE_FROM_ = 4;
+
+// [{ id, what, plan?, ask? }] for the confirmed entries that look like a Programmed item's payment. A second entry for the same item
+// and month is left out (only one payment counts for a month).
+function botPlanMatches_(ids) {
+  var asks = {};
+  try { programmedTagAsk_(ids).forEach(function (a) { asks[a.entry_id] = a; }); } catch (err) { /* only a question */ }
+  var lists = planMatchLists_(), all = getAllRows('Entries'), used = {}, out = [];
+  ids.forEach(function (id) {
+    var e = getEntryById_(id);
+    if (!e || e.status !== 'confirmed') return;
+    var plan = null;
+    try { plan = planMatchFor_(e, all, lists); } catch (err) { plan = null; }
+    if (plan) {
+      var key = plan.recurring_id + '|' + plan.month;
+      if (used[key]) plan = null; else used[key] = true;
+    }
+    var ask = asks[id] || null;
+    if (plan || ask) out.push({ id: id, what: botUndoWhat_(e), plan: plan, ask: ask });
+  });
+  return out;
+}
+
+function botPlanAskAll_(ids, replyTo) {
+  var matches = botPlanMatches_(ids);
+  if (!matches.length) return;
+  var lines = matches.slice(0, 10).map(function (m) {
+    var tags = m.ask ? telegramTagNames_(m.ask.tag_ids) : '';
+    if (m.plan) return tr_('botAll.planLine', { what: m.what, name: m.plan.description, month: botMonthLabel_(m.plan.month) }) + (tags ? tr_('botAll.planTags', { tags: tags }) : '');
+    return tr_('botAll.tagsLine', { what: m.what, item: m.ask.item, tags: tags });
+  });
+  if (matches.length > 10) lines.push(tr_('botAll.andMore', { n: matches.length - 10 }));
+  var token = Utilities.getUuid().replace(/-/g, '').slice(0, 12);
+  CacheService.getScriptCache().put('botpl-' + token, JSON.stringify(matches.map(function (m) { return m.id; })), 21600);
+  var rows = [{ id: 'palink:' + token, title: tr_('botAll.linkAll') }, { id: 'pano:' + token, title: tr_('botAll.linkNo') }];
+  if (matches.length >= BOT_PLAN_ONE_BY_ONE_FROM_) rows.splice(1, 0, { id: 'paone:' + token, title: tr_('botAll.oneByOne') });
+  botChoices_(tr_('botAll.planHead', { n: matches.length }) + '\n' + lines.join('\n') + '\n\n' + tr_('botAll.planQ'), rows, replyTo, true);
+}
+
+// A tap on the grouped question (both bots). action: palink | paone | pano.
+function botPlanAllTap_(action, token, p) {
+  if (action === 'pano') return botText_(tr_('botAll.linkKept'), p.id);
+  var raw = CacheService.getScriptCache().get('botpl-' + token);
+  var ids = [];
+  try { ids = JSON.parse(raw || '[]') || []; } catch (err) { ids = []; }
+  if (!ids.length) return botText_(tr_('botAll.planExpired'), p.id);
+  if (action === 'paone') {
+    var chat = botIsWa_() ? WA_CHAT_ID_ : getOwnerTelegramChatId_();
+    ids.forEach(function (id) { sendTelegramPlanAsk_(chat, id, p.id); sendTelegramTagAsk_(chat, id, p.id); });
+    return;
+  }
+  CacheService.getScriptCache().remove('botpl-' + token);   // a second tap links nothing twice
+  botRecorded_('linkAll', ids, [p.id], function () {
+    var linked = 0, tagged = 0;
+    ids.forEach(function (id) {
+      try {
+        var plan = planMatchFor_(getEntryById_(id));   // today's data: an item paid meanwhile is not linked again
+        if (plan) { var res = linkEntryToRecurring({ entryId: id, recurringExpenseId: plan.recurring_id, month: plan.month }); linked++; if (res && res.tagsAdded && res.tagsAdded.length) tagged++; }
+      } catch (err) { /* the others still link */ }
+    });
+    try {
+      programmedTagAsk_(ids).forEach(function (a) { if (addTagsToEntry_(a.entry_id, a.tag_ids).length) tagged++; });
+    } catch (err) { /* tags are only an extra */ }
+    var parts = [];
+    if (linked) parts.push(tr_('botAll.linked', { n: linked }));
+    if (tagged) parts.push(tr_('botAll.tagged', { n: tagged }));
+    botText_(parts.length ? parts.join(' ') + '\n' + tr_('botAll.linkUndo') : tr_('botAll.linkNothing'), p.id);
+  });
 }
