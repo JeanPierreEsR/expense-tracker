@@ -215,9 +215,10 @@ function botActionBegin_(kind, entryId, msgIds) {
   var lock = LockService.getScriptLock(), ownsLock = false;
   try {
     if (!lock.hasLock()) { lock.waitLock(20000); ownsLock = true; }
-    var seed = [String(entryId || '')].filter(Boolean);
+    // Several at once ("Confirm all ready", BotConfirmAll.gs): every one is part of the copy; the first names the action.
+    var seed = (Array.isArray(entryId) ? entryId : [entryId]).map(function (x) { return String(x || ''); }).filter(Boolean);
     var snap = botWorld_(seed);
-    BOT_ACTION_ = { kind: kind, entryId: String(entryId || ''), seed: seed, msgs: (msgIds || []).filter(Boolean).map(String), snap: snap, made: [], habits: [], batch: '', ownsLock: ownsLock, lock: lock };
+    BOT_ACTION_ = { kind: kind, entryId: seed[0] || '', seed: seed, msgs: (msgIds || []).filter(Boolean).map(String), snap: snap, made: [], habits: [], batch: '', ownsLock: ownsLock, lock: lock };
     BOT_MSG_CAPTURE_ = [];
   } catch (err) {
     BOT_ACTION_ = null;   // recording never stops the action itself
@@ -271,6 +272,7 @@ function botActionEnd_(kind) {
     var info = botActionInfo_(act.entryId, diff, act.friends);
     if (billsDropped) info.billsDropped = true;
     if (act.habits.length) info.habits = act.habits;
+    if (act.extra) Object.keys(act.extra).forEach(function (k) { info[k] = act.extra[k]; });
     appendRowObject('Bot Actions', {
       id: Utilities.getUuid(), at: nowStamp_(), bot: botIsWa_() ? 'whatsapp' : 'telegram', kind: kind || act.kind,
       entry_ids: Object.keys(entryIds).join(','), msgs: act.msgs.concat(sent).join(','),
@@ -496,6 +498,7 @@ function botUndoDoneText_(kind, info) {
     return tr_(info.friend ? 'botUndo.' + kind : 'botUndo.' + kind + 'NoName', { what: what, friend: info.friend || '' });
   }
   if (kind === 'confirm') return tr_('botUndo.confirm', { what: what });
+  if (kind === 'confirmAll') return tr_('botUndo.confirmAll', { n: info.n || 0 });
   if (kind === 'forgive') return tr_('botUndo.forgive', { friend: info.friend || '' });   // the small rest a "Forgive" button closed (RepayIntent.gs)
   var fields = (info.fields || []).map(function (f) { return tr_('botUndo.f.' + f); });
   var text = fields.length
@@ -518,18 +521,9 @@ function botUndoMessage_(targetId, replyTo) {
   if (!res.ok) return botText_(res.text, replyTo);
   BOT_MSG_CAPTURE_ = [];
   try {
-    // Quoting the transaction's message links the answer to it, so a second "deshacer" right after is about this undo.
-    var mainId = String(found.row.entry_ids || '').split(',')[0];
-    var quoted = targetId && getAllRows('Telegram Messages').some(function (m) { return String(m.message_id) === String(targetId); }) ? targetId : (whatsappCardFor_(mainId) || replyTo);
-    var entry = getEntryById_(mainId);
-    var still = entry && entry.status === 'confirmed' && found.row.kind !== 'discard' && found.row.kind !== 'delrep';
-    botText_(still ? res.text + '\n' + tr_('botUndo.stillThere', { what: botUndoWhat_(entry) }) : res.text, quoted);
-    // The transaction's card again, as it is now (owner, 2026-11-23): waiting, with its buttons; confirmed, without them. A plain
-    // message after the undo then refers to it, as after any card.
-    if (entry) sendTelegramEntryNotification_(entry);
-    // A repayment waiting for its loans again: its list of loans comes back under the card (testers 2.68.2).
-    var back = entry ? getEntryById_(entry.id) : null;
-    if (back && back.status === 'pending' && repayIntentOf_(back)) botRepayLoanList_(back.id, whatsappCardFor_(back.id) || quoted);
+    // "Confirm all ready" put back: one answer, no card for each of them ("pendientes" shows them again).
+    if (found.row.kind === 'confirmAll') botText_(res.text, replyTo);
+    else botUndoAnswerOne_(found.row, res, targetId, replyTo);
   } finally {
     var sent = BOT_MSG_CAPTURE_ || [];
     BOT_MSG_CAPTURE_ = null;
@@ -537,6 +531,22 @@ function botUndoMessage_(targetId, replyTo) {
     botMarkUndone_(found.row.id, ids);
   }
   BOT_ALERTS_DUE_ = 'force';
+}
+
+// The answer to an undo of one transaction: quoting its message, then its card again.
+function botUndoAnswerOne_(row, res, targetId, replyTo) {
+  // Quoting the transaction's message links the answer to it, so a second "deshacer" right after is about this undo.
+  var mainId = String(row.entry_ids || '').split(',')[0];
+  var quoted = targetId && getAllRows('Telegram Messages').some(function (m) { return String(m.message_id) === String(targetId); }) ? targetId : (whatsappCardFor_(mainId) || replyTo);
+  var entry = getEntryById_(mainId);
+  var still = entry && entry.status === 'confirmed' && row.kind !== 'discard' && row.kind !== 'delrep';
+  botText_(still ? res.text + '\n' + tr_('botUndo.stillThere', { what: botUndoWhat_(entry) }) : res.text, quoted);
+  // The transaction's card again, as it is now (owner, 2026-11-23): waiting, with its buttons; confirmed, without them. A plain
+  // message after the undo then refers to it, as after any card.
+  if (entry) sendTelegramEntryNotification_(entry);
+  // A repayment waiting for its loans again: its list of loans comes back under the card (testers 2.68.2).
+  var back = entry ? getEntryById_(entry.id) : null;
+  if (back && back.status === 'pending' && repayIntentOf_(back)) botRepayLoanList_(back.id, whatsappCardFor_(back.id) || quoted);
 }
 
 // ---- "borrar" / "delete" on either bot (owner, 2026-11-23: testers found no way to remove a wrong entry from the chat) ----

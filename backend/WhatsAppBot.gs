@@ -163,7 +163,7 @@ function botResolveCallback_(data) {
 }
 
 // The list actions both bots share (the native ones — confirm, discard, waitpay, ptags, delrep — stay in handleTelegramCallback_).
-var BOT_LIST_ACTIONS_ = /^(?:waedit|wafield|wapage|wapick|wahelp|wamore|waconv|wafp|wacv|wacvx|warl|wart|wars|warf|wafg):/;
+var BOT_LIST_ACTIONS_ = /^(?:waedit|wafield|wapage|wapick|wahelp|wamore|waall|waconv|wafp|wacv|wacvx|warl|wart|wars|warf|wafg):/;
 
 var WA_TELEGRAM_METHODS_ = { sendMessage: 1, answerCallbackQuery: 1, editMessageReplyMarkup: 1, editMessageText: 1 };
 
@@ -245,7 +245,7 @@ function whatsappEngineMessage_(p, text, targetId, saveOnly) {
 }
 
 function whatsappIsCommand_(text) {
-  return /^\/?(?:pendientes|pendiente|pending|por revisar|nuevo|nueva|new|help|ayuda)$/i.test(text) || startsWithEditKeyword_(text) ||
+  return /^\/?(?:pendientes|pendiente|pending|por revisar|nuevo|nueva|new|help|ayuda)$/i.test(text) || botConfirmAllWord_(text) || startsWithEditKeyword_(text) ||
     /^(?:(?:mark\s+as|marcar\s+como)\s+)?(?:repayment|repago)\b|^(?:(?:convert\s+to|convertir\s+en)\s+)?(?:loan|pr[eé]stamo)\b/i.test(text);
 }
 
@@ -303,6 +303,7 @@ function whatsappTextIn_(text, p) {
   // reply to a transaction, "help" stays that transaction's reply words (the branch above).
   if (/^\/?(?:help|ayuda|men[uú]|\?)$/i.test(text)) return botText_(tr_('whatsapp.help') + botTourHelpLine_() + (isCompanyCopy_() ? '\n\n' + tr_('coBot.help') : ''), p.id);
   if (/^\/?(?:pendientes|pendiente|pending|por revisar)$/i.test(text)) return whatsappSendPending_(0);
+  if (botConfirmAllWord_(text)) return botConfirmAll_('', p.id);   // "confirmar todos" / "confirm all" (BotConfirmAll.gs)
   if (/^\/?(?:nuevo|nueva|new)$/i.test(text)) return botText_(tr_('whatsapp.newHow'), p.id);
   if (whatsappIsCommand_(text)) {
     // A reply to a message that is not about a transaction must not edit the newest one by surprise.
@@ -361,6 +362,7 @@ function botListTap_(id, p) {
   if (action === 'wapick') return whatsappPick_(entryId, parts[2], parts.slice(3).join(':'), p);
   if (action === 'wahelp') return whatsappOtherChanges_(entryId, p);
   if (action === 'wamore') return parts[1] === 'catch' ? whatsappCatchUp_(true) : whatsappSendPending_(Number(parts[2]) || 0);
+  if (action === 'waall') return botConfirmAll_(parts.slice(1).join(':'), p.id);   // "Confirm all ready" (BotConfirmAll.gs)
   if (action === 'waconv') return whatsappFriendList_(entryId, parts[2], 0, p.id);
   if (action === 'wafp') return whatsappFriendList_(entryId, parts[2], Number(parts[3]) || 0, p.id);
   if (action === 'wacv') return whatsappConvert_(entryId, parts[2], parts.slice(3).join(':'), p);
@@ -435,8 +437,14 @@ function whatsappSendPending_(offset) {
   if (!list.length) return botText_(tr_('whatsapp.nothingWaiting'));
   list.slice(offset, offset + WA_CARDS_PER_BATCH_).forEach(function (e) { sendTelegramEntryNotification_(e); });
   var left = list.length - offset - WA_CARDS_PER_BATCH_;
+  // "Confirm all ready" (BotConfirmAll.gs): only what this list could show, up to its newest transaction.
+  var all = botConfirmAllOffer_(String(list[0].created_at || ''));
   if (left > 0) {
-    botChoices_(tr_('whatsapp.moreWaiting', { n: left }), [{ id: 'wamore:pend:' + (offset + WA_CARDS_PER_BATCH_), title: tr_('whatsapp.showMore') }], null, true);
+    var rows = [{ id: 'wamore:pend:' + (offset + WA_CARDS_PER_BATCH_), title: tr_('whatsapp.showMore') }];
+    if (all) rows.push(all.row);
+    botChoices_(tr_('whatsapp.moreWaiting', { n: left }) + (all ? '\n' + all.text : ''), rows, null, true);
+  } else if (all) {
+    botChoices_(all.text, [all.row], null, true);
   }
 }
 
@@ -683,6 +691,7 @@ function telegramSharedCommand_(msg, text) {
   if (botAwaitingText_(text, p)) return true;
   if (/^\/?(?:help|ayuda|men[uú]|\?)$/i.test(text)) { botText_(tr_('bot.helpGeneral') + botTourHelpLine_() + (isCompanyCopy_() ? '\n\n' + tr_('coBot.help') : ''), msg.message_id); return true; }
   if (/^\/?(?:pendientes|pendiente|pending|por revisar)$/i.test(text)) { whatsappSendPending_(0); return true; }
+  if (botConfirmAllWord_(text)) { botConfirmAll_('', msg.message_id); return true; }
   if (/^\/?(?:nuevo|nueva|new)$/i.test(text)) { botText_(tr_('whatsapp.newHow'), msg.message_id); return true; }
   return false;
 }
