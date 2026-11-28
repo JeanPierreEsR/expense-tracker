@@ -4748,8 +4748,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       const friendName = (meta.friends.find((f) => f.id === friendId) || {}).name || "";
       const isLoanKind = transferKind_() === "loan";
       const direction = debtDirection_();
-      if (!isLoanKind && entryRepayLimit_() && !chooseAssignments_(CHOOSE_ENTRY_).length) throw new Error(tr("reassign.limitNone"));
-      entryRepayLimitSent_ = !isLoanKind && entryRepayLimit_();   // (read by the message after the save)
+      entryRepayLimitSent_ = !isLoanKind && entryRepayLimit_() && chooseAssignments_(CHOOSE_ENTRY_).length > 0;   // (read by the message after the save)
       if (!isLoanKind && !(entryRepayAllocations_() || []).length && !(await askRepayLoansFirst_(CHOOSE_ENTRY_))) return;   // the form stays open
       // An investment becoming a loan / repayment follows how the money moved (the server checks it too).
       if (editingInvestmentLeft_ !== null && editingEntryId) {
@@ -4868,6 +4867,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           const chosen = entryRepayAllocations_();
           if (chosen && chosen.length) conversionPayload.allocations = chosen;
           if (chosen && chosen.length && entryRepayLimit_()) conversionPayload.limit = true;
+          if (conversionPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) conversionPayload.forgive_rest = true;
         }
         try {
           result = popupHiddenEarly ? await callApi(conversionAction, conversionPayload) : await callConversion_(conversionAction, conversionPayload);
@@ -4888,6 +4888,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         const chosen = entryRepayAllocations_();
         if (chosen && chosen.length) repayPayload.allocations = chosen;
         if (chosen && chosen.length && entryRepayLimit_()) repayPayload.limit = true;   // only those loans; the rest is the extra
+        if (repayPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) repayPayload.forgive_rest = true;   // and a small rest on them forgiven
         // This save waits for the server's answer (it may ask what the money is). With no connection the form used to sit still with a
         // greyed Save and no word (testers 2.68.2): now it says it is waiting, and goes on by itself once the connection is back.
         if (navigator.onLine === false) showToast_(tr("repay.waitingNet"), false, 20000);
@@ -4923,6 +4924,9 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         refreshReviewQueue().catch(() => {});
       }
       refreshLoans().catch(() => {});
+      if (!isLoanKind && result && result.forgiven && result.forgiven.length) {
+        extraNote += tr("repay.forgivenRestNote", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) });
+      }
       showFormNotice_(nothingOwedChoice === "entry" ? extraNote
         : openingDebt ? tr(direction === "they_owe_me" ? "owed.openingSavedTheyOwe" : "owed.openingSavedIOwe", { name: friendName })
         : isLoanKind
@@ -9441,6 +9445,8 @@ async function flushMoneyQueue_() {
       if (loanDetailAutoClosed_ !== settledBefore && loanDetailAutoClosed_) { /* its "All settled" toast stands */ }
       else if (item.action === "recordRepayment" && result && result.overpaid > 0.004) {
         showToast_(tr(item.payload && item.payload.limit ? "money.repaidLimited" : "money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
+      } else if (item.action === "recordRepayment" && result && result.forgiven && result.forgiven.length) {
+        showToast_(tr("repay.forgivenRest", { cur: result.currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       } else {
         showToast_(tr("common.savedToast"));
       }
@@ -39197,6 +39203,34 @@ const CHOOSE_SHEET_ = {
   pool: () => repaymentLoans_
 };
 const chooseEl_ = (ctx, part) => document.getElementById(`${ctx.id}-choose${part ? "-" + part : ""}`);
+// A rounded payment a bit SHORT of the loans picked (owner, 2026-11-28): under 1.00 left on them shows a ticked "Forgive the PEN 0.94
+// left" line; kept ticked, the server forgives it (`forgive_rest`) and that loan closes. Only with "Pay only the selected loans" on,
+// never on a recorded repayment (`ctx.ticked`), and where the backend does it (`repayForgiveRest`). Unticked stays unticked in this list.
+const SMALL_REST_MAX_ = 1;
+function chooseShortfall_(ctx, assignments) {
+  if (!assignments.length) return 0;
+  const open = {};
+  ctx.loans().forEach((l) => { open[l.id] = Number(l.remaining) || 0; });
+  const ticked = [...chooseEl_(ctx, "list").querySelectorAll("input[data-loan]")].filter((x) => x.checked).map((x) => x.dataset.loan);
+  const owed = ticked.reduce((n, id) => n + (open[id] || 0), 0);
+  return Math.round((owed - assignments.reduce((n, a) => n + a.amount, 0)) * 100) / 100;
+}
+function syncChooseForgive_(ctx, limited, assignments) {
+  const row = chooseEl_(ctx, "forgive-row");
+  if (!row) return;
+  const short = chooseShortfall_(ctx, assignments);
+  const show = limited && !ctx.ticked && !!((meta && meta.capabilities) || {}).repayForgiveRest && short > 0.004 && short < SMALL_REST_MAX_ - 0.004;
+  row.hidden = !show;
+  if (!show) return;
+  chooseEl_(ctx, "forgive-text").textContent = tr("settle.forgiveRest", { amount: `${ctx.cur()} ${moneyFmt(short)}` });
+  chooseEl_(ctx, "forgive").checked = !ctx.forgiveOff;
+}
+// What the save sends: true when the line is showing and ticked.
+function chooseForgiveOn_(ctx) {
+  const row = chooseEl_(ctx, "forgive-row");
+  return !!row && !row.hidden && !chooseEl_(ctx, "panel").hidden && chooseEl_(ctx, "forgive").checked;
+}
+
 // While a person's loans are on their way (owner, 2026-11-28): a line says so where "Choose which loans this pays" will appear, so
 // someone saving fast knows it is coming. Needs review → Mark as repayment and the "+" form fetch them when the person is picked.
 function chooseLoading_(ctx, on) {
@@ -39238,6 +39272,7 @@ function renderChooseSummary_(ctx) {
   const limited = chooseLimitOn_(ctx);
   const hint = chooseEl_(ctx, "hint");
   if (hint) hint.textContent = tr(limited ? "apply.hint" : "settle.chooseHint");   // no "the rest goes to the others" while it does not
+  syncChooseForgive_(ctx, limited, assignments);
   if (limited) {
     const gap = Math.round(Math.max(0, paid - assigned) * 100) / 100;
     const line = assignments.length ? [tr("settle.chooseAssigned", { assigned: `${cur} ${moneyFmt(assigned)}` })] : [tr("reassign.limitNone")];
@@ -39283,9 +39318,13 @@ function resetChoose_(ctx, show) {
   chooseEl_(ctx, "btn").textContent = tr("settle.chooseLoans");
   chooseEl_(ctx).hidden = !show;
   if (chooseEl_(ctx, "limit")) {
-    chooseEl_(ctx, "limit").checked = false;
-    chooseEl_(ctx, "limit-row").hidden = !((meta && meta.capabilities) || {}).repayLimit;
+    // On by default (owner, 2026-11-28): paying only the loans picked is the usual way people repay; switched off by hand per list.
+    const caps = (meta && meta.capabilities) || {};
+    chooseEl_(ctx, "limit").checked = !!caps.repayLimit;
+    chooseEl_(ctx, "limit-row").hidden = !caps.repayLimit;
   }
+  ctx.forgiveOff = false;
+  if (chooseEl_(ctx, "forgive-row")) chooseEl_(ctx, "forgive-row").hidden = true;
 }
 function chooseOpenOrClose_(ctx) {
   const panel = chooseEl_(ctx, "panel");
@@ -39417,12 +39456,13 @@ function entryRepayReassign_() {
   const line = entryRepayEditLine_();
   if (!line || document.getElementById("entry-repay-choose").hidden || document.getElementById("entry-repay-choose-panel").hidden) return null;
   const ticked = [...document.querySelectorAll("#entry-repay-choose-list input[data-loan]")].filter((x) => x.checked).map((x) => x.dataset.loan);
-  if (chooseLimitOn_(CHOOSE_ENTRY_)) return ticked.length ? { id: line.id, loan_ids: ticked, limit: true } : null;   // only those: the rest is the extra
-  // What the ticked loans would take, then the rest oldest first: the plan the server makes. Unchanged = nothing to send.
+  const limit = chooseLimitOn_(CHOOSE_ENTRY_);   // only those: the rest is the extra
+  if (limit && !ticked.length) return null;
+  // What the ticked loans would take (then, without the switch, the rest oldest first): the plan the server makes. Unchanged = nothing to send.
   const loans = entryRepayEditLoans_(line);
   const plan = {};
   let left = line.applied;
-  loans.filter((l) => ticked.includes(l.id)).concat(loans.filter((l) => !ticked.includes(l.id))).forEach((l) => {
+  loans.filter((l) => ticked.includes(l.id)).concat(limit ? [] : loans.filter((l) => !ticked.includes(l.id))).forEach((l) => {
     if (left <= 0.004) return;
     const take = Math.round(Math.min(l.remaining, left) * 100) / 100;
     if (take > 0.004) { plan[l.id] = take; left = Math.round((left - take) * 100) / 100; }
@@ -39668,8 +39708,9 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   let allocations = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden ? settlementAssignments_() : [];
   if (repaymentTargetLoan_ && !editingSettlementId && !allocations.length && amount <= repaymentTargetLoan_.remaining + 0.004) allocations = [{ loan_id: repaymentTargetLoan_.loan_id, amount }];
   if (allocations.reduce((n, a) => n + a.amount, 0) > amount + 0.004) { errorEl.textContent = tr("settle.chooseTooMuch"); return; }
-  const limit = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_);
-  if (limit && !settlementAssignments_().length) { errorEl.textContent = tr("reassign.limitNone"); return; }
+  // Only the loans ticked (nothing ticked = oldest first, asked about below); a small rest on them forgiven when that line is ticked.
+  const limit = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_) && settlementAssignments_().length > 0;
+  const forgiveRest = limit && chooseForgiveOn_(CHOOSE_SHEET_);
   if (!editingSettlementId && !allocations.length && !(await askRepayLoansFirst_(CHOOSE_SHEET_))) return;   // the sheet stays open
   // Moving a recorded repayment to another loan: checked here too, so the message shows in the open sheet.
   const newLoanId = editingSettlementId && !document.getElementById("settlement-loan-field").hidden ? document.getElementById("settlement-loan").value : "";
@@ -39723,7 +39764,8 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
         description,
         project_id: repaymentProjectId_ || undefined,
         allocations: allocations.length ? allocations : undefined,
-        limit: limit || undefined   // only the loans ticked; the rest is the extra
+        limit: limit || undefined,   // only the loans ticked; the rest is the extra
+        forgive_rest: forgiveRest || undefined
       }, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`, { friendId, friendName });
       return;
     }
@@ -39738,7 +39780,8 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
       description,
       project_id: repaymentProjectId_ || undefined,   // only that project's debts are paid down (Loans.gs)
       allocations: allocations.length ? allocations : undefined,   // the loans the person chose; none = oldest first
-      limit: limit || undefined
+      limit: limit || undefined,
+      forgive_rest: forgiveRest || undefined
     });
 
     refreshEntriesInBackground_();
@@ -40167,6 +40210,9 @@ document.getElementById("review-transfer-choose-btn").addEventListener("click", 
 document.getElementById("review-transfer-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_REVIEW_));
 document.getElementById("settlement-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_SHEET_));
 document.getElementById("entry-repay-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_ENTRY_));
+[CHOOSE_SHEET_, CHOOSE_ENTRY_, CHOOSE_REVIEW_].forEach((ctx) => {
+  chooseEl_(ctx, "forgive").addEventListener("change", (e) => { ctx.forgiveOff = !e.target.checked; });
+});
 document.getElementById("review-transfer-amount").addEventListener("input", () => {
   if (!document.getElementById("review-transfer-choose-panel").hidden) renderChooseSummary_(CHOOSE_REVIEW_);
 });
@@ -40274,8 +40320,8 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
   // The loans the person ticked (none = oldest first); read before the window closes.
   const chosen = mode === "repay" && !document.getElementById("review-transfer-choose").hidden &&
     !document.getElementById("review-transfer-choose-panel").hidden ? chooseAssignments_(CHOOSE_REVIEW_) : [];
-  const limit = mode === "repay" && !document.getElementById("review-transfer-choose-panel").hidden && chooseLimitOn_(CHOOSE_REVIEW_);
-  if (limit && !chosen.length) { errorEl.textContent = tr("reassign.limitNone"); return; }
+  const limit = mode === "repay" && !document.getElementById("review-transfer-choose-panel").hidden && chooseLimitOn_(CHOOSE_REVIEW_) && chosen.length > 0;
+  const forgiveRest = limit && chooseForgiveOn_(CHOOSE_REVIEW_);
   if (mode === "repay" && !chosen.length && !(await askRepayLoansFirst_(CHOOSE_REVIEW_))) return;   // the window stays open
   closeReviewTransferModal();
   dropReviewCard_(entryId);   // gone at once; a refusal's refresh below brings it back
@@ -40298,8 +40344,10 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
         require_owed: incoming,
         overpay_pending_ok: true,
         ...(chosen.length ? { allocations: chosen } : {}),
-        ...(limit ? { limit: true } : {})
+        ...(limit ? { limit: true } : {}),
+        ...(forgiveRest ? { forgive_rest: true } : {})
       });
+      if (result.forgiven && result.forgiven.length) showToast_(tr("repay.forgivenRest", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       if (result.overpaid > 0.004) {
         convDebtOutcome_ = "over";
         const key = limit ? (incoming ? "review.limitedExtraIncoming" : "review.limitedExtraOutgoing") : (incoming ? "review.overpaidIncoming" : "review.overpaidOutgoing");

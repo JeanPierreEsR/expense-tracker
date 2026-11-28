@@ -496,6 +496,7 @@ function botUndoDoneText_(kind, info) {
     return tr_(info.friend ? 'botUndo.' + kind : 'botUndo.' + kind + 'NoName', { what: what, friend: info.friend || '' });
   }
   if (kind === 'confirm') return tr_('botUndo.confirm', { what: what });
+  if (kind === 'forgive') return tr_('botUndo.forgive', { friend: info.friend || '' });   // the small rest a "Forgive" button closed (RepayIntent.gs)
   var fields = (info.fields || []).map(function (f) { return tr_('botUndo.f.' + f); });
   var text = fields.length
     ? tr_(fields.length === 1 ? 'botUndo.editOne' : 'botUndo.editMany', { fields: botUndoList_(fields), what: what })
