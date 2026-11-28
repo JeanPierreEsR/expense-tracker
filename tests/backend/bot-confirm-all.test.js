@@ -234,3 +234,11 @@ test("No changes nothing; One by one sends the usual questions (offered from 4 m
   w.world.telegramSend({ tap: "paone:" + token, to: ask.id });
   assert.ok(w.world.chat.some((c) => (c.buttons || []).some((b) => b.id === "plink:pend-sal")), "the single question");
 });
+
+test("amounts in the bots' short lists and in server messages always have thousands separators", () => {
+  const { rt } = freshApp({ small: true });
+  assert.equal(rt.run("formatAmountText_(9800, 'PEN')"), "PEN 9,800.00");
+  assert.equal(rt.run("formatAmountText_(1234567.5, 'USD')"), "USD 1,234,567.50");
+  assert.equal(rt.run("formatAmountText_(12.5, 'PEN')"), "PEN 12.50");
+  assert.equal(rt.run("botUndoWhat_({ description: 'Pay', amount: 9800, currency: 'PEN' })"), "Pay · PEN 9,800.00");
+});

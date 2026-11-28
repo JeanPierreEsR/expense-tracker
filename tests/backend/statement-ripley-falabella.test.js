@@ -139,7 +139,7 @@ test("Falabella savings lines: signed amounts as printed, the opening row is not
 test("Falabella savings: a closing balance that does not add up is rejected; a dollar account is read as USD", () => {
   const bad = SP.parseStatement(falabella({ closing: "1,200.00" }));
   assert.equal(bad.ok, false);
-  assert.match(bad.errors.join(" "), /1101\.50.*1200\.00/);
+  assert.match(bad.errors.join(" "), /1,101\.50.*1,200\.00/);
   const usd = SP.parseStatement(falabella({ product: "CUENTA AHORRO BANCO FALABELLA DÓLARES" }));
   assert.equal(usd.ok, true, JSON.stringify(usd.errors));
   assert.deepEqual(Object.keys(usd.balances), ["USD"]);

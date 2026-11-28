@@ -80,7 +80,7 @@ function prepareWaitingIncomeEdit_(entryId, fields) {
     };
   }
   if (repaid > 0.004 && (friendId !== String(loan.friend_id) || currency !== String(loan.currency))) throw new Error(tr_('income.waitingPaidLocked'));
-  if (amount < repaid - 0.004) throw new Error(tr_('income.waitingBelowPaid', { amount: repaid.toFixed(2) }));
+  if (amount < repaid - 0.004) throw new Error(tr_('income.waitingBelowPaid', { amount: moneyFmt_(repaid) }));
   var changes = { friend_id: friendId, amount: amount, currency: currency, date: date, description: description };
   if (dueSent !== undefined) changes.due_date = splitDueDate_(dueSent);
   updateRowFields_('Loans', loan.id, changes);

@@ -43,7 +43,7 @@ function saveEntrySplits(entryId, splits) {
   // A company's or project's income stays whole (cash basis, principle 9): it is never split with friends.
   if (splits.length && entry.type === 'income' && (String(entry.project_id || '') || String(entry.company_id || ''))) throw new Error(tr_('income.splitNoBusiness'));
   if (requestedTotal > Number(entry.amount) + 0.005) {
-    throw new Error(tr_('loan.splitTooLarge', { split: requestedTotal.toFixed(2), amount: Number(entry.amount).toFixed(2) }));
+    throw new Error(tr_('loan.splitTooLarge', { split: moneyFmt_(requestedTotal), amount: moneyFmt_(Number(entry.amount)) }));
   }
 
   // The optional due date of the debts (owner's request, 2026-10-29): the app sends one `due_date` on the splits ('' = none).
@@ -825,7 +825,7 @@ function updateLoan(payload) {
       throw new Error(tr_('loan.repaymentLocked'));
     }
     if (Number(payload.amount) < settledSoFar - 0.004) {
-      throw new Error(tr_('loan.amountBelowSettled', { settled: settledSoFar.toFixed(2) }));
+      throw new Error(tr_('loan.amountBelowSettled', { settled: moneyFmt_(settledSoFar) }));
     }
   }
 
@@ -1325,7 +1325,7 @@ function cleanRepaymentAllocations_(list, primary, paymentAmount) {
     var loan = primary.find(function (l) { return l.id === String((a && a.loan_id) || ''); });
     var amount = Math.round(Number(a && a.amount) * 100) / 100;
     if (!loan || seen[loan.id] || !(amount > 0)) throw new Error(tr_('repay.allocBad'));
-    if (amount > loan.remaining + 0.004) throw new Error(tr_('repay.allocTooMuch', { cur: loan.currency, amount: loan.remaining.toFixed(2) }));
+    if (amount > loan.remaining + 0.004) throw new Error(tr_('repay.allocTooMuch', { cur: loan.currency, amount: moneyFmt_(loan.remaining) }));
     seen[loan.id] = true;
     total += amount;
     return { loan_id: loan.id, amount: amount };
@@ -1730,7 +1730,7 @@ function captureLoanRelease_(loan, entryId, otherFriendId) {
           .forEach(function (l) { updateLoanStatusFromSettlements_(l.id); });
       } catch (undoErr) {
         var movement = snapEntries.find(function (e) { return e.id === entryId; }) || {};
-        throw new Error(tr_('convert.undoFailed', { what: movement.description || entryId, date: movement.date || '', amount: movement.amount || '', error: err.message }));
+        throw new Error(tr_('convert.undoFailed', { what: movement.description || entryId, date: movement.date || '', amount: movement.amount ? moneyFmt_(Number(movement.amount)) : '', error: err.message }));
       }
       throw new Error(tr_('convert.nothingChanged', { error: err.message }));
     }
@@ -2719,7 +2719,7 @@ function forgiveLoan(payload) {
   if (payload.amount !== undefined && payload.amount !== null && payload.amount !== '') {
     wanted = Math.round(Number(payload.amount) * 100) / 100;
     if (!(wanted > 0)) throw new Error(tr_('err.validAmount'));
-    if (wanted > remaining + 0.004) throw new Error(tr_('forgive.tooMuch', { remaining: remaining.toFixed(2) }));
+    if (wanted > remaining + 0.004) throw new Error(tr_('forgive.tooMuch', { remaining: moneyFmt_(remaining) }));
   }
   var partial = remaining > 0.004 && remaining - wanted > 0.004;
   if (String(loan.pending_income) === '1' && remaining > 0.004) return forgiveWaitingIncome_(loan, partial ? wanted : remaining, settled, forgiveClientId);
@@ -2855,7 +2855,7 @@ function updateSettlement(payload) {
     .reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
   var remaining = Number(target.amount) - settledOthers;
   if (Number(payload.amount) - remaining > 0.004) {
-    throw new Error(tr_('repay.moreThanRemaining', { cur: target.currency, amount: remaining.toFixed(2) }));
+    throw new Error(tr_('repay.moreThanRemaining', { cur: target.currency, amount: moneyFmt_(remaining) }));
   }
 
   var sheet = getSheet('Settlements');

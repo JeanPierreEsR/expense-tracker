@@ -39184,7 +39184,7 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
         const settled = Number(existing.amount) - existing.remaining;
         if (settled > 0.004) {
           if (friendId !== existing.friend_id || loanDirection !== existing.direction || currency !== existing.currency) throw new Error(tr("loanModal.errLocked"));
-          if (amount < settled - 0.004) throw new Error(tr("loanModal.errBelowSettled", { settled: settled.toFixed(2) }));
+          if (amount < settled - 0.004) throw new Error(tr("loanModal.errBelowSettled", { settled: moneyFmt(settled) }));
         }
       }
       const friend = meta.friends.find((f) => f.id === friendId);
@@ -40269,7 +40269,7 @@ document.getElementById("forgive-save-btn").addEventListener("click", async () =
   if (convert && !date) { showFieldError_(document.getElementById("forgive-date"), tr("error.dateRequired")); return; }
 
   if (convert && amount > forgiveLoanTarget.remaining + 0.004) {
-    errorEl.textContent = tr("forgive.tooMuchPhone", { remaining: forgiveLoanTarget.remaining.toFixed(2) });
+    errorEl.textContent = tr("forgive.tooMuchPhone", { remaining: moneyFmt(forgiveLoanTarget.remaining) });
     return;
   }
   if (moneyBackground_()) {

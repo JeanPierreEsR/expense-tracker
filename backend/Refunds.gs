@@ -129,7 +129,7 @@ function recordRefund(payload) {
     var refunded = refundedParts_(purchase.id, getAllRows('Entries'), getAllRows('Loans'));
     var leftTotal = round2_(Number(purchase.amount) - sumParts_(refunded));
     if (!(amount > 0)) throw new Error(tr_('err.validAmount'));
-    if (amount > leftTotal + 0.004) throw new Error(tr_('refund.tooMuch', { max: exportMoney_(Math.max(0, leftTotal)), cur: purchase.currency }));
+    if (amount > leftTotal + 0.004) throw new Error(tr_('refund.tooMuch', { max: moneyFmt_(Math.max(0, leftTotal)), cur: purchase.currency }));
 
     if (payload.waiting === true || payload.waiting === 'true') {
       var by = String(payload.expected_by || '');
@@ -157,10 +157,10 @@ function recordRefund(payload) {
     Object.keys(parts).forEach(function (k) {
       if (shares[k] === undefined) throw new Error(tr_('refund.notOnPurchase'));
       if (parts[k] > round2_(shares[k] - (refunded[k] || 0)) + 0.004) {
-        throw new Error(tr_('refund.partTooMuch', { name: k === 'me' ? tr_('refund.you') : friendName_(k), max: exportMoney_(Math.max(0, round2_(shares[k] - (refunded[k] || 0)))), cur: purchase.currency }));
+        throw new Error(tr_('refund.partTooMuch', { name: k === 'me' ? tr_('refund.you') : friendName_(k), max: moneyFmt_(Math.max(0, round2_(shares[k] - (refunded[k] || 0)))), cur: purchase.currency }));
       }
     });
-    if (Math.abs(sumParts_(parts) - amount) > 0.004) throw new Error(tr_('refund.partsDontAdd', { amount: exportMoney_(amount), cur: purchase.currency }));
+    if (Math.abs(sumParts_(parts) - amount) > 0.004) throw new Error(tr_('refund.partsDontAdd', { amount: moneyFmt_(amount), cur: purchase.currency }));
     // Money back on the friend's own card: their part is their own money back (nothing for this app to record).
     if (toFriend) delete parts[backTo];
 
@@ -284,7 +284,7 @@ function refundEditGuard_(entryId, fields) {
       var shares = purchaseShares_(purchase, getEntrySplits(purchaseId));
       var thisOne = entry.type === 'expense' ? -Number(entry.amount) : Number(entry.amount);
       var max = round2_((shares.me || 0) - (refunded.me || 0) + thisOne);
-      if (size > max + 0.004) throw new Error(tr_('refund.tooMuch', { max: exportMoney_(Math.max(0, max)), cur: purchase.currency }));
+      if (size > max + 0.004) throw new Error(tr_('refund.tooMuch', { max: moneyFmt_(Math.max(0, max)), cur: purchase.currency }));
     }
     if (!(size > 0)) throw new Error(tr_('err.validAmount'));
     fields.amount = entry.type === 'expense' ? -size : size;
@@ -295,7 +295,7 @@ function refundEditGuard_(entryId, fields) {
   if (entry.type === 'expense' && fields.amount !== undefined) {
     var back = refundedParts_(entryId, getAllRows('Entries'), getAllRows('Loans'));
     var backTotal = sumParts_(back);
-    if (backTotal > 0.004 && Number(fields.amount) < backTotal - 0.004) throw new Error(tr_('refund.belowRefunded', { amount: exportMoney_(backTotal), cur: entry.currency }));
+    if (backTotal > 0.004 && Number(fields.amount) < backTotal - 0.004) throw new Error(tr_('refund.belowRefunded', { amount: moneyFmt_(backTotal), cur: entry.currency }));
   }
   return null;
 }

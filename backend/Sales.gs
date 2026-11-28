@@ -226,7 +226,7 @@ function returnUnitDeposit(payload) {
     var amount = Number(payload.amount);
     var already = getAllRows('Entries').filter(function (e) { return String(e.refund_of || '') === String(orig.id); })
       .reduce(function (n, e) { return n - Number(e.amount); }, 0);
-    if (!(amount > 0) || amount > Number(orig.amount) - already + 0.004) throw new Error(tr_('sales.tooMuch', { max: exportMoney_(Number(orig.amount) - already) }));
+    if (!(amount > 0) || amount > Number(orig.amount) - already + 0.004) throw new Error(tr_('sales.tooMuch', { max: moneyFmt_(Number(orig.amount) - already) }));
     var date = String(payload.date || businessToday_());
     if (!validIsoDate_(date)) throw new Error(tr_('err.dateRequired'));
     ensureColumn_('Entries', 'refund_of');

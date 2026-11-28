@@ -25,7 +25,15 @@
 })(typeof self !== 'undefined' ? self : this, function () {
 
   // Messages for the person go through the language engine (browser: window.tr; tests: Node, English).
-  function msg(key, params) { return (typeof module === 'object' && module.exports ? require('./i18n.js').tr : window.tr)(key, params); }
+  // Amounts in these messages (written with toFixed(2) above) get thousands separators (owner, 2026-11-28: always).
+  function msg(key, params) {
+    var p = {};
+    Object.keys(params || {}).forEach(function (k) {
+      var v = params[k];
+      p[k] = typeof v === 'string' && /^-?\d{4,}\.\d{2}$/.test(v) ? Number(v).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 }) : v;
+    });
+    return (typeof module === 'object' && module.exports ? require('./i18n.js').tr : window.tr)(key, p);
+  }
 
   var MONTHS = { ene: 1, feb: 2, mar: 3, abr: 4, may: 5, jun: 6, jul: 7, ago: 8, set: 9, sep: 9, oct: 10, nov: 11, dic: 12 };
   var MONTH_WORDS = {
