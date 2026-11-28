@@ -8,13 +8,15 @@
 //   id     unique, never reused (the phone remembers which ids it has shown)
 //   rank   1 = most important; among unseen notes the 3 with the lowest rank show (newest first on a tie)
 //   added  the day the note was written (YYYY-MM-DD)
-//   go     optional "Show me": "new-entry" (the + form), a main screen ("loans", "budgets"…), or "#<id>" of a More row
+//   go     optional "Show me": it takes the person straight to the BUTTON the feature is about and points at it (owner,
+//          2026-11-28). A name in WHATS_NEW_GO_ (app.js: how to open the screen, and the button) + the bubble's words
+//          `whatsNew.<id>.here` in strings.js.
 // Remove notes older than about three months.
 (function (root) {
   root.WHATS_NEW = [
-    { id: "split-categories", rank: 1, added: "2026-11-28", go: "new-entry", ok: false },
-    { id: "refunds", rank: 2, added: "2026-11-28", ok: false },
-    { id: "split-income", rank: 3, added: "2026-11-28", go: "new-entry", ok: false },
-    { id: "pay-selected", rank: 4, added: "2026-11-28", go: "loans", ok: false }
+    { id: "split-categories", rank: 1, added: "2026-11-28", go: "parts", ok: true },
+    { id: "refunds", rank: 2, added: "2026-11-28", go: "refund", ok: true },
+    { id: "split-income", rank: 3, added: "2026-11-28", go: "split-income", ok: true },
+    { id: "pay-selected", rank: 4, added: "2026-11-28", go: "repay", ok: true }
   ];
 })(typeof window !== "undefined" ? window : globalThis);

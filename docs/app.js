@@ -17160,9 +17160,10 @@ function showWhatsNew_(list) {
     const n = list[i];
     el("name").innerHTML = escapeHtml(tr("whatsNew." + n.id + ".title")) + (n.ok ? "" : ` <span class="whats-new-draft">${escapeHtml(tr("whatsNew.draft"))}</span>`);
     el("body").textContent = tr("whatsNew." + n.id + ".body");
-    el("go").style.visibility = n.go ? "" : "hidden";   // keeps its place, so the window does not jump between features
+    const go = n.go && whatsNewGoReady_(n);
+    el("go").style.visibility = go ? "" : "hidden";   // keeps its place, so the window does not jump between features
     el("go").textContent = tr("whatsNew.showMe") + " ›";
-    el("go").onclick = () => { close(); whatsNewGo_(n.go); };
+    el("go").onclick = () => { close(); whatsNewGo_(n); };
     el("dots").hidden = list.length < 2;
     el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
     el("dots").innerHTML = list.map((x, j) => `<span class="whats-new-dot${j === i ? " on" : ""}"></span>`).join("");
@@ -17188,11 +17189,68 @@ function showWhatsNew_(list) {
   backdrop.hidden = false;
   show(0);   // after it is on screen: the animation is sized to the window's width
 }
-function whatsNewGo_(go) {
-  if (go === "new-entry") { const fab = document.getElementById("fab-new-entry"); if (fab && !fab.hidden) fab.click(); return; }
-  if (go.startsWith("#")) { showScreen("more"); const row = document.querySelector(go); if (row && !row.hidden) row.click(); return; }
-  const tab = document.querySelector(`.nav-btn[data-screen="${go}"]:not([hidden])`);
-  if (tab) tab.click(); else showTab_(go);
+// "Show me" takes the person straight to the button the feature is about (owner, 2026-11-28): it opens the screen or window, opens
+// the tab or fold on the way, scrolls the button into view, makes it pulse and points at it with a small bubble ("Got it" or any tap
+// closes it). A note's `go` names one of these; `ready()` false hides "Show me" (e.g. no purchase to refund yet).
+const WHATS_NEW_GO_ = {
+  // The + form: "Split into categories".
+  parts: { open: () => whatsNewNewEntry_("expense"), target: "#parts-open-btn" },
+  // The newest purchase's edit window: "Refund…".
+  refund: {
+    ready: () => refundsOn_() && !!whatsNewPurchase_(),
+    open: () => { const e = whatsNewPurchase_(); if (e) openEditPopup(e); },
+    target: "#refund-open-btn"
+  },
+  // The + form on Income, More details open: "Split this…".
+  "split-income": { open: () => { whatsNewNewEntry_("income"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
+  // The + form on Transfer → Repayments: the friend, whose loans then list with their ticks.
+  repay: {
+    open: () => {
+      whatsNewNewEntry_("transfer");
+      const kind = document.getElementById("transfer-kind");
+      if (kind && kind.value !== "repayment") { kind.value = "repayment"; kind.dispatchEvent(new Event("change", { bubbles: true })); }
+    },
+    target: "#repayment-friend"
+  }
+};
+function whatsNewNewEntry_(type) {
+  const fab = document.getElementById("fab-new-entry");
+  if (fab && !fab.hidden) fab.click();
+  const tab = document.querySelector(`#entry-card .type-tab[data-type="${type}"]`) || document.querySelector(`.type-tab[data-type="${type}"]`);
+  if (tab && !tab.classList.contains("active")) tab.click();
+}
+function whatsNewPurchase_() {
+  return (lastRenderedEntries_ || []).find((e) => e && e.type === "expense" && e.status !== "pending" && !e.refund_of && Number(e.amount) > 0 && !e._queueStatus);
+}
+function whatsNewGoReady_(n) { const g = WHATS_NEW_GO_[n.go]; return !!g && (!g.ready || g.ready()); }
+async function whatsNewGo_(n) {
+  const g = WHATS_NEW_GO_[n.go];
+  if (!g) return;
+  if (document.getElementById("screen-entries").hidden) showScreen("entries");
+  g.open();
+  const shown = (el) => el && el.getClientRects().length ? el : null;
+  const find = () => shown(typeof g.target === "function" ? g.target() : document.querySelector(g.target));
+  const sheetOpen = () => !document.getElementById("edit-entry-modal-backdrop").hidden;
+  // The + form opens on the category grid; its buttons appear once a category is picked. The bubble points at the grid first
+  // ("Pick a category first"), then at the button when it appears. Closing the window or two minutes without a pick stops it.
+  let el = null, pointedAtGrid = false;
+  for (let i = 0; i < 1200 && !(el = find()); i++) {
+    if (i > 5 && !sheetOpen()) return;
+    const grid = shown(document.getElementById("category-picker"));
+    if (grid && !pointedAtGrid && i > 2) {
+      pointedAtGrid = true;
+      popTipClose_();
+      popTipShow_({ key: "whatsNew.grid", cont: true, target: "#category-picker", text: tr("whatsNew.pickFirst") }, grid);
+    }
+    await sleep(100);
+  }
+  if (!el) return;
+  popTipClose_();
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.add("whats-new-pulse");
+  setTimeout(() => el.classList.remove("whats-new-pulse"), 2600);
+  await sleep(450);   // the scroll settles before the bubble measures where the button is
+  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, text: tr("whatsNew." + n.id + ".here") }, el);
 }
 
 // Paired screens: remember which backend this phone is on (the channel script at the top of index.html reads it to pick the matching screens), and a frozen

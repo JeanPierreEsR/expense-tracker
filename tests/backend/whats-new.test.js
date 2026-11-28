@@ -1,6 +1,6 @@
 // The "What's new" window (docs/whats-new.js, owner 2026-11-28): every note has its title and sentence in both languages,
 // a unique id, its animation (the most prominent part, owner), few words (a title of at most 5, one sentence of at most 12) and a
-// "Show me" place that exists.
+// "Show me" that knows its way to the button.
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("fs");
@@ -14,7 +14,7 @@ const SCENES = require(path.join(DOCS, "tour-scenes.js")).TourScenes || globalTh
 const MAX_TITLE_WORDS = 5, MAX_BODY_WORDS = 12;
 const words = (t) => t.split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w)).length;   // "+" or "·" alone is not a word
 const APP = fs.readFileSync(path.join(DOCS, "app.js"), "utf8");
-const HTML = fs.readFileSync(path.join(DOCS, "index.html"), "utf8");
+const GO = APP.slice(APP.indexOf("const WHATS_NEW_GO_ = {"), APP.indexOf("\n};", APP.indexOf("const WHATS_NEW_GO_ = {")));
 
 test("every What's new note is complete", () => {
   assert.ok(Array.isArray(NOTES));
@@ -33,9 +33,10 @@ test("every What's new note is complete", () => {
       if (part === "body") for (const lang of ["en", "es"]) assert.ok(!/[.!?]\s+\S/.test(s[lang]), `${n.id}: ${lang} body must be ONE sentence`);
     }
     assert.ok(SCENES && SCENES.has("new." + n.id), `${n.id}: no animation "new.${n.id}" in tour-scenes.js`);
-    if (n.go && n.go !== "new-entry") {
-      if (n.go.startsWith("#")) assert.ok(HTML.includes(`id="${n.go.slice(1)}"`), `${n.id}: no ${n.go} in index.html`);
-      else assert.ok(HTML.includes(`id="screen-${n.go}"`), `${n.id}: no screen ${n.go}`);
+    if (n.go) {   // "Show me": a known way to the button, and the bubble's words in both languages
+      assert.ok(new RegExp(`\\n  "?${n.go.replace(/-/g, "\\-")}"?: \\{`).test(GO), `${n.id}: no "${n.go}" in WHATS_NEW_GO_ (app.js)`);
+      const here = STRINGS[`whatsNew.${n.id}.here`];
+      assert.ok(here && here.en && here.es, `${n.id}: whatsNew.${n.id}.here in both languages`);
     }
   }
 });

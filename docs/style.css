@@ -4565,3 +4565,7 @@ button.whats-new-go { display: block; background: none; border: 0; padding: 0; m
 .whats-new-dots[hidden] { display: none; }
 .whats-new-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
 .whats-new-dot.on { background: var(--accent); }
+/* "Show me": the button the feature is about pulses while the bubble points at it. */
+.whats-new-pulse { animation: whats-new-pulse 0.9s ease-in-out 3; border-radius: var(--r-md); }
+@keyframes whats-new-pulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 6px var(--accent-border); } }
+
