@@ -88,3 +88,51 @@ test("a big answer is stored in parts and read back whole", () => {
   assert.ok(Number(plain(rt.run("CacheService.getScriptCache().get(__lb)"))) > 1, "more than one part");
   assert.equal(plain(rt.run("readyAnswerGet_(__lb).s === __big.s")), true);
 });
+
+// ---- Part 3: the Home cards, Needs review and Home's expected payments; the timer prepares them after a change ----
+const START3 = [["getHomeGlance", {}], ["listPendingEntries", {}], ["listExpectedPayments", { scope: "home", today: "2026-11-28" }]];
+function warm3() {
+  const { rt } = freshApp();
+  rt.run("setSetting_('business_features', 'yes')");
+  for (let i = 0; i < 2; i++) START3.forEach(([a, p]) => post(rt, a, p));
+  return rt;
+}
+
+test("the Home cards, Needs review and Home's expected payments are served ready too, identical to fresh ones", () => {
+  const rt = warm3();
+  START3.forEach(([a, p]) => {
+    const stored = post(rt, a, p);
+    assert.ok(labels(stored).includes("ready hit"), a + ": " + labels(stored).join(", "));
+    assert.deepEqual(stored.data, post(rt, a, Object.assign({ fresh: true }, p)).data, a);
+  });
+});
+
+test("a project's expected payments are never kept ready (only Home's card is)", () => {
+  const rt = warm3();
+  const a = post(rt, "listExpectedPayments", { scope: "all" });
+  const b = post(rt, "listExpectedPayments", { scope: "all" });
+  assert.ok(!labels(a).includes("ready hit") && !labels(b).includes("ready hit"));
+});
+
+test("after new bank e-mails the timer prepares the answers, so the next start is ready and shows them", () => {
+  const rt = warm3();
+  post(rt, "getStartupBundle", { entriesLimit: 21 });
+  rt.run("runAutomation()");
+  rt.svc.gmail.addEmail({ from: "servicioalcliente@netinterbank.com.pe", subject: "Constancia de Pago Plin",
+    body: "Monto y moneda: S/ 13.00\nDestinatario: Ana Prueba\nCuenta cargo\nCuenta Simple\nSoles\n000 0000000123\nCódigo de operación: RA1313" });
+  rt.svc.props.delete("EMAIL_SCAN_LAST_AT");
+  rt.run("runAutomation()");
+  const pending = post(rt, "listPendingEntries", {});
+  assert.ok(labels(pending).includes("ready hit"), "prepared by the timer");
+  assert.ok(JSON.stringify(pending.data).includes("13"), "and it has the new e-mail");
+  assert.ok(labels(post(rt, "getStartupBundle", { entriesLimit: 21 })).includes("ready hit"));
+  assert.ok(labels(post(rt, "getHomeGlance", {})).includes("ready hit"));
+});
+
+test("a quiet timer run prepares nothing", () => {
+  const rt = warm3();
+  rt.run("runAutomation()");
+  rt.run("var __made = 0; var __p = prepareReadyAnswers_; prepareReadyAnswers_ = function () { __made++; return __p(); };");
+  rt.run("runAutomation()");
+  assert.equal(plain(rt.run("__made")), 0);
+});

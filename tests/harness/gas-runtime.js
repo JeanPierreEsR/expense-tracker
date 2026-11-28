@@ -63,7 +63,11 @@ function createRuntime(opts = {}) {
     },
     // Rows of a sheet as plain objects (by header), straight from the fake sheet.
     rows(name) { return vm.runInContext(`getAllRows(${JSON.stringify(name)})`, ctx); },
-    run(code) { return vm.runInContext(code, ctx); }
+    // A timer run is checked like a request: if it wrote to the Sheet, the change counter must have moved (DataVersion.gs).
+    run(code) {
+      if (/\brunAutomation\(\)/.test(code)) return changeChecked("runAutomation", () => vm.runInContext(code, ctx));
+      return vm.runInContext(code, ctx);
+    }
   };
   return rt;
 }

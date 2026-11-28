@@ -364,7 +364,7 @@ function routeActionSwitch_(action, payload) {
     case 'listPeriodFlows': return listPeriodFlows(payload);
     case 'listLoanMovements': return listLoanMovements(payload);
     case 'getPeriodSummary': return getPeriodSummary(payload);
-    case 'getHomeGlance': return getHomeGlance();
+    case 'getHomeGlance': return readyAnswer_('glance', payload, function () { return getHomeGlance(); });   // ReadyAnswers.gs
     case 'getMonthlyHistory': return getMonthlyHistory(payload);
     case 'getSpendingPace': return getSpendingPace(payload);
     case 'getExchangeRate': return getExchangeRate(payload.currency, payload.month);
@@ -408,7 +408,8 @@ function routeActionSwitch_(action, payload) {
     case 'enableBusinessForOwnerOnce': return enableBusinessForOwnerOnce();
     case 'listBusinessPeople': return listBusinessPeople();
     case 'listMyFriends': return listMyFriends();
-    case 'listExpectedPayments': return listExpectedPayments(payload);
+    case 'listExpectedPayments': return payload && payload.scope === 'home' && !payload.project_id   // only Home's card is kept ready (ReadyAnswers.gs)
+      ? readyAnswer_('expected', payload, function () { return listExpectedPayments(payload); }) : listExpectedPayments(payload);
     case 'addExpectedPayment': return addExpectedPayment(payload);
     case 'getCompanyIgv': return getCompanyIgv(payload);
     case 'getProjectStatement': return getProjectStatement(payload);
@@ -691,7 +692,7 @@ function routeActionSwitch_(action, payload) {
     case 'getStatementFormat': return getStatementFormat(payload);
     case 'saveStatementFormat': return saveStatementFormat(payload);
     case 'deleteStatementFormat': return deleteStatementFormat(payload);
-    case 'listPendingEntries': return listPendingEntries();
+    case 'listPendingEntries': return readyAnswer_('pending', payload, function () { return listPendingEntries(); });   // ReadyAnswers.gs
     case 'suggestForDescription': return suggestForDescription(payload);
     case 'listSupportedSenders': return listSupportedSenders();
     case 'setRulePack': return setRulePack(payload);
@@ -1208,23 +1209,13 @@ function getAllRowsCachedRead_(sheetName, key) {
 // any of the four screens show.
 function getStartupBundle(payload) {
   applyPhoneTimeZone_(payload && payload.tz);   // the person's own zone, before anything works out "today" (PersonDefaults.gs)
-  // Ready answer (faster start step C, part 2): when nothing changed since it was worked out, hand back the stored one (ReadyAnswers.gs).
+  // Ready answer (faster start step C): when nothing changed since it was worked out, hand back the stored one (ReadyAnswers.gs).
   runHealsOnce_();   // still runs on a ready start; it moves the change counter if it changes anything
-  var label = perfTime_('ready label', function () { return readyAnswerLabel_('bundle', payload); });
-  var seq = DATA_CHANGE_SEQ_;
-  if (!(payload && payload.fresh)) {
-    var ready = perfTime_('ready read', function () { return readyAnswerGet_(label); });
-    if (ready) {
-      perfPart_('ready hit', 0);
-      // The one part worked out from the clock: "no good bank e-mail scan for 6 hours" must show even though nothing changed (a stopped
-      // timer is exactly when the counter stops moving). Settings only, no tab read (EmailHealth.gs).
-      if (ready.meta && ready.meta.emailInfo) ready.meta.emailInfo.health = featureOn_('gmail') ? emailHealthForApp_() : null;
-      return ready;
-    }
-  }
-  var built = getStartupBundleFresh_(payload);
-  perfTime_('ready store', function () { readyAnswerPut_(label, built, 'bundle', payload, seq); });
-  return built;
+  return readyAnswer_('bundle', payload, function () { return getStartupBundleFresh_(payload); }, function (ready) {
+    // The one part worked out from the clock: "no good bank e-mail scan for 6 hours" must show even though nothing changed (a stopped
+    // timer is exactly when the counter stops moving). Settings only, no tab read (EmailHealth.gs).
+    if (ready.meta && ready.meta.emailInfo) ready.meta.emailInfo.health = featureOn_('gmail') ? emailHealthForApp_() : null;
+  });
 }
 
 function getStartupBundleFresh_(payload) {

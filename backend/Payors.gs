@@ -64,6 +64,7 @@ function payorMergePairs_(payors, friends) {
 
 // Income entries (and the safety copies of deleted ones) that named a merged payor now name the person it became.
 function repointMergedPayors_(idMap) {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   if (!Object.keys(idMap).length) return;
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var entries = ss.getSheetByName('Entries');

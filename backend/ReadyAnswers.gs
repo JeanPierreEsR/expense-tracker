@@ -42,6 +42,76 @@ function readyPayloadKey_(payload) {
   return p;
 }
 
+/**
+ * The start's answer `kind` for `payload`: the stored one when its label matches (then `live(ready)` refreshes what is worked out
+ * from the clock), else `build()` worked out and stored. The request is remembered so the timer can prepare it ahead (below).
+ */
+function readyAnswer_(kind, payload, build, live) {
+  var label = perfTime_('ready label', function () { return readyAnswerLabel_(kind, payload); });
+  var seq = DATA_CHANGE_SEQ_;
+  readyRememberRequest_(kind, payload);
+  if (!(payload && payload.fresh)) {
+    var ready = perfTime_('ready read', function () { return readyAnswerGet_(label); });
+    if (ready) {
+      perfPart_('ready hit', 0);
+      if (live) live(ready);
+      return ready;
+    }
+  }
+  var built = build();
+  perfTime_('ready store', function () { readyAnswerPut_(label, built, kind, payload, seq); });
+  return built;
+}
+
+// What the phone last asked for each kind (with its language and time zone), so the timer can prepare the same answer.
+var READY_REQUESTS_PROPERTY_ = 'READY_REQUESTS';
+var READY_KINDS_ = {
+  bundle: function (p) { return getStartupBundleFresh_(p); },
+  glance: function () { return getHomeGlance(); },
+  pending: function () { return listPendingEntries(); },
+  expected: function (p) { return listExpectedPayments(p); }
+};
+function readyRememberRequest_(kind, payload) {
+  try {
+    var props = PropertiesService.getScriptProperties();
+    var all = JSON.parse(props.getProperty(READY_REQUESTS_PROPERTY_) || '{}');
+    var p = readyPayloadKey_(payload);
+    var want = JSON.stringify({ p: p, lang: currentLang_() });
+    if (JSON.stringify(all[kind] || null) === want) return;   // unchanged: no write
+    all[kind] = JSON.parse(want);
+    props.setProperty(READY_REQUESTS_PROPERTY_, JSON.stringify(all));
+  } catch (err) { /* only a speed-up */ }
+}
+
+// The timer's part (Triggers.gs, at the end of a run that changed something): the answers the phone will ask for at its next start
+// are worked out now and stored, so that start is fast even after new bank e-mails. Each kind is skipped when its answer is already
+// stored for the current label.
+function prepareReadyAnswers_() {
+  var all;
+  try { all = JSON.parse(PropertiesService.getScriptProperties().getProperty(READY_REQUESTS_PROPERTY_) || '{}'); } catch (err) { return 0; }
+  var made = 0;
+  Object.keys(READY_KINDS_).forEach(function (kind) {
+    var req = all[kind];
+    if (!req) return;
+    var keepLang = REQUEST_LANG_;
+    REQUEST_LANG_ = req.lang || null;
+    try {
+      var label = readyAnswerLabel_(kind, req.p);
+      if (CacheService.getScriptCache().get(label)) return;
+      var seq = DATA_CHANGE_SEQ_;
+      var memo = ROWS_MEMO_;
+      ROWS_MEMO_ = {};   // each tab read once for all the answers below (getSheet drops a tab's copy when something writes it)
+      try {
+        readyAnswerPut_(label, READY_KINDS_[kind](req.p), kind, req.p, seq);
+        made++;
+      } finally { ROWS_MEMO_ = memo; }
+    } catch (err) {
+      console.error('prepare ready ' + kind + ': ' + err);
+    } finally { REQUEST_LANG_ = keepLang; }
+  });
+  return made;
+}
+
 function readyAnswerGet_(label) {
   try {
     var cache = CacheService.getScriptCache();

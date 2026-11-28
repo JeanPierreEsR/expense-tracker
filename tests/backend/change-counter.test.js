@@ -34,11 +34,18 @@ test("a save moves it", () => {
   assert.notEqual(version(rt), v);
 });
 
-test("a timer run moves it", () => {
+test("a timer run that adds something moves it; a quiet one leaves it (ready answers stay usable between e-mails)", () => {
   const rt = warmCopy();
+  rt.run("runAutomation()");   // the first run sets up its own bits
   const v = version(rt);
   rt.run("runAutomation()");
-  assert.notEqual(version(rt), v);
+  assert.equal(version(rt), v, "nothing new: unchanged");
+  rt.svc.gmail.addEmail({ from: "servicioalcliente@netinterbank.com.pe", subject: "Constancia de Pago Plin",
+    body: "Monto y moneda: S/ 12.00\nDestinatario: Ana Prueba\nCuenta cargo\nCuenta Simple\nSoles\n000 0000000123\nCódigo de operación: CC1234" });
+  rt.svc.props.delete("EMAIL_SCAN_LAST_AT");   // the timer skips a scan made a moment ago
+  rt.run("runAutomation()");
+  assert.ok(rt.rows("Entries").some((e) => e.source === "email" && Number(e.amount) === 12), "the e-mail became an entry");
+  assert.notEqual(version(rt), v, "a new bank e-mail entry moves it");
 });
 
 test("outside a request every call moves it; inside one it is written once", () => {

@@ -9,7 +9,8 @@ function setup() {
   return { rt, data, cat: data.cats.find((c) => c.type === "expense") };
 }
 
-// Writes straight into the Sheet, as a person typing a row by hand. Columns not given stay empty.
+// Writes straight into the Sheet, as a person typing a row by hand. Columns not given stay empty. A hand edit does not move the change
+// counter, so the reads ask for a fresh answer, as pulling down to refresh does (ReadyAnswers.gs).
 function typeRow(rt, fields, sheetName = "Entries") {
   const sheet = rt.svc.ss.getSheetByName(sheetName);
   const headers = sheet.rows[0];
@@ -23,7 +24,7 @@ const baseRow = (cat, over) => Object.assign({
   category_id: cat.id, description: "Hand typed", paid_by: "me", status: "confirmed"
 }, over);
 
-const spent = (rt) => rt.api("getHomeGlance", {}).months[5].expense;
+const spent = (rt) => rt.api("getHomeGlance", { fresh: true }).months[5].expense;
 
 test("what is clear is read as if it had been saved properly", () => {
   const { rt, cat } = setup();
@@ -33,7 +34,7 @@ test("what is clear is read as if it had been saved properly", () => {
     { amount: "40,00" }, { amount: "40.00" }, { amount: " 40 " }, { date: today().replace(/-/g, "/") }
   ];
   clear.forEach((over) => typeRow(rt, baseRow(cat, over)));
-  const g = rt.api("getHomeGlance", {});
+  const g = rt.api("getHomeGlance", { fresh: true });
   assert.equal(Math.round((g.months[5].expense - before) * 100) / 100, 40 * clear.length);
   assert.equal(g.unreadable, null);
 });
@@ -46,7 +47,7 @@ test("thousands written unmistakably are read; 1,234 and 1.234 are not guessed",
   assert.equal(Math.round((spent(rt) - before) * 100) / 100, 2469);
   typeRow(rt, baseRow(cat, { amount: "1,234" }));
   typeRow(rt, baseRow(cat, { amount: "1.234" }));
-  const g = rt.api("getHomeGlance", {});
+  const g = rt.api("getHomeGlance", { fresh: true });
   assert.equal(Math.round((g.months[5].expense - before) * 100) / 100, 2469);
   assert.equal(g.unreadable.count, 2);
 });
@@ -55,7 +56,7 @@ test("one bad amount no longer blanks the month, and the row is named with its c
   const { rt, cat } = setup();
   const before = spent(rt);
   const { row, column } = typeRow(rt, baseRow(cat, { amount: "abc", description: "Bad coffee" }));
-  const g = rt.api("getHomeGlance", {});
+  const g = rt.api("getHomeGlance", { fresh: true });
   assert.ok(Number.isFinite(g.months[5].expense));
   assert.equal(g.months[5].expense, before);
   assert.deepEqual(g.unreadable.rows[0], { sheet: "Entries", row, cell: column("amount") + row, field: "amount", value: "abc", description: "Bad coffee" });
@@ -72,7 +73,7 @@ test("each kind of unclear cell stays out of the totals and on the card", () => 
     const before = spent(rt);
     const entriesBefore = rt.api("listEntries", {}).length;
     typeRow(rt, baseRow(cat, over));
-    const g = rt.api("getHomeGlance", {});
+    const g = rt.api("getHomeGlance", { fresh: true });
     assert.equal(g.months[5].expense, before, JSON.stringify(over));
     assert.equal(g.unreadable.rows[0].field, field, JSON.stringify(over));
     assert.equal(rt.api("listEntries", {}).length, entriesBefore, "not listed: " + JSON.stringify(over));
@@ -82,7 +83,7 @@ test("each kind of unclear cell stays out of the totals and on the card", () => 
 test("the Sheet itself is never changed by reading", () => {
   const { rt, cat } = setup();
   const { row } = typeRow(rt, baseRow(cat, { amount: "abc", status: "Confirmed" }));
-  rt.api("getHomeGlance", {});
+  rt.api("getHomeGlance", { fresh: true });
   rt.api("listEntries", {});
   const sheet = rt.svc.ss.getSheetByName("Entries");
   const headers = sheet.rows[0];
@@ -94,13 +95,13 @@ test("a blank row is not a problem, and a waiting entry may have no amount yet",
   const { rt, cat } = setup();
   typeRow(rt, {});
   typeRow(rt, baseRow(cat, { status: "pending", amount: "" }));
-  assert.equal(rt.api("getHomeGlance", {}).unreadable, null);
+  assert.equal(rt.api("getHomeGlance", { fresh: true }).unreadable, null);
 });
 
 test("a confirmed entry in a currency with no rate at all is named as a missing rate, not a bad cell; a bad share in Entry Splits is a bad cell", () => {
   const { rt, cat } = setup();
   typeRow(rt, baseRow(cat, { currency: "XYZ", description: "Odd money" }));
-  let u = rt.api("getHomeGlance", {}).unreadable;
+  let u = rt.api("getHomeGlance", { fresh: true }).unreadable;
   assert.equal(u.count, 0, "the Sheet's cells are fine (journeys run, 2026-11-17: Mark was told 645 cells could not be read)");
   assert.deepEqual(u.noRate, [{ currency: "XYZ", n: 1 }]);
 
@@ -108,7 +109,7 @@ test("a confirmed entry in a currency with no rate at all is named as a missing 
   const before = spent(rt2);
   typeRow(rt2, baseRow(cat2, { id: "shared-1", description: "Shared lunch" }));
   typeRow(rt2, { id: "sp-1", entry_id: "shared-1", amount: "abc" }, "Entry Splits");
-  const g = rt2.api("getHomeGlance", {});
+  const g = rt2.api("getHomeGlance", { fresh: true });
   assert.ok(Number.isFinite(g.months[5].expense));
   assert.equal(g.months[5].expense, before + 40);
   assert.equal(g.unreadable.rows[0].sheet, "Entry Splits");
@@ -118,7 +119,7 @@ test("a confirmed entry in a currency with no rate at all is named as a missing 
 test("the card carries at most five rows but counts them all", () => {
   const { rt, cat } = setup();
   for (let i = 0; i < 7; i++) typeRow(rt, baseRow(cat, { amount: "abc" }));
-  const u = rt.api("getHomeGlance", {}).unreadable;
+  const u = rt.api("getHomeGlance", { fresh: true }).unreadable;
   assert.equal(u.count, 7);
   assert.equal(u.rows.length, 5);
 });

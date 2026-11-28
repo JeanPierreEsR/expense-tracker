@@ -1399,6 +1399,7 @@ function debugGmailSearch_(query) {
  * was a no-op (found 2026-09-22 adding the Yape-dólares rule below).
  */
 function seedParsingRulesDoc() {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var banks = getAllRows('Banks');
   var rows = emailRules_().map(function (r) {
     var bank = banks.find(function (b) { return b.name === r.bank; });

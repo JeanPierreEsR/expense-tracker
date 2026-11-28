@@ -14,6 +14,7 @@ function runAutomation() {
   // runs either — check via menu item 12/13's wording, or the Apps
   // Script project's Triggers page, to confirm one of the two is active.
   AUTOMATION_RUN_ = { at: new Date().toISOString(), t0: Date.now(), steps: {} };
+  var changesAtStart = DATA_CHANGE_SEQ_;   // ready answers are prepared at the end only if this run changed something
   runAutomationStep_('ping', [], pingWebApp_);
   var failures = [];
   // Each ability that needs an optional Google approval runs only if it was given (Features.gs).
@@ -42,8 +43,10 @@ function runAutomation() {
       + (emailResults.errors ? ', ' + emailResults.errors + ' errored (will retry)' : '')
       + (emailResults.unparsedSubjects.length ? ' — e.g. "' + emailResults.unparsedSubjects[0] + '"' : ''));
   }
+  // The answers the phone asks for at its next start, prepared now when this run changed something (new bank e-mails...), so that
+  // start is fast (ReadyAnswers.gs). A quiet run leaves the stored ones as they are.
+  if (DATA_CHANGE_SEQ_ !== changesAtStart) runAutomationStep_('ready answers', [], prepareReadyAnswers_);
   recordAutomationTimings_();
-  noteDataChange_();   // a timer run may have added or changed anything (DataVersion.gs)
   if (failures.length) alertAutomationFailures_(failures);
   else PropertiesService.getScriptProperties().setProperty('LAST_AUTOMATION_OK', new Date().toISOString());
 }
