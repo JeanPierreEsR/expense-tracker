@@ -517,19 +517,19 @@ function validateRecurringWindow_(startDate, endDate) {
 // recurring item they actually represent instead.
 function ensureEntriesRecurringLinkColumn_() {
   if (memoHasColumns_('Entries', ['recurring_expense_id'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Entries');
+  var sheet = headerSheet_('Entries');
   var headers = getHeaders(sheet);
   if (headers.indexOf('recurring_expense_id') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('recurring_expense_id');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('recurring_expense_id'));
   }
 }
 // The month a linked payment pays when it is not its own (a salary paid on 29 July for August's; owner's plan, 2026-11-18). Added only
 // when a link is written (never on a read, which would make every screen read the Sheet again).
 function ensureEntriesRecurringMonthColumn_() {
   if (memoHasColumns_('Entries', ['recurring_month'])) return;
-  var sheet = getSheet('Entries');
+  var sheet = headerSheet_('Entries');
   var headers = getHeaders(sheet);
-  if (headers.indexOf('recurring_month') === -1) sheet.getRange(1, headers.length + 1).setValue('recurring_month');
+  if (headers.indexOf('recurring_month') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('recurring_month'));
 }
 // The month a payment linked to a Programmed item pays: the one stored with the link, else its own.
 function entryPlanMonth_(e) {

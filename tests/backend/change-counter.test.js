@@ -70,3 +70,21 @@ test("the start's answers never read the log tabs whose writes are not counted",
   fg.stats.bySheet = null;
   assert.deepEqual(read.filter((n) => ignored.includes(n)), []);
 });
+
+// Found on the owner's real copy (2026-11-28): the "does this column exist" checks opened their tab like a writer, so a quiet
+// "check bank e-mails now" and every search sync moved the counter, and the start's ready answers were never used.
+test("a quiet e-mail check and the search sync leave the counter (column checks are not changes)", () => {
+  const rt = warmCopy();
+  rt.svc.gmail.addEmail({ from: "servicioalcliente@netinterbank.com.pe", subject: "Constancia de Pago Plin",
+    body: "Monto y moneda: S/ 12.00\nDestinatario: Ana Prueba\nCuenta cargo\nCuenta Simple\nSoles\n000 0000000123\nCódigo de operación: QQ1234" });
+  rt.svc.props.delete("EMAIL_SCAN_LAST_AT");
+  rt.api("checkEmailsNow", {});   // reads it: a change
+  rt.api("syncEntrySearchIndex", {});
+  const v = version(rt);
+  for (let i = 0; i < 2; i++) {
+    rt.svc.props.delete("EMAIL_SCAN_LAST_AT");
+    rt.api("checkEmailsNow", {});   // the same e-mail again: nothing new
+    rt.api("syncEntrySearchIndex", {});
+  }
+  assert.equal(version(rt), v);
+});

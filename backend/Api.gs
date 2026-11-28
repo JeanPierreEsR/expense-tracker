@@ -816,6 +816,19 @@ function getSheet(name) {
   return sheetRaw_(name);
 }
 
+// For a check that a column exists (the ensure…Column helpers): like getSheet (it drops the tab's remembered rows), but it does NOT
+// move the change counter. A missing header added to row 1 changes no data, and the check runs on almost every request: through
+// getSheet it moved the counter every time, so the start's ready answers were never used (owner's copy, 2026-11-28). A helper that
+// also fills data rows must call noteDataChange_() itself (the test harness fails it otherwise).
+// A column really added (once ever): the answers gain a field, so the counter moves. Used as setValue(headerAdded_('name')) inside
+// the ensure…Column helpers, so it runs exactly when the header is written (also inside a one-line `if`).
+function headerAdded_(value) { noteDataChange_(); return value; }
+
+function headerSheet_(name) {
+  if (ROWS_MEMO_) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; }
+  return sheetRaw_(name);
+}
+
 function sheetRaw_(name) {
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(name);
   if (!sheet) throw new Error('Sheet not found: ' + name);

@@ -23,7 +23,7 @@ var RECEIPT_COLUMNS_ = ['pay_method', 'receipt_type', 'receipt_no', 'receipt_dat
 
 function ensureReceiptColumns_() {
   RECEIPT_COLUMNS_.forEach(function (c) { ensureColumn_('Entries', c); });
-  var sheet = getSheet('Entries');
+  var sheet = headerSheet_('Entries');
   var headers = getHeaders(sheet);
   ['receipt_no', 'receipt_date'].forEach(function (c) {   // text: a series like 0001-123 or a date must never become a number / Date
     var col = headers.indexOf(c);

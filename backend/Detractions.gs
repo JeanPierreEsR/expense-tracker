@@ -29,10 +29,10 @@ function cleanDetraction_(entry, raw) {
 }
 
 function ensureDetractionColumns_() {
-  var sheet = getSheet('Entries');
+  var sheet = headerSheet_('Entries');
   var headers = getHeaders(sheet);
   ['detraction_amount', 'detraction_of', 'detraction_pen'].forEach(function (h) {
-    if (headers.indexOf(h) === -1) { sheet.getRange(1, headers.length + 1).setValue(h); headers.push(h); }
+    if (headers.indexOf(h) === -1) { sheet.getRange(1, headers.length + 1).setValue(headerAdded_(h)); headers.push(h); }
   });
   if (ROWS_MEMO_) { delete ROWS_MEMO_['Entries']; delete ROWS_MEMO_['@h:Entries']; }
 }

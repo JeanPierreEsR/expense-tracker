@@ -91,12 +91,12 @@ function bumpStructureVersion_() {
 // its 1-based column number.
 function ensureEntriesUpdatedAtColumn_() {
   if (updatedAtColCache_) return updatedAtColCache_;
-  var sheet = getSheet('Entries');
+  var sheet = headerSheet_('Entries');
   var headers = getHeaders(sheet);
   var idx = headers.indexOf('updated_at');
   if (idx === -1) {
     var col = headers.length + 1;
-    sheet.getRange(1, col).setValue('updated_at').setFontWeight('bold');
+    sheet.getRange(1, col).setValue(headerAdded_('updated_at')).setFontWeight('bold');
     // Plain text, or Sheets converts the timestamps into its own Date type
     // and every string comparison breaks (same trap as created_at).
     sheet.getRange(1, col, sheet.getMaxRows(), 1).setNumberFormat('@');

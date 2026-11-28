@@ -11,10 +11,10 @@ var CATEGORY_DEFAULT_ICON_ = '🏷️';
 // The `hidden` column is appended to older sheets the first time it is needed
 // (same self-heal as Payment Methods). Returns the up-to-date headers.
 function ensureCategoriesHiddenColumn_() {
-  var sheet = getSheet('Categories');
+  var sheet = headerSheet_('Categories');
   var headers = getHeaders(sheet);
   if (headers.indexOf('hidden') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('hidden');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('hidden'));
     headers.push('hidden');
     if (ROWS_MEMO_) delete ROWS_MEMO_['Categories'];
   }

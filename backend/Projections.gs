@@ -115,10 +115,10 @@ function projectionPeriodBounds_(displayPeriodType, anchorDate) {
 // (the default, unchanged behavior) — nothing needs backfilling.
 function ensureCategoryPeriodTypeColumn_() {
   if (memoHasColumns_('Categories', ['period_type'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Categories');
+  var sheet = headerSheet_('Categories');
   var headers = getHeaders(sheet);
   if (headers.indexOf('period_type') !== -1) return;
-  sheet.getRange(1, headers.length + 1).setValue('period_type');
+  sheet.getRange(1, headers.length + 1).setValue(headerAdded_('period_type'));
 }
 
 // One-off, same spirit as the other admin_* routes: sets a category's

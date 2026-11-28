@@ -220,10 +220,10 @@ var RETIRED_CATEGORY_NAMES_ = ['Savings', 'Loan'];
 // headers recreated, so the one missing column is appended in place.
 function ensureCategoryKeyColumn_() {
   if (memoHasColumns_('Categories', ['key'])) return;   // already there (read earlier in this request)
-  var sheet = getSheet('Categories');
+  var sheet = headerSheet_('Categories');
   var headers = getHeaders(sheet);
   if (headers.indexOf('key') !== -1) return;
-  sheet.getRange(1, headers.length + 1).setValue('key');
+  sheet.getRange(1, headers.length + 1).setValue(headerAdded_('key'));
 }
 
 // Rewrites one column of a sheet in place: fn(value, row) returns the new value.

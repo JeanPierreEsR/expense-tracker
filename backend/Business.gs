@@ -121,7 +121,7 @@ function ensureBusinessSheets_() {
 
 // Adds one column to an existing tab (a text one is formatted as plain text so a number-like value keeps its form).
 function ensureBusinessColumn_(sheetName, header, asText) {
-  var sheet = getSheet(sheetName);
+  var sheet = headerSheet_(sheetName);
   var headers = getHeaders(sheet);
   if (headers.indexOf(header) !== -1) return;
   ensureColumn_(sheetName, header);
@@ -1048,10 +1048,10 @@ function setReminderTemplate(payload) {
 
 // Header of one optional Friends column, created on first use.
 function ensureFriendsColumn_(name) {
-  var sheet = getSheet('Friends');
+  var sheet = headerSheet_('Friends');
   var headers = getHeaders(sheet);
   if (headers.indexOf(name) === -1) {
-    sheet.getRange(1, headers.length + 1).setValue(name);
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_(name));
     headers.push(name);
     if (ROWS_MEMO_) delete ROWS_MEMO_['Friends'];
   }
@@ -1084,10 +1084,10 @@ function writeFriendPhone_(id, phone) {
 
 // Header of the Friends sheet's `phone` column. Created on first use (a copy that never saves a number never gets it).
 function ensureFriendsPhoneColumn_() {
-  var sheet = getSheet('Friends');
+  var sheet = headerSheet_('Friends');
   var headers = getHeaders(sheet);
   if (headers.indexOf('phone') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('phone');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('phone'));
     headers.push('phone');
     if (ROWS_MEMO_) delete ROWS_MEMO_['Friends'];
   }
@@ -1096,10 +1096,10 @@ function ensureFriendsPhoneColumn_() {
 
 // Header of the Friends sheet's `hidden` column ('yes' = hidden from lists and pickers; the history stays). Created on first use, like Categories' one.
 function ensureFriendsHiddenColumn_() {
-  var sheet = getSheet('Friends');
+  var sheet = headerSheet_('Friends');
   var headers = getHeaders(sheet);
   if (headers.indexOf('hidden') === -1) {
-    sheet.getRange(1, headers.length + 1).setValue('hidden');
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_('hidden'));
     headers.push('hidden');
     if (ROWS_MEMO_) delete ROWS_MEMO_['Friends'];
   }

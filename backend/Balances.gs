@@ -31,10 +31,10 @@
 
 function ensureColumn_(sheetName, header) {
   if (memoHasColumns_(sheetName, [header])) return;   // already there (read earlier in this request)
-  var sheet = getSheet(sheetName);
+  var sheet = headerSheet_(sheetName);
   var headers = getHeaders(sheet);
   if (headers.indexOf(header) === -1) {
-    sheet.getRange(1, headers.length + 1).setValue(header);
+    sheet.getRange(1, headers.length + 1).setValue(headerAdded_(header));
   }
 }
 
