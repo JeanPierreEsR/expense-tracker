@@ -80,12 +80,9 @@ function getPeriodSummary(payload) {
     if (rate == null) { excludedCount++; return; }
     if (e.currency !== homeCurrency_() && rateIsEstimate_(ratesAll, e.currency, String(e.date).substring(0, 7))) noteEstimate(e.currency);
 
-    // own_share: amount minus whatever's been split off to friends. Only
-    // expenses can carry splits (Entry Splits is expense-only per the data
-    // model) — Loans/Splits (Phase 5) isn't built yet, so this is always
-    // the full amount today, but the math is already correct for when it is.
+    // own_share: amount minus whatever's been split off to friends (an expense, or an income partly a friend's).
     var ownAmount = Number(e.amount);
-    if (e.type === 'expense') {
+    if (typeCanSplit_(e.type)) {
       ownAmount -= (splitSumByEntry[e.id] || 0);
     }
     var ownAmountPen = ownAmount * rate;

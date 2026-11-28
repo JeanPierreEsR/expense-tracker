@@ -81,7 +81,7 @@ function getHomeGlance() {
     var rate = getRateForTotals_(e.currency, e.date);
     if (rate == null) return;
     var own = Number(e.amount);
-    if (e.type === 'expense') own -= (splitSum[e.id] || 0);
+    if (typeCanSplit_(e.type)) own -= (splitSum[e.id] || 0);
     var pen = own * rate;
     if (e.type === 'expense') {
       bucket.expense += pen;
@@ -253,7 +253,7 @@ function getMonthlyHistory(payload) {
     var rate = getRateForTotals_(e.currency, e.date);
     if (rate == null) return;
     var own = Number(e.amount);
-    if (e.type === 'expense') own -= (splitSum[e.id] || 0);
+    if (typeCanSplit_(e.type)) own -= (splitSum[e.id] || 0);
     var pen = own * rate;
     var bucket = perMonth[key] || (perMonth[key] = { income: 0, expense: 0, investment: 0 });
     if (key < firstKey) firstKey = key;

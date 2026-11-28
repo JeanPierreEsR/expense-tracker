@@ -196,8 +196,8 @@ function buildEntriesCsv_(opts) {
     var amount = Number(e.amount);
     var splits = splitsByEntry[e.id] || [];
     var splitSum = splits.reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
-    // Same definition as listEntries: only an expense is reduced by what was split off.
-    var share = e.type === 'expense' ? amount - splitSum : amount;
+    // Same definition as listEntries: an expense or an income is reduced by what was split off.
+    var share = typeCanSplit_(e.type) ? amount - splitSum : amount;
     var amountPen = computeAmountPen(amount, e.currency, e.date);
     var sharePen = computeAmountPen(share, e.currency, e.date);
 
