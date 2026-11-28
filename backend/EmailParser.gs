@@ -644,6 +644,31 @@ var EMAIL_RULES = [
       return fields;
     }
   },
+  // "Solicitud de retiro sin tarjeta" (owner, 2026-11-28): the code to take cash out of a machine with no card. It is only the
+  // REQUEST: Interbank sends no e-mail when the cash actually comes out, and a code never used just expires after 3 hours (checked on
+  // the owner's whole mailbox: 4 requests, no confirmation ever). So it waits in Needs review as a withdrawal to the person's Cash
+  // account (`toCash`), with a description saying it is not a confirmation: confirm it if the cash was taken, discard it if not.
+  // Two layouts: "Cuenta a cargo" / "Monto y moneda" (2026) and "Cuenta cargo:" / "Moneda y monto a retirar:" (2025). "Retiro" says
+  // who takes the cash: "Para mi" = cash in the person's pocket; anyone else = money given away, an expense with no To.
+  {
+    bank: 'Interbank', sender: 'servicioalcliente@netinterbank.com.pe',
+    label: 'Retiro sin tarjeta (solicitud)',
+    match: function (subject) { return /solicitud de retiro sin tarjeta/i.test(subject); },
+    extract: function (subject, body) {
+      var amt = extractAmount_(afterLabel_(body, 'Monto y moneda') || afterLabel_(body, 'Moneda y monto(?: a retirar)?') || '');
+      if (!amt) return null;
+      var who = body.match(/(?:^|\n)[ \t]*Retiro[ \t]*(?::[ \t]*|\r?\n\s*)([^\r\n]+)/i);
+      var forMe = !who || /para m[ií]/i.test(who[1]);
+      return {
+        type: forMe ? 'transfer' : 'expense', needsReview: true,
+        amount: amt.amount, currency: amt.currency,
+        description: tr_(forMe ? 'desc.cardlessRequest' : 'desc.cardlessRequestOther'),
+        last4: extractAccountLast4_(body, 'Cuenta a cargo') || extractAccountLast4_(body, 'Cuenta cargo'),
+        toCash: forMe,
+        externalId: null
+      };
+    }
+  },
   // Plin is a payment rail, not an account: the money always leaves one of
   // the owner's Interbank savings accounts (IBK soles / IBK dolares), and
   // this email names it under "Cuenta cargo" ("Cuenta Simple / Soles /
@@ -1254,6 +1279,11 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     else { entry.type = 'expense'; entry.description = 'Pago de tarjeta …' + fields.toLast4; }
   }
   if (ownDest) { ensureEntriesToPaymentMethodColumn_(); entry.to_payment_method_id = ownDest.id; }
+  // A cash withdrawal (`toCash`): To = the person's built-in Cash account, when it exists.
+  if (fields.toCash) {
+    var cashId = cashAccountId_();
+    if (cashId && paymentMethods.some(function (pm) { return String(pm.id) === cashId; })) { ensureEntriesToPaymentMethodColumn_(); entry.to_payment_method_id = cashId; }
+  }
 
   // A card-bill-payment email comes from the CARD's bank and names the
   // card, but the money left some other account of the owner's — so the
