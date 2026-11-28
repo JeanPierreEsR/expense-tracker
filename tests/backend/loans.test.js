@@ -715,3 +715,32 @@ test("without limit the same choice still spills the rest onto the oldest other 
   assert.ok(Math.abs(paidOn(rt, c.id) - 20.5) < 0.005);
   assert.equal(out.overpaid, 0);
 });
+
+test("a rounded payment a bit short of the chosen loans: with forgive_rest the small rest is forgiven and the loan closes", () => {
+  const { rt, data } = freshApp();
+  const friend = newFriend(rt);
+  const a = cashLoan(rt, data, friend, 100, "2026-09-01");
+  const b = cashLoan(rt, data, friend, 400.6, "2026-09-02");
+  const c = cashLoan(rt, data, friend, 80, "2026-09-03");
+  const out = rt.api("recordRepayment", { friend_id: friend.id, direction: "they_owe_me", amount: 500, date: today(), currency: "PEN",
+    payment_method_id: data.pms[3].id, limit: true, forgive_rest: true, overpay_pending_ok: true,
+    allocations: [{ loan_id: a.id, amount: 100 }, { loan_id: b.id, amount: 400 }] });
+  assert.equal(out.forgiven.length, 1);
+  assert.equal(out.forgiven[0].loan_id, b.id);
+  assert.ok(Math.abs(out.forgiven[0].amount - 0.6) < 0.005);
+  assert.equal(rt.rows("Loans").find((l) => l.id === b.id).status, "forgiven", "closed");
+  const exp = rt.rows("Entries").find((e) => e.id === out.forgiven[0].entry_id);
+  assert.equal(exp.type, "expense", "the friend's 0.60 becomes the owner's expense");
+  assert.equal(exp.status, "confirmed");
+  assert.equal(paidOn(rt, c.id), 0, "not chosen: untouched");
+});
+
+test("without forgive_rest, or with a rest of 1.00 or more, nothing is forgiven", () => {
+  const { rt, data } = freshApp();
+  const friend = newFriend(rt);
+  const a = cashLoan(rt, data, friend, 101.5, "2026-09-01");
+  const pay = (forgive) => rt.api("recordRepayment", { friend_id: friend.id, direction: "they_owe_me", amount: 100, date: today(), currency: "PEN",
+    payment_method_id: data.pms[3].id, limit: true, forgive_rest: forgive, overpay_pending_ok: true, allocations: [{ loan_id: a.id, amount: 100 }] });
+  assert.equal(pay(true).forgiven.length, 0, "1.50 left is more than a rounding difference");
+  assert.notEqual(rt.rows("Loans").find((l) => l.id === a.id).status, "forgiven");
+});

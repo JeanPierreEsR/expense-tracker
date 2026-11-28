@@ -163,7 +163,7 @@ function botResolveCallback_(data) {
 }
 
 // The list actions both bots share (the native ones — confirm, discard, waitpay, ptags, delrep — stay in handleTelegramCallback_).
-var BOT_LIST_ACTIONS_ = /^(?:waedit|wafield|wapage|wapick|wahelp|wamore|waconv|wafp|wacv|wacvx|warl|wart|wars|warf):/;
+var BOT_LIST_ACTIONS_ = /^(?:waedit|wafield|wapage|wapick|wahelp|wamore|waconv|wafp|wacv|wacvx|warl|wart|wars|warf|wafg):/;
 
 var WA_TELEGRAM_METHODS_ = { sendMessage: 1, answerCallbackQuery: 1, editMessageReplyMarkup: 1, editMessageText: 1 };
 
@@ -369,6 +369,7 @@ function botListTap_(id, p) {
   if (action === 'warl') return botRepayLoanTap_(entryId, parts.slice(2).join(':'), p);   // RepayIntent.gs
   if (action === 'wart') return botRepayToggle_(entryId, parts.slice(2).join(':'), p);   // Telegram: check / uncheck a loan
   if (action === 'wars') return botRepayLoanTap_(entryId, 'checked', p);                 // Telegram: save the checked ones
+  if (action === 'wafg') return botForgiveRest_(entryId, p);                             // "Forgive PEN 0.94" (here the id is the loan's)
   botText_(tr_('bot.tooOld'), p.id);
 }
 

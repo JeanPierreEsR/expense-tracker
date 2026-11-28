@@ -228,6 +228,13 @@
                     </label>
                   </div>
                   <p class="hint" id="entry-repay-choose-summary" aria-live="polite"></p>
+                  <!-- A payment a bit short of the loans picked (owner, 2026-11-28): forgive the small rest. -->
+                  <div class="reassign-limit-box" id="entry-repay-choose-forgive-row" hidden>
+                    <label class="reassign-limit-label">
+                      <input type="checkbox" id="entry-repay-choose-forgive" checked>
+                      <span id="entry-repay-choose-forgive-text"></span>
+                    </label>
+                  </div>
                 </div>
               </div>
               <div id="repayment-overpay-block">
@@ -3406,6 +3413,13 @@
                 </label>
               </div>
               <p class="hint" id="settlement-choose-summary" aria-live="polite"></p>
+              <!-- A payment a bit short of the loans picked (owner, 2026-11-28): forgive the small rest. -->
+              <div class="reassign-limit-box" id="settlement-choose-forgive-row" hidden>
+                <label class="reassign-limit-label">
+                  <input type="checkbox" id="settlement-choose-forgive" checked>
+                  <span id="settlement-choose-forgive-text"></span>
+                </label>
+              </div>
             </div>
           </div>
 
@@ -4057,6 +4071,13 @@
               </label>
             </div>
             <p class="hint" id="review-transfer-choose-summary" aria-live="polite"></p>
+            <!-- A payment a bit short of the loans picked (owner, 2026-11-28): forgive the small rest. -->
+            <div class="reassign-limit-box" id="review-transfer-choose-forgive-row" hidden>
+              <label class="reassign-limit-label">
+                <input type="checkbox" id="review-transfer-choose-forgive" checked>
+                <span id="review-transfer-choose-forgive-text"></span>
+              </label>
+            </div>
           </div>
         </div>
 

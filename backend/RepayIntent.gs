@@ -84,7 +84,8 @@ function recordRepayIntent_(entry, loanIds) {
   var it = repayIntentOf_(entry);
   if (!it) throw new Error(tr_('repayIntent.gone'));
   // Loans picked in the chat (one tap on WhatsApp, the checked ones on Telegram): paid oldest first among them until the payment runs
-  // out, as the app's list does; what is left goes to the oldest others (recordRepayment). A loan no longer open: nothing is recorded.
+  // out, as the app's list does, and ONLY those (owner, 2026-11-28: the usual way people repay); anything more waits in Needs review
+  // as the extra. A loan no longer open: nothing is recorded.
   var allocations;
   var picked = [].concat(loanIds || []).filter(Boolean);
   if (picked.length) {
@@ -108,7 +109,7 @@ function recordRepayIntent_(entry, loanIds) {
   var result = convertEntryInto_({
     entry_id: entry.id, friend_id: friend.id, direction: it.direction,
     amount: Number(entry.amount), currency: entry.currency, date: entry.date, payment_method_id: way.accountId,
-    overpay_pending_ok: true, require_owed: way.incoming, allocations: allocations
+    overpay_pending_ok: true, require_owed: way.incoming, allocations: allocations, limit: !!(allocations && allocations.length)
   }, 'repayment');
   var made = getAllRows('Settlements').filter(function (s) { return !before[s.id] && !s.offset_loan_id; });
   // Which loans it paid and how much each, for the bot's answer (testers 2.68.2: it only said "Marked as a repayment").
@@ -118,7 +119,38 @@ function recordRepayIntent_(entry, loanIds) {
     var l = loansById[s.loan_id] || {};
     return tr_('bot.repayPaidItem', { loan: (l.description || tr_('bot.repayLoanWord')) + ' (' + botDate_(l.date) + ')', amount: formatAmountText_(Number(s.amount), entry.currency) });
   });
-  return { friend: friend.name, incoming: way.incoming, overpaid: result.overpaid || 0, settlement_id: made.length ? made[0].id : '', paid: paid };
+  // A rounded payment a bit short: under 1.00 left on a loan it paid gets a one-tap "Forgive" in the answer (owner, 2026-11-28).
+  var smallRests = [];
+  (allocations || []).forEach(function (a) {
+    var rest = loanRestNow_(getAllRows('Loans').find(function (l) { return l.id === a.loan_id; }));
+    if (isSmallRest_(rest)) smallRests.push({ loan_id: a.loan_id, amount: rest, loan: (loansById[a.loan_id] || {}).description || tr_('bot.repayLoanWord') });
+  });
+  return { friend: friend.name, incoming: way.incoming, overpaid: result.overpaid || 0, settlement_id: made.length ? made[0].id : '', paid: paid, smallRests: smallRests };
+}
+
+// The "Forgive PEN 0.94" button (`wafg:<loan id>`): what is left on that loan now, if it is still a rounding difference, is forgiven
+// (an expense when the friend owed, an income when the owner did; smallRestCategory_). One bot action: "deshacer" takes it back.
+function botForgiveRest_(loanId, p) {
+  var loan = getAllRows('Loans').find(function (l) { return l.id === loanId; });
+  var rest = loanRestNow_(loan);
+  if (!loan || !isSmallRest_(rest)) return botText_(tr_('bot.forgiveRestGone'), p.id);
+  var entryId = Utilities.getUuid();   // the forgiven part's own entry: named first, so "deshacer" knows it
+  ensureLoansForgivenPartsColumn_();     // (added before the action is recorded, as above)
+  ensureLoansForgivenessEntryColumn_();
+  botRecorded_('forgive', entryId, [p.id, p.context_id], function () {
+    var reply;
+    try {
+      withScriptLockOnce_(function () {
+        var cat = smallRestCategory_(loan);
+        if (!cat) throw new Error(tr_('err.pickCategory'));
+        forgiveLoan({ id: loanId, amount: rest, category_id: cat, date: Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd'), client_id: entryId });
+      });
+      reply = tr_('bot.forgiveRestDone', { amount: formatAmountText_(rest, loan.currency), loan: loan.description || tr_('bot.repayLoanWord') });
+    } catch (err) {
+      reply = err.message;
+    }
+    botText_(reply, p.id);
+  });
 }
 
 // For listPendingEntries: each marked waiting entry gets `repay_intent` = { friend_id, friend_name, direction, matters, owed }.
@@ -204,6 +236,10 @@ function botRepayLoanTap_(entryId, choice, p) {
   if (choice === 'app') return botText_(tr_('bot.repayInApp'), p.id);
   var loanIds = choice === 'checked' ? repayChecked_(entryId) : choice === 'oldest' ? [] : [choice];
   if (choice === 'checked' && !loanIds.length) return botText_(tr_('bot.repayNoneChecked'), p.id);
+  // Columns the repayment may add, added BEFORE the action is recorded: a column appearing inside it would make every repayment row
+  // look changed afterwards, and "deshacer" would refuse.
+  ensureSettlementsLimitedColumn_();
+  ensureSettlementsGapColumn_();
   botRecorded_('repayment', entryId, [p.id, p.context_id], function () {   // for "deshacer" (BotUndo.gs)
     var reply;
     try {
@@ -211,6 +247,11 @@ function botRepayLoanTap_(entryId, choice, p) {
       reply = tr_(rec.incoming ? 'bot.markedRepaymentFrom' : 'bot.markedRepaymentTo', { friend: rec.friend }) +
         (rec.paid && rec.paid.length ? tr_('bot.repayPaidList', { list: rec.paid.join('; ') }) : '') +
         (rec.overpaid > 0.004 ? tr_(rec.incoming ? 'bot.overpaidIn' : 'bot.overpaidOut', { cur: entry.currency, amount: moneyFmt_(rec.overpaid) }) : '');
+      (rec.smallRests || []).forEach(function (r) { reply += tr_('bot.repayRestLeft', { amount: formatAmountText_(r.amount, entry.currency), loan: r.loan }); });
+      if (rec.smallRests && rec.smallRests.length) {
+        var rows = rec.smallRests.slice(0, 3).map(function (r) { return { id: 'wafg:' + r.loan_id, title: tr_('bot.forgiveRestBtn', { amount: formatAmountText_(r.amount, entry.currency) }) }; });
+        return botChoices_(reply, rows, whatsappCardFor_(entryId) || p.id, true);
+      }
     } catch (err) {
       reply = err.message;
     }
