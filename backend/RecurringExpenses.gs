@@ -1575,6 +1575,8 @@ function listEntriesForRecurringMonth(payload) {
   getAllRows('Entry Splits').forEach(function (s) {
     entrySplitSums[s.entry_id] = (entrySplitSums[s.entry_id] || 0) + Number(s.amount);
   });
+  var payerName = {};   // who paid an income, shown on its row (testers 2.85.0, Lucía: the payer-first order could not be seen)
+  if (type === 'income') getPayorRows_().forEach(function (pp) { payerName[String(pp.id)] = String(pp.name || ''); });
   var candidates = getAllRows('Entries')
     .filter(function (e) {
       // An entry that already paid another item is not offered: linking it here would leave that item unpaid.
@@ -1587,6 +1589,7 @@ function listEntriesForRecurringMonth(payload) {
         own_amount: Number(e.amount) - (entrySplitSums[e.id] || 0),
         description: e.description || '', category_name: categoryById[e.category_id] ? categoryLabel_(categoryById[e.category_id]) : '',
         linked_here: e.recurring_expense_id === re.id,
+        payer_name: type === 'income' ? (payerName[String(e.paid_by || '')] || '') : '',
         from_payor: !!re.payor_id && String(e.paid_by || '') === String(re.payor_id)   // its payer's income goes first (2026-11-28)
       };
     });
@@ -2213,6 +2216,8 @@ function planMatchFor_(entry, allEntries, lists) {
   (lists ? lists.recurring : getAllRows('Recurring Expenses')).forEach(function (r) {
     if (String(r.active) === 'false' || String(r.category_id) !== String(entry.category_id)) return;
     if ((r.currency || homeCurrency_()) !== entry.currency) return;
+    // An item with a payer is never suggested for someone else's income (testers 2.85.0, Lucía; the payer rule).
+    if (r.payor_id && entry.type === 'income' && entry.paid_by && String(entry.paid_by) !== String(r.payor_id)) return;
     var whole = Math.abs(Number(r.variable && r.base_amount != null && r.base_amount !== '' ? r.base_amount : r.amount));
     var share = Math.abs(recurringOwnAmount_(r, splitSums));
     var gapOf = function (ra) { return ra > 0 ? Math.abs(ra - amt) / Math.max(ra, amt) : Infinity; };

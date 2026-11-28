@@ -781,7 +781,7 @@ function addLoan(payload) {
     friend_id: payload.friend_id,
     direction: payload.direction,
     origin: 'cash',
-    amount: Number(payload.amount),
+    amount: Math.round(Number(payload.amount) * 100) / 100,   // to the cent (the app's boxes already are; testers 2.85.0, Elena)
     currency: String(payload.currency || homeCurrency_()).toUpperCase(),
     date: payload.date,
     // An opening debt gets no automatic due date (it would be "overdue" from the first day): only one the person typed.
@@ -2711,7 +2711,7 @@ function forgiveLoan(payload) {
   if (loan.status === 'forgiven') throw new Error(tr_('forgive.already'));
 
   var settled = buildSettlementTotalsByLoan_()[loan.id] || 0;
-  var remaining = Number(loan.amount) - settled;
+  var remaining = Math.round((Number(loan.amount) - settled) * 100) / 100;   // to the cent: the forgiven entry's amount comes from it
 
   // Partial forgiveness: `amount` is how much to forgive (default: all that is left). Less than what is left forgives only
   // that much — the loan stays open for the rest; the full balance forgives the loan whole, as before.

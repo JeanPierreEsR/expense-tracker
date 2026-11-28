@@ -73,3 +73,23 @@ test("Projections counts a payer-matched income once, also when it is filed in a
   assert.ok(Math.abs(after.incomeProgrammed - (before.incomeProgrammed - 1234)) < 0.01, "no longer expected");
   assert.ok(Math.abs(after.income - before.income) < 0.01, `the projected income does not grow (${before.income} → ${after.income})`);
 });
+
+test("'Is this your X?' never suggests an item whose payer is someone else (testers 2.85.0, Lucía)", () => {
+  const { rt, data, ana, leo } = setup();
+  const it = item(rt, { payor_id: ana.id });
+  const fromLeo = income(rt, data, leo.id, "cat-rp-sal");
+  rt.ctx.__e = rt.rows("Entries").find((e) => e.id === fromLeo.id);
+  assert.equal(rt.run("planMatchFor_(__e)"), null, "Leo's income is not Ana's item");
+  const noPayer = rt.api("createEntry", { type: "income", date: today(), amount: 1234, currency: "PEN", category_id: "cat-rp-sal", description: "Transfer in", payment_method_id: data.pms[3].id });
+  rt.ctx.__e = rt.rows("Entries").find((e) => e.id === noPayer.id);
+  const m = rt.run("planMatchFor_(__e)");
+  assert.ok(!m || m.recurring_id === it.id, "an income with no payer may still be suggested");
+});
+
+test("Mark as paid rows name who paid an income (testers 2.85.0, Lucía)", () => {
+  const { rt, data, ana } = setup();
+  const it = item(rt, { payor_id: ana.id });
+  income(rt, data, ana.id, "cat-rp-oth");
+  const list = rt.api("listEntriesForRecurringMonth", { id: it.id, month: today().slice(0, 7) });
+  assert.ok(list.some((e) => e.payer_name === "Ana Prueba"));
+});
