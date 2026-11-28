@@ -171,6 +171,7 @@ function previewAccountMove(payload) {
 
 // Every row of a sheet whose `field` is `fromId` gets `toId`, in one read and one write of that column. Answers the ids changed.
 function accountMoveColumn_(sheetName, field, fromId, toId, onlyIds) {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var sheet = ss.getSheetByName(sheetName);
   if (!sheet || sheet.getLastRow() < 2) return [];

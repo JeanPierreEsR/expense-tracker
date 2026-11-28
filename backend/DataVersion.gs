@@ -47,6 +47,29 @@ function bumpVersion_(key) {
   if (ROWS_MEMO_) delete ROWS_MEMO_['@v:' + key];
 }
 
+// The change counter (2026-11-28, faster start step C): DATA_CHANGE_VERSION moves whenever anything in the Sheet may have changed,
+// so a ready answer labelled with it is known to be still right. It moves (1) in getSheet, which every code path that changes a
+// sheet must use, (2) after every app request that is not a looking action (get…/list…), and (3) at the end of every timer run and
+// every other door (Telegram, WhatsApp, Apple Pay). A false move only costs one slow start; a missed one would show old data, so the
+// test harness fails any test request that wrote to the Sheet without moving it (tests/harness/gas-runtime.js).
+// Inside a request it is written once (DATA_CHANGE_ONCE_ 'on' → 'done'); outside one (an editor run, a trigger not listed) every call writes.
+var DATA_CHANGE_KEY_ = 'DATA_CHANGE_VERSION';
+// Log tabs written by reports from phones (speed, beta events, samples, feedback): no ready answer reads them, so writing them is
+// not a change (else every friend's speed report would make the owner's next start slow). tests/backend/change-counter.test.js
+// checks that the start's answers never read them; a tab added here must stay unread by them.
+var DATA_CHANGE_IGNORED_TABS_ = ['Perf Reports', 'Beta Events', 'Statement Samples', 'Bank Samples', 'Feedback'];
+var DATA_CHANGE_ONCE_ = null;
+var DATA_CHANGE_SEQ_ = 0;   // every change, in memory, even when the counter is already moved for this request (ReadyAnswers.gs)
+function noteDataChange_() {
+  DATA_CHANGE_SEQ_++;
+  if (DATA_CHANGE_ONCE_ === 'done') return;
+  if (DATA_CHANGE_ONCE_ === 'on') DATA_CHANGE_ONCE_ = 'done';
+  bumpVersion_(DATA_CHANGE_KEY_);
+}
+function dataChangeVersion_() { return getVersion_(DATA_CHANGE_KEY_); }
+function dataChangeRequestStart_() { DATA_CHANGE_ONCE_ = 'on'; }
+function dataChangeRequestEnd_() { DATA_CHANGE_ONCE_ = null; }
+
 // Inside withRowsMemo_ a version is asked from the property store once per request (getAllRowsCached_ asked it on every call);
 // bumpVersion_ above drops the remembered one.
 function getVersion_(key) {

@@ -46,6 +46,7 @@ function onEdit(e) {
  * existed. Safe to re-run — only fills genuinely blank id cells.
  */
 function backfillMissingIds() {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   var totalFilled = 0;
 

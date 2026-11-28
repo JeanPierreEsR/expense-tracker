@@ -169,6 +169,7 @@ var DATE_LIKE_COLUMNS = {
 // a sheet that already has headers never picks up a newly added column on
 // its own. Safe to call more than once.
 function addCreatedAtColumnToEntries() {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Entries');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   if (headers.indexOf('created_at') !== -1) return { done: true, alreadyExisted: true };
@@ -183,6 +184,7 @@ function addCreatedAtColumnToEntries() {
 // `currency` column (Phase 4) after the tab was already created empty
 // with the Phase-0 header set.
 function addCurrencyColumnToBudgets() {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Budgets');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   if (headers.indexOf('currency') !== -1) return { done: true, alreadyExisted: true };
@@ -195,6 +197,7 @@ function addCurrencyColumnToBudgets() {
 // Same idea again, for Budgets picking up an optional `name` column —
 // blank means "use the category name," same as before this existed.
 function addNameColumnToBudgets() {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Budgets');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   if (headers.indexOf('name') !== -1) return { done: true, alreadyExisted: true };
@@ -275,6 +278,7 @@ function seedCategoryKeywords() {
 }
 
 function seedIfEmpty(sheetName, rows) {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
   if (!sheet) throw new Error('Run "1. Build sheet tabs" first — missing sheet: ' + sheetName);
   if (sheet.getLastRow() > 1) return;
@@ -346,6 +350,7 @@ function seedCategories() {
  * Categories of every other type are left untouched.
  */
 function resetCategoriesForType(type, list) {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Categories');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   var typeIdx = headers.indexOf('type');
@@ -395,6 +400,7 @@ function seedBanks() {
  * Payment Methods' bank_id was never populated during Phase 1.
  */
 function resetBanks() {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Banks');
   var lastRow = sheet.getLastRow();
   if (lastRow > 1) {
@@ -411,6 +417,7 @@ function resetBanks() {
  * transaction to the right payment method by bank + last_4.
  */
 function linkPaymentMethodsToBanks() {
+  noteDataChange_();   // changes data outside getSheet: the change counter must move (DataVersion.gs)
   var banks = getAllRows('Banks');
   var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Payment Methods');
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];

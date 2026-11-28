@@ -1172,7 +1172,12 @@ function preloadReads_(calls, ttl) {
 // A save behind the screen keeps ONE request id per call across its "Try again"s (saveBehindScreen_ sets this while its work starts):
 // the server then answers a repeat with the first one's result instead of doing it again (owner, 2026-11-14: a trip made three times).
 let saveRetryCtx_ = null;
+// Ready answers (backend ReadyAnswers.gs, 2026-11-28): the server may hand back a stored answer for these when nothing changed.
+// Pulling down to refresh always asks for a freshly worked-out one (`fresh: true`), so a change typed by hand in the Sheet shows.
+const READY_ACTIONS_ = new Set(["getStartupBundle", "getHomeGlance", "listPendingEntries", "listExpectedPayments"]);
+let pullFreshNow_ = false;
 async function callApi(action, payload, attempt = 1, startedAt = performance.now()) {
+  if (pullFreshNow_ && READY_ACTIONS_.has(action) && !(payload && payload.fresh)) payload = { ...(payload || {}), fresh: true };
   if (attempt === 1 && saveRetryCtx_ && ONCE_ACTIONS.has(action) && !(payload && payload._requestId)) {
     const ctx = saveRetryCtx_, i = ctx.seq++;
     if (!ctx.ids[i]) ctx.ids[i] = newRequestId_();
@@ -16694,6 +16699,8 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
   async function refreshNow() {
     if (refreshing) return;
     refreshing = true;
+    pullFreshNow_ = true;   // every answer asked for during this refresh is worked out fresh (READY_ACTIONS_)
+    refreshHomeGlance_(true);   // the Home cards too (they can be kept ready on the server now); asked at once, so it carries `fresh`
     indicator.classList.add("refreshing");
     indicator.style.transform = "translateY(0)";
     try {
@@ -16718,6 +16725,7 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
     } catch (err) {
       // Data just doesn't refresh this time — the user can pull again.
     }
+    pullFreshNow_ = false;
     indicator.classList.remove("refreshing", "ready");
     reset();
     refreshing = false;

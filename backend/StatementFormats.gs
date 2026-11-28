@@ -28,6 +28,7 @@ function ensureStatementFormatsSheet_() {
       sheet.getRange(1, headers.length + 1).setValue('categories_json').setFontWeight('bold');
       sheet.getRange(1, headers.length + 1, sheet.getMaxRows(), 1).setNumberFormat('@');
       if (ROWS_MEMO_) delete ROWS_MEMO_[STATEMENT_FORMATS_SHEET_];
+      noteDataChange_();   // once ever: a new column (DataVersion.gs)
     }
     return sheet;
   }

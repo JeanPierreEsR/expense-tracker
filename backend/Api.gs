@@ -45,9 +45,11 @@ function pmLast4_(v) { var s = String(v === undefined || v === null ? '' : v).tr
 // Every request: the change log (ChangeLog.gs, company copies) collects its lines while it runs and writes them once at the end.
 function doPost(e) {
   changeLogReset_('app');
+  dataChangeRequestStart_();
   try {
     return doPostInner_(e);
   } finally {
+    dataChangeRequestEnd_();
     flushChangeLog_();
     CHANGE_BATCHING_ = false;
   }
@@ -67,7 +69,7 @@ function doPostInner_(e) {
   var response;
   // Apple Pay capture (ApplePay.gs): the iPhone's shortcut posts to this address with the person's Apple Pay key in the link. That key
   // opens this one door only, so it is answered here, before anything else; a wrong key gets the same refusal as a wrong code.
-  if (e && e.parameter && e.parameter.k !== undefined) { CHANGE_SOURCE_ = 'applepay'; return applePayDoor_(e); }
+  if (e && e.parameter && e.parameter.k !== undefined) { CHANGE_SOURCE_ = 'applepay'; try { return applePayDoor_(e); } finally { noteDataChange_(); } }
   try {
     var body = JSON.parse(e.postData.contents);
     // The app tells us which language the person is using; everything this
@@ -98,7 +100,7 @@ function doPostInner_(e) {
           .setMimeType(ContentService.MimeType.JSON);
       }
       try {
-        response = { ok: true, data: handleWhatsAppInbound_(body.whatsapp) };   // WhatsAppBot.gs
+        try { response = { ok: true, data: handleWhatsAppInbound_(body.whatsapp) }; } finally { noteDataChange_(); }   // WhatsAppBot.gs
       } catch (err) {
         response = { ok: false, error: err.message, reply: tr_('whatsapp.failed') };
       }
@@ -125,7 +127,7 @@ function doPostInner_(e) {
       // handleTelegramUpdate_ (and its Confirm/Discard reply) twice.
       if (!isDuplicateTelegramUpdate_(body.update_id)) {
         try {
-          handleTelegramUpdate_(body);
+          try { handleTelegramUpdate_(body); } finally { noteDataChange_(); }
           botAlertsIfDue_();   // BotUndo.gs: alerts after a bot action, outside its lock
         } catch (err) {
           // Never let one bad update fail the webhook delivery — repeated
@@ -165,7 +167,11 @@ function doPostInner_(e) {
       var thenReads = payload._then;   // reads the app wants back with this save (see runThenReads_)
       if (thenReads) delete payload._then;
       checkMoneyPayload_(body.action, payload);   // amounts, currencies, dates, accounts, lengths (testers 2.68.2)
-      response = { ok: true, data: routeActionOnce_(body.action, payload) };
+      try {
+        response = { ok: true, data: routeActionOnce_(body.action, payload) };
+      } finally {
+        if (!/^(get|list|check|sync)[A-Z]/.test(String(body.action || ''))) noteDataChange_();   // a save, or anything not a look or a check (a check that writes moves it through getSheet; DataVersion.gs)
+      }
       if (thenReads) response.then = runThenReads_(thenReads);
     }
   } catch (err) {
@@ -358,7 +364,7 @@ function routeActionSwitch_(action, payload) {
     case 'listPeriodFlows': return listPeriodFlows(payload);
     case 'listLoanMovements': return listLoanMovements(payload);
     case 'getPeriodSummary': return getPeriodSummary(payload);
-    case 'getHomeGlance': return getHomeGlance();
+    case 'getHomeGlance': return readyAnswer_('glance', payload, function () { return getHomeGlance(); });   // ReadyAnswers.gs
     case 'getMonthlyHistory': return getMonthlyHistory(payload);
     case 'getSpendingPace': return getSpendingPace(payload);
     case 'getExchangeRate': return getExchangeRate(payload.currency, payload.month);
@@ -402,7 +408,8 @@ function routeActionSwitch_(action, payload) {
     case 'enableBusinessForOwnerOnce': return enableBusinessForOwnerOnce();
     case 'listBusinessPeople': return listBusinessPeople();
     case 'listMyFriends': return listMyFriends();
-    case 'listExpectedPayments': return listExpectedPayments(payload);
+    case 'listExpectedPayments': return payload && payload.scope === 'home' && !payload.project_id   // only Home's card is kept ready (ReadyAnswers.gs)
+      ? readyAnswer_('expected', payload, function () { return listExpectedPayments(payload); }) : listExpectedPayments(payload);
     case 'addExpectedPayment': return addExpectedPayment(payload);
     case 'getCompanyIgv': return getCompanyIgv(payload);
     case 'getProjectStatement': return getProjectStatement(payload);
@@ -685,7 +692,7 @@ function routeActionSwitch_(action, payload) {
     case 'getStatementFormat': return getStatementFormat(payload);
     case 'saveStatementFormat': return saveStatementFormat(payload);
     case 'deleteStatementFormat': return deleteStatementFormat(payload);
-    case 'listPendingEntries': return listPendingEntries();
+    case 'listPendingEntries': return readyAnswer_('pending', payload, function () { return listPendingEntries(); });   // ReadyAnswers.gs
     case 'suggestForDescription': return suggestForDescription(payload);
     case 'listSupportedSenders': return listSupportedSenders();
     case 'setRulePack': return setRulePack(payload);
@@ -804,6 +811,7 @@ function routeActionSwitch_(action, payload) {
 // Whoever asks for the sheet itself may be about to change it: while the per-request read memory is on (withRowsMemo_), that
 // sheet's remembered rows are dropped, so a later getAllRows reads it again instead of handing back rows from before the change.
 function getSheet(name) {
+  noteDataChange_();   // whatever changes a sheet opens it here: the change counter moves (DataVersion.gs)
   if (ROWS_MEMO_) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; }
   return sheetRaw_(name);
 }
@@ -1201,6 +1209,16 @@ function getAllRowsCachedRead_(sheetName, key) {
 // any of the four screens show.
 function getStartupBundle(payload) {
   applyPhoneTimeZone_(payload && payload.tz);   // the person's own zone, before anything works out "today" (PersonDefaults.gs)
+  // Ready answer (faster start step C): when nothing changed since it was worked out, hand back the stored one (ReadyAnswers.gs).
+  runHealsOnce_();   // still runs on a ready start; it moves the change counter if it changes anything
+  return readyAnswer_('bundle', payload, function () { return getStartupBundleFresh_(payload); }, function (ready) {
+    // The one part worked out from the clock: "no good bank e-mail scan for 6 hours" must show even though nothing changed (a stopped
+    // timer is exactly when the counter stops moving). Settings only, no tab read (EmailHealth.gs).
+    if (ready.meta && ready.meta.emailInfo) ready.meta.emailInfo.health = featureOn_('gmail') ? emailHealthForApp_() : null;
+  });
+}
+
+function getStartupBundleFresh_(payload) {
   // Each sheet is read from Google once for the WHOLE request, getMeta included (2026-11-19): getMeta alone read Entries three
   // times (last income per person, paused and Annual programmed items) and the list a fourth; on the owner's real Sheet the start
   // took 34-53 s and the app gave up at 25 s, so it kept showing its saved copy. getMeta's self-heals are safe under the memory:
