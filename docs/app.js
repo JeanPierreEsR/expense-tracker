@@ -39355,13 +39355,25 @@ function resetChoose_(ctx, show) {
   chooseEl_(ctx, "btn").textContent = tr("settle.chooseLoans");
   chooseEl_(ctx).hidden = !show;
   if (chooseEl_(ctx, "limit")) {
-    // On by default (owner, 2026-11-28): paying only the loans picked is the usual way people repay; switched off by hand per list.
+    // Follows the ticks (owner, 2026-11-28, second rule): off while no loan is ticked; the first loan ticked turns it on, unticking the
+    // last one turns it off (chooseFollowTicks_). In between the person may switch it by hand.
     const caps = (meta && meta.capabilities) || {};
-    chooseEl_(ctx, "limit").checked = !!caps.repayLimit;
+    chooseEl_(ctx, "limit").checked = false;
     chooseEl_(ctx, "limit-row").hidden = !caps.repayLimit;
   }
   ctx.forgiveOff = false;
   if (chooseEl_(ctx, "forgive-row")) chooseEl_(ctx, "forgive-row").hidden = true;
+}
+// "Pay only the selected loans" follows the loans ticked: on when the first one is ticked, off when none is left. A change by hand
+// stays until the count goes back to none.
+function chooseFollowTicks_(ctx) {
+  const box = chooseEl_(ctx, "limit");
+  const n = chooseEl_(ctx, "list").querySelectorAll("input[data-loan]:checked").length;
+  if (box && !chooseEl_(ctx, "limit-row").hidden) {
+    if (n > 0 && !(ctx.tickCount > 0)) box.checked = true;
+    else if (n === 0) box.checked = false;
+  }
+  ctx.tickCount = n;
 }
 function chooseOpenOrClose_(ctx) {
   const panel = chooseEl_(ctx, "panel");
@@ -39376,7 +39388,7 @@ function chooseOpenOrClose_(ctx) {
     const input = document.createElement("input");
     input.type = "checkbox";
     input.dataset.loan = l.id;
-    input.addEventListener("change", () => renderChooseSummary_(ctx));
+    input.addEventListener("change", () => { chooseFollowTicks_(ctx); renderChooseSummary_(ctx); });
     const assignedEl = document.createElement("span");
     assignedEl.className = "settle-choose-assigned";
     assignedEl.setAttribute("aria-hidden", "true");   // the summary line says it (aria-live); here it repeated the row's own amount (testers 2.68.2)
@@ -39388,6 +39400,8 @@ function chooseOpenOrClose_(ctx) {
   // A recorded repayment opens with the loans it pays now already ticked (`ctx.ticked`); closing then keeps them as they are.
   const ticked = ctx.ticked ? ctx.ticked() : null;
   if (ticked) list.querySelectorAll("input[data-loan]").forEach((input) => { input.checked = ticked.has(input.dataset.loan); });
+  ctx.tickCount = 0;
+  chooseFollowTicks_(ctx);   // a recorded repayment's loans, already ticked, turn it on
   panel.hidden = false;
   chooseEl_(ctx, "btn").textContent = tr(ticked ? "settle.chooseKeep" : "settle.chooseOff");
   renderChooseSummary_(ctx);
