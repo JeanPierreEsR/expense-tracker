@@ -150,3 +150,26 @@ test("the words are understood in both languages and never match a lone 'confirm
   ["confirm", "confirmar", "todos", "confirm all of the lunch"].forEach((t) =>
     assert.equal(rt.run(`botConfirmAllWord_(${JSON.stringify(t)})`), false, t));
 });
+
+test("'pendings' (plural) lists the waiting transactions like 'pending', on both bots", () => {
+  const a = waApp();
+  a.text("18 taxi uno");
+  const e = a.byDesc(/uno/i);
+  ["pendings", "Pendings", "pending"].forEach((w) => {
+    const before = a.sent.length;
+    a.text(w);
+    const cards = a.sent.slice(before).filter((m) => m.type === "interactive" && m.interactive.action.buttons && m.interactive.action.buttons.some((b) => b.reply.id === "confirm:" + e.id));
+    assert.equal(cards.length, 1, w);
+  });
+  assert.equal(a.entry(e.id).description, e.description, "never taken as its new description");
+
+  const { rt } = freshApp({ small: true });
+  const chat = linkTelegram(rt);
+  let mid = 1000;
+  rt.state.fetchHandler = (url) => (/sendMessage/.test(String(url)) ? { ok: true, result: { message_id: ++mid } } : { ok: true, result: true });
+  const waiting = rt.rows("Entries").filter((x) => x.status === "pending").length;
+  rt.rawPost(JSON.stringify({ update_id: 9001, message: { chat: { id: chat }, message_id: ++mid, date: Math.floor(Date.now() / 1000), text: "pendings" } }));
+  const cards = rt.svc.fetchLog.filter((f) => String(f.url).endsWith("/sendMessage")).map((f) => JSON.parse(f.options.payload))
+    .filter((m) => m.reply_markup && m.reply_markup.inline_keyboard[0].some((b) => /^confirm:/.test(b.callback_data)));
+  assert.equal(cards.length, Math.min(5, waiting));
+});

@@ -245,7 +245,7 @@ function whatsappEngineMessage_(p, text, targetId, saveOnly) {
 }
 
 function whatsappIsCommand_(text) {
-  return /^\/?(?:pendientes|pendiente|pending|por revisar|nuevo|nueva|new|help|ayuda)$/i.test(text) || botConfirmAllWord_(text) || startsWithEditKeyword_(text) ||
+  return /^\/?(?:pendientes|pendiente|pendings|pending|por revisar|nuevo|nueva|new|help|ayuda)$/i.test(text) || botConfirmAllWord_(text) || startsWithEditKeyword_(text) ||
     /^(?:(?:mark\s+as|marcar\s+como)\s+)?(?:repayment|repago)\b|^(?:(?:convert\s+to|convertir\s+en)\s+)?(?:loan|pr[eé]stamo)\b/i.test(text);
 }
 
@@ -302,7 +302,7 @@ function whatsappTextIn_(text, p) {
   // General help (owner, 2026-11-16): "ayuda" / "help" / "menú" not replying to a transaction says what the bot can do. As a
   // reply to a transaction, "help" stays that transaction's reply words (the branch above).
   if (/^\/?(?:help|ayuda|men[uú]|\?)$/i.test(text)) return botText_(tr_('whatsapp.help') + botTourHelpLine_() + (isCompanyCopy_() ? '\n\n' + tr_('coBot.help') : ''), p.id);
-  if (/^\/?(?:pendientes|pendiente|pending|por revisar)$/i.test(text)) return whatsappSendPending_(0);
+  if (/^\/?(?:pendientes|pendiente|pendings|pending|por revisar)$/i.test(text)) return whatsappSendPending_(0);
   if (botConfirmAllWord_(text)) return botConfirmAll_('', p.id);   // "confirmar todos" / "confirm all" (BotConfirmAll.gs)
   if (/^\/?(?:nuevo|nueva|new)$/i.test(text)) return botText_(tr_('whatsapp.newHow'), p.id);
   if (whatsappIsCommand_(text)) {
@@ -690,7 +690,7 @@ function telegramSharedCommand_(msg, text) {
   var p = { id: msg.message_id };
   if (botAwaitingText_(text, p)) return true;
   if (/^\/?(?:help|ayuda|men[uú]|\?)$/i.test(text)) { botText_(tr_('bot.helpGeneral') + botTourHelpLine_() + (isCompanyCopy_() ? '\n\n' + tr_('coBot.help') : ''), msg.message_id); return true; }
-  if (/^\/?(?:pendientes|pendiente|pending|por revisar)$/i.test(text)) { whatsappSendPending_(0); return true; }
+  if (/^\/?(?:pendientes|pendiente|pendings|pending|por revisar)$/i.test(text)) { whatsappSendPending_(0); return true; }
   if (botConfirmAllWord_(text)) { botConfirmAll_('', msg.message_id); return true; }
   if (/^\/?(?:nuevo|nueva|new)$/i.test(text)) { botText_(tr_('whatsapp.newHow'), msg.message_id); return true; }
   return false;
