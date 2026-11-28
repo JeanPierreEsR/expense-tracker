@@ -166,9 +166,9 @@ class FakeSheet {
     this._write(this.rows.length + 1, 1, [values]);
   }
   // Each call is one round trip to Google on the real thing (~0.1-0.3 s), which is why they are counted.
-  deleteRow(r) { this._checkDelete(1); stats.rowDeletes++; this.rows.splice(r - 1, 1); }
-  deleteRows(r, n) { this._checkDelete(n); stats.rowDeletes++; this.rows.splice(r - 1, n); }
-  clear() { this.rows = []; this.lastCol = 0; }
+  deleteRow(r) { this._checkDelete(1); stats.rowDeletes++; stats.dataWrites = (stats.dataWrites || 0) + 1; this.rows.splice(r - 1, 1); }
+  deleteRows(r, n) { this._checkDelete(n); stats.rowDeletes++; stats.dataWrites = (stats.dataWrites || 0) + 1; this.rows.splice(r - 1, n); }
+  clear() { stats.dataWrites = (stats.dataWrites || 0) + 1; this.rows = []; this.lastCol = 0; }
   _norm(v, col) {
     if (v === undefined || v === null) return "";
     if (this.textCols.has(col)) return v;   // a plain-text column takes everything as typed, an apostrophe too
@@ -180,6 +180,8 @@ class FakeSheet {
   }
   _write(row, col, vals) {
     stats.writes++;
+    if (!(this.fresh === stats.requestSeq && row === 1) && !(stats.changeIgnored || []).includes(this.name)) stats.dataWrites = (stats.dataWrites || 0) + 1;   // a new tab's header is not data
+    if (process.env.CHANGE_DEBUG) (stats.writeStacks = stats.writeStacks || []).push(this.name + ': ' + new Error().stack.split('\n').filter((l) => /\.gs:/.test(l)).slice(0, 4).map((l) => l.trim().replace(/^at /, '')).join(' < '));
     vals.forEach((rv) => { stats.cellsWritten += rv.length; });
     vals.forEach((rv, i) => {
       const r = row + i;
@@ -222,10 +224,11 @@ class FakeSpreadsheet {
   getSheetByName(n) { return this.sheets.get(n) || null; }
   insertSheet(n) {
     const s = new FakeSheet(n);
+    s.fresh = stats.requestSeq;   // made during this request (gas-runtime's change-counter check)
     this.sheets.set(n, s);
     return s;
   }
-  deleteSheet(s) { this.sheets.delete(s.getName()); }
+  deleteSheet(s) { stats.dataWrites = (stats.dataWrites || 0) + 1; this.sheets.delete(s.getName()); }
   getSheets() { return [...this.sheets.values()]; }
   // Tab order (SheetTabs.gs): the Map keeps insertion order, so a move rebuilds it.
   setActiveSheet(s) { this.active = s; return s; }

@@ -45,9 +45,11 @@ function pmLast4_(v) { var s = String(v === undefined || v === null ? '' : v).tr
 // Every request: the change log (ChangeLog.gs, company copies) collects its lines while it runs and writes them once at the end.
 function doPost(e) {
   changeLogReset_('app');
+  dataChangeRequestStart_();
   try {
     return doPostInner_(e);
   } finally {
+    dataChangeRequestEnd_();
     flushChangeLog_();
     CHANGE_BATCHING_ = false;
   }
@@ -67,7 +69,7 @@ function doPostInner_(e) {
   var response;
   // Apple Pay capture (ApplePay.gs): the iPhone's shortcut posts to this address with the person's Apple Pay key in the link. That key
   // opens this one door only, so it is answered here, before anything else; a wrong key gets the same refusal as a wrong code.
-  if (e && e.parameter && e.parameter.k !== undefined) { CHANGE_SOURCE_ = 'applepay'; return applePayDoor_(e); }
+  if (e && e.parameter && e.parameter.k !== undefined) { CHANGE_SOURCE_ = 'applepay'; try { return applePayDoor_(e); } finally { noteDataChange_(); } }
   try {
     var body = JSON.parse(e.postData.contents);
     // The app tells us which language the person is using; everything this
@@ -98,7 +100,7 @@ function doPostInner_(e) {
           .setMimeType(ContentService.MimeType.JSON);
       }
       try {
-        response = { ok: true, data: handleWhatsAppInbound_(body.whatsapp) };   // WhatsAppBot.gs
+        try { response = { ok: true, data: handleWhatsAppInbound_(body.whatsapp) }; } finally { noteDataChange_(); }   // WhatsAppBot.gs
       } catch (err) {
         response = { ok: false, error: err.message, reply: tr_('whatsapp.failed') };
       }
@@ -125,7 +127,7 @@ function doPostInner_(e) {
       // handleTelegramUpdate_ (and its Confirm/Discard reply) twice.
       if (!isDuplicateTelegramUpdate_(body.update_id)) {
         try {
-          handleTelegramUpdate_(body);
+          try { handleTelegramUpdate_(body); } finally { noteDataChange_(); }
           botAlertsIfDue_();   // BotUndo.gs: alerts after a bot action, outside its lock
         } catch (err) {
           // Never let one bad update fail the webhook delivery — repeated
@@ -165,7 +167,11 @@ function doPostInner_(e) {
       var thenReads = payload._then;   // reads the app wants back with this save (see runThenReads_)
       if (thenReads) delete payload._then;
       checkMoneyPayload_(body.action, payload);   // amounts, currencies, dates, accounts, lengths (testers 2.68.2)
-      response = { ok: true, data: routeActionOnce_(body.action, payload) };
+      try {
+        response = { ok: true, data: routeActionOnce_(body.action, payload) };
+      } finally {
+        if (!/^(get|list|check|sync)[A-Z]/.test(String(body.action || ''))) noteDataChange_();   // a save, or anything not a look or a check (a check that writes moves it through getSheet; DataVersion.gs)
+      }
       if (thenReads) response.then = runThenReads_(thenReads);
     }
   } catch (err) {
@@ -804,6 +810,7 @@ function routeActionSwitch_(action, payload) {
 // Whoever asks for the sheet itself may be about to change it: while the per-request read memory is on (withRowsMemo_), that
 // sheet's remembered rows are dropped, so a later getAllRows reads it again instead of handing back rows from before the change.
 function getSheet(name) {
+  noteDataChange_();   // whatever changes a sheet opens it here: the change counter moves (DataVersion.gs)
   if (ROWS_MEMO_) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; }
   return sheetRaw_(name);
 }

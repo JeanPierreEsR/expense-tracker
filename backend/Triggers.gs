@@ -43,6 +43,7 @@ function runAutomation() {
       + (emailResults.unparsedSubjects.length ? ' — e.g. "' + emailResults.unparsedSubjects[0] + '"' : ''));
   }
   recordAutomationTimings_();
+  noteDataChange_();   // a timer run may have added or changed anything (DataVersion.gs)
   if (failures.length) alertAutomationFailures_(failures);
   else PropertiesService.getScriptProperties().setProperty('LAST_AUTOMATION_OK', new Date().toISOString());
 }

@@ -29,6 +29,7 @@ function eraseEverything(payload) {
   SpreadsheetApp.getActiveSpreadsheet().getSheets().forEach(function (sheet) { sheet.clear(); tabs++; });
   // Forget every setting: the sign-in code, the sign-in key, the Telegram link, the app's own address.
   PropertiesService.getScriptProperties().deleteAllProperties();
+  DATA_CHANGE_ONCE_ = 'done';   // the change counter went with them: nothing may write it back (DataVersion.gs)
   // Last: take back this app's own permission to use the person's Google account. Anything after this would fail.
   var revoked = false;
   try { ScriptApp.invalidateAuth(); revoked = true; } catch (err) { Logger.log('invalidateAuth failed: ' + err); }
