@@ -9,8 +9,13 @@
 # Usage (real, from the main folder, on branch main):
 #   ./ship.sh --promote                 promote what is live on main now
 #   ./ship.sh --promote 0.22.1          promote (or roll back to) that release (tag v0.22.1)
+#   ./ship.sh --promote [release] --top=id1,id2,id3   the 3 new features friends see first in "What's new" (see below)
 # Preview (safe from anywhere, works in a throwaway copy):
 #   ./ship.sh --promote [release] --dry-run
+#
+# "What's new" (owner, 2026-11-28): when friends would get 2 or more new features in the window (approved notes in docs/whats-new.js that
+# their current stable/ copy did not have approved), the promote STOPS and lists them until the owner has chosen the 3 most important, in
+# order, given as --top=. Those get ranks 1-3 in stable/whats-new.js (friends' copy only); every other note goes after them.
 #
 # Steps (stops at the first problem):
 #   1. guards: main folder only, on main, no loose changes, nothing unpublished, one ship at a time
@@ -25,10 +30,11 @@ set -euo pipefail
 HERE="$(cd "$(dirname "$0")" && pwd)"
 cd "$HERE"
 
-DRY=""; WANT=""
+DRY=""; WANT=""; TOP=""
 for a in "$@"; do
   case "$a" in
     --dry-run) DRY=1 ;;
+    --top=*) TOP="${a#--top=}" ;;
     --*) echo "✋ Unknown option $a" >&2; exit 1 ;;
     *) WANT="${a#v}" ;;
   esac
@@ -50,6 +56,45 @@ cleanup() {
   if [ -n "$LOCK" ]; then rm -rf "$LOCK"; fi
 }
 trap cleanup EXIT
+
+# What's new notes (docs/whats-new.js). whats_new list NEW OLD STRINGS → "id — English title" per approved note of NEW that OLD did not
+# have approved (what friends have not seen); check NEW OLD TOP → refuses a choice that is not 1-3 of those (exactly 3 when there are 3 or
+# more); apply FILE TOP → the chosen ids get ranks 1, 2, 3 and every other note goes after them (rank + 100), nothing else changes.
+whats_new() {
+  python3 - "$@" <<'PY'
+import re, sys
+NOTE = re.compile(r'\{\s*id:\s*"([^"]+)",\s*rank:\s*(\d+)([^}]*)\}')
+def notes(f):
+    try: text = open(f).read()
+    except OSError: return []
+    return [(m.group(1), int(m.group(2)), "ok: true" in m.group(3)) for m in NOTE.finditer(text)]
+def fresh(new, old):
+    seen = {i for i, _, ok in notes(old) if ok}
+    return [(i, r) for i, r, ok in sorted(notes(new), key=lambda n: n[1]) if ok and i not in seen]
+mode = sys.argv[1]
+if mode == "list":
+    try: strings = open(sys.argv[4]).read()
+    except (OSError, IndexError): strings = ""
+    for i, r in fresh(sys.argv[2], sys.argv[3]):
+        t = re.search(r'"whatsNew\.' + re.escape(i) + r'\.title":\s*\{\s*en:\s*"([^"]*)"', strings)
+        print(f"   {i} — {t.group(1) if t else ''}")
+elif mode == "check":
+    ids = [x for x in sys.argv[4].split(",") if x]
+    new = [i for i, _ in fresh(sys.argv[2], sys.argv[3])]
+    if len(set(ids)) != len(ids): sys.exit(print("an id is named twice") or 1)
+    bad = [i for i in ids if i not in new]
+    if bad: sys.exit(print("not a new approved feature: " + ", ".join(bad)) or 1)
+    if len(ids) != min(3, len(new)): sys.exit(print(f"name {min(3, len(new))} of them, in order") or 1)
+elif mode == "apply":
+    f, ids = sys.argv[2], [x for x in sys.argv[3].split(",") if x]
+    text = open(f).read()
+    def rank(m):
+        i, r = m.group(1), int(m.group(2))
+        nr = ids.index(i) + 1 if i in ids else r + 100
+        return m.group(0).replace(f"rank: {r}", f"rank: {nr}", 1)
+    open(f, "w").write(NOTE.sub(rank, text))
+PY
+}
 
 # Paired screens helpers.
 # set_metas FILE PIN PAIRS ARCHIVED_AT — writes the app-pin / app-pairs / app-archived tags right after the app-channel tag of an index.html
@@ -186,6 +231,20 @@ if [ -z "$RESUME" ]; then
   DRAFTS="$(grep -E 'ok: false' "$SRC/docs/whats-new.js" 2>/dev/null | sed -E 's/.*id: "([^"]+)".*/\1/' | tr '\n' ' ' || true)"
   [ -z "$DRAFTS" ] || echo "⚠ What's new notes not approved yet (friends will NOT see them): $DRAFTS"
 
+  # The 3 new features friends see first: chosen by the owner at every promote that brings them 2 or more (see the top of this file).
+  WN_NEW="$(whats_new list "$SRC/docs/whats-new.js" "$W/docs/stable/whats-new.js" "$SRC/docs/strings.js")"
+  WN_COUNT="$(printf '%s' "$WN_NEW" | grep -c . || true)"
+  WN_MSG="Friends get $WN_COUNT new features in \"What's new\"; it shows the 3 the owner puts first:
+$WN_NEW
+Ask the owner which 3 matter most, in order, then run again with  --top=<first>,<second>,<third>  (the ids on the left)."
+  if [ "$WN_COUNT" -ge 2 ] && [ -z "$TOP" ]; then
+    if [ -n "$DRY" ]; then echo "⚠ $WN_MSG"; else die "$WN_MSG"; fi
+  fi
+  if [ -n "$TOP" ]; then
+    WN_ERR="$(whats_new check "$SRC/docs/whats-new.js" "$W/docs/stable/whats-new.js" "$TOP")" || die "--top=$TOP: $WN_ERR
+$WN_MSG"
+  fi
+
   PIN="$(git -C "$SRC" log -1 --format=%H -- backend/)"
   [ -n "$PIN" ] || die "Could not find the backend commit for release $REL."
   OLDPIN="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('pin',''))" "$W/docs/setup/pin.json" 2>/dev/null || true)"
@@ -241,6 +300,10 @@ if [ -z "$RESUME" ]; then
   fi
   PAIRS="$(kept_pairs "$W" "$PAIRS_KEEP" "$COPIES_FILE")"
   set_metas "$W/docs/stable/index.html" "$PIN" "$PAIRS" ""
+  if [ -n "$TOP" ]; then
+    whats_new apply "$W/docs/stable/whats-new.js" "$TOP" || die "Could not set the What's new order in stable/ — nothing was published."
+    say "What's new for friends, in this order: $TOP"
+  fi
 
   # ------------------------------------------------- 4. the matching backend
   printf '{ "pin": "%s" }\n' "$PIN" > "$W/docs/setup/pin.json"
