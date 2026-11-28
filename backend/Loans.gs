@@ -5,6 +5,10 @@
  * "Loans" sections for the underlying rules this follows.
  */
 
+// What can carry Entry Splits: an expense, and an income received in full that is partly a friend's (owner, 2026-11-28:
+// each friend's part is a debt the person owes them; only the person's own share counts as income).
+function typeCanSplit_(type) { return type === 'expense' || type === 'income'; }
+
 function getEntrySplits(entryId) {
   return getAllRows('Entry Splits')
     .filter(function (s) { return s.entry_id === entryId; })
@@ -35,6 +39,9 @@ function saveEntrySplits(entryId, splits) {
   // to explain.
   if (!splits.length) deleteEntryBill_(entryId);
   var requestedTotal = splits.reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
+  if (splits.length && !typeCanSplit_(entry.type)) throw new Error(tr_('split.onlyExpenseIncome'));
+  // A company's or project's income stays whole (cash basis, principle 9): it is never split with friends.
+  if (splits.length && entry.type === 'income' && (String(entry.project_id || '') || String(entry.company_id || ''))) throw new Error(tr_('income.splitNoBusiness'));
   if (requestedTotal > Number(entry.amount) + 0.005) {
     throw new Error(tr_('loan.splitTooLarge', { split: requestedTotal.toFixed(2), amount: Number(entry.amount).toFixed(2) }));
   }
@@ -68,7 +75,25 @@ function saveEntrySplits(entryId, splits) {
   // Business 2 piece 7 (company copies only): the debt also carries the entry's company, even with no project ("paid by the partner").
   var companyId = isCompanyCopy_() ? companyIdForLoan_(entry.company_id, entry.project_id) : '';
 
-  if (entry.paid_by === 'me') {
+  if (entry.type === 'income') {
+    // An income received in full, part of it a friend's: the person owes each friend their part. Its paid_by is who paid
+    // (a payor), never part of the debt.
+    splits.forEach(function (s) {
+      upsertEntryLoan_(reusable, {
+        friend_id: s.friend_id,
+        direction: 'i_owe_them',
+        origin: 'entry',
+        project_id: '',
+        company_id: '',
+        entry_id: entryId,
+        amount: debtAmount(s.amount),
+        currency: debtCurrency,
+        date: entry.date,
+        due_date: dueFor(s.friend_id, 'i_owe_them'),
+        description: entry.description || tr_('label.sharedIncome')
+      });
+    });
+  } else if (entry.paid_by === 'me') {
     // Owner paid — every friend in the split owes the owner their share.
     // Nothing to do here when splits is empty (a plain, fully-owned
     // expense — no one else involved).
@@ -2342,7 +2367,7 @@ function exchangeLegPartner_(entry) {
 // excepted: forgiveness keeps their history); [] when nothing is in the way.
 function entryTypeChangeRepaidLoanIds_(entryId, newType) {
   var entry = getEntryById_(entryId);
-  if (!entry || entry.type !== 'expense' || newType === 'expense') return [];
+  if (!entry || !typeCanSplit_(entry.type) || newType === entry.type) return [];
   ensureSettlementsOffsetColumn_();
   var settled = {};
   getAllRows('Settlements').forEach(function (s) { settled[s.loan_id] = true; });

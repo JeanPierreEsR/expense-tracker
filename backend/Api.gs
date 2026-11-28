@@ -1528,6 +1528,14 @@ function saveEntryAll(payload) {
     cleanPurchaseParts_(payload.parts);
     if (payload.parts.length && (payload.repeat || (kind === 'create' && (payload.fields || {}).type !== 'expense'))) throw new Error(tr_('parts.notThisOne'));
   }
+  // A split income (Loans.gs typeCanSplit_): checked before anything is written, so a refused split saves nothing.
+  if (payload.splits && payload.splits.some(function (s) { return s && s.friend_id && Number(s.amount) > 0; })) {
+    var sf = kind === 'create' ? (payload.fields || {}) : Object.assign({}, getEntryById_(payload.id) || {}, payload.fields || {});
+    if (sf.type === 'income') {
+      if (sf.income_waiting === true || String(sf.income_waiting || '') === '1') throw new Error(tr_('income.splitAndWaiting'));
+      if (String(sf.project_id || '') || String(sf.company_id || '')) throw new Error(tr_('income.splitNoBusiness'));
+    }
+  }
   if (kind === 'create') {
     out = createEntry(payload.fields || {});
     id = out.id;
@@ -1799,7 +1807,7 @@ function listEntries(payload) {
     if (refundParts[entry.id]) { entry.refund_parts = refundParts[entry.id]; entry.refunded = sumParts_(refundParts[entry.id]); }
     entry.amount_pen = computeAmountPen(entry.amount, entry.currency, entry.date);
     if (transferLinks[entry.id]) entry.link = transferLinks[entry.id];
-    var ownShare = entry.type === 'expense'
+    var ownShare = typeCanSplit_(entry.type)
       ? Number(entry.amount) - (splitSumByEntry[entry.id] || 0)
       : Number(entry.amount);
     entry.own_share = ownShare;
@@ -1947,7 +1955,7 @@ function buildSearchIndexRows_(entries) {
   var business = businessOn_();
   var projSplits = business ? projectSplitsByEntry_() : {}, projByIdRows = business && Object.keys(projSplits).length ? projectsById_() : {};
   return addPurchaseTotals_(entries.map(function (e) {
-    var ownShare = e.type === 'expense' ? Number(e.amount) - (splitSumByEntry[e.id] || 0) : Number(e.amount);
+    var ownShare = typeCanSplit_(e.type) ? Number(e.amount) - (splitSumByEntry[e.id] || 0) : Number(e.amount);
     var row = {
       id: e.id, type: e.type, date: e.date, amount: e.amount, currency: e.currency,
       category_id: e.category_id, description: e.description,
