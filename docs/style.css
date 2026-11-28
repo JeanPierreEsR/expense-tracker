@@ -4257,10 +4257,11 @@ body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-i
 body.tabs-drag-on { -webkit-user-select: none; user-select: none; }
 .tabs-out-head { margin: 14px 0 4px; }
 
-/* ---- Info buttons (owner, 2026-11-16): a small blue outlined ⓘ after a label; a tap shows a small white card ---- */
+/* ---- Info buttons (owner, 2026-11-16): a small outlined ⓘ after a label; a tap shows a small white card.
+   Grey, not blue, on purpose (owner, 2026-11-28): it stays quiet next to its label. The darker grey: the lighter one is too faint at 15 px. ---- */
 .info-btn {
   position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: 15px; height: 15px; padding: 0; margin: 0 0 0 5px; border: 0; background: none; color: var(--accent);
+  width: 15px; height: 15px; padding: 0; margin: 0 0 0 5px; border: 0; background: none; color: var(--muted);
   vertical-align: -2px; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .info-btn::before { content: ""; position: absolute; inset: -15px; }   /* drawn small, tapped like a 44 px button */

@@ -3871,7 +3871,16 @@ document.getElementById("split-toggle").addEventListener("change", (e) => {
   renderSplitFriendChips();
   renderSplitRows();
   renderSplitSummary();
+  if (e.target.checked && selectedType === "income") watchSplitIncomeTip_();
 });
+// The first time an INCOME is split (owner, 2026-11-28; a help bubble, also for people who split expenses: on an income the debt
+// goes the other way). At the "Shared with" line, in the + form or while confirming a Needs review item.
+function watchSplitIncomeTip_() {
+  popTipWatch_({ key: "splitIncome", place: "entry", help: true, text: tr("pop.splitIncome"),
+    target: () => document.querySelector('#split-detail label[data-i18n="split.sharedWith"]'),
+    stillWanted: () => selectedType === "income" && document.getElementById("split-toggle").checked &&
+      !document.getElementById("split-field").hidden && !document.getElementById("entry-form").hidden });
+}
 
 // One "Split with friends" control (owner, 2026-11-12): Equal / % / Custom, and "By items", which opens the bill splitter
 // through its own (now hidden) button, so everything that listens to that button (its tutorial too) works as before.
@@ -4707,6 +4716,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     const parts = !isRepayment ? partsForSave_() : null;
     if (parts) popUsed_("partsSplit");
     const splits = parts ? parts[0].splits : validateSplitIfEnabled();
+    if (selectedType === "income" && Array.isArray(splits) && splits.length) popUsed_("splitIncome");
     const groupSize = parts ? null : splitGroupSizeToSave_(splits);
     const charge = chargeForSave_(parts ? parts[0].amount : amount, currency, splits, selectedType, paidByForCharge_());
     if (parts && (Number(charge.fields.paid_amount) > 0 || charge.fields.charge_pending === "1")) throw new Error(tr("parts.notWithCharge"));
@@ -7724,11 +7734,45 @@ function updateRefundField_() {
   btn.hidden = left <= 0.004;
   document.getElementById("refund-list-btn").hidden = !(refunded > 0.004);
   field.hidden = line.hidden && btn.hidden;
+  // The refund bubble's moment A (owner, 2026-11-28): this purchase has nothing back yet, and money of the same amount came in after it.
+  if (!btn.hidden && !(refunded > 0.004) && !(expected > 0) && refundLooksBack_(e)) watchRefundTip_("A");
+}
+// Money that looks like this purchase coming back: an income (or an incoming item waiting in Needs review) of exactly the same
+// amount and currency, dated after the purchase and within 60 days of it, that is not already a refund.
+function refundLooksBack_(e) {
+  const from = String(e.date || "").slice(0, 10);
+  if (!from) return false;
+  const until = new Date(from + "T12:00:00");
+  until.setDate(until.getDate() + 60);
+  const last = until.toISOString().slice(0, 10);
+  const amt = Math.abs(Number(e.amount));
+  const same = (x) => x && x.id !== e.id && x.type === "income" && !x.refund_of && x.currency === e.currency &&
+    Math.abs(Math.abs(Number(x.amount)) - amt) < 0.005 && String(x.date || "").slice(0, 10) > from && String(x.date || "").slice(0, 10) <= last;
+  // (Home's own list too: the phone's search copy catches up with a fresh save only later.)
+  return (searchIndex || []).some(same) || (lastRenderedEntries_ || []).some(same) || (reviewEntries_ || []).some(same);
+}
+// The refund bubble (owner, 2026-11-28), a medium-level bubble at its moment (never the first time Refund… shows): A at "Refund…" on a
+// purchase whose money seems to have come back; B at "Which purchase?" on an income put in Refunds with no purchase picked.
+function watchRefundTip_(moment) {
+  const formOpen = () => !document.getElementById("entry-form").hidden;
+  // Picking a category puts the cursor in Amount a moment later: shown before that, the bubble blinked away and used up the day's tip
+  // (found testing, 2026-11-28). So it waits for the form to settle; then the usual rule holds it while the keyboard is up.
+  const since = Date.now(), ready = () => Date.now() - since > 800;
+  popTipWatch_(moment === "A" ? {
+    key: "refund", place: "entry", level: "medium", text: tr("pop.refundA"), ready,
+    target: () => document.getElementById("refund-open-btn"),
+    stillWanted: () => formOpen() && !document.getElementById("refund-field").hidden && !document.getElementById("refund-open-btn").hidden
+  } : {
+    key: "refund", place: "entry", level: "medium", text: tr("pop.refundB"), ready,
+    target: () => document.getElementById("refund-of-btn"),
+    stillWanted: () => formOpen() && !document.getElementById("refund-of-field").hidden && !refundOfPick_
+  });
 }
 // An entry opened from a list that does not carry its friends' shares (Home's search results, testers 2.75.0: the refund was not divided)
 // is fetched first, so a shared purchase's refund is always divided as it was bought.
 const refundNeedsFetch_ = (e) => e && e.type === "expense" && !Array.isArray(e.splits);
 document.getElementById("refund-open-btn").addEventListener("click", async () => {
+  popUsed_("refund");
   // Split into categories: the refund is for ONE part (it goes in that part's category); asked when there are several.
   if (partsActive_() && partsOrigin_) {
     const open = partsOrigin_.filter((p) => refundR2_(Number(p.amount) - Number(p.refunded || 0)) > 0.004);
@@ -7781,6 +7825,7 @@ function updateRefundOfField_() {
   const show = refundsOn_() && !editingEntryId && !confirmingPendingId && !payingRecurringId_ && selectedType === "income" && isRefundsCategory_(cat);
   field.hidden = !show;
   if (!show && refundOfPick_) setRefundOfPick_(null);
+  if (show && !refundOfPick_) watchRefundTip_("B");   // the refund bubble's moment B (owner, 2026-11-28)
   // Picking or leaving Refunds changes whether "Not received yet" and the payer apply.
   syncIncomeWaitingField_();
   if (selectedType === "income") document.getElementById("payment-method-field").hidden = incomeWaitingOn_() || editingIncomeWaiting_ === "paid";
@@ -7822,6 +7867,7 @@ function setRefundOfPick_(e) {
 }
 let refundPickRows_ = [];
 document.getElementById("refund-of-btn").addEventListener("click", async () => {
+  popUsed_("refund");
   const back = document.getElementById("refund-pick-backdrop"), list = document.getElementById("refund-pick-list");
   document.getElementById("refund-pick-search").value = "";
   list.innerHTML = loadingHtml_();
@@ -19236,7 +19282,8 @@ async function showMyProfileScreen() {
     drawProfileDates_();
     loading.innerHTML = "";
     body.hidden = false;
-    watchProfileTip_();
+    // My tabs (owner, 2026-11-28): its own bubble, on a visit AFTER the cards' series (only one watch at a time, and one tip a visit).
+    if (popGet_(POP_SEEN_KEY_, []).includes("profile")) watchMyTabsTip_(); else watchProfileTip_();
   } catch (e) {
     loading.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(e.message)}</p>`;
   }
@@ -19600,7 +19647,11 @@ function syncNavFromMeta_() {
   const list = saved ? navClean_(saved.split(",")) : NAV_DEFAULT_.slice();
   if (list.join(",") !== navTabs_.join(",")) { setNavTabs_(list); drawTabsCard_(); }
 }
-document.getElementById("tabs-toggle").addEventListener("click", () => tabsOpenRow_(document.getElementById("tabs-body").hidden));
+document.getElementById("tabs-toggle").addEventListener("click", () => {
+  const opening = document.getElementById("tabs-body").hidden;
+  if (opening) popUsed_("myTabs");
+  tabsOpenRow_(opening);
+});
 document.getElementById("tabs-list").addEventListener("change", (e) => {
   const box = e.target.closest("[data-tab-show]");
   if (!box) return;
@@ -22218,12 +22269,13 @@ function fillPmBankOptions_(selectedId) {
 // Under a card in Balances, both kinds alike (owner, 2026-11-18): "Owed at last statement: PEN 640.00 (Nov 10, 2026)", then the pay-by line
 // ("Pay by …" / "Paid ✓" / "… left", amber once the date passed and something is still to pay). `s` = a statement row or a live card's
 // card_statement.
-function cardStmtLines_(s) {
+// `withInfo`: the ⓘ explaining these lines, after the first line, on the first card of the list only (owner, 2026-11-28).
+function cardStmtLines_(s, withInfo) {
   const owed = s.balances.filter((b) => b.amount < -0.004).map((b) => formatAmount(-b.amount, b.currency)).join(" · ");
   const date = I18n.fmtDateMedium(new Date(s.statement_closed + "T12:00:00"));
   const dueT = cardDueText_(s);
   const late = !!s.due && s.due < todayLocalISO() && !/✓/.test(dueT);
-  return `<div class="balance-row-meta">${escapeHtml(owed ? tr("balances.stmtOwed", { amounts: owed, date }) : tr("balances.stmtNothingOwed", { date }))}</div>` +
+  return `<div class="balance-row-meta">${escapeHtml(owed ? tr("balances.stmtOwed", { amounts: owed, date }) : tr("balances.stmtNothingOwed", { date }))}${withInfo ? infoBtnHtml_("cardStmt") : ""}</div>` +
     (dueT ? `<div class="balance-row-meta${late ? " balance-due-late" : ""}">${escapeHtml(dueT)}</div>` : "");
 }
 function cardDueText_(r) {
@@ -32826,6 +32878,14 @@ function watchProfileTip_() {
     stillWanted: () => !document.getElementById("screen-my-profile").hidden
   });
 }
+// My tabs (kind A, owner 2026-11-28): one bubble at its row in My profile, on the visit after the series above (the row stays closed).
+function watchMyTabsTip_() {
+  popTipWatch_({
+    key: "myTabs", place: "myProfile", own: true, text: tr("pop.myTabs"),
+    target: () => { const c = document.getElementById("my-profile-tabs-card"); return c && !c.hidden ? document.getElementById("tabs-toggle") : null; },
+    stillWanted: () => !document.getElementById("screen-my-profile").hidden
+  });
+}
 // "These days…" (kind A): the first time What fits me is opened in My profile (never on the welcome). Worded by whether something is picked.
 function watchTheseDaysTip_() {
   const occ = document.getElementById("fits-occupation"), body = document.getElementById("fits-body");
@@ -40627,6 +40687,7 @@ async function refreshBalancesInner_() {
   const missingNote = document.getElementById("balances-missing");
   missingNote.hidden = !missingN;
   missingNote.textContent = missingN ? tr("balances.missingNote", { n: missingN }) : "";
+  let stmtInfoShown = false;   // one ⓘ for the card-statement lines, on the first card that has them
   rows.forEach((r) => {
     const row = document.createElement("div");
     row.className = "balance-row";
@@ -40636,7 +40697,7 @@ async function refreshBalancesInner_() {
     // A card with a starting balance keeps its live balance and adds its last statement's lines under the name (owner, 2026-11-18),
     // also when no pay-by date was read (Diners' is not in the PDF's text; owner, 2026-11-18).
     const cs = !r.statement_closed && r.card_statement;
-    const stmtLine = cs ? cardStmtLines_(cs) : "";
+    const stmtLine = cs ? cardStmtLines_(cs, !stmtInfoShown && (stmtInfoShown = true)) : "";
     row.dataset.pm = r.id;
     row.innerHTML = `
       <div class="balance-row-name">${escapeHtml(r.nickname)}${r.statement_closed ? "" : `<span class="loan-detail-row-chevron">›</span>`}${balanceRowMeta_(r)}${stmtLine}${missing.length ? `<div class="balance-row-missing">${escapeHtml(tr("balances.missingRow", { cur: missing.join(", ") }))}</div>` : ""}${balanceSavingLine_(r.id)}</div>
@@ -40659,7 +40720,7 @@ async function refreshBalancesInner_() {
       const item = document.createElement("div");
       item.className = "balance-row balance-stmt-item";
       item.dataset.pm = r.id;
-      item.innerHTML = `<div class="balance-row-name">${escapeHtml(r.nickname)}<span class="loan-detail-row-chevron">›</span>${balanceRowMeta_(r)}${cardStmtLines_(r)}${balanceSavingLine_(r.id)}</div>`;
+      item.innerHTML = `<div class="balance-row-name">${escapeHtml(r.nickname)}<span class="loan-detail-row-chevron">›</span>${balanceRowMeta_(r)}${cardStmtLines_(r, !stmtInfoShown && (stmtInfoShown = true))}${balanceSavingLine_(r.id)}</div>`;
       item.addEventListener("click", () => openStmtCardBalance_(r.id));
       box.appendChild(item);
     });
