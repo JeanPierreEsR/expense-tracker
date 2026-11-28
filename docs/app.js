@@ -39248,7 +39248,8 @@ function syncChooseForgive_(ctx, limited, assignments) {
   const row = chooseEl_(ctx, "forgive-row");
   if (!row) return;
   const short = chooseShortfall_(ctx, assignments);
-  const show = limited && !ctx.ticked && !!((meta && meta.capabilities) || {}).repayForgiveRest && short > 0.004 && short < SMALL_REST_MAX_ - 0.004;
+  const recorded = !!(ctx.ticked && ctx.ticked());   // a recorded repayment's list (it re-applies, never forgives)
+  const show = limited && !recorded && !!((meta && meta.capabilities) || {}).repayForgiveRest && short > 0.004 && short < SMALL_REST_MAX_ - 0.004;
   row.hidden = !show;
   if (!show) return;
   chooseEl_(ctx, "forgive-text").textContent = tr("settle.forgiveRest", { amount: `${ctx.cur()} ${moneyFmt(short)}` });

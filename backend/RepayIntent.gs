@@ -137,7 +137,7 @@ function botForgiveRest_(loanId, p) {
   var entryId = Utilities.getUuid();   // the forgiven part's own entry: named first, so "deshacer" knows it
   ensureLoansForgivenPartsColumn_();     // (added before the action is recorded, as above)
   ensureLoansForgivenessEntryColumn_();
-  botRecorded_('forgive', entryId, [p.id, p.context_id], function () {
+  botRecorded_('forgive', entryId, [], function () {   // (its own answer is noted as it is sent; the repayment's message stays the repayment's)
     var reply;
     try {
       withScriptLockOnce_(function () {
@@ -240,6 +240,8 @@ function botRepayLoanTap_(entryId, choice, p) {
   // look changed afterwards, and "deshacer" would refuse.
   ensureSettlementsLimitedColumn_();
   ensureSettlementsGapColumn_();
+  ensureLoansForgivenPartsColumn_();      // and the ones a later "Forgive" adds: else the repayment's own undo sees its loans as changed
+  ensureLoansForgivenessEntryColumn_();
   botRecorded_('repayment', entryId, [p.id, p.context_id], function () {   // for "deshacer" (BotUndo.gs)
     var reply;
     try {

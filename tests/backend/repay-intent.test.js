@@ -371,3 +371,20 @@ test("a rounded payment a bit short: the answer offers 'Forgive PEN 0.50'; the t
   a.tap(btn.id);
   assert.match(a.bodies().pop(), /Nothing small is left/);
 });
+
+test("after Forgive, an 'undo' replying to the repayment's own message undoes the repayment, not the Forgive (testers 2.85.0, Valeria)", () => {
+  const a = waApp();
+  a.loan(50, "2026-01-05");
+  const l2 = a.loan(20.5, "2026-02-05");
+  const e = readyExpense(a);   // 20
+  a.text("repayment Zoe Test", { context_id: a.cardIdOf(e.id) });
+  a.tap(`warl:${e.id}:${l2.id}`);
+  const repayMsg = "wamid.out" + a.sent.length;   // the answer with the Forgive button
+  a.tap(`wafg:${l2.id}`);
+  assert.equal(a.rt.rows("Loans").find((l) => l.id === l2.id).status, "forgiven");
+  a.text("deshacer");   // the bot's last message: the Forgive's answer
+  assert.notEqual(a.rt.rows("Loans").find((l) => l.id === l2.id).status, "forgiven", "the Forgive is undone first");
+  a.text("deshacer", { context_id: repayMsg });
+  assert.equal(a.settlementsOf(l2.id).length, 0, "the repayment is gone too");
+  assert.ok(a.entry(e.id) && a.entry(e.id).repay_intent, "waiting again, marked");
+});

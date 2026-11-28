@@ -62,3 +62,14 @@ test("Mark as paid lists the payer's income first", () => {
   assert.ok(ids.indexOf(fromAna.id) < ids.indexOf(fromLeo.id));
   assert.ok(list.every((e) => e.from_payor === undefined), "the ranking flag is not sent");
 });
+
+test("Projections counts a payer-matched income once, also when it is filed in another category (testers 2.85.0, Elena)", () => {
+  const { rt, data, ana } = setup();
+  item(rt, { payor_id: ana.id });
+  const before = rt.api("getProjections", {});
+  income(rt, data, ana.id, "cat-rp-oth");
+  const after = rt.api("getProjections", {});
+  assert.ok(Math.abs(after.incomeActual - before.incomeActual - 1234) < 0.01, "received");
+  assert.ok(Math.abs(after.incomeProgrammed - (before.incomeProgrammed - 1234)) < 0.01, "no longer expected");
+  assert.ok(Math.abs(after.income - before.income) < 0.01, `the projected income does not grow (${before.income} → ${after.income})`);
+});
