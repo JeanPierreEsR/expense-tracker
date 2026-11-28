@@ -59,3 +59,10 @@ test("no inline colour code on the page (error lines use the error-text class)",
   const bad = [...html.matchAll(/style="[^"]*#[0-9a-fA-F]{3,6}[^"]*"/g)].map((m) => m[0]);
   assert.deepEqual(bad, []);
 });
+
+// Info buttons are grey, not blue (owner, 2026-11-28): every rule that colours an ⓘ uses the darker grey.
+test("every info button (ⓘ) is the darker grey", () => {
+  const painted = blocks.filter(([sel, decl]) => /\.info-btn(?![\w-])/.test(sel) && /(^|[;\s])color\s*:/.test(" " + decl));
+  assert.ok(painted.length >= 1, "the ⓘ rule sets its colour");
+  for (const [sel, decl] of painted) assert.match(" " + decl, /[;\s]color:\s*var\(--muted\)/, `${sel}: an ⓘ is var(--muted)`);
+});

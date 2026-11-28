@@ -272,6 +272,8 @@
     "info.pace.name": { en: "About Spending pace", es: "Acerca de Ritmo de gasto" },
     "info.balances": { en: "What each account holds by the app's records. Starting balances make it match the bank.", es: "Lo que tiene cada cuenta según los registros de la app. Los saldos iniciales hacen que coincida con el banco." },
     "info.balances.name": { en: "About Balances", es: "Acerca de Saldos" },
+    "info.cardStmt": { en: "What your card's newest statement said you owed, and the date to pay it by. Payments to the card recorded since then come off it, and it reads “Paid ✓” once they cover it. It is not a live balance: new charges are not in it.", es: "Lo que decía el último estado de cuenta de tu tarjeta que debías, y la fecha para pagarlo. Los pagos a la tarjeta registrados desde entonces se restan, y dice “Pagada ✓” cuando lo cubren. No es un saldo al día: no incluye los cargos nuevos." },
+    "info.cardStmt.name": { en: "About the last statement", es: "Acerca del último estado de cuenta" },
     "info.annualViews": { en: "For expenses tagged Annual. “Mixed in” shows them in their own categories, with the rest. “One slice” puts them all together in one slice. “On their own” shows only them.", es: "Para los gastos con la etiqueta Anual. “Mezclados” los muestra en sus categorías, con el resto. “En una porción” los junta en una sola porción. “Solos” muestra solo esos." },
     "info.annualViews.name": { en: "About Annual expenses", es: "Acerca de Gastos anuales" },
     "info.budgetProg": { en: "Programmed items still to come this period, and where the budget would end up.", es: "Lo programado que aún falta en este periodo, y dónde terminaría el presupuesto." },
@@ -516,6 +518,11 @@
     "parts.notFuture": { en: "A future purchase can't be split into categories yet. Save it on its day.", es: "Una compra futura todavía no se puede dividir en categorías. Guárdala el día que la hagas." },
     "parts.notRepeat": { en: "A purchase split into categories can't repeat yet.", es: "Una compra dividida en categorías todavía no se puede repetir." },
     "pop.partsSplit": { en: "The last part takes what is left of the amount. Tap “Shared with” to split just one part with a friend.", es: "La última parte toma lo que queda del monto. Toca “Compartida con” para repartir solo una parte con un amigo." },
+    // Four tips from the tutorial map (owner, 2026-11-28): split income, My tabs, and the refund bubble's two moments.
+    "pop.splitIncome": { en: "On an income, only your share counts as income. Each friend's part is money you owe them until you pay it back.", es: "En un ingreso, solo tu parte cuenta como ingreso. La parte de cada amigo es dinero que tú le debes hasta que se la pagues." },
+    "pop.myTabs": { en: "Choose which tabs sit in the bar at the bottom, and their order. Trips, Programmed items and My data can be tabs too.", es: "Elige qué pestañas van en la barra de abajo y en qué orden. Viajes, Programados y Mis datos también pueden ser pestañas." },
+    "pop.refundA": { en: "Got money back for this? Tap Refund…. In the same month it comes off this purchase's spending; in a later month it counts as income in Refunds.", es: "¿Te devolvieron dinero por esto? Toca Reembolso…. En el mismo mes se resta del gasto de esta compra; en un mes posterior cuenta como ingreso en Reembolsos." },
+    "pop.refundB": { en: "Pick the purchase this money came back for. If it's from the same month, it then comes off that purchase's spending instead of counting as income.", es: "Elige la compra por la que te devolvieron este dinero. Si es del mismo mes, se resta del gasto de esa compra en vez de contar como ingreso." },
     "parts.refundWhich": { en: "Which part of the purchase was refunded?", es: "¿Qué parte de la compra te devolvieron?" },
     "parts.partOf": { en: "{part} of {total} · split purchase", es: "{part} de {total} · compra dividida" },
     "split.toggle": { en: "Split with friends", es: "Repartir con amigos" },   // one split control (owner, 2026-11-12)
