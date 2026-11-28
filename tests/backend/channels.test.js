@@ -420,3 +420,38 @@ test("a normal ship refuses a branch that changes a kept stable-<pin>/ copy", ()
   const sh = fs.readFileSync(path.join(ROOT, "ship.sh"), "utf8");
   assert.match(sh, /\^docs\/stable\(-\[0-9a-f\]\+\)\?\//);
 });
+
+// "What's new" (owner, 2026-11-28): a promote that brings friends 2 or more new features stops until the owner has chosen the 3 that come
+// first (--top=), and only friends' copy gets that order.
+function whatsNewRelease(r, rel, ver, notes) {
+  write(r.work, "docs/whats-new.js", "(function (root) {\n  root.WHATS_NEW = [\n" + notes.map(([id, rank, ok]) => `    { id: "${id}", rank: ${rank}, added: "2026-11-28", ok: ${ok} }`).join(",\n") + "\n  ];\n})(typeof window !== \"undefined\" ? window : globalThis);\n");
+  write(r.work, "docs/strings.js", notes.map(([id]) => `    "whatsNew.${id}.title": { en: "Title ${id}", es: "Título ${id}" },`).join("\n") + "\n");
+  write(r.work, "docs/version.json", JSON.stringify({ version: ver, release: rel }) + "\n");
+  write(r.work, "docs/index.html", `<html><head><meta name="app-release" content="${rel}"><meta name="app-channel" content="live"><script>window.etSiteUrl=1</script><link href="style.css?v=${ver}"></head></html>\n`);
+  git(r.work, "add", "-A"); git(r.work, "commit", "-q", "-m", `release ${rel}`); git(r.work, "tag", "-a", `v${rel}`, "-m", rel);
+  git(r.work, "push", "-q", "origin", "main", "--tags");
+}
+const rankOf = (file, id) => Number(new RegExp(`id: "${id}", rank: (\\d+)`).exec(fs.readFileSync(file, "utf8"))[1]);
+
+test("What's new: a promote with 2+ new features asks for the owner's top 3, and friends' copy gets that order", () => {
+  const r = makeRepo();
+  whatsNewRelease(r, "0.2.0", "2026-01-03T00:00:00Z", [["aa", 1, true], ["bb", 2, true], ["cc", 3, true], ["dd", 4, true], ["draft", 5, false]]);
+  const ask = promote(r.work);
+  assert.ok(!ask.ok, ask.out);
+  assert.match(ask.out, /4 new features/);
+  assert.match(ask.out, /aa — Title aa/);
+  assert.doesNotMatch(ask.out, /draft —/, "a draft is not offered");
+  assert.ok(!fs.existsSync(path.join(r.work, "docs", "stable")), "nothing was promoted");
+  const dry = promote(r.work, "--dry-run");
+  assert.ok(dry.ok && /4 new features/.test(dry.out), dry.out);
+  for (const bad of ["--top=aa,bb", "--top=aa,bb,zz", "--top=aa,aa,bb", "--top=aa,bb,draft"]) assert.ok(!promote(r.work, bad).ok, bad);
+  const ok = promote(r.work, "--top=cc,aa,dd");
+  assert.ok(ok.ok, ok.out);
+  const st = path.join(r.work, "docs", "stable", "whats-new.js");
+  assert.deepEqual(["cc", "aa", "dd", "bb"].map((id) => rankOf(st, id)), [1, 2, 3, 102]);
+  assert.equal(rankOf(path.join(r.work, "docs", "whats-new.js"), "cc"), 3, "the live copy keeps its own order");
+  // The next promote only counts what friends have not had approved: one new feature needs no choice.
+  whatsNewRelease(r, "0.3.0", "2026-01-04T00:00:00Z", [["aa", 1, true], ["bb", 2, true], ["cc", 3, true], ["dd", 4, true], ["draft", 5, true]]);
+  const next = promote(r.work);
+  assert.ok(next.ok, next.out);
+});
