@@ -1649,7 +1649,7 @@ function applyOneEditSegment_(sheet, headers, rowIndex, entryId, text) {
       // A transfer can't carry a split — clear one left over from when
       // this was still a pending expense (same cleanup updateEntry's
       // caller in app.js does for a type change via the Split popup).
-      if (entry.type === 'expense') saveEntrySplits(entryId, []);
+      if (typeCanSplit_(entry.type)) saveEntrySplits(entryId, []);
     } else if (newType === 'investment') {
       // An investment is the owner's own money moving from one of their
       // accounts (payment_method_id, kept as is) to a platform
@@ -1663,7 +1663,7 @@ function applyOneEditSegment_(sheet, headers, rowIndex, entryId, text) {
       setCellByRow_(sheet, headers, rowIndex, 'paid_by', 'me');
       ensureEntriesToPaymentMethodColumn_();
       setEntryField_(entryId, 'to_payment_method_id', '');
-      if (entry.type === 'expense') saveEntrySplits(entryId, []);
+      if (typeCanSplit_(entry.type)) saveEntrySplits(entryId, []);
     } else {
       // Leaving transfer (or switching expense<->income): the old
       // category_id belongs to the old type's category list, so it's
@@ -1676,6 +1676,8 @@ function applyOneEditSegment_(sheet, headers, rowIndex, entryId, text) {
       if (!oldCat || oldCat.type !== newType) {
         setCellByRow_(sheet, headers, rowIndex, 'category_id', '');
       }
+      // An expense's split is not an income's (the debts point the other way): switching between them drops it.
+      if (typeCanSplit_(entry.type) && entry.type !== newType && getEntrySplits(entryId).length) saveEntrySplits(entryId, []);
       if (entry.type === 'transfer' || entry.type === 'investment') {
         ensureEntriesToPaymentMethodColumn_();
         // Becoming income: its "Received at" is the account the money went INTO

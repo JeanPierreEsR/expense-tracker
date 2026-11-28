@@ -295,7 +295,8 @@ test("Telegram: the loans are check buttons; checking two and saving pays them o
   assert.ok(a.entry(e.id).repay_intent, "waiting again, marked");
 });
 
-test("Telegram: checked loans pay in order until the payment runs out; the rest goes to the oldest others", () => {
+// Owner, 2026-11-28: the checked loans are the ONLY ones paid (the usual way people repay); the rest waits in Needs review.
+test("Telegram: the checked loans are the only ones paid; the rest waits in Needs review, the others are untouched", () => {
   const a = tgApp();
   const l1 = a.loan(10, "2026-01-05"), l2 = a.loan(10, "2026-02-05"), l3 = a.loan(50, "2026-03-05");
   a.say("25 pago, category " + a.rt.rows("Categories").find((c) => c.type === "expense").name);
@@ -306,8 +307,9 @@ test("Telegram: checked loans pay in order until the payment runs out; the rest 
   const edits = a.calls("editMessageReplyMarkup").filter((c) => c.message_id === 8888);
   a.tap(buttonsOf(edits.pop().reply_markup).find((b) => /Save the checked one$/.test(b.text)).callback_data, 8888);
   assert.equal(a.settlementsOf(l2.id).reduce((n, s) => n + Number(s.amount), 0), 10);
-  assert.equal(a.settlementsOf(l1.id).reduce((n, s) => n + Number(s.amount), 0), 10, "what is left goes to the oldest other loan");
-  assert.equal(a.settlementsOf(l3.id).reduce((n, s) => n + Number(s.amount), 0), 5);
+  assert.equal(a.settlementsOf(l1.id).length, 0, "not checked: untouched");
+  assert.equal(a.settlementsOf(l3.id).length, 0);
+  assert.ok(a.rt.rows("Entries").some((x) => x.status === "pending" && x.type === "expense" && Math.abs(Number(x.amount) - 15) < 0.005), "the other 15 waits in Needs review");
 });
 
 // Testers 2.68.2 (Lucho, Valeria): "Elmer paid me 37" was saved as an expense, and "repayment Elmer" then booked it the wrong way.
@@ -327,4 +329,45 @@ test("'X paid me N' is money received; a repayment the wrong way round is refuse
   assert.equal(a.entry(e.id).type, "expense", "the entry is unchanged");
   assert.equal(a.settlementsOf(loan.id).length, 0, "nothing recorded on Zoe's loan");
   assert.ok(!a.rt.rows("Entries").some((x) => /Overpayment/.test(x.description || "")), "no extra entry made");
+});
+
+// ---- Pay only the picked loans, and a small rest forgiven (owner, 2026-11-28: the usual way people repay, payments are rounded) ----
+
+test("a loan tapped in the chat is the ONLY one paid: anything more waits in Needs review, nothing spills onto other loans", () => {
+  const a = waApp();
+  const l1 = a.loan(50, "2026-01-05"), l2 = a.loan(15, "2026-02-05");
+  a.loan(80, "2026-03-05");
+  const e = readyExpense(a);   // 20
+  a.text("repayment Zoe Test", { context_id: a.cardIdOf(e.id) });
+  a.tap(`warl:${e.id}:${l2.id}`);
+  assert.equal(a.settlementsOf(l2.id).reduce((n, s) => n + Number(s.amount), 0), 15);
+  assert.equal(a.settlementsOf(l1.id).length, 0, "the oldest loan was not picked: untouched");
+  const extra = a.rt.rows("Entries").find((x) => x.status === "pending" && x.type === "expense" && Math.abs(Number(x.amount) - 5) < 0.005);
+  assert.ok(extra, "the 5 beyond the loan waits in Needs review");
+});
+
+test("a rounded payment a bit short: the answer offers 'Forgive PEN 0.50'; the tap closes the loan; 'deshacer' takes it back", () => {
+  const a = waApp();
+  a.loan(50, "2026-01-05");
+  const l2 = a.loan(20.5, "2026-02-05");
+  const e = readyExpense(a);   // 20
+  a.text("repayment Zoe Test", { context_id: a.cardIdOf(e.id) });
+  a.tap(`warl:${e.id}:${l2.id}`);
+  const last = a.sent[a.sent.length - 1];
+  assert.match(a.bodies().pop(), /PEN 0\.50 is left on/);
+  const btn = last.interactive.action.buttons[0].reply;
+  assert.equal(btn.id, `wafg:${l2.id}`);
+  assert.match(btn.title, /^Forgive PEN 0\.50$/);
+  a.tap(btn.id);
+  const loan = a.rt.rows("Loans").find((l) => l.id === l2.id);
+  assert.equal(loan.status, "forgiven", "closed");
+  const income = a.rt.rows("Entries").find((x) => x.type === "income" && Math.abs(Number(x.amount) - 0.5) < 0.005 && x.status === "confirmed");
+  assert.ok(income, "Zoe forgave the owner 0.50: his income");
+  assert.match(a.bodies().pop(), /Forgave the PEN 0\.50 left/);
+  a.text("deshacer");
+  assert.notEqual(a.rt.rows("Loans").find((l) => l.id === l2.id).status, "forgiven", "owed again");
+  assert.ok(!a.rt.rows("Entries").some((x) => x.id === income.id), "the income is gone");
+  a.tap(btn.id);   // an old button, now that it is owed again, forgives again; a second tap after that says nothing is left
+  a.tap(btn.id);
+  assert.match(a.bodies().pop(), /Nothing small is left/);
 });

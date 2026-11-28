@@ -68,9 +68,16 @@ function prepareWaitingIncomeEdit_(entryId, fields) {
   checkWaitingIncome_(friendId, !!(fields.company_id !== undefined ? fields.company_id : entry.company_id));
   fields.payment_method_id = '';
   if (!loan) {
+    // A split income becoming "not received yet": its friends' parts go (the two are never together, owner 2026-11-28),
+    // unless one of them was already paid back or forgiven.
+    var splitLoans = getEntrySplits(entryId).length ? settledEntryLoans_(entryId) : [];
+    if (splitLoans.length) throw new Error(tr_('income.waitingSplitRepaid'));
     ensureIncomeWaitingColumns_();
     fields.income_waiting = '1';
-    return function () { createWaitingIncomeLoan_(getEntryById_(entryId), dueSent); };
+    return function () {
+      deleteEntrySplitsAndLoansForEntry_(entryId, true);
+      createWaitingIncomeLoan_(getEntryById_(entryId), dueSent);
+    };
   }
   if (repaid > 0.004 && (friendId !== String(loan.friend_id) || currency !== String(loan.currency))) throw new Error(tr_('income.waitingPaidLocked'));
   if (amount < repaid - 0.004) throw new Error(tr_('income.waitingBelowPaid', { amount: repaid.toFixed(2) }));

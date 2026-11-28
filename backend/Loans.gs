@@ -5,6 +5,10 @@
  * "Loans" sections for the underlying rules this follows.
  */
 
+// What can carry Entry Splits: an expense, and an income received in full that is partly a friend's (owner, 2026-11-28:
+// each friend's part is a debt the person owes them; only the person's own share counts as income).
+function typeCanSplit_(type) { return type === 'expense' || type === 'income'; }
+
 function getEntrySplits(entryId) {
   return getAllRows('Entry Splits')
     .filter(function (s) { return s.entry_id === entryId; })
@@ -35,6 +39,9 @@ function saveEntrySplits(entryId, splits) {
   // to explain.
   if (!splits.length) deleteEntryBill_(entryId);
   var requestedTotal = splits.reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
+  if (splits.length && !typeCanSplit_(entry.type)) throw new Error(tr_('split.onlyExpenseIncome'));
+  // A company's or project's income stays whole (cash basis, principle 9): it is never split with friends.
+  if (splits.length && entry.type === 'income' && (String(entry.project_id || '') || String(entry.company_id || ''))) throw new Error(tr_('income.splitNoBusiness'));
   if (requestedTotal > Number(entry.amount) + 0.005) {
     throw new Error(tr_('loan.splitTooLarge', { split: requestedTotal.toFixed(2), amount: Number(entry.amount).toFixed(2) }));
   }
@@ -68,7 +75,25 @@ function saveEntrySplits(entryId, splits) {
   // Business 2 piece 7 (company copies only): the debt also carries the entry's company, even with no project ("paid by the partner").
   var companyId = isCompanyCopy_() ? companyIdForLoan_(entry.company_id, entry.project_id) : '';
 
-  if (entry.paid_by === 'me') {
+  if (entry.type === 'income') {
+    // An income received in full, part of it a friend's: the person owes each friend their part. Its paid_by is who paid
+    // (a payor), never part of the debt.
+    splits.forEach(function (s) {
+      upsertEntryLoan_(reusable, {
+        friend_id: s.friend_id,
+        direction: 'i_owe_them',
+        origin: 'entry',
+        project_id: '',
+        company_id: '',
+        entry_id: entryId,
+        amount: debtAmount(s.amount),
+        currency: debtCurrency,
+        date: entry.date,
+        due_date: dueFor(s.friend_id, 'i_owe_them'),
+        description: entry.description || tr_('label.sharedIncome')
+      });
+    });
+  } else if (entry.paid_by === 'me') {
     // Owner paid — every friend in the split owes the owner their share.
     // Nothing to do here when splits is empty (a plain, fully-owned
     // expense — no one else involved).
@@ -1176,6 +1201,10 @@ function recordRepayment(payload) {
 
   Object.keys(touchedLoanIds).forEach(updateLoanStatusFromSettlements_);
 
+  // A rounded payment a bit SHORT of the loans chosen (owner, 2026-11-28): under 1.00 left on a loan it paid is forgiven when the
+  // person kept the "Forgive the … left" line ticked (`forgive_rest`), so that loan closes.
+  var forgiven = limit && payload.forgive_rest === true ? forgiveSmallRests_(allocations.map(function (a) { return a.loan_id; }), payload.date) : [];
+
   // Whatever is left once nothing more is owed is real money and must never be
   // lost, so it is recorded HERE, in the same request as the repayment —
   // confirmed when the caller already has a category (overpay_category_id),
@@ -1217,7 +1246,48 @@ function recordRepayment(payload) {
     }
   }
 
-  return { overpaid: overpaid, currency: currency, overpayment_entry: overpaymentEntry };
+  return { overpaid: overpaid, currency: currency, overpayment_entry: overpaymentEntry, forgiven: forgiven };
+}
+
+// What counts as a rounding difference left on a loan (owner, 2026-11-28): less than 1.00 of its currency.
+var SMALL_REST_MAX_ = 1;
+// What is left on a loan now (its amount minus repayments and parts already forgiven); 0 for a forgiven loan.
+function loanRestNow_(loan) {
+  if (!loan || loan.status === 'forgiven') return 0;
+  var settled = buildSettlementTotalsByLoan_()[loan.id] || 0;
+  return Math.round((Number(loan.amount) - settled - loanForgivenPartsTotal_(loan)) * 100) / 100;
+}
+function isSmallRest_(rest) { return rest > 0.004 && rest < SMALL_REST_MAX_ - 0.004; }
+
+// The category a small forgiven rest is booked in: a shared expense's own category (the friend's cents of that dinner become the
+// owner's), else "Other" of the right kind (expense when the friend owed, income when the owner did), else the first of that kind.
+function smallRestCategory_(loan) {
+  var type = loan.direction === 'they_owe_me' ? 'expense' : 'income';
+  var cats = getAllRows('Categories').filter(function (c) { return c.type === type; });
+  if (type === 'expense' && loan.origin === 'entry' && loan.entry_id) {
+    var src = getEntryById_(loan.entry_id);
+    if (src && cats.some(function (c) { return c.id === src.category_id; })) return src.category_id;
+  }
+  var other = cats.find(function (c) { return c.key === 'other' && String(c.hidden || '') !== 'yes'; }) || cats.find(function (c) { return String(c.hidden || '') !== 'yes'; });
+  return other ? other.id : '';
+}
+
+// Forgives what is left on each of these loans when it is a rounding difference. Returns [{ loan_id, amount, entry_id }].
+function forgiveSmallRests_(loanIds, date) {
+  var out = [];
+  var seen = {};
+  (loanIds || []).forEach(function (id) {
+    if (seen[id]) return;
+    seen[id] = true;
+    var loan = getAllRows('Loans').find(function (l) { return l.id === id; });
+    var rest = loanRestNow_(loan);
+    if (!isSmallRest_(rest)) return;
+    var cat = smallRestCategory_(loan);
+    if (!cat) return;   // no category of that kind at all: it stays owed
+    var res = forgiveLoan({ id: id, amount: rest, category_id: cat, date: date || Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd') });
+    out.push({ loan_id: id, amount: rest, entry_id: res && res.entry ? res.entry.id : '' });
+  });
+  return out;
 }
 
 // A repayment of a debt the app did not know about (owner, 2026-11-12): the debt from before the app (`opening`, no money
@@ -1495,9 +1565,10 @@ function convertLoanToRepaymentInto_(payload) {
       overpay_category_id: payload.overpay_category_id,
       overpay_pending_ok: payload.overpay_pending_ok,
       allocations: payload.allocations,   // the loans chosen, and only those (owner, 2026-11-28: the list in every place)
-      limit: payload.limit
+      limit: payload.limit,
+      forgive_rest: payload.forgive_rest
     });
-    return { overpaid: result.overpaid, currency: result.currency, overpayment_entry: result.overpayment_entry };
+    return { overpaid: result.overpaid, currency: result.currency, overpayment_entry: result.overpayment_entry, forgiven: result.forgiven };
   } catch (err) {
     guard.rollback(err);
   }
@@ -1789,9 +1860,10 @@ function convertRepaymentToRepaymentInto_(payload) {
       overpay_category_id: payload.overpay_category_id,
       overpay_pending_ok: payload.overpay_pending_ok,
       allocations: payload.allocations,   // the loans the person chose (Home, owner 2026-11-23); none = oldest first
-      limit: payload.limit                // only those loans; the rest is the extra (owner, 2026-11-28)
+      limit: payload.limit,               // only those loans; the rest is the extra (owner, 2026-11-28)
+      forgive_rest: payload.forgive_rest  // a rounding difference left on them is forgiven
     });
-    return { overpaid: result.overpaid, currency: result.currency, overpayment_entry: result.overpayment_entry };
+    return { overpaid: result.overpaid, currency: result.currency, overpayment_entry: result.overpayment_entry, forgiven: result.forgiven };
   } catch (err) {
     try {
       deleteRowsWhere_('Settlements', function (r) { return !settlementIdsBefore[r.id]; });
@@ -1989,10 +2061,11 @@ function convertEntryInto_(payload, kind) {
       overpay_category_id: payload.overpay_category_id,   // recordRepayment books the extra itself
       require_owed: payload.require_owed,                 // Telegram: income with nothing owed stays income
       allocations: payload.allocations,                   // the loans the person chose (Home, owner 2026-11-23); none = oldest first
-      limit: payload.limit                                // only those loans; the rest is the extra (owner, 2026-11-28)
+      limit: payload.limit,                               // only those loans; the rest is the extra (owner, 2026-11-28)
+      forgive_rest: payload.forgive_rest                  // a rounding difference left on them is forgiven
     });
     rememberPayeeHabit_(entry, 'repayment', payload);
-    return { overpaid: result.overpaid, currency: result.currency, overpayment_entry: result.overpayment_entry };
+    return { overpaid: result.overpaid, currency: result.currency, overpayment_entry: result.overpayment_entry, forgiven: result.forgiven };
   } catch (err) {
     // Undo: remove whatever was written, put the original back exactly as
     // it was.
@@ -2342,7 +2415,7 @@ function exchangeLegPartner_(entry) {
 // excepted: forgiveness keeps their history); [] when nothing is in the way.
 function entryTypeChangeRepaidLoanIds_(entryId, newType) {
   var entry = getEntryById_(entryId);
-  if (!entry || entry.type !== 'expense' || newType === 'expense') return [];
+  if (!entry || !typeCanSplit_(entry.type) || newType === entry.type) return [];
   ensureSettlementsOffsetColumn_();
   var settled = {};
   getAllRows('Settlements').forEach(function (s) { settled[s.loan_id] = true; });

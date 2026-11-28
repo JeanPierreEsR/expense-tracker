@@ -2142,7 +2142,9 @@ function syncIncomeWaitingField_() {
   // In Refunds it means "a refund on its way" (a note on the purchase, saveRefundFromEntryForm_), so only on a new one, where the purchase
   // is chosen; a saved refund never becomes an income someone owes (owner, 2026-11-26).
   const refundNo = refundIncomeNow_() && !editingIncomeWaiting_ && (!!editingEntryId || !refundsOn_() || !!payingRecurringId_);
-  const allowed = selectedType === "income" && !!(meta && meta.capabilities && meta.capabilities.incomeWaiting) && !confirmingPendingId && editingIncomeWaiting_ !== "paid" && !incomeHasBusinessLink_() && !refundNo;
+  // A split income is received in full, so it is never also "not received yet" (owner, 2026-11-28).
+  const splitIncome = !document.getElementById("split-field").hidden && document.getElementById("split-toggle").checked;
+  const allowed = selectedType === "income" && !!(meta && meta.capabilities && meta.capabilities.incomeWaiting) && !confirmingPendingId && editingIncomeWaiting_ !== "paid" && !incomeHasBusinessLink_() && !refundNo && !splitIncome;
   field.hidden = !allowed;
   if (!allowed) box.checked = false;
   document.getElementById("income-waiting-details").hidden = !box.checked;
@@ -2566,6 +2568,7 @@ function togglePaymentMethodVisibilityBase_() {
     selectedType === "income" ? tr("field.receivedAt") :
     tr("field.paymentMethod");
   syncIncomeWaitingField_();
+  syncIncomeSplitField_();
   document.getElementById("to-payment-method-field").hidden = selectedType !== "transfer" && !isInvestment;
   document.getElementById("to-payment-method-label").textContent = isInvestment ? tr("field.platform") : tr("field.toAccount");
   document.getElementById("to-payment-method-hint").hidden = isInvestment;
@@ -2966,15 +2969,32 @@ document.querySelectorAll("#repayment-direction-tabs .type-tab").forEach((tab) =
   });
 });
 
-// ---- Splitting an expense (Phase 5) ----
-// Only expenses can be split (Entry Splits is "only used for shared
-// expenses" per CLAUDE.md) — every other type keeps the field hidden and
-// the split state gets cleared so a stale selection can't leak back in if
-// the owner switches back to expense later.
+// ---- Splitting an expense (Phase 5) or an income (owner, 2026-11-28) ----
+// An expense, or an income received in full that is partly a friend's (each friend's part becomes a debt the person owes them).
+// Every other type keeps the field hidden and the split state gets cleared so a stale selection can't leak back in if
+// the owner switches back later.
+function typeCanSplit_(type) { return type === "expense" || type === "income"; }
+// An income is never split while it is "not received yet", once it was such an income, nor for a company or project
+// (backend saveEntryAll / saveEntrySplits refuse too), nor on a company copy or for a refund.
+function incomeSplitAllowed_() {
+  return selectedType === "income" && !incomeWaitingOn_() && !editingIncomeWaiting_ && !incomeHasBusinessLink_() && !companyCopyOn_() && !refundIncomeNow_();
+}
+function splitTypeOn_() { return selectedType === "expense" || incomeSplitAllowed_(); }
+// The "Not received yet" switch, the company / project pick: an income's split field follows them (no reset of anything else).
+function syncIncomeSplitField_() {
+  if (selectedType !== "income") return;
+  const show = incomeSplitAllowed_();
+  const field = document.getElementById("split-field");
+  if (field.hidden === !show) return;
+  field.hidden = !show;
+  if (!show) resetSplitState();
+}
 function toggleSplitFieldVisibility() {
-  const show = selectedType === "expense";
+  const show = splitTypeOn_();
   document.getElementById("split-field").hidden = !show;
   if (!show) resetSplitState();
+  // A bill by items is an expense's (a restaurant bill); an income has Equal / % / Custom only.
+  document.getElementById("split-items-tab").hidden = selectedType !== "expense";
   // Only an expense can belong to a trip or event, so the picker follows the same rule.
   document.getElementById("trip-field").hidden = !show || (!(meta.trips || []).length && !tripFieldForced_);
   if (!show) document.getElementById("entry-trip").value = "";
@@ -3454,7 +3474,7 @@ function getSplitPayload() {
 // split toggle is off — throws (same as the other field checks there) so
 // a bad split blocks the save instead of silently saving a broken one.
 function validateSplitIfEnabled() {
-  if (selectedType !== "expense" || !document.getElementById("split-toggle").checked) return null;
+  if (!splitTypeOn_() || document.getElementById("split-field").hidden || !document.getElementById("split-toggle").checked) return null;
 
   const amount = parseFloat(document.getElementById("amount").value) || 0;
   const friendIds = Array.from(splitFriendIds);
@@ -3469,7 +3489,7 @@ function validateSplitIfEnabled() {
     if (pc.over) throw new Error(tr("split.errPercentOver"));
     if (pc.notFull) throw new Error(tr("split.errPercentNot100"));
     const paidBy = document.getElementById("paid_by").value;
-    if (assigned <= 0 && !(paidBy && paidBy !== "me")) throw new Error(tr("split.errNoAmount"));
+    if (assigned <= 0 && !(selectedType === "expense" && paidBy && paidBy !== "me")) throw new Error(tr("split.errNoAmount"));
   }
   if (splitMode === "custom") {
     const shares = computeCustomShares();
@@ -3478,7 +3498,7 @@ function validateSplitIfEnabled() {
     // Nothing assigned to friends is fine when a friend paid: it means "I owe
     // them all of it" (the backend then books the full amount as my debt).
     const paidBy = document.getElementById("paid_by").value;
-    const friendPaid = paidBy && paidBy !== "me";
+    const friendPaid = selectedType === "expense" && paidBy && paidBy !== "me";   // an income's paid_by is who paid the person
     if (assigned <= 0 && !friendPaid) throw new Error(tr("split.errNoAmount"));
   }
   if (assigned - amount > 0.004) {
@@ -3841,7 +3861,8 @@ document.getElementById("split-toggle").addEventListener("change", (e) => {
   // friend — pre-select them so the owner isn't required to re-pick who
   // they just chose in "Paid by". Only on turning the toggle ON, and only
   // if nothing's selected yet, so it never overrides a manual edit.
-  if (e.target.checked && splitFriendIds.size === 0) {
+  syncIncomeWaitingField_();   // a split income is never "not received yet": the switch hides while the split is on
+  if (e.target.checked && splitFriendIds.size === 0 && selectedType === "expense") {
     const paidBy = document.getElementById("paid_by").value;
     if (paidBy && paidBy !== "me" && meta.friends.some((f) => f.id === paidBy)) {
       splitFriendIds.add(paidBy);
@@ -4753,8 +4774,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       const friendName = (meta.friends.find((f) => f.id === friendId) || {}).name || "";
       const isLoanKind = transferKind_() === "loan";
       const direction = debtDirection_();
-      if (!isLoanKind && entryRepayLimit_() && !chooseAssignments_(CHOOSE_ENTRY_).length) throw new Error(tr("reassign.limitNone"));
-      entryRepayLimitSent_ = !isLoanKind && entryRepayLimit_();   // (read by the message after the save)
+      entryRepayLimitSent_ = !isLoanKind && entryRepayLimit_() && chooseAssignments_(CHOOSE_ENTRY_).length > 0;   // (read by the message after the save)
       if (!isLoanKind && !(entryRepayAllocations_() || []).length && !(await askRepayLoansFirst_(CHOOSE_ENTRY_))) return;   // the form stays open
       // An investment becoming a loan / repayment follows how the money moved (the server checks it too).
       if (editingInvestmentLeft_ !== null && editingEntryId) {
@@ -4873,6 +4893,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           const chosen = entryRepayAllocations_();
           if (chosen && chosen.length) conversionPayload.allocations = chosen;
           if (chosen && chosen.length && entryRepayLimit_()) conversionPayload.limit = true;
+          if (conversionPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) conversionPayload.forgive_rest = true;
         }
         try {
           result = popupHiddenEarly ? await callApi(conversionAction, conversionPayload) : await callConversion_(conversionAction, conversionPayload);
@@ -4893,6 +4914,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         const chosen = entryRepayAllocations_();
         if (chosen && chosen.length) repayPayload.allocations = chosen;
         if (chosen && chosen.length && entryRepayLimit_()) repayPayload.limit = true;   // only those loans; the rest is the extra
+        if (repayPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) repayPayload.forgive_rest = true;   // and a small rest on them forgiven
         // This save waits for the server's answer (it may ask what the money is). With no connection the form used to sit still with a
         // greyed Save and no word (testers 2.68.2): now it says it is waiting, and goes on by itself once the connection is back.
         if (navigator.onLine === false) showToast_(tr("repay.waitingNet"), false, 20000);
@@ -4928,6 +4950,9 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         refreshReviewQueue().catch(() => {});
       }
       refreshLoans().catch(() => {});
+      if (!isLoanKind && result && result.forgiven && result.forgiven.length) {
+        extraNote += tr("repay.forgivenRestNote", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) });
+      }
       showFormNotice_(nothingOwedChoice === "entry" ? extraNote
         : openingDebt ? tr(direction === "they_owe_me" ? "owed.openingSavedTheyOwe" : "owed.openingSavedIOwe", { name: friendName })
         : isLoanKind
@@ -4993,7 +5018,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         ...businessLink,
         ...waitingFields
       }, confirmingPendingId), {
-        splits: selectedType === "expense" && (paidBy !== "me" || (splits && splits.length)) ? (charge.splits || []) : null,
+        splits: (selectedType === "expense" && (paidBy !== "me" || (splits && splits.length))) || (selectedType === "income" && splits && splits.length) ? (charge.splits || []) : null,
         tagIds,
         planId: (reviewPlanFor_(confirmingPendingId) || {}).recurring_id || null,   // the card's "This is my Salary for August", left ticked
         repeat,   // "Repeat…": the confirmed entry becomes the first payment of a new Programmed item (saveEntryAll)
@@ -5177,7 +5202,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // Loans.gs replaces whatever was there before from scratch), and
       // how switching away from "expense" clears old splits/loans instead
       // of silently orphaning them.
-      const sendSplits = selectedType === "expense" || editingEntryWasSplittable;
+      const sendSplits = splitTypeOn_() || editingEntryWasSplittable;
       // The bill behind the split is saved only when it was (re)applied in this
       // edit and a split still exists; undefined = leave the stored bill alone.
       const billToSave = billApplied && splits && splits.length ? billToJSON_() : undefined;
@@ -5316,7 +5341,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // not something that needs an extra step to record. Skipped when
       // the owner paid and nothing was split — guaranteed to be a no-op
       // there, so there's no point in the extra round trip.
-      if (selectedType === "expense" && (paidBy !== "me" || (splits && splits.length))) {
+      if ((selectedType === "expense" && (paidBy !== "me" || (splits && splits.length))) || (selectedType === "income" && splits && splits.length)) {
         // The entry itself is already saved at this point. If only the
         // split fails, failing the whole submit would invite a retry that
         // creates a SECOND entry — so report it separately instead.
@@ -7311,7 +7336,7 @@ function captureEntryDraft_() {
 // The split travels with the draft (testers, 2026-11-15: a restored draft came back without it, and saving it made the whole amount
 // the person's own expense). A "By items" bill comes back as the Custom amounts it filled in; the item list itself is not kept.
 function entryDraftSplit_() {
-  if (selectedType !== "expense" || !document.getElementById("split-toggle").checked) return null;
+  if (!splitTypeOn_() || !document.getElementById("split-toggle").checked) return null;
   const due = document.getElementById("split-due");
   const names = {};
   [...splitFriendIds].forEach((id) => { const f = (meta.friends || []).find((x) => x.id === id); if (f) names[id] = f.name; });
@@ -7367,7 +7392,7 @@ function resumeDraftSplit_() {
     togglePaymentMethodVisibility();
   }
   const w = draftSplitWaiting_;
-  if (!w || selectedType !== "expense" || !document.getElementById("split-toggle").checked) { draftSplitWaiting_ = null; return; }
+  if (!w || !splitTypeOn_() || !document.getElementById("split-toggle").checked) { draftSplitWaiting_ = null; return; }
   const known = new Set((meta.friends || []).map((f) => f.id));
   w.missing.filter((id) => known.has(id)).forEach((id) => {
     splitFriendIds.add(id);
@@ -8123,7 +8148,7 @@ async function startEditEntry(entry) {
   editingEntryId = entry.id;
   editingEntryOriginalDate_ = entry.date || null;
   editingEntrySummary_ = describeForConfirm_(entry.description || entry.merchant || "", formatAmount(entry.amount, entry.currency), entry.date);
-  editingEntryWasSplittable = entry.type === "expense";
+  editingEntryWasSplittable = typeCanSplit_(entry.type);
   editingEntryOriginalType = entry.type;
   editingEntryRecurringId_ = entry.recurring_expense_id || "";
   editingEntryRecurringMonth_ = entry.recurring_month || "";
@@ -8230,7 +8255,7 @@ async function startEditEntry(entry) {
   // prefill with the TAGS THAT WERE ACTUALLY QUEUED rather than the
   // server's still-stale ones, so retrying doesn't silently revert them.
   const tagsPromise = Array.isArray(entry.tagIds) ? Promise.resolve(entry.tagIds) : callApi("getEntryTags", { entryId: entry.id });
-  const splitsPromise = entry.type !== "expense"
+  const splitsPromise = !typeCanSplit_(entry.type)
     ? null
     : Array.isArray(entry.splits) ? Promise.resolve(entry.splits) : callApi("getEntrySplits", { entryId: entry.id });
 
@@ -8242,7 +8267,7 @@ async function startEditEntry(entry) {
   // Nothing can be saved until splits and tags are here: Save would send them as empty, as if the person had removed them
   // (a friend's share and the trip link were lost that way). Rows from Home carry them and open at once.
   const loadSeq = ++entryLoadSeq_;
-  setEntryLoading_(partsLoad || !Array.isArray(entry.tagIds) || (entry.type === "expense" && !Array.isArray(entry.splits)) ? "loading" : "");
+  setEntryLoading_(partsLoad || !Array.isArray(entry.tagIds) || (typeCanSplit_(entry.type) && !Array.isArray(entry.splits)) ? "loading" : "");
   let splits = [];
   let entryTagIds = [];
   let savedParts = null;
@@ -9142,7 +9167,7 @@ async function flushEntryEdit_(id) {
           // One trip to Google for the entry and everything that goes with it (backend saveEntryAll; was 2-4 trips in a row).
           const isCreate = edit.kind === "create";
           const withSplits = isCreate
-            ? edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))
+            ? (edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && !!(edit.splits && edit.splits.length))
             : edit.splits !== null;
           const out = await callApi("saveEntryAll", withThen_(isCreate
             ? { kind: "create", fields: Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }), link_recurring_id: edit.linkRecurringId || "",
@@ -9162,7 +9187,7 @@ async function flushEntryEdit_(id) {
           if (edit.linkRecurringId) {
             try { await callApi("linkEntryToRecurring", { entryId: edit.id, recurringExpenseId: edit.linkRecurringId }); } catch (linkErr) { linkFailed = true; }
           }
-          if (edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) {
+          if ((edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && edit.splits && edit.splits.length)) {
             await callApi("saveEntrySplits", { entryId: edit.id, splits: edit.splits || [] });
             if (edit.bill) await callApi("saveEntryBill", { entryId: edit.id, bill: edit.bill });
           }
@@ -9446,6 +9471,8 @@ async function flushMoneyQueue_() {
       if (loanDetailAutoClosed_ !== settledBefore && loanDetailAutoClosed_) { /* its "All settled" toast stands */ }
       else if (item.action === "recordRepayment" && result && result.overpaid > 0.004) {
         showToast_(tr(item.payload && item.payload.limit ? "money.repaidLimited" : "money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
+      } else if (item.action === "recordRepayment" && result && result.forgiven && result.forgiven.length) {
+        showToast_(tr("repay.forgivenRest", { cur: result.currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       } else {
         showToast_(tr("common.savedToast"));
       }
@@ -14556,7 +14583,7 @@ document.getElementById("drilldown-chips").addEventListener("click", (e) => {
 function flowLoanLabel_(m) {
   if (m.kind === "forgiven") return tr(m.direction === "i_owe_them" ? "flows.theyForgave" : "flows.youForgave");
   if (m.kind === "canceledOut") return tr("flows.canceledOut");
-  if (m.kind === "borrowed") return tr(m.origin === "entry" ? "flows.paidForMe" : "loans.ov.borrowed");
+  if (m.kind === "borrowed") return tr(m.origin !== "entry" ? "loans.ov.borrowed" : m.entry_type === "income" ? "flows.theirIncomeShare" : "flows.paidForMe");
   if (m.kind === "lent") return tr(m.origin !== "entry" ? "loans.ov.lent" : m.entry_type === "income" ? "flows.notReceived" : "flows.theirShare");
   return tr(m.kind === "paidBack" ? "loans.ov.paidBack" : "loans.ov.receivedBack");
 }
@@ -23688,7 +23715,7 @@ function tripLabel_(trip) {
 // the group balance only made sense once each expense said whether it went to the group or to one friend). On every entry
 // row, Home included (owner, 2026-11-16: it showed only on the trip screen).
 function sharedPillHtml_(entry) {
-  if (entry.type !== "expense" || !Array.isArray(entry.splits) || !entry.splits.length) return "";
+  if (!typeCanSplit_(entry.type) || !Array.isArray(entry.splits) || !entry.splits.length) return "";
   const names = [];
   entry.splits.forEach((s) => {
     const f = (meta.friends || []).find((fr) => fr.id === s.friend_id);
@@ -39205,6 +39232,34 @@ const CHOOSE_SHEET_ = {
   pool: () => repaymentLoans_
 };
 const chooseEl_ = (ctx, part) => document.getElementById(`${ctx.id}-choose${part ? "-" + part : ""}`);
+// A rounded payment a bit SHORT of the loans picked (owner, 2026-11-28): under 1.00 left on them shows a ticked "Forgive the PEN 0.94
+// left" line; kept ticked, the server forgives it (`forgive_rest`) and that loan closes. Only with "Pay only the selected loans" on,
+// never on a recorded repayment (`ctx.ticked`), and where the backend does it (`repayForgiveRest`). Unticked stays unticked in this list.
+const SMALL_REST_MAX_ = 1;
+function chooseShortfall_(ctx, assignments) {
+  if (!assignments.length) return 0;
+  const open = {};
+  ctx.loans().forEach((l) => { open[l.id] = Number(l.remaining) || 0; });
+  const ticked = [...chooseEl_(ctx, "list").querySelectorAll("input[data-loan]")].filter((x) => x.checked).map((x) => x.dataset.loan);
+  const owed = ticked.reduce((n, id) => n + (open[id] || 0), 0);
+  return Math.round((owed - assignments.reduce((n, a) => n + a.amount, 0)) * 100) / 100;
+}
+function syncChooseForgive_(ctx, limited, assignments) {
+  const row = chooseEl_(ctx, "forgive-row");
+  if (!row) return;
+  const short = chooseShortfall_(ctx, assignments);
+  const show = limited && !ctx.ticked && !!((meta && meta.capabilities) || {}).repayForgiveRest && short > 0.004 && short < SMALL_REST_MAX_ - 0.004;
+  row.hidden = !show;
+  if (!show) return;
+  chooseEl_(ctx, "forgive-text").textContent = tr("settle.forgiveRest", { amount: `${ctx.cur()} ${moneyFmt(short)}` });
+  chooseEl_(ctx, "forgive").checked = !ctx.forgiveOff;
+}
+// What the save sends: true when the line is showing and ticked.
+function chooseForgiveOn_(ctx) {
+  const row = chooseEl_(ctx, "forgive-row");
+  return !!row && !row.hidden && !chooseEl_(ctx, "panel").hidden && chooseEl_(ctx, "forgive").checked;
+}
+
 // While a person's loans are on their way (owner, 2026-11-28): a line says so where "Choose which loans this pays" will appear, so
 // someone saving fast knows it is coming. Needs review → Mark as repayment and the "+" form fetch them when the person is picked.
 function chooseLoading_(ctx, on) {
@@ -39246,6 +39301,7 @@ function renderChooseSummary_(ctx) {
   const limited = chooseLimitOn_(ctx);
   const hint = chooseEl_(ctx, "hint");
   if (hint) hint.textContent = tr(limited ? "apply.hint" : "settle.chooseHint");   // no "the rest goes to the others" while it does not
+  syncChooseForgive_(ctx, limited, assignments);
   if (limited) {
     const gap = Math.round(Math.max(0, paid - assigned) * 100) / 100;
     const line = assignments.length ? [tr("settle.chooseAssigned", { assigned: `${cur} ${moneyFmt(assigned)}` })] : [tr("reassign.limitNone")];
@@ -39291,9 +39347,13 @@ function resetChoose_(ctx, show) {
   chooseEl_(ctx, "btn").textContent = tr("settle.chooseLoans");
   chooseEl_(ctx).hidden = !show;
   if (chooseEl_(ctx, "limit")) {
-    chooseEl_(ctx, "limit").checked = false;
-    chooseEl_(ctx, "limit-row").hidden = !((meta && meta.capabilities) || {}).repayLimit;
+    // On by default (owner, 2026-11-28): paying only the loans picked is the usual way people repay; switched off by hand per list.
+    const caps = (meta && meta.capabilities) || {};
+    chooseEl_(ctx, "limit").checked = !!caps.repayLimit;
+    chooseEl_(ctx, "limit-row").hidden = !caps.repayLimit;
   }
+  ctx.forgiveOff = false;
+  if (chooseEl_(ctx, "forgive-row")) chooseEl_(ctx, "forgive-row").hidden = true;
 }
 function chooseOpenOrClose_(ctx) {
   const panel = chooseEl_(ctx, "panel");
@@ -39425,12 +39485,13 @@ function entryRepayReassign_() {
   const line = entryRepayEditLine_();
   if (!line || document.getElementById("entry-repay-choose").hidden || document.getElementById("entry-repay-choose-panel").hidden) return null;
   const ticked = [...document.querySelectorAll("#entry-repay-choose-list input[data-loan]")].filter((x) => x.checked).map((x) => x.dataset.loan);
-  if (chooseLimitOn_(CHOOSE_ENTRY_)) return ticked.length ? { id: line.id, loan_ids: ticked, limit: true } : null;   // only those: the rest is the extra
-  // What the ticked loans would take, then the rest oldest first: the plan the server makes. Unchanged = nothing to send.
+  const limit = chooseLimitOn_(CHOOSE_ENTRY_);   // only those: the rest is the extra
+  if (limit && !ticked.length) return null;
+  // What the ticked loans would take (then, without the switch, the rest oldest first): the plan the server makes. Unchanged = nothing to send.
   const loans = entryRepayEditLoans_(line);
   const plan = {};
   let left = line.applied;
-  loans.filter((l) => ticked.includes(l.id)).concat(loans.filter((l) => !ticked.includes(l.id))).forEach((l) => {
+  loans.filter((l) => ticked.includes(l.id)).concat(limit ? [] : loans.filter((l) => !ticked.includes(l.id))).forEach((l) => {
     if (left <= 0.004) return;
     const take = Math.round(Math.min(l.remaining, left) * 100) / 100;
     if (take > 0.004) { plan[l.id] = take; left = Math.round((left - take) * 100) / 100; }
@@ -39676,8 +39737,9 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   let allocations = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden ? settlementAssignments_() : [];
   if (repaymentTargetLoan_ && !editingSettlementId && !allocations.length && amount <= repaymentTargetLoan_.remaining + 0.004) allocations = [{ loan_id: repaymentTargetLoan_.loan_id, amount }];
   if (allocations.reduce((n, a) => n + a.amount, 0) > amount + 0.004) { errorEl.textContent = tr("settle.chooseTooMuch"); return; }
-  const limit = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_);
-  if (limit && !settlementAssignments_().length) { errorEl.textContent = tr("reassign.limitNone"); return; }
+  // Only the loans ticked (nothing ticked = oldest first, asked about below); a small rest on them forgiven when that line is ticked.
+  const limit = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_) && settlementAssignments_().length > 0;
+  const forgiveRest = limit && chooseForgiveOn_(CHOOSE_SHEET_);
   if (!editingSettlementId && !allocations.length && !(await askRepayLoansFirst_(CHOOSE_SHEET_))) return;   // the sheet stays open
   // Moving a recorded repayment to another loan: checked here too, so the message shows in the open sheet.
   const newLoanId = editingSettlementId && !document.getElementById("settlement-loan-field").hidden ? document.getElementById("settlement-loan").value : "";
@@ -39731,7 +39793,8 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
         description,
         project_id: repaymentProjectId_ || undefined,
         allocations: allocations.length ? allocations : undefined,
-        limit: limit || undefined   // only the loans ticked; the rest is the extra
+        limit: limit || undefined,   // only the loans ticked; the rest is the extra
+        forgive_rest: forgiveRest || undefined
       }, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`, { friendId, friendName });
       return;
     }
@@ -39746,7 +39809,8 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
       description,
       project_id: repaymentProjectId_ || undefined,   // only that project's debts are paid down (Loans.gs)
       allocations: allocations.length ? allocations : undefined,   // the loans the person chose; none = oldest first
-      limit: limit || undefined
+      limit: limit || undefined,
+      forgive_rest: forgiveRest || undefined
     });
 
     refreshEntriesInBackground_();
@@ -40175,6 +40239,9 @@ document.getElementById("review-transfer-choose-btn").addEventListener("click", 
 document.getElementById("review-transfer-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_REVIEW_));
 document.getElementById("settlement-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_SHEET_));
 document.getElementById("entry-repay-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_ENTRY_));
+[CHOOSE_SHEET_, CHOOSE_ENTRY_, CHOOSE_REVIEW_].forEach((ctx) => {
+  chooseEl_(ctx, "forgive").addEventListener("change", (e) => { ctx.forgiveOff = !e.target.checked; });
+});
 document.getElementById("review-transfer-amount").addEventListener("input", () => {
   if (!document.getElementById("review-transfer-choose-panel").hidden) renderChooseSummary_(CHOOSE_REVIEW_);
 });
@@ -40282,8 +40349,8 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
   // The loans the person ticked (none = oldest first); read before the window closes.
   const chosen = mode === "repay" && !document.getElementById("review-transfer-choose").hidden &&
     !document.getElementById("review-transfer-choose-panel").hidden ? chooseAssignments_(CHOOSE_REVIEW_) : [];
-  const limit = mode === "repay" && !document.getElementById("review-transfer-choose-panel").hidden && chooseLimitOn_(CHOOSE_REVIEW_);
-  if (limit && !chosen.length) { errorEl.textContent = tr("reassign.limitNone"); return; }
+  const limit = mode === "repay" && !document.getElementById("review-transfer-choose-panel").hidden && chooseLimitOn_(CHOOSE_REVIEW_) && chosen.length > 0;
+  const forgiveRest = limit && chooseForgiveOn_(CHOOSE_REVIEW_);
   if (mode === "repay" && !chosen.length && !(await askRepayLoansFirst_(CHOOSE_REVIEW_))) return;   // the window stays open
   closeReviewTransferModal();
   dropReviewCard_(entryId);   // gone at once; a refusal's refresh below brings it back
@@ -40306,8 +40373,10 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
         require_owed: incoming,
         overpay_pending_ok: true,
         ...(chosen.length ? { allocations: chosen } : {}),
-        ...(limit ? { limit: true } : {})
+        ...(limit ? { limit: true } : {}),
+        ...(forgiveRest ? { forgive_rest: true } : {})
       });
+      if (result.forgiven && result.forgiven.length) showToast_(tr("repay.forgivenRest", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       if (result.overpaid > 0.004) {
         convDebtOutcome_ = "over";
         const key = limit ? (incoming ? "review.limitedExtraIncoming" : "review.limitedExtraOutgoing") : (incoming ? "review.overpaidIncoming" : "review.overpaidOutgoing");
