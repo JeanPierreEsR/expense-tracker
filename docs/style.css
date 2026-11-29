@@ -1607,6 +1607,9 @@ body.sheet-open {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A split purchase's parts wrap onto more lines instead of being cut (owner, 2026-11-28: "Bank fees 400.00 · Demo H…" in search);
+   each part's name and amount are held together by no-break spaces (purchasePartsLine_). */
+.entry-desc.entry-parts { white-space: normal; overflow: visible; text-overflow: clip; }
 
 .entry-meta {
   color: var(--muted);
@@ -4321,6 +4324,10 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 .info-pair { display: inline-flex; align-items: center; }
 .info-pair > .info-btn { margin-left: 0; }
 .info-pair:has(> [hidden]:first-child) { display: none; }
+/* The ⓘ right beside the "Annual" tag chip (owner, 2026-11-28): the button itself is 44 × 44 (as tall as the chip), so its tap area
+   never reaches into the chip before it or the one after it; the icon sits in its middle. */
+.tag-info-pair > .info-btn { width: 44px; height: 44px; margin: 0 -8px 0 0; vertical-align: middle; }
+.tag-info-pair > .info-btn::before { inset: 0; }
 /* A window title with its ⓘ: written as running text, so a title that wraps (Larger Text, a narrow phone) keeps the ⓘ right after
    its last word; where the ⓘ's 45 px tap area meets the ✕, the ✕ is on top, so a tap there closes (testers, 2026-11-17). */
 .cm-title-info { display: block; flex: 0 1 auto; min-width: 0; text-wrap: balance; }   /* balanced lines: the ⓘ goes down with the last word(s), never alone */
@@ -4599,3 +4606,6 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 .whats-new-pulse { animation: whats-new-pulse 0.9s ease-in-out 3; border-radius: var(--r-md); }
 @keyframes whats-new-pulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 6px var(--accent-border); } }
 
+/* A window gets the focus as it opens (for VoiceOver), but the window itself is not something to press: no ring round all of it
+   (owner, 2026-11-28: a blue frame flashed round What's new, which opens by itself). Its buttons keep their own :focus-visible ring. */
+.currency-modal:focus { outline: none; }

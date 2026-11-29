@@ -247,6 +247,8 @@
     "info.paidBy.name": { en: "About Paid by", es: "Acerca de Pagado por" },
     "info.tags": { en: "Labels that cross categories, like “Annual” or “Work”. “Annual” keeps a cost out of monthly budgets.", es: "Etiquetas que cruzan categorías, como “Anual” o “Trabajo”. “Anual” deja un gasto fuera de los presupuestos mensuales." },
     "info.tags.name": { en: "About Tags", es: "Acerca de Etiquetas" },
+    "info.annualTag": { en: "Mark once-a-year costs, like insurance or SOAT, so budgets and Overview can tell them apart.", es: "Marca los gastos de una vez al año, como un seguro o el SOAT, para que los presupuestos y el Resumen los separen." },
+    "info.annualTag.name": { en: "About the Annual tag", es: "Acerca de la etiqueta Anual" },
     "info.result": { en: "What came in minus what went out in the period shown: income, expenses, money put into or taken out of investments, and loans. Moving money between your own accounts does not count.", es: "Lo que entró menos lo que salió en el periodo que ves: ingresos, gastos, lo que pusiste o sacaste de inversiones, y préstamos. Mover dinero entre tus propias cuentas no cuenta." },
     "info.result.name": { en: "About Result", es: "Acerca de Resultado" },
     "info.reviewNoAp": { en: "What the app caught by itself (bank emails, statements). Nothing counts until you confirm it.", es: "Lo que la app captó sola (correos del banco, estados de cuenta). Nada cuenta hasta que lo confirmes." },
@@ -3767,6 +3769,7 @@
     // One short line per kind (testers 2.89.1: one long sentence covered the form); the walkthrough's text keeps line breaks.
     "spot.g.type": { en: "What do you want to record? Tap one.\nExpense: money you spent.\nIncome: money you received.\nInvestment: in or out of a platform.\nTransfer: between your own accounts.", es: "¿Qué quieres registrar? Toca uno.\nGasto: dinero que gastaste.\nIngreso: dinero que recibiste.\nInversión: entra o sale de una plataforma.\nTransferencia: entre tus propias cuentas." },
     "spot.g.keepExpense": { en: "An expense", es: "Un gasto" },
+    "spot.g.keepIncome": { en: "An income", es: "Un ingreso" },
     "spot.g.cat": { en: "Pick the category: it is what your budgets and reports use.", es: "Elige la categoría: es lo que usan tus presupuestos y reportes." },
     "spot.g.catIncome": { en: "Pick what this income is (salary, business…).", es: "Elige de qué es este ingreso (sueldo, negocio…)." },
     "spot.g.transferKind": { en: "Which kind of transfer? Between your own accounts, or a loan or repayment with someone. If unsure, leave it as it is.", es: "¿Qué tipo de transferencia? Entre tus propias cuentas, o un préstamo o repago con alguien. Si no sabes, déjalo como está." },

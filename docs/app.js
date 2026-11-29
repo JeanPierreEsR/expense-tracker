@@ -2340,6 +2340,16 @@ function renderTagChips_(box, opts) {
     chip.setAttribute("aria-pressed", String(opts.selected.has(tag.id)));
     chip.textContent = tag.name;
     chip.addEventListener("click", () => opts.onToggle(tag.id));
+    // The built-in "Annual" tag is often the only one on a new copy, and its name alone says little: an ⓘ right beside it (owner,
+    // 2026-11-28). The pair hides with its chip when the chip does not fit the three rows.
+    if (tag.id === "system-annual") {
+      const pair = document.createElement("span");
+      pair.className = "info-pair tag-info-pair";
+      pair.appendChild(chip);
+      pair.insertAdjacentHTML("beforeend", infoBtnHtml_("annualTag"));
+      box.appendChild(pair);
+      return;
+    }
     box.appendChild(chip);
   });
   const more = document.createElement("div");
@@ -5955,8 +5965,9 @@ function joinPurchaseParts_(list) {
   });
   return out;
 }
+// Each part's amount stays glued to its category (no-break spaces): the line wraps between parts, never inside a number (owner, 2026-11-28).
 function purchasePartsLine_(entry) {
-  return entry._parts.map((p) => `${categoryName(p.category_id)} ${moneyFmt(Number(p.amount))}`).join(" · ");
+  return entry._parts.map((p) => `${categoryName(p.category_id)}\u00a0${moneyFmt(Number(p.amount))}`).join("\u00a0· ");
 }
 // A list that holds only one part of a purchase (a category's list): "PEN 40.00 of 160.00 · split purchase".
 function purchasePartOfNote_(entry) {
@@ -17439,7 +17450,8 @@ function showWhatsNew_(list) {
   el("dots").onclick = (e) => { const d = e.target.closest(".whats-new-dot"); if (d) goTo(Number(d.dataset.i)); };
   // The slide follows a sideways finger (held back at the first and last), then glides on or back.
   let x0 = null, y0 = null, dx = 0, sideways = null;
-  slide.ontouchstart = (e) => { if (busy) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; sideways = null; };
+  let touched = false;
+  slide.ontouchstart = (e) => { touched = true; if (busy) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; sideways = null; };
   slide.ontouchmove = (e) => {
     if (x0 == null) return;
     dx = e.touches[0].clientX - x0;
@@ -17458,12 +17470,17 @@ function showWhatsNew_(list) {
     else if (far && dx > 0 && at > 0) goTo(at - 1);
     else place(0, false, () => slide.classList.remove("is-moving"));
   };
+  // The first slide is in place before the window shows: no glide left over from an earlier opening (closed mid-glide).
+  slide.classList.remove("is-moving");
   place(0, true);
+  void slide.offsetWidth;
   bringModalToFront_(backdrop);
   backdrop.hidden = false;
   fill(0);   // after it is on screen: the animation is sized to the window's width
   // With more than one feature, the first slide nudges left once, so the person sees there is more to swipe.
-  if (list.length > 1 && !still) setTimeout(() => { if (!backdrop.hidden && at === 0 && !busy && x0 == null) place(-36, false, () => place(0, false, () => slide.classList.remove("is-moving"))); }, 1400);
+  // (owner, 2026-11-28: at 1.4 s it came while the window still looked like it was arriving, and read as a first slide out of place;
+  // now it waits until the window has clearly settled, and only if nobody has touched it.)
+  if (list.length > 1 && !still) setTimeout(() => { if (!backdrop.hidden && at === 0 && !busy && x0 == null && !touched) place(-36, false, () => place(0, false, () => slide.classList.remove("is-moving"))); }, 2600);
 }
 // "Show me" takes the person straight to the button the feature is about (owner, 2026-11-28): it opens the screen or window, opens
 // the tab or fold on the way, scrolls the button into view, makes it pulse and points at it with a small bubble ("Got it" or any tap
@@ -33875,7 +33892,15 @@ function guidedEntrySteps_() {
   const accountText = { expense: "spot.g.accExp", income: "spot.g.accInc", transfer: "spot.g.accFrom", investment: "spot.g.accInv" };
   return [
     { key: "intro", text: () => tr("spot.g.intro"), button: () => tr("spot.g.start") },   // (seen only once it ends: onFinish)
-    { key: "type", target: "#entry-type-tabs", text: () => tr(payVaries_() ? "spot.g.typeVaries" : "spot.g.type"), tap: "#entry-type-tabs", button: () => tr("spot.g.keepExpense") },
+    // Someone whose income varies is told to start with Income: the form is put on Income for them, and the button keeps it (owner, 2026-11-28:
+    // the advice and an "An expense" button contradicted each other). A tap on any tab still chooses.
+    { key: "type", target: "#entry-type-tabs", text: () => tr(payVaries_() ? "spot.g.typeVaries" : "spot.g.type"), tap: "#entry-type-tabs",
+      button: () => tr(payVaries_() && selectedType === "income" ? "spot.g.keepIncome" : "spot.g.keepExpense"),
+      before: async () => {
+        const inc = document.querySelector('#entry-type-tabs .type-tab[data-type="income"]');
+        if (payVaries_() && selectedType === "expense" && inc && !inc.hidden) inc.click();
+        return true;
+      } },
     { key: "category", field: "category", target: "#category-picker", text: () => tr(selectedType === "income" ? "spot.g.catIncome" : "spot.g.cat"),
       until: () => !document.getElementById("entry-form").hidden, available: () => ICON_PICKER_TYPES.includes(selectedType), before: async () => shownNow("category-picker") },
     { target: "#repayment-field", text: () => tr("spot.g.transferKind"), visit: "#transfer-kind", button: next,
