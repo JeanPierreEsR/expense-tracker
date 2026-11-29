@@ -134,6 +134,7 @@ function getCapabilities_() {
     programPending: true,   // addRecurringExpense takes `pending_entry_id`: a waiting (Needs review) entry given a future date in the full form becomes that Programmed item, in the same call
     programSplits: true,   // addRecurringExpense takes `splits` (and saves them in the same call): a future-dated SHARED expense becomes a Programmed item; an older backend keeps it a normal entry
     recurringPayments: true,   // listRecurringPayments: the "Past payments" group of the Programmed item window    // saveEntryAll takes `repeat`: the entry form's "Repeat…" makes a Programmed item from the entry and links it
+    incomeSplit: true,   // saveEntryAll / saveEntrySplits take splits on an INCOME (a friend's part becomes a debt the person owes, Loans.gs typeCanSplit_); an older backend refuses them, so the phone hides "Split with friends" on an income and What's new keeps its note for later
     purchaseParts: true,   // split by category: saveEntryAll takes `parts`, getPurchaseParts, one purchase = linked entries (PurchaseParts.gs)
     entrySaveOne: true,   // saveEntryAll: a new / edited / confirmed entry with its split, tags and bill in ONE call (was 2-4 trips to Google); an older backend gets the separate calls
     practiceRemove: true,   // removePracticeData: the first-use practice's cleanup in one call; an older backend makes the phone do it step by step
@@ -173,6 +174,7 @@ function getCapabilities_() {
     exchangeOtherPending: true,   // listExchangeOtherPending + recordCurrencyExchange other_pending_id: both sides from Needs review (testers 2.68.2)   // addAccountCurrency: the exchange form's "Add USD to this account" (testers 2.68.2); older backends: no button
     accountMove: true,   // previewAccountMove / moveAccountHistory / undoAccountMove + Payment Methods.old_last_4 (AccountMove.gs); an older backend lacks them, so the account window hides "Move its history…"
     accountNumbers: true,   // Payment Methods.last_4_more: a bank account in two currencies holds each one's last 4 digits; moveAccountHistory takes `merge` (AccountNumbers.gs)
+    accountSplitAdd: true,   // previewAccountSplit / splitAccount take add_currencies: an account whose entries are in currencies it does not list can be separated (they are added first)
     accountSplit: true,   // previewAccountSplit / splitAccount: one currency of a bank account leaves for a new account with its number and history; Restore via restoreAccountMove (AccountNumbers.gs)
     stmtAcctLink: true,   // newAccounts[].matches + createStatementAccounts({accounts:[{id,…}]}): a statement for unknown digits asks "Is this your …?" about the person's accounts with no digits; an older backend sends no matches, so the app only offers a new account
     pmBulkRemove: true,   // removePaymentMethods (several accounts at once, More → Accounts → Edit); an older backend lacks it, so the app hides the Edit button

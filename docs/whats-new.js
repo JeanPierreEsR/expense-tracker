@@ -11,12 +11,15 @@
 //   go     optional "Show me": it takes the person straight to the BUTTON the feature is about and points at it (owner,
 //          2026-11-28). A name in WHATS_NEW_GO_ (app.js: how to open the screen, and the button) + the bubble's words
 //          `whatsNew.<id>.here` in strings.js.
+//   needs  the server capability the feature needs (a key of meta.capabilities, backend/Features.gs). A friend's screens can be
+//          newer than their server until they tap "Update my app": a note whose capability is missing is neither shown nor
+//          marked seen, so it shows after the update. Required for a feature the server must know about.
 // Remove notes older than about three months.
 (function (root) {
   root.WHATS_NEW = [
-    { id: "split-categories", rank: 1, added: "2026-11-28", go: "parts", ok: true },
-    { id: "refunds", rank: 2, added: "2026-11-28", go: "refund", ok: true },
-    { id: "split-income", rank: 3, added: "2026-11-28", go: "split-income", ok: true },
-    { id: "pay-selected", rank: 4, added: "2026-11-28", go: "repay", ok: true }
+    { id: "split-categories", rank: 1, added: "2026-11-28", go: "parts", needs: "purchaseParts", ok: true },
+    { id: "refunds", rank: 2, added: "2026-11-28", go: "refund", needs: "refunds", ok: true },
+    { id: "split-income", rank: 3, added: "2026-11-28", go: "split-income", needs: "incomeSplit", ok: true },
+    { id: "pay-selected", rank: 4, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: true }
   ];
 })(typeof window !== "undefined" ? window : globalThis);

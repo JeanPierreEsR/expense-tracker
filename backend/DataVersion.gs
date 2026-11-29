@@ -275,6 +275,14 @@ function syncEntrySearchIndex(payload) {
   var removedIds = changedObjs.filter(function (o) { return o.status !== 'confirmed'; })
     .map(function (o) { return o.id; });
   var confirmed = changedObjs.filter(function (o) { return o.status === 'confirmed'; });
+  // A refund that changed changes what its purchase's row says ("Refunded …", folded into it): the purchase is sent again too,
+  // though its own row did not change (testers 2.89.1). A deleted refund is caught on the phone (syncSearchIndex_).
+  var purchaseIds = {};
+  changedObjs.forEach(function (o) { if (o.refund_of) purchaseIds[String(o.refund_of)] = true; });
+  confirmed.forEach(function (o) { delete purchaseIds[String(o.id)]; });
+  if (Object.keys(purchaseIds).length) {
+    getAllRows('Entries').forEach(function (e) { if (purchaseIds[String(e.id)] && e.status === 'confirmed') confirmed.push(e); });
+  }
 
   var deletions = ensureEntryDeletionsSheet_();
   if (deletions.getLastRow() > 1) {

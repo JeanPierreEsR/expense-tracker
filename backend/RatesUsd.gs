@@ -106,7 +106,7 @@ function previewRatesToUsd() {
   getAllRows('Entries').forEach(function (e) {
     if (e.status !== 'confirmed' || e.type !== 'expense') return;
     var month = String(e.date).substring(0, 7), cur = String(e.currency || main).toUpperCase();
-    var own = Number(e.amount) - (splitSum[e.id] || 0);
+    var own = ownShareOf_(e.amount, splitSum[e.id]);
     var m = months[month] = months[month] || { month: month, before: 0, after: 0, changed: 0 };
     if (cur === main) { m.before += own; m.after += own; return; }
     var a = rateToMainWith_(plan.old, plan.base, main, cur, month), b = rateToMainWith_(plan.next, 'USD', main, cur, month);

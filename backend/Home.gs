@@ -81,7 +81,7 @@ function getHomeGlance() {
     var rate = getRateForTotals_(e.currency, e.date);
     if (rate == null) return;
     var own = Number(e.amount);
-    if (typeCanSplit_(e.type)) own -= (splitSum[e.id] || 0);
+    if (typeCanSplit_(e.type)) own = ownShareOf_(own, splitSum[e.id]);
     var pen = own * rate;
     if (e.type === 'expense') {
       bucket.expense += pen;
@@ -144,7 +144,7 @@ function homeBudgetHint_(prevKey) {
     if (String(e.date).substring(0, 7) !== prevKey || !e.category_id) return;
     var rate = getRateForTotals_(e.currency, e.date);
     if (rate == null) return;
-    byCat[e.category_id] = (byCat[e.category_id] || 0) + (Number(e.amount) - (splitSum[e.id] || 0)) * rate;
+    byCat[e.category_id] = (byCat[e.category_id] || 0) + ownShareOf_(e.amount, splitSum[e.id]) * rate;
   });
   var top = Object.keys(byCat).sort(function (a, b) { return byCat[b] - byCat[a]; })[0];
   if (!top || !(byCat[top] > 0)) return null;
@@ -253,7 +253,7 @@ function getMonthlyHistory(payload) {
     var rate = getRateForTotals_(e.currency, e.date);
     if (rate == null) return;
     var own = Number(e.amount);
-    if (typeCanSplit_(e.type)) own -= (splitSum[e.id] || 0);
+    if (typeCanSplit_(e.type)) own = ownShareOf_(own, splitSum[e.id]);
     var pen = own * rate;
     var bucket = perMonth[key] || (perMonth[key] = { income: 0, expense: 0, investment: 0 });
     if (key < firstKey) firstKey = key;
@@ -304,7 +304,7 @@ function getSpendingPace(payload) {
       if (d < lo || d > hi) return;
       var rate = getRateForTotals_(e.currency, e.date);
       if (rate == null) return;
-      dayExpense[d] = (dayExpense[d] || 0) + (Number(e.amount) - (splitSum[e.id] || 0)) * rate;
+      dayExpense[d] = (dayExpense[d] || 0) + ownShareOf_(e.amount, splitSum[e.id]) * rate;
     });
   }
   return {

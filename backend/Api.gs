@@ -266,9 +266,26 @@ var MONEY_PAYLOAD_ACTIONS_ = { recordRepayment: 1, addLoan: 1, updateLoan: 1, fo
   saveBankLoan: 1, recordInstallment: 1, recordEarlyPayment: 1, returnUnitDeposit: 1, saveUnitStage: 1, saveUnit: 1, addFriend: 1, addPaymentMethod: 1,
   savePaymentMethod: 1, addCompany: 1, updateCompany: 1, addProject: 1, saveCompanySetup: 1, recordRefund: 1 };
 var MAX_AMOUNT_ = 1e12, MAX_TEXT_ = 2000;
+// Saves that write a typed name, description or note but no money movement (testers 2026-11-28, #17: a tag, a payer and a
+// Programmed item took 100,000 characters and a Programmed item an amount of 1e308 or -5). The same length and amount checks
+// (currencies and dates are checked by each action, in its own words); never one that carries a file, a statement or a pasted
+// list (those check their own sizes).
+var TEXT_PAYLOAD_ACTIONS_ = { addTag: 1, addTagsBulk: 1, renameTag: 1, addPayor: 1, addRecurringExpense: 1, updateRecurringExpense: 1,
+  saveRecurringExpenseSplits: 1, recordRecurringPayment: 1, addTrip: 1, updateTrip: 1, recordTripSettlement: 1, addBudget: 1, updateBudget: 1,
+  saveCategory: 1, addCategoryKeyword: 1, updateFriend: 1, setFriendPhone: 1, assignUnknownFriend: 1, updateProject: 1,
+  addExpectedPayment: 1, updateExpectedPayment: 1, coverExpectedPayment: 1, addIgvPayment: 1, updateIgvPayment: 1, addBank: 1,
+  addAccountCurrency: 1, saveOwnerNames: 1, answerOwnName: 1, saveGapReason: 1, setExchangeRate: 1, setPaymentMethodOpeningBalance: 1,
+  recordRepaymentEntry: 1, updateSettlement: 1, recordOverpaymentIncome: 1, recordOverpaymentExpense: 1, convertPendingToTransfer: 1,
+  setProjectionOverride: 1, fillEntryCharge: 1, fillChargeFromReview: 1, changePartnerMoney: 1, addEntriesTags: 1, saveProjectSplit: 1,
+  reassignRepayment: 1, applyUnappliedPayment: 1, convertEntryToRepayment: 1, convertLoanToEntry: 1, convertLoanToRepayment: 1,
+  convertLoanToLoan: 1, convertRepaymentToEntry: 1, convertRepaymentToLoan: 1, convertRepaymentToRepayment: 1 };
+// A Programmed item's amount, when sent, is above zero (the app's form refuses 0 and less).
+var POSITIVE_AMOUNT_ACTIONS_ = { addRecurringExpense: 1, updateRecurringExpense: 1 };
 var MONEY_PM_CHECK_ = { addPartnerMoney: 1, recordRefund: 1, recordRepayment: 1, addLoan: 1, recordCurrencyExchange: 1, forgiveLoan: 1, recordInstallment: 1, recordEarlyPayment: 1 };
 function checkMoneyPayload_(action, payload) {
-  if (!MONEY_PAYLOAD_ACTIONS_[action] || !payload || typeof payload !== 'object') return;
+  if ((!MONEY_PAYLOAD_ACTIONS_[action] && !TEXT_PAYLOAD_ACTIONS_[action]) || !payload || typeof payload !== 'object') return;
+  if (POSITIVE_AMOUNT_ACTIONS_[action] && payload.amount !== undefined && !(Number(payload.amount) > 0)) throw new Error(tr_('err.amountPositive'));
+  var textOnly = !MONEY_PAYLOAD_ACTIONS_[action];   // (their own code checks currencies and dates, with their own words)
   var pmIds = null;
   var walk = function (o, depth) {
     if (!o || typeof o !== 'object' || depth > 3) return;
@@ -280,6 +297,7 @@ function checkMoneyPayload_(action, payload) {
         var n = Number(v);
         if (!isFinite(n) || Math.abs(n) > MAX_AMOUNT_) throw new Error(tr_('err.validAmount'));
       }
+      if (textOnly) return;
       if (k === 'currency' && v && KNOWN_CURRENCY_CODES_.indexOf(String(v).toUpperCase()) === -1) throw new Error(tr_('err.validCurrency'));
       if (/(^|_)date$/.test(k) && v && /^\d{4}-\d{2}-\d{2}/.test(String(v)) && !validIsoDate_(String(v).slice(0, 10))) throw new Error(tr_('err.dateRequired'));
       // Accounts only where money is newly recorded: an edit may still carry the id of an account deleted since (that entry shows
@@ -1549,6 +1567,29 @@ function discardEntries(payload) {
 // A create sent again answers with the entry its client_id already made and lays the split / bill over it again (each
 // replaces what is there), so a resend after a lost reply is safe. A failed Programmed-item link does not fail the save
 // (the entry is kept; `link_failed` says so), as before.
+// What saveEntrySplits would refuse, plus what only a hand-made request can send (testers 2026-11-28, #17): a negative part, a
+// friend who does not exist, a split income in Refunds. The entry as it will be saved = the stored one with the form's fields.
+function checkEntrySplitsBeforeSave_(kind, payload) {
+  var splits = Array.isArray(payload.splits) ? payload.splits : [];
+  if (splits.some(function (s) { return s && s.amount !== '' && s.amount != null && !(Number(s.amount) >= 0); })) throw new Error(tr_('err.validAmount'));
+  var real = splits.filter(function (s) { return s && s.friend_id && Number(s.amount) > 0; });
+  if (!real.length) return;
+  var stored = kind === 'create' ? null : getEntryById_(payload.id);
+  var sf = Object.assign({}, stored || {}, payload.fields || {});
+  var known = {};
+  getAllRows('Friends').forEach(function (f) { known[String(f.id)] = true; });
+  if (stored) getAllRows('Entry Splits').forEach(function (s) { if (s.entry_id === stored.id) known[String(s.friend_id)] = true; });
+  if (real.some(function (s) { return !known[String(s.friend_id)]; })) throw new Error(tr_('err.friendNotFound'));
+  if (sf.type === 'income') {
+    if (sf.income_waiting === true || String(sf.income_waiting || '') === '1') throw new Error(tr_('income.splitAndWaiting'));
+    if (String(sf.project_id || '') || String(sf.company_id || '')) throw new Error(tr_('income.splitNoBusiness'));
+    if (String(sf.refund_of || '') || isRefundsCategoryId_(sf.category_id)) throw new Error(tr_('income.splitNoRefund'));
+  }
+  if (!typeCanSplit_(sf.type)) return;   // saveEntrySplits says why
+  var total = real.reduce(function (n, s) { return n + Number(s.amount); }, 0);
+  if (total > Number(sf.amount) + 0.005) throw new Error(splitTooLargeMsg_(sf.type, total, Number(sf.amount)));
+}
+
 function saveEntryAll(payload) {
   var kind = payload.kind;
   var id, out;
@@ -1559,14 +1600,9 @@ function saveEntryAll(payload) {
     cleanPurchaseParts_(payload.parts);
     if (payload.parts.length && (payload.repeat || (kind === 'create' && (payload.fields || {}).type !== 'expense'))) throw new Error(tr_('parts.notThisOne'));
   }
-  // A split income (Loans.gs typeCanSplit_): checked before anything is written, so a refused split saves nothing.
-  if (payload.splits && payload.splits.some(function (s) { return s && s.friend_id && Number(s.amount) > 0; })) {
-    var sf = kind === 'create' ? (payload.fields || {}) : Object.assign({}, getEntryById_(payload.id) || {}, payload.fields || {});
-    if (sf.type === 'income') {
-      if (sf.income_waiting === true || String(sf.income_waiting || '') === '1') throw new Error(tr_('income.splitAndWaiting'));
-      if (String(sf.project_id || '') || String(sf.company_id || '')) throw new Error(tr_('income.splitNoBusiness'));
-    }
-  }
+  // The split (Loans.gs saveEntrySplits): checked before anything is written, so a refused split saves nothing (testers
+  // 2026-11-28: a split larger than the income was refused only after the income had been saved).
+  if (payload.splits) checkEntrySplitsBeforeSave_(kind, payload);
   if (kind === 'create') {
     out = createEntry(payload.fields || {});
     id = out.id;
@@ -1839,7 +1875,7 @@ function listEntries(payload) {
     entry.amount_pen = computeAmountPen(entry.amount, entry.currency, entry.date);
     if (transferLinks[entry.id]) entry.link = transferLinks[entry.id];
     var ownShare = typeCanSplit_(entry.type)
-      ? Number(entry.amount) - (splitSumByEntry[entry.id] || 0)
+      ? ownShareOf_(entry.amount, splitSumByEntry[entry.id])
       : Number(entry.amount);
     entry.own_share = ownShare;
     // Already read above — lets the edit form show a split instantly instead of
@@ -1974,9 +2010,20 @@ function buildSearchIndexRows_(entries) {
   var lk = buildSearchLookups_();
   var ratesByCurrency = buildRatesByCurrency_();
   var splitSumByEntry = {};
+  var splitsByEntry = {};
   getAllRows('Entry Splits').forEach(function (sp) {
     splitSumByEntry[sp.entry_id] = (splitSumByEntry[sp.entry_id] || 0) + Number(sp.amount);
+    (splitsByEntry[sp.entry_id] = splitsByEntry[sp.entry_id] || []).push({ friend_id: sp.friend_id, amount: Number(sp.amount) });
   });
+  // The due date a split's debts carry, as listEntries gives it (the edit form opened from a search result shows it at once).
+  var splitDueByEntry = {};
+  if (Object.keys(splitsByEntry).length) {
+    getAllRows('Loans').forEach(function (l) {
+      if (l.origin === 'entry' && l.due_date && splitsByEntry[l.entry_id] && !splitDueByEntry[l.entry_id]) splitDueByEntry[l.entry_id] = String(l.due_date);
+    });
+  }
+  // What came back on each purchase (Refunds.gs), as on Home's rows: "Refunded …", the edit window's line and the Refund window's limits.
+  var refundParts = entries.some(function (e) { return e.type === 'expense'; }) ? refundPartsByPurchase_() : {};
   var tagIdsByEntry = tagIdsByEntry_();
   var pen = function (amount, currency, date) {
     if (currency === homeCurrency_()) return amount;
@@ -1986,7 +2033,7 @@ function buildSearchIndexRows_(entries) {
   var business = businessOn_();
   var projSplits = business ? projectSplitsByEntry_() : {}, projByIdRows = business && Object.keys(projSplits).length ? projectsById_() : {};
   return addPurchaseTotals_(entries.map(function (e) {
-    var ownShare = typeCanSplit_(e.type) ? Number(e.amount) - (splitSumByEntry[e.id] || 0) : Number(e.amount);
+    var ownShare = typeCanSplit_(e.type) ? ownShareOf_(e.amount, splitSumByEntry[e.id]) : Number(e.amount);
     var row = {
       id: e.id, type: e.type, date: e.date, amount: e.amount, currency: e.currency,
       category_id: e.category_id, description: e.description,
@@ -2003,6 +2050,22 @@ function buildSearchIndexRows_(entries) {
       _s: entrySearchText_(e, lk)
     };
     if (e.purchase_id) row.purchase_id = String(e.purchase_id);   // a split purchase's part (PurchaseParts.gs)
+    // What Home's rows carry too (testers 2.89.1), so a search result draws, counts and opens exactly like Home's row: who it was
+    // shared with (the "With …" pill; the edit form then needs no extra call), a refund's purchase (a same-month refund folds into
+    // it), what came back on a purchase, and the Programmed item a "Mark as paid" linked it to (the form's "Remove link").
+    if (typeCanSplit_(e.type)) {
+      row.splits = splitsByEntry[e.id] || [];
+      row.split_due_date = splitDueByEntry[e.id] || '';
+    }
+    if (e.refund_of) row.refund_of = String(e.refund_of);
+    if (refundParts[e.id]) { row.refund_parts = refundParts[e.id]; row.refunded = sumParts_(refundParts[e.id]); }
+    if (e.refund_expected) row.refund_expected = e.refund_expected;
+    if (e.refund_expected_by) row.refund_expected_by = e.refund_expected_by;
+    if (e.recurring_expense_id) row.recurring_expense_id = String(e.recurring_expense_id);
+    if (e.recurring_month) row.recurring_month = e.recurring_month;
+    if (e.paid_amount !== undefined && e.paid_amount !== '') { row.paid_amount = e.paid_amount; row.paid_currency = e.paid_currency || ''; }
+    if (e.charge_pending) row.charge_pending = String(e.charge_pending);
+    if (e.merchant) row.merchant = String(e.merchant);
     var usdShare = usdLineAmount_(ratesByCurrency, ownShare, e.currency, e.date);
     if (usdShare != null) row.own_share_usd = usdShare;   // third currency: the share in dollars (RatesUsd.gs)
     // Only while the Business pack is on, so a personal-only copy's search data is exactly what it was.
@@ -2054,6 +2117,18 @@ function twinFriendsOf_(entry) {
   return names;
 }
 
+// Only entries of a kind that can be the same money are compared (testers 2.89, #12: a waiting INCOME was flagged as a copy of a
+// saved EXPENSE of the same amount): income with income, expense with expense, investment with investment. A transfer can still be
+// the same money as an income or an expense: a repayment recorded by hand is a transfer, the bank's e-mail of that money an income
+// or an expense (the friends check below exists for that case).
+function twinKindsFit_(a, b) {
+  var x = String(a.type || ''), y = String(b.type || '');
+  if (x === y) return true;
+  if (x === 'transfer') return y === 'income' || y === 'expense';
+  if (y === 'transfer') return x === 'income' || x === 'expense';
+  return false;
+}
+
 function findSameDayTwins_(entry, allEntries) {
   var who = entryTwinWho_(entry);
   var mine = null;   // the friends this entry names, worked out only when a wide match needs it
@@ -2067,6 +2142,7 @@ function findSameDayTwins_(entry, allEntries) {
   if (!who && !fromEmail) return [];
   return allEntries.filter(function (o) {
     if (o.id === entry.id || o.currency !== entry.currency || Math.abs(Number(o.amount)).toFixed(2) !== amount) return false;
+    if (!twinKindsFit_(entry, o)) return false;
     if (who && o.date === entry.date && entryTwinWho_(o) === who) return true;
     if (!(fromEmail && o.source !== 'email' && (o.status === 'confirmed' || o.status === 'pending') &&
       Math.abs(daysBetweenDates_(String(o.date).substring(0, 10), String(entry.date).substring(0, 10))) <= 1)) return false;

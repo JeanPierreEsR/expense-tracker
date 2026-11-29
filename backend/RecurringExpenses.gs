@@ -232,7 +232,7 @@ function variablePaymentHistory_(r, categoryEntries, todayStr, splitSumByEntry, 
     if (!linkedHere && !tokensOverlap_(r.match_tokens, keywordTokens_((e.description || '') + ' ' + (e.merchant || '')))) return;
     // _own: the owner's own share of that payment (a bill paid for the whole
     // flat has most of it split off to friends).
-    var paid = Number(e.amount), own = paid - ((splitSumByEntry && splitSumByEntry[e.id]) || 0);
+    var paid = Number(e.amount), own = ownShareOf_(paid, splitSumByEntry && splitSumByEntry[e.id]);
     // A shared bill whose payment was logged as the owner's share only (no
     // splits): its amount is a SHARE, not the bill. Scale it up to the whole
     // bill so the average, the range and the later split all speak about the
@@ -459,7 +459,7 @@ function suggestVariableRecurring() {
     // were; who with, and how much, come from the newest shared one. The
     // owner's own share is what the programmed item will count (the full bill
     // stays visible as the total).
-    function ownOf(e) { return Number(e.amount) - (entrySplitSums[e.id] || 0); }
+    function ownOf(e) { return ownShareOf_(e.amount, entrySplitSums[e.id]); }
     var sharedRecent = recent.filter(function (e) { return (entrySplitSums[e.id] || 0) > 0.005; });
     var isShared = sharedRecent.length * 2 > recent.length;
     var ownAvg = recent.reduce(function (sum, e) { return sum + ownOf(e); }, 0) / recent.length;
@@ -1091,7 +1091,7 @@ function findRecurringLinkCandidates(payload) {
     if (alreadyMatched) return;
 
     var entryAmountPen = toPenAmount_(Number(e.amount), e.currency, e.date);
-    var entryOwnPen = toPenAmount_(Number(e.amount) - (entrySplitSumByEntry[e.id] || 0), e.currency, e.date);
+    var entryOwnPen = toPenAmount_(ownShareOf_(e.amount, entrySplitSumByEntry[e.id]), e.currency, e.date);
     if (entryAmountPen == null || reAmountPen == null) return;
     // Closest of: full amount vs full amount, own share vs own share.
     var amountScore = 1 - Math.abs(entryAmountPen - reAmountPen) / Math.max(entryAmountPen, reAmountPen, 1);
@@ -1586,7 +1586,7 @@ function listEntriesForRecurringMonth(payload) {
     .map(function (e) {
       return {
         id: e.id, date: e.date, amount: Number(e.amount), currency: e.currency,
-        own_amount: Number(e.amount) - (entrySplitSums[e.id] || 0),
+        own_amount: ownShareOf_(e.amount, entrySplitSums[e.id]),
         description: e.description || '', category_name: categoryById[e.category_id] ? categoryLabel_(categoryById[e.category_id]) : '',
         linked_here: e.recurring_expense_id === re.id,
         payer_name: type === 'income' ? (payerName[String(e.paid_by || '')] || '') : '',

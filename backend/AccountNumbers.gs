@@ -231,9 +231,26 @@ function accountSplitPair_(payload) {
   var id = String((payload && payload.id) || ''), cur = String((payload && payload.currency) || '').trim().toUpperCase();
   var pm = getAllRows('Payment Methods').find(function (p) { return String(p.id) === id; });
   if (!pm || isPracticeAccount_(pm)) throw new Error(tr_('err.pmNotFound'));
-  var list = applePayAccountCurrencies_(pm);
+  var list = applePayAccountCurrencies_(pm).slice();
+  // `add_currencies` (testers 2026-11-28, #16): the account's entries are in currencies it does not list (an older account, entries
+  // typed in other currencies). Those are added to it first, in the same save; Restore puts the old list back.
+  var added = [];
+  if (payload && payload.add_currencies) {
+    accountEntryCurrencies_(id).forEach(function (c) { if (list.indexOf(c) === -1) { list.push(c); added.push(c); } });
+  }
   if (String(pm.type) !== 'debit' || list.length < 2 || list.indexOf(cur) === -1) throw new Error(tr_('err.splitNot'));
-  return { pm: pm, id: id, currency: cur, rest: list.filter(function (c) { return c !== cur; }), digits: pmDigitsByCurrency_(pm)[cur] || '' };
+  return { pm: pm, id: id, currency: cur, rest: list.filter(function (c) { return c !== cur; }), digits: pmDigitsByCurrency_(pm)[cur] || '', added: added };
+}
+
+// The currencies of what was recorded in this account (either end of a transfer), most used first: only real currency codes.
+function accountEntryCurrencies_(id) {
+  var home = homeCurrency_(), n = {};
+  getAllRows('Entries').forEach(function (e) {
+    if (String(e.payment_method_id || '') !== id && String(e.to_payment_method_id || '') !== id) return;
+    var c = String(e.currency || home).toUpperCase();
+    if (KNOWN_CURRENCY_CODES_.indexOf(c) !== -1) n[c] = (n[c] || 0) + 1;
+  });
+  return Object.keys(n).sort(function (a, b) { return n[b] - n[a] || (a < b ? -1 : 1); });
 }
 
 // What leaves with the currency: { Entries: { payment_method_id: [ids], to_payment_method_id: [ids] }, Loans, Settlements,
@@ -298,7 +315,7 @@ function previewAccountSplit(payload) {
   var ids = {};
   r.entries.payment_method_id.concat(r.entries.to_payment_method_id).forEach(function (id) { ids[id] = true; });
   return {
-    id: p.id, nickname: String(p.pm.nickname), currency: p.currency, rest: p.rest, digits: p.digits,
+    id: p.id, nickname: String(p.pm.nickname), currency: p.currency, rest: p.rest, digits: p.digits, added: p.added,
     counts: { entries: Object.keys(ids).length, loans: r.sheets.Loans.length, repayments: r.sheets.Settlements.length,
       statements: r.sheets['Statement Uploads'].length, balances: r.sheets['Account Opening Balances'].length },
     links: links.map(railLinkName_).filter(function (n, i, a) { return a.indexOf(n) === i; }),
@@ -328,7 +345,8 @@ function splitAccount(payload) {
     ensurePaymentMethodCurrenciesColumn_();
     pmWriteMergeFields_(p.id, after);
     // 3. What was recorded in that currency.
-    var undo = { kind: 'split', from: Object.assign({}, p.pm), toId: newId, before: before, after: after, entries: {}, sheets: {}, settingsBefore: {}, settingsAfter: {} };
+    var undo = { kind: 'split', from: Object.assign({}, p.pm), toId: newId, before: before, after: after, entries: {}, sheets: {}, settingsBefore: {}, settingsAfter: {},
+      added: p.added || [] };   // currencies this save added to the list (add_currencies): Restore takes them off again
     ['payment_method_id', 'to_payment_method_id'].forEach(function (f) {
       var only = {};
       r.entries[f].forEach(function (id) { only[id] = true; });
@@ -383,7 +401,8 @@ function restoreAccountSplit_(rec) {
   var cur = pms.find(function (pm) { return String(pm.id) === oldId; });
   var back = Object.assign({}, u.before, { nickname: String(cur.nickname), alias_auto: String(cur.alias_auto || u.before.alias_auto || '') });
   var nowList = applePayAccountCurrencies_(cur), beforeList = String(u.before.currencies || '').split(',').filter(Boolean);
-  nowList.forEach(function (c) { if (beforeList.indexOf(c) === -1) beforeList.push(c); });
+  var addedBySplit = Array.isArray(u.added) ? u.added : [];
+  nowList.forEach(function (c) { if (beforeList.indexOf(c) === -1 && addedBySplit.indexOf(c) === -1) beforeList.push(c); });
   back.currencies = accountCurrenciesValue_(beforeList);
   pmWriteMergeFields_(oldId, back);
   if (getAllRows('Payment Methods').some(function (pm) { return String(pm.id) === newId; })) deletePaymentMethod({ id: newId });

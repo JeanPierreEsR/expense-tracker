@@ -23,6 +23,27 @@ function purchaseIdOf_(entry) {
   return entry ? String(entry.purchase_id || '') : '';
 }
 
+// A purchase whose first part was deleted BY HAND in the Sheet (testers 2026-11-28, #18): the parts left point to an id no entry
+// has, so the form opened a part that does not exist and its save failed. Read as the app does after a type change
+// (syncPurchaseShared_): the first part left in the sheet is the purchase's first; one part left is a plain entry.
+// Returns { <orphan purchase id>: <first part left's id, or '' for one part left> }, only for purchases without their first part.
+function purchaseLeadMap_(rows) {
+  var ids = {}, first = {}, count = {};
+  rows.forEach(function (e) {
+    ids[String(e.id)] = true;
+    var pid = purchaseIdOf_(e);
+    if (!pid) return;
+    if (!Object.prototype.hasOwnProperty.call(first, pid)) first[pid] = String(e.id);
+    count[pid] = (count[pid] || 0) + 1;
+  });
+  var out = {};
+  Object.keys(first).forEach(function (pid) { if (!ids[pid]) out[pid] = count[pid] > 1 ? first[pid] : ''; });
+  return out;
+}
+function leadPurchaseId_(map, pid) {
+  return pid && Object.prototype.hasOwnProperty.call(map, pid) ? map[pid] : pid;
+}
+
 // The other parts of the purchase this entry belongs to (never the entry itself), from one read of Entries.
 function purchaseSiblings_(entry) {
   var pid = purchaseIdOf_(entry);
@@ -72,6 +93,13 @@ function saveEntryParts_(mainId, parts, tagIds) {
     if (block) throw new Error(block);
   }
   if (!main) throw new Error(tr_('err.entryNotFound'));
+  // Its first part deleted by hand (purchaseLeadMap_): the part saved now becomes the first, and the others point to it again.
+  var storedPid = purchaseIdOf_(main);
+  if (storedPid && storedPid !== String(mainId) && !getEntryById_(storedPid)) {
+    getAllRows('Entries').forEach(function (e) {
+      if (purchaseIdOf_(e) === storedPid) updateRowFields_('Entries', String(e.id), { purchase_id: String(mainId) });
+    });
+  }
   var shared = { type: 'expense' };
   PURCHASE_SHARED_FIELDS_.forEach(function (k) { if (main[k] !== undefined) shared[k] = main[k] === null ? '' : main[k]; });
   var before = purchaseSiblings_(Object.assign({}, main, { purchase_id: mainId }));
@@ -140,10 +168,12 @@ function expandPurchaseIds_(ids) {
 }
 
 // purchase id -> { total, count } over every part (confirmed or not), from one read of Entries.
-function purchaseTotals_() {
+function purchaseTotals_(lead) {
   var out = {};
-  getAllRows('Entries').forEach(function (e) {
-    var pid = purchaseIdOf_(e);
+  var rows = getAllRows('Entries');
+  lead = lead || purchaseLeadMap_(rows);
+  rows.forEach(function (e) {
+    var pid = leadPurchaseId_(lead, purchaseIdOf_(e));
     if (!pid) return;
     var t = out[pid] = out[pid] || { total: 0, count: 0 };
     t.total = Math.round((t.total + Number(e.amount || 0)) * 100) / 100;
@@ -156,8 +186,10 @@ function purchaseTotals_() {
 // only one part (a category's list) can say "120 of 160".
 function addPurchaseTotals_(entries) {
   if (!entries.some(function (e) { return purchaseIdOf_(e); })) return entries;
-  var totals = purchaseTotals_();
+  var lead = purchaseLeadMap_(getAllRows('Entries'));
+  var totals = purchaseTotals_(lead);
   entries.forEach(function (e) {
+    if (purchaseIdOf_(e)) e.purchase_id = leadPurchaseId_(lead, purchaseIdOf_(e));   // its first part deleted by hand: the next one leads
     var t = totals[purchaseIdOf_(e)];
     if (!t) return;
     e.purchase_total = t.total;
@@ -171,14 +203,16 @@ function addPurchaseTotals_(entries) {
 function getPurchaseParts(payload) {
   var entry = getEntryById_(String((payload && payload.id) || ''));
   if (!entry) throw new Error(tr_('err.entryNotFound'));
-  var pid = purchaseIdOf_(entry);
+  var rows = getAllRows('Entries'), loans = getAllRows('Loans');
+  var lead = purchaseLeadMap_(rows);
+  var storedPid = purchaseIdOf_(entry);
+  var pid = leadPurchaseId_(lead, storedPid);   // its first part deleted by hand: the next one leads
   if (!pid) return { purchase_id: '', parts: [] };
   var splits = {};
   getAllRows('Entry Splits').forEach(function (s) {
     (splits[s.entry_id] = splits[s.entry_id] || []).push({ friend_id: s.friend_id, amount: Number(s.amount) });
   });
-  var rows = getAllRows('Entries'), loans = getAllRows('Loans');
-  var parts = rows.filter(function (e) { return purchaseIdOf_(e) === pid; })
+  var parts = rows.filter(function (e) { return purchaseIdOf_(e) === storedPid; })
     .sort(function (a, b) { return (String(a.id) === pid ? -1 : 0) - (String(b.id) === pid ? -1 : 0); })
     .map(function (e) { return { id: String(e.id), category_id: String(e.category_id || ''), amount: Number(e.amount), splits: splits[e.id] || [],
       refunded: sumParts_(refundedParts_(String(e.id), rows, loans)) }; });   // what came back on each part (Refunds.gs)
