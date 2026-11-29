@@ -33,8 +33,10 @@ test("reading the amount the way iOS writes it", () => {
   assert.deepEqual(cur("PEN 4.99"), { currency: "PEN", sure: true });
   assert.deepEqual(cur("100 €"), { currency: "EUR", sure: true });
   assert.deepEqual(cur("R$ 20,00"), { currency: "BRL", sure: true });
-  // A bare "$": the card's only currency, else a "$" main currency, else US dollars.
-  assert.deepEqual(cur("$4.99", ["PEN"]), { currency: "PEN", sure: true });
+  // A bare "$": the card's only currency when that is a "$" one, else a "$" main currency, else US dollars. A dollar sign never
+  // means soles (owner, 2026-11-29): on a soles-only card it waits for a check.
+  assert.deepEqual(cur("$4.99", ["MXN"]), { currency: "MXN", sure: true });
+  assert.deepEqual(cur("$4.99", ["PEN"]), { currency: "USD", sure: false });
   assert.deepEqual(cur("$4.99", [], "MXN"), { currency: "MXN", sure: true });
   assert.deepEqual(cur("$4.99", ["PEN", "USD"], "PEN"), { currency: "USD", sure: true });
   // No sign: the person checks it.

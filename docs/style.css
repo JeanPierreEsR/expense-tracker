@@ -1062,6 +1062,9 @@ button.primary.danger {
   color: var(--muted);
   margin-top: 8px;
 }
+/* Apple Pay tab: the person's link, shown under "Copy my link" (owner, 2026-11-29). Long (address + ?k= + 40 letters): it wraps
+   anywhere instead of running off the screen, and can be selected by hand if copying fails. */
+.apple-pay-link { margin: 0 0 4px; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; word-break: break-all; user-select: text; -webkit-user-select: text; }
 
 /* Statements screen: the app is working on something. A small ring that turns, and what it is doing, where the person tapped. */
 .stmt-loading {
@@ -4467,6 +4470,8 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 
 /* A forwarder's address can be long with nothing to break it at: it wraps inside the card instead of running off (Wilmer, 375 px). */
 .review-forwarded { overflow-wrap: anywhere; }
+/* "Apple Pay · <card>": a Wallet card's name can be long too. */
+.review-wallet-card { overflow-wrap: anywhere; }
 
 /* Up and down only (owner, 2026-11-23). A box that scrolls up and down also scrolls sideways unless told not to, so a form a few px
    too wide (the new-loan window) slid left and right under the finger. Every up-and-down box is locked sideways here; the rows built

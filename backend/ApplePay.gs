@@ -13,7 +13,8 @@
  *     one, else the main currency when that is a "$" currency, else US dollars; anything else waits with "check the currency".
  *   - The same purchase also brings a bank e-mail: whichever arrives second JOINS the first (same amount and currency, the account
  *     not in conflict, at most APPLE_PAY_JOIN_HOURS_ apart, the closest wins). The Apple Pay side brings the shop's name, the e-mail
- *     the account. `applepay` column: "wait" until joined, then "joined|<id of the other side>".
+ *     the account. `applepay` column: "wait" until joined, then "joined|<id of the other side>"; "check" = an amount or currency
+ *     to check (owner, 2026-11-29): it never joins and is never confirmed in bulk (app, confirmEntries, the bots), only on its own card.
  *
  * Owner's copy first (owner, 2026-11-15); open to every copy since 2026-11-29 (owner), company copies included.
  */
@@ -75,6 +76,11 @@ function makeApplePayKey(payload) {
   if (!applePayOffered_()) throw codedError_('feature_off', tr_('applepay.off'));
   if (applePayKey_() && !(payload && payload.replace)) return getApplePaySetup();
   newApplePayKey_();
+  // A new link starts a fresh hour (testers re-check, 2026-11-29: the limit message says "make a new link", and the new one was
+  // still blocked). The old link is dead at once, so whoever flooded it cannot use the fresh count.
+  var props = PropertiesService.getScriptProperties();
+  props.deleteProperty('APPLE_PAY_RECENT');
+  props.deleteProperty('APPLE_PAY_LIMIT_WARNED_AT');
   return getApplePaySetup();
 }
 
@@ -84,6 +90,9 @@ function isApplePayKey_(key) {
 }
 
 // ---- reading the amount ----
+
+// Currencies written with no cents: "¥1,500" or Chile's "$1.500" is a thousands mark, never decimals.
+var APPLE_PAY_NO_CENTS_ = ['JPY', 'KRW', 'CLP', 'ISK', 'VND', 'PYG', 'UGX', 'HUF', 'COP', 'IDR'];
 
 // Signs that name one currency whatever the phone's region. Longest first (so "US$" is never read as "$").
 var APPLE_PAY_SIGNS_ = [
@@ -98,9 +107,22 @@ var APPLE_PAY_DOLLAR_CURRENCIES_ = ['USD', 'MXN', 'CLP', 'COP', 'ARS', 'CAD', 'A
 // Pure: the number in "S/ 1,234.50", "1.234,50 €", "4,99". A lone separator followed by 1-2 digits is the decimal point;
 // followed by 3 digits it groups thousands. NaN when there is no number.
 function applePayNumber_(text) {
-  var m = String(text || '').match(/\d[\d.,'   ]*/);
-  if (!m) return NaN;
-  var s = m[0].replace(/['   ]/g, '').replace(/[.,]+$/, '');
+  return applePayAmountInfo_(text).number;
+}
+
+// Pure: { number, odd } for the amount's text. `odd` (owner's safety fixes, 2026-11-29): something a real Apple Pay amount never has,
+// so the payment waits as "check" instead of being read silently: a minus sign before the number ("-S/ 12.50", "S/ −12.50"), an
+// exponent ("1e5"), thousands groups that are not 3 digits each ("1,5,5"), or more than the app's largest amount (MAX_AMOUNT_).
+function applePayAmountInfo_(text) {
+  var str = String(text || '');
+  var m = str.match(/\d[\d.,'   ]*/);
+  if (!m) return { number: NaN, odd: false };
+  // Odd = anything but ONE plain number with its separators and a currency sign or code (testers re-check, 2026-11-29): any dash or
+  // minus (also after the number), brackets, "×", "^", an "e" right after the digits, or a second number ("1٬234" with an Arabic mark).
+  var odd = /[\p{Pd}\u2212\uFE63\uFF0D()×^*]/u.test(str) || /\d\s*[eE](?![a-zA-Z])/.test(str)
+    || (str.match(/\d[\d.,'   ]*/g) || []).length > 1;
+  var token = m[0].replace(/[.,'   ]+$/, '');
+  var s = token.replace(/['   ]/g, '');
   var lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
   var dec = '';
   if (lastDot >= 0 && lastComma >= 0) dec = lastDot > lastComma ? '.' : ',';
@@ -109,12 +131,23 @@ function applePayNumber_(text) {
     var parts = s.split(sep);
     if (parts.length === 2 && parts[1].length <= 2) dec = sep;
   }
+  if (dec && s.split(dec).length > 2) odd = true;   // the decimal mark twice ("1,234.5.6")
+  // The whole part's groups: after the first, each exactly 3 digits (and the first 1-3 digits when there are groups).
+  var whole = dec ? token.slice(0, token.lastIndexOf(dec)) : token;
+  var groups = whole.split(/[.,'   ]+/);
+  if (groups.length > 1 && (groups[0].length > 3 || groups.slice(1).some(function (g) { return g.length !== 3; }))) odd = true;
   var clean = dec ? s.split(dec).map(function (p, i, all) { return i === all.length - 1 ? p : p.replace(/[.,]/g, ''); }).join('.') : s.replace(/[.,]/g, '');
   var n = Number(clean);
-  return isNaN(n) ? NaN : Math.round(n * 100) / 100;
+  if (isNaN(n)) return { number: NaN, odd: odd };
+  n = Math.round(n * 100) / 100;
+  if (Math.abs(n) > MAX_AMOUNT_) odd = true;
+  // One separator followed by exactly 3 digits ("12.345", "1,500"): thousands or decimals? Sure only for a currency with no cents
+  // (decided by the caller, which knows the currency).
+  var three = !dec && /^\d{1,3}[.,]\d{3}$/.test(s);
+  return { number: n, odd: odd, three: three };
 }
 
-// Pure: { currency, sure } from the amount's text. accountCurrencies = the card's own currencies ([] = not known); home = main currency.
+// Pure: { currency, sure } from the amount's text (a bare "$" on a card whose only currency has no "$": not sure). accountCurrencies = the card's own currencies ([] = not known); home = main currency.
 function applePayCurrency_(text, accountCurrencies, home) {
   var s = String(text || '').replace(/\d[\d.,'   ]*/g, ' ').replace(/[-+]/g, ' ').trim();
   var code = s.toUpperCase().match(/\b[A-Z]{3}\b/);
@@ -127,9 +160,11 @@ function applePayCurrency_(text, accountCurrencies, home) {
   }
   var own = accountCurrencies || [];
   if (/^\$$/.test(s.replace(/\s+/g, ''))) {
-    if (own.length === 1) return { currency: own[0], sure: true };
-    if (APPLE_PAY_DOLLAR_CURRENCIES_.indexOf(home) >= 0) return { currency: home, sure: true };
-    return { currency: 'USD', sure: true };
+    // A dollar sign never means soles (owner, 2026-11-29): a card whose only currency is not a "$" one waits for the person to check.
+    if (own.length === 1 && APPLE_PAY_DOLLAR_CURRENCIES_.indexOf(own[0]) >= 0) return { currency: own[0], sure: true };
+    var dollar = APPLE_PAY_DOLLAR_CURRENCIES_.indexOf(home) >= 0 ? home : 'USD';
+    if (own.length === 1) return { currency: dollar, sure: false };
+    return { currency: dollar, sure: true };
   }
   // No sign at all, or one we do not know: the card's only currency, else the main currency, and the person checks it.
   return { currency: own.length === 1 ? own[0] : home, sure: false };
@@ -186,9 +221,35 @@ function ensureApplePayColumns_() {
   ensureColumn_('Entries', APPLE_PAY_CARD_COLUMN_);
 }
 
-// A bank e-mail entry this Apple Pay payment repeats (it came first), or null.
-function findApplePayEmailTwin_(entries, amount, currency, at, pm) {
-  var best = null, bestGap = null;
+// The shop's words of 3 or more letters ("Corner Cafe Miraflores" -> corner, cafe, miraflores), for telling two look-alike payments apart.
+// A shop's words for comparing two names: every word and number, even one letter ("Kiosko A" vs "Kiosko B"; testers re-check,
+// 2026-11-29: only 3-letter words were kept, so the two looked the same), without accents or company endings (SAC, SA, EIRL…).
+var APPLE_PAY_SHOP_NOISE_ = ['sac', 'sa', 'saa', 'eirl', 'srl', 'sl', 'spa', 'ltda', 'ltd', 'inc', 'llc', 'co', 'de', 'del', 'la', 'el', 'los', 'las', 'the', 'and', 'y'];
+function applePayShopWords_(text) {
+  return String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/)
+    .filter(function (w) { return w && APPLE_PAY_SHOP_NOISE_.indexOf(w) < 0; });
+}
+
+function applePayShopScore_(words, text) {
+  var other = applePayShopWords_(text);
+  return words.filter(function (w, i) { return words.indexOf(w) === i && other.indexOf(w) >= 0; }).length;
+}
+
+// Of the candidates, the one whose shop shares the MOST words with this payment's shop; on a tie (or none shared), the closest in
+// time (owner, 2026-11-29: two coffees of the same amount the same day joined the wrong e-mail). candidates: [{ e, gap, shop }].
+function applePayPickTwin_(candidates, shop) {
+  var words = applePayShopWords_(shop);
+  var best = null, bestScore = -1;
+  candidates.forEach(function (c) {
+    var score = words.length ? applePayShopScore_(words, c.shop) : 0;
+    if (score > bestScore || (score === bestScore && c.gap < best.gap)) { best = c; bestScore = score; }
+  });
+  return (best || {}).e || null;
+}
+
+// A bank e-mail entry this Apple Pay payment repeats (it came first), or null. shop = the shop as iOS names it.
+function findApplePayEmailTwin_(entries, amount, currency, at, pm, shop) {
+  var found = [];
   entries.forEach(function (e) {
     if (e.source !== 'email' || e.type !== 'expense' || String(e[APPLE_PAY_COLUMN_] || '')) return;
     if (e.status !== 'pending' && e.status !== 'confirmed') return;
@@ -198,18 +259,19 @@ function findApplePayEmailTwin_(entries, amount, currency, at, pm) {
     if (t === null) return;
     var gap = Math.abs(t - at);
     if (gap > APPLE_PAY_JOIN_HOURS_ * 3600000) return;
-    if (bestGap === null || gap < bestGap) { best = e; bestGap = gap; }
+    found.push({ e: e, gap: gap, shop: (e.merchant || '') + ' ' + (e.description || '') });
   });
-  return best;
+  return applePayPickTwin_(found, shop);
 }
 
 // Called by the e-mail scan (EmailParser.gs) before it makes an entry: the Apple Pay entry this bank e-mail repeats, or null.
+// Only a payment saved as "wait": one saved as "check" (an amount or currency to check) never joins anything.
 function findApplePayTwin_(fields, createdAt, paymentMethod) {
   if (!fields || fields.type !== 'expense' || fields.exchangeLeg) return null;
   var at = applePayTime_(createdAt);
   if (at === null) return null;
   var amount = Math.abs(Number(fields.amount)).toFixed(2);
-  var best = null, bestGap = null;
+  var found = [];
   getAllRows('Entries').forEach(function (e) {
     if (e.source !== 'shortcut' || String(e[APPLE_PAY_COLUMN_] || '') !== 'wait') return;
     if (e.status !== 'pending' && e.status !== 'confirmed') return;
@@ -219,9 +281,9 @@ function findApplePayTwin_(fields, createdAt, paymentMethod) {
     if (t === null) return;
     var gap = Math.abs(t - at);
     if (gap > APPLE_PAY_JOIN_HOURS_ * 3600000) return;
-    if (bestGap === null || gap < bestGap) { best = e; bestGap = gap; }
+    found.push({ e: e, gap: gap, shop: (e.merchant || '') + ' ' + (e.description || '') });
   });
-  return best;
+  return applePayPickTwin_(found, (fields.merchant || '') + ' ' + (fields.description || ''));
 }
 
 // The bank e-mail came second: it only tells which account paid (the Apple Pay side keeps its shop name, date and category).
@@ -236,6 +298,47 @@ function joinApplePayTwin_(twin, externalId, paymentMethod) {
 function applePayJoinedId_(value) {
   var parts = String(value || '').split('|');
   return parts[0] === 'joined' && parts[1] ? parts.slice(1).join('|') : '';
+}
+
+// ---- repeats and the limit per link (owner, 2026-11-29) ----
+
+var APPLE_PAY_REPEAT_MINUTES_ = 3;
+var APPLE_PAY_LIMIT_PER_HOUR_ = 100;   // (the warning text applepay.limitedBot says 100)
+
+// True when the shortcut already saved this payment (same card, amount, currency and shop) less than 3 minutes from `at`.
+function applePayRecentRepeat_(entries, card, amount, currency, merchant, at) {
+  // The shop as iOS wrote it, only case and spaces ignored: "Cafe Luna 2" is another shop (testers re-check, 2026-11-29: the
+  // normalized merchant drops digits, so two branches looked like one and a real payment was dropped silently).
+  var plain = function (t) { return String(t || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+  var cardKey = applePayCardKey_(card), shop = plain(merchant);
+  return entries.some(function (e) {
+    var fromShortcut = e.source === 'shortcut' || /^joined\|applepay-/.test(String(e[APPLE_PAY_COLUMN_] || ''));
+    if (!fromShortcut || applePayCardKey_(e[APPLE_PAY_CARD_COLUMN_]) !== cardKey) return false;
+    if (e.currency !== currency || Math.abs(Number(e.amount)).toFixed(2) !== Number(amount).toFixed(2)) return false;
+    var was = plain(e.description);
+    if (was !== shop && was.indexOf(shop + ' (') !== 0) return false;   // an unsure one's description is "<shop> (check …)"
+    var t = applePayTime_(e.created_at);
+    return t !== null && Math.abs(t - at) < APPLE_PAY_REPEAT_MINUTES_ * 60000;
+  });
+}
+
+// At most APPLE_PAY_LIMIT_PER_HOUR_ payments saved in any 60 minutes (Script Property APPLE_PAY_RECENT: the times of the last ones).
+// Over it nothing is saved and the person hears it ONCE an hour through the review bot. Counts this payment when it is let in.
+function applePayOverLimit_(props, now) {
+  var times = [];
+  try { times = JSON.parse(props.getProperty('APPLE_PAY_RECENT') || '[]') || []; } catch (e) { times = []; }
+  times = times.filter(function (t) { return typeof t === 'number' && now - t < 3600000 && t <= now + 60000; });
+  if (times.length >= APPLE_PAY_LIMIT_PER_HOUR_) {
+    var warned = Number(props.getProperty('APPLE_PAY_LIMIT_WARNED_AT') || 0);
+    if (!(now - warned < 3600000)) {
+      props.setProperty('APPLE_PAY_LIMIT_WARNED_AT', String(now));
+      try { sendTelegramText_(tr_('applepay.limitedBot')); } catch (err) { console.error('Apple Pay limit warning: ' + err); }
+    }
+    return true;
+  }
+  times.push(now);
+  props.setProperty('APPLE_PAY_RECENT', JSON.stringify(times));
+  return false;
 }
 
 // ---- the door ----
@@ -269,18 +372,27 @@ function captureApplePay_(payload) {
     var already = entries.find(function (e) {
       return e.external_id === externalId || applePayJoinedId_(e[APPLE_PAY_COLUMN_]) === externalId;
     });
-    if (already) return { saved: false, repeat: true, message: tr_('applepay.repeat') };
+    // A repeat has nothing to show (owner, 2026-11-29): the shortcut's notification only runs when `message` has a value.
+    if (already) return { saved: false, repeat: true, message: '' };
 
     var paymentMethods = withoutPracticeAccounts_(getAllRows('Payment Methods'));
     var pm = applePayAccountFor_(card, entries, paymentMethods);
-    var number = applePayNumber_(raw);
+    var info = applePayAmountInfo_(raw);
     var cur = applePayCurrency_(raw, applePayAccountCurrencies_(pm), homeCurrency_());
-    var amount = isNaN(number) ? 0 : Math.abs(number);
-    var unsure = !cur.sure || !(amount > 0);
+    var amount = isNaN(info.number) || Math.abs(info.number) > MAX_AMOUNT_ ? 0 : Math.abs(info.number);
+    // Unsure (owner, 2026-11-29): a currency we cannot be sure of, no amount, or an odd amount (a minus sign, an exponent, odd
+    // thousands groups, too large). It waits as "check": never joined with a bank e-mail, never confirmed in bulk.
+    var unsure = !cur.sure || !(amount > 0) || info.odd || (info.three && APPLE_PAY_NO_CENTS_.indexOf(cur.currency) < 0);
     var shop = merchant || tr_('applepay.noShop');
     var description = unsure ? tr_('applepay.check', { shop: shop, raw: raw || '?' }) : shop;
 
+    // The same purchase sent again a little later (a slow answer, the automation run twice): same card, amount and shop, saved by the
+    // shortcut less than APPLE_PAY_REPEAT_MINUTES_ apart (both times as written in the Sheet, so its time zone cancels out).
+    if (applePayRecentRepeat_(entries, card, amount, cur.currency, merchant, applePayTime_(createdAt))) return { saved: false, repeat: true, message: '' };
+
     var props = PropertiesService.getScriptProperties();
+    // A limit per link (owner, 2026-11-29): a leaked link must not fill Needs review.
+    if (applePayOverLimit_(props, now)) return { saved: false, limited: true, message: tr_('applepay.limited') };
     props.setProperty('APPLE_PAY_LAST_AT', new Date(now).toISOString());
     props.setProperty('APPLE_PAY_COUNT', String(Number(props.getProperty('APPLE_PAY_COUNT') || 0) + 1));
 
@@ -288,7 +400,7 @@ function captureApplePay_(payload) {
     var guess = guessCategoryForEmail_({ type: 'expense', amount: amount, currency: cur.currency, merchant: merchant }, dateStr, guessCtx);
 
     // The bank's e-mail came first: join it instead of making a second entry.
-    var twin = (!unsure) ? findApplePayEmailTwin_(entries, amount, cur.currency, whenMs, pm) : null;
+    var twin = (!unsure) ? findApplePayEmailTwin_(entries, amount, cur.currency, whenMs, pm, merchant) : null;
     if (twin) {
       var change = {};
       change[APPLE_PAY_COLUMN_] = 'joined|' + externalId;
@@ -319,7 +431,7 @@ function captureApplePay_(payload) {
       created_at: createdAt,
       merchant: normalizeMerchant_(merchant)
     };
-    entry[APPLE_PAY_COLUMN_] = 'wait';
+    entry[APPLE_PAY_COLUMN_] = unsure ? 'check' : 'wait';
     entry[APPLE_PAY_CARD_COLUMN_] = card;
     var payeeGuess = applyPayeeGuessToNewEntry_(entry, buildPayeeHistory_(), payeeLookups_());
     if (payeeGuess) guess = { categoryId: entry.type === 'investment' ? '' : entry.category_id, reason: payeeGuess.reason, quiet: payeeGuess.quiet };

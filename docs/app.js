@@ -9940,6 +9940,9 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   if (entry.type === "investment" && !entry.to_payment_method_id) return "needsPlatform";
   if (!(Math.abs(Number(entry.amount)) > 0)) return "badAmount";
   if ((entry.twins || []).length) return "duplicate";
+  // An Apple Pay payment whose amount or currency is to check (backend ApplePay.gs, owner 2026-11-29): only its own card confirms it;
+  // the server keeps it too (confirmEntries, reason "applePayCheck").
+  if (entry.applepay === "check") return "applePayCheck";
   // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review, 2026-11-28).
   // Its own card asks "Is this the payment you were waiting for?"; the server keeps it too (confirmEntries, reason "waiting").
   if (entry.waiting_match || entry.waiting_hold) return "waiting";
@@ -9965,7 +9968,7 @@ function compactReviewRow_(entry) {
   row.dataset.entryId = entry.id;
   const category = meta.categories.find((c) => c.id === entry.category_id);
   const issue = reviewIssue_(entry);
-  const chip = issue === "duplicate" || issue === "waiting" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "waiting" ? "reviewBulk.chip.waiting" : "reviewBulk.why.duplicate"))}</span>`
+  const chip = issue === "duplicate" || issue === "waiting" || issue === "applePayCheck" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "duplicate" ? "reviewBulk.why.duplicate" : `reviewBulk.chip.${issue}`))}</span>`
     : issue ? `<span class="review-compact-chip">${escapeHtml(tr(`reviewBulk.why.${issue}`))}</span>`
     : category ? `<span class="review-compact-chip ok">${escapeHtml(category.icon ? `${category.icon} ${category.name}` : category.name)}</span>` : "";
   const part = reviewIsRepaymentPart_(entry) ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.repayment"))}</span>` : "";
@@ -10457,6 +10460,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           <div class="review-item-desc">${escapeHtml(entry.description || tr("review.noDescription"))}</div>
           <div class="review-item-meta">${listDate_(entry.date)} · ${escapeHtml((TYPE_LABELS[entry.type] || entry.type).toLowerCase())}</div>
           ${reviewAccountLine_(entry) ? `<div class="review-item-meta review-account-line">${escapeHtml(reviewAccountLine_(entry))}</div>` : ""}
+          ${entry.wallet_card ? `<div class="review-item-meta review-wallet-card">${escapeHtml(tr("review.applePayCard", { card: entry.wallet_card }))}</div>` : ""}
           ${entry.maybe_own ? `<div class="review-maybe-own">${escapeHtml(tr("review.maybeYours"))}</div>` : ""}
           ${reviewForwardedBy_(entry) ? `<div class="review-item-meta review-forwarded">${escapeHtml(reviewForwardedBy_(entry))}</div>` : ""}
           ${reviewRepayIntentText_(entry) ? `<div class="review-loan-hint review-repay-intent">${escapeHtml(reviewRepayIntentText_(entry))}</div>` : reviewLoanHintText_(entry) ? `<div class="review-loan-hint">${escapeHtml(reviewLoanHintText_(entry))}</div>` : ""}
@@ -19863,6 +19867,10 @@ function drawApplePay_() {
   document.getElementById("apple-pay-make-btn").hidden = has;
   document.getElementById("apple-pay-copy-btn").hidden = !has;
   document.getElementById("apple-pay-replace-btn").disabled = !has;
+  // The link itself, under "Copy my link" (owner, 2026-11-29): the person sees what is copied, and can select it by hand.
+  const shown = document.getElementById("apple-pay-link"), link = has ? applePayLink_() : "";
+  shown.textContent = link;
+  shown.hidden = !link;
   drawApplePayQuick_();
   const st = applePaySetup_ || {};
   document.getElementById("apple-pay-status").textContent = st.lastAt
@@ -19890,7 +19898,7 @@ async function makeApplePayLink_(replace) {
   try {
     applePaySetup_ = await callApi("makeApplePayKey", { replace: !!replace });
     drawApplePay_();
-    if (replace) msg.textContent = tr("ap.replaced");
+    msg.textContent = tr(replace ? "ap.replaced" : "ap.made");
   } catch (e) {
     msg.textContent = e.message;
   }
@@ -32763,8 +32771,10 @@ function popSeriesDone_(tip) {
   if (tip.at >= tip.steps.length) popSet_(POP_SEEN_KEY_, popGet_(POP_SEEN_KEY_, []).concat(tip.key));
 }
 // A heading spans the whole width: point at its words, not at the middle of the line (owner's walk, 2026-11-12: "These days…").
+// A borderless link-style button (.add-inline) is 44 px tall for the thumb but its words are about 15 px: point at the words too, or
+// the bubble floats well above what the person sees (owner, 2026-11-29: "Show me" on "Make my link" stopped short of it).
 function popTargetRect_(el) {
-  if (!/^H[1-6]$/.test(el.tagName)) return el.getBoundingClientRect();
+  if (!/^H[1-6]$/.test(el.tagName) && !el.classList.contains("add-inline")) return el.getBoundingClientRect();
   const r = document.createRange();
   r.selectNodeContents(el);
   const t = r.getBoundingClientRect();
@@ -32828,7 +32838,7 @@ function popTipShowNow_(tip, el) {
   const place = () => {
     if (!el.isConnected) { const n = refind(); if (n && n.isConnected) el = n; }
     if (!el.isConnected || !el.getClientRects().length) { unSee(); close(); return; }
-    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight }, { above: !!tip.above });
+    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight }, { above: !!tip.above, pad: 0 });
     b.style.top = pos.top + "px";
     b.style.left = pos.left + "px";
     b.dataset.side = pos.side;
