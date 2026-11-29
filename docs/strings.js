@@ -620,6 +620,8 @@
     "reviewBulk.why.needsPlatform": { en: "no platform yet", es: "sin plataforma" },
     "reviewBulk.why.badAmount": { en: "no valid amount", es: "sin monto válido" },
     "reviewBulk.why.duplicate": { en: "looks like a duplicate", es: "parece un duplicado" },
+    "reviewBulk.chip.waiting": { en: "a payment you expected", es: "un pago que esperabas" },
+    "reviewBulk.why.waiting": { en: "a payment you were expecting: confirm it on its own", es: "un pago que esperabas: confírmalo por separado" },
     "reviewBulk.why.repayment": { en: "part of a repayment", es: "parte de un repago" },
     "reviewBulk.why.loanMovement": { en: "a loan movement: discard it on its own", es: "un movimiento de préstamo: descártalo por separado" },
     "reviewBulk.why.forgiveness": { en: "part of a forgiven debt: discard it on its own", es: "parte de una deuda perdonada: descártalo por separado" },

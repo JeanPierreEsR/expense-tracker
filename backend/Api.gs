@@ -1433,7 +1433,7 @@ function unconfirmEntry_(payload) {
 // Each is judged by the SAME rules as the row's own Confirm / Discard, in ONE call, never throwing for a single entry.
 // confirmEntries({ items: [{ id, trip_id? }] }): an entry is confirmed only if it is still pending and READY — it has a category (an investment: a platform) and
 // an amount; `trip_id` is the trip the card suggested (a trip is linked only by the owner's Confirm, as in the single path). Answers
-// { confirmed: [ids], kept: [{ id, reason: missing|notPending|needsCategory|needsPlatform|badAmount|refused, message? }] }. The "blank look-alikes follow" learning
+// { confirmed: [ids], kept: [{ id, reason: missing|notPending|needsCategory|needsPlatform|badAmount|waiting|refused, message? }] }. The "blank look-alikes follow" learning
 // (categoryFollowAfterEdit_) is NOT run here — it belongs to the single Confirm; Telegram's Confirm does not run it either.
 function confirmEntries(payload) {
   var items = [], seen = {};
@@ -1442,6 +1442,7 @@ function confirmEntries(payload) {
     if (id && !seen[id]) { seen[id] = true; items.push({ id: id, trip_id: it.trip_id, link_recurring_id: it.link_recurring_id ? String(it.link_recurring_id) : '', repay: !!(it && it.repay) }); }
   });
   var out = { confirmed: [], kept: [] };   // (+ linked / link_skipped, only when links were asked for; + repaid)
+  var waitingIncome = null;
   // A repayment kept waiting for its loans (RepayIntent.gs), `repay: true` = the person said "Pay the oldest first": recorded oldest
   // first, in date order, so two repayments to one friend pay the loans in turn. Each answer carries what the Undo needs.
   var repayItems = items.filter(function (it) { return it.repay; });
@@ -1468,6 +1469,12 @@ function confirmEntries(payload) {
     if (entry.type !== 'investment' && !entry.category_id) { out.kept.push({ id: it.id, reason: 'needsCategory' }); return; }
     if (entry.type === 'investment' && !entry.to_payment_method_id) { out.kept.push({ id: it.id, reason: 'needsPlatform' }); return; }
     if (!(Math.abs(Number(entry.amount)) > 0)) { out.kept.push({ id: it.id, reason: 'badAmount' }); return; }
+    // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review,
+    // 2026-11-28). Its own card's "Yes, it is" records it as that payment, or its own Confirm as new income.
+    if (entry.type === 'income') {
+      if (waitingIncome === null) waitingIncome = listWaitingIncome_();
+      if (waitingMatchForPending_(entry, waitingIncome)) { out.kept.push({ id: it.id, reason: 'waiting' }); return; }
+    }
     try {
       if (it.trip_id !== undefined && entry.type === 'expense') updateEntryFromApp_({ id: it.id, fields: { trip_id: it.trip_id } });
       confirmEntryWithLearning_(it.id);

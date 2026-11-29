@@ -9924,6 +9924,9 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   if (entry.type === "investment" && !entry.to_payment_method_id) return "needsPlatform";
   if (!(Math.abs(Number(entry.amount)) > 0)) return "badAmount";
   if ((entry.twins || []).length) return "duplicate";
+  // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review, 2026-11-28).
+  // Its own card asks "Is this the payment you were waiting for?"; the server keeps it too (confirmEntries, reason "waiting").
+  if (entry.waiting_match) return "waiting";
   return "";
 }
 const reviewIsRepaymentPart_ = (entry) => !!(entry.link && (entry.link.kind === "repaymentExtra" || entry.link.kind === "repayment"));
@@ -9946,7 +9949,7 @@ function compactReviewRow_(entry) {
   row.dataset.entryId = entry.id;
   const category = meta.categories.find((c) => c.id === entry.category_id);
   const issue = reviewIssue_(entry);
-  const chip = issue === "duplicate" ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.duplicate"))}</span>`
+  const chip = issue === "duplicate" || issue === "waiting" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "waiting" ? "reviewBulk.chip.waiting" : "reviewBulk.why.duplicate"))}</span>`
     : issue ? `<span class="review-compact-chip">${escapeHtml(tr(`reviewBulk.why.${issue}`))}</span>`
     : category ? `<span class="review-compact-chip ok">${escapeHtml(category.icon ? `${category.icon} ${category.name}` : category.name)}</span>` : "";
   const part = reviewIsRepaymentPart_(entry) ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.repayment"))}</span>` : "";

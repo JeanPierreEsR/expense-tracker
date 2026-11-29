@@ -217,7 +217,7 @@ test("after Confirm all ready: ONE question for the Programmed items they look l
   const linkedMsg = w.lastBot();
   assert.match(linkedMsg.text, /Linked 1/);
   w.world.telegramSend({ tap: linkAll, to: ask.id });   // a second tap links nothing twice
-  assert.match(w.lastBot().text, /expired/);
+  assert.match(w.lastBot().text, /already answered/);
   w.world.telegramSend({ text: "deshacer", to: linkedMsg.id });
   assert.equal(w.entry("pend-sal").recurring_expense_id || "", "");
   assert.equal(w.entry("pend-sal").status, "confirmed", "only the link is undone");
@@ -231,7 +231,13 @@ test("No changes nothing; One by one sends the usual questions (offered from 4 m
   w.world.telegramSend({ tap: "pano:" + token, to: ask.id });
   assert.equal(w.entry("pend-sal").recurring_expense_id || "", "");
   assert.match(w.lastBot().text, /nothing was linked/);
-  w.world.telegramSend({ tap: "paone:" + token, to: ask.id });
+  // A question is answered once (security review, 2026-11-28): One by one is tried on a new question.
+  const done = [...w.world.chat].reverse().find((c) => c.who === "bot" && /Confirmed 2/.test(c.text || ""));
+  w.world.telegramSend({ text: "deshacer", to: done.id });
+  w.world.telegramSend({ text: "confirm all" });
+  const ask2 = [...w.world.chat].reverse().find((c) => c.who === "bot" && (c.buttons || []).some((b) => /^palink:/.test(b.id)));
+  assert.notEqual(ask2.id, ask.id);
+  w.world.telegramSend({ tap: "paone:" + ask2.buttons[0].id.split(":")[1], to: ask2.id });
   assert.ok(w.world.chat.some((c) => (c.buttons || []).some((b) => b.id === "plink:pend-sal")), "the single question");
 });
 
