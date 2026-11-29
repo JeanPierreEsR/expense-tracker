@@ -4241,7 +4241,12 @@
         <p class="hint" id="refund-purchase"></p>
         <div id="refund-fields">
         <label for="refund-amount" data-i18n="refund.amount">How much came back</label>
-        <input type="text" inputmode="decimal" id="refund-amount" placeholder="0.00">
+        <!-- The purchase's currency beside the box (testers 2.89.1); a number over what can still come back is said under it. -->
+        <div class="refund-amount-row">
+          <span class="refund-cur" id="refund-currency"></span>
+          <input type="text" inputmode="decimal" id="refund-amount" placeholder="0.00">
+        </div>
+        <p class="hint error-text" id="refund-amount-error" hidden></p>
         <div class="type-tabs budget-period-tabs" id="refund-when-tabs">
           <div class="type-tab active" data-when="received" data-i18n="refund.received">Already received</div>
           <div class="type-tab" data-when="waiting" data-i18n="refund.notYet">Not received yet</div>
@@ -4249,6 +4254,7 @@
         <div id="refund-received-fields">
           <label for="refund-to" data-i18n="refund.cameBackTo">Came back to</label>
           <select id="refund-to"></select>
+          <p class="hint" id="refund-cur-note" hidden></p>
           <label for="refund-date" data-i18n="field.date">Date</label>
           <input type="date" id="refund-date">
           <!-- Divided like an expense's split (owner, 2026-11-24): the same mode buttons, name + box rows and summary line. -->

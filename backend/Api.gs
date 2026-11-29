@@ -2010,9 +2010,20 @@ function buildSearchIndexRows_(entries) {
   var lk = buildSearchLookups_();
   var ratesByCurrency = buildRatesByCurrency_();
   var splitSumByEntry = {};
+  var splitsByEntry = {};
   getAllRows('Entry Splits').forEach(function (sp) {
     splitSumByEntry[sp.entry_id] = (splitSumByEntry[sp.entry_id] || 0) + Number(sp.amount);
+    (splitsByEntry[sp.entry_id] = splitsByEntry[sp.entry_id] || []).push({ friend_id: sp.friend_id, amount: Number(sp.amount) });
   });
+  // The due date a split's debts carry, as listEntries gives it (the edit form opened from a search result shows it at once).
+  var splitDueByEntry = {};
+  if (Object.keys(splitsByEntry).length) {
+    getAllRows('Loans').forEach(function (l) {
+      if (l.origin === 'entry' && l.due_date && splitsByEntry[l.entry_id] && !splitDueByEntry[l.entry_id]) splitDueByEntry[l.entry_id] = String(l.due_date);
+    });
+  }
+  // What came back on each purchase (Refunds.gs), as on Home's rows: "Refunded …", the edit window's line and the Refund window's limits.
+  var refundParts = entries.some(function (e) { return e.type === 'expense'; }) ? refundPartsByPurchase_() : {};
   var tagIdsByEntry = tagIdsByEntry_();
   var pen = function (amount, currency, date) {
     if (currency === homeCurrency_()) return amount;
@@ -2039,6 +2050,22 @@ function buildSearchIndexRows_(entries) {
       _s: entrySearchText_(e, lk)
     };
     if (e.purchase_id) row.purchase_id = String(e.purchase_id);   // a split purchase's part (PurchaseParts.gs)
+    // What Home's rows carry too (testers 2.89.1), so a search result draws, counts and opens exactly like Home's row: who it was
+    // shared with (the "With …" pill; the edit form then needs no extra call), a refund's purchase (a same-month refund folds into
+    // it), what came back on a purchase, and the Programmed item a "Mark as paid" linked it to (the form's "Remove link").
+    if (typeCanSplit_(e.type)) {
+      row.splits = splitsByEntry[e.id] || [];
+      row.split_due_date = splitDueByEntry[e.id] || '';
+    }
+    if (e.refund_of) row.refund_of = String(e.refund_of);
+    if (refundParts[e.id]) { row.refund_parts = refundParts[e.id]; row.refunded = sumParts_(refundParts[e.id]); }
+    if (e.refund_expected) row.refund_expected = e.refund_expected;
+    if (e.refund_expected_by) row.refund_expected_by = e.refund_expected_by;
+    if (e.recurring_expense_id) row.recurring_expense_id = String(e.recurring_expense_id);
+    if (e.recurring_month) row.recurring_month = e.recurring_month;
+    if (e.paid_amount !== undefined && e.paid_amount !== '') { row.paid_amount = e.paid_amount; row.paid_currency = e.paid_currency || ''; }
+    if (e.charge_pending) row.charge_pending = String(e.charge_pending);
+    if (e.merchant) row.merchant = String(e.merchant);
     var usdShare = usdLineAmount_(ratesByCurrency, ownShare, e.currency, e.date);
     if (usdShare != null) row.own_share_usd = usdShare;   // third currency: the share in dollars (RatesUsd.gs)
     // Only while the Business pack is on, so a personal-only copy's search data is exactly what it was.

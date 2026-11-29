@@ -135,6 +135,40 @@ function audit() {
         await page.evaluate(() => { const x = [...document.querySelectorAll(".currency-modal-backdrop")].find((b) => !b.hidden); x && x.querySelector(".currency-modal-close")?.click(); });
         await sleep(300);
       }
+      // The Refund window (testers 2.89.1: at 375×667 its Save sat below the screen and could not be reached). Opened from a saved
+      // purchase's edit window; its Save must be fully on screen once the window's body is scrolled to its end, and the currency
+      // beside the amount box must line up with the box.
+      if (await page.evaluate(() => {
+        const e = (lastRenderedEntries_ || []).find((x) => x.type === "expense" && Number(x.amount) > 0 && !x.refund_of && !x.purchase_id && !(Number(x.refunded) > 0) && x.status !== "pending");
+        if (!e) return false;
+        openEditPopup(e);
+        return true;
+      })) {
+        await sleep(1500);
+        if (await page.evaluate(() => { const b = document.getElementById("refund-open-btn"); if (!b || !b.offsetParent) return false; b.click(); return true; })) {
+          await sleep(1200);
+          await look("Refund window");
+          for (const f of await page.evaluate(() => {
+            const out = [];
+            const body = document.getElementById("refund-body"), save = document.getElementById("refund-save");
+            const sheet = body.closest(".currency-modal");
+            // As it opens (Save stays at the window's bottom edge) and scrolled to its end.
+            [0, 1e6].forEach((to) => {
+              body.scrollTop = to; sheet.scrollTop = to;
+              const s = save.getBoundingClientRect(), b = body.getBoundingClientRect();
+              if (s.top < 0 || s.bottom > window.innerHeight + 0.5 || s.top < b.top - 0.5 || s.bottom > b.bottom + 0.5)
+                out.push(`Save is not on screen ${to ? "scrolled to the end" : "as it opens"}: ${Math.round(s.top)}–${Math.round(s.bottom)}px, window body ${Math.round(b.top)}–${Math.round(b.bottom)}px, screen ${window.innerHeight}px`);
+            });
+            const c = document.getElementById("refund-currency").getBoundingClientRect(), a = document.getElementById("refund-amount").getBoundingClientRect();
+            if (Math.abs(c.top - a.top) > 0.5 || Math.abs(c.height - a.height) > 0.5) out.push(`the currency (${Math.round(c.top)}, ${Math.round(c.height)}px) and the amount box (${Math.round(a.top)}, ${Math.round(a.height)}px) do not line up`);
+            return out;
+          })) findings.push(`[${lang}] Refund window: ${f}`);
+          await page.evaluate(() => { document.getElementById("refund-close").click(); });
+          await sleep(300);
+        }
+        await page.evaluate(() => { const x = document.getElementById("edit-entry-modal-close"); if (x && x.offsetParent) x.click(); });
+        await sleep(400);
+      }
       const openRow = async (id) => page.evaluate((i) => { const b = document.getElementById(i); if (!b || b.hidden || !b.offsetParent) return null; b.click(); return (b.textContent || i).trim().replace(/\s+/g, " ").slice(0, 30); }, id);
       for (const id of MORE_ROWS) {
         await page.evaluate(() => showScreen("more"));

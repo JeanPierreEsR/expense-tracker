@@ -1683,6 +1683,10 @@ body.sheet-open {
   font-size: 0.75rem;
   color: var(--muted);
 }
+/* "Before refund PEN 300.00" sits under the amount at the amount's own width (min-content + min-width 100%: it never widens the
+   column, so the date/account line beside it keeps its room; testers 2.89.1). It breaks between words, never inside the amount. */
+.entry-amount .original-amt.refund-before-amt { width: min-content; min-width: 100%; margin-left: auto; white-space: normal; }
+.entry-amount .refund-before-amt .amt { white-space: nowrap; }
 
 /* ---- "Expected this month" (Entries tab) ---- */
 
@@ -4469,6 +4473,16 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 /* Refund window (owner, 2026-11-24): the tabs and Save keep the same gap from what is above them as the other fields. */
 #refund-when-tabs { margin-top: 12px; }
 #refund-save { margin-top: 16px; }
+/* Save always reachable (testers 2.89.1: at 375×667 it sat below the screen): the window's body scrolls, and Save stays at its
+   bottom edge while what is above it scrolls under (like the Home bulk sheets' button). */
+#refund-body { overscroll-behavior: contain; }
+/* The purchase's currency beside the amount box (testers 2.89.1), the same height as the box; it is not a choice. */
+.refund-amount-row { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.refund-amount-row input { flex: 1 1 0; min-width: 0; width: auto; }
+.refund-cur { flex: none; display: flex; align-items: center; padding: 0 12px; min-height: 44px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-2); font-size: 1rem; white-space: nowrap; }
+#refund-amount-error { margin: 6px 0 0; }
+#refund-save { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -10px 10px -4px var(--card), 0 6px 0 0 var(--card); }
 #refund-wont-come { margin-top: 8px; }
 /* "Which purchase?": Home's own rows, tappable. */
 #refund-pick-list .entry { cursor: pointer; }
