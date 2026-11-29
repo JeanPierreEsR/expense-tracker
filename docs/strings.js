@@ -629,6 +629,7 @@
     "reviewBulk.why.forgiveness": { en: "part of a forgiven debt: discard it on its own", es: "parte de una deuda perdonada: descártalo por separado" },
     "reviewBulk.why.repaymentExtra": { en: "part of a repayment: discard it on its own", es: "parte de un repago: descártalo por separado" },
     "reviewBulk.why.repaidLoans": { en: "it has repayments recorded: discard it on its own to choose what happens to them", es: "tiene repagos registrados: descártalo por separado para elegir qué pasa con ellos" },
+    "reviewBulk.why.exchangeHalf": { en: "half of a currency exchange whose other half needs a look", es: "mitad de un cambio de moneda cuya otra mitad necesita revisión" },
     "reviewBulk.why.exchange": { en: "half of a currency exchange: discard it on its own", es: "mitad de un cambio de moneda: descártalo por separado" },
     "reviewBulk.why.notPending": { en: "already handled", es: "ya revisado" },
     "reviewBulk.why.missing": { en: "no longer exists", es: "ya no existe" },

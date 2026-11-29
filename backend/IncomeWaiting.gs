@@ -143,6 +143,13 @@ function waitingMatchForPending_(entry, waiting) {
   return waitingMatchFor_(entry, waiting);
 }
 
+// Confirming many (bots' Confirm all, the app's bulk confirm, confirmEntries) leaves every income that matches a waiting one, with or
+// without an account: confirmed as new income it would count twice (security re-check, 2026-11-28: one with its account cleared passed).
+function waitingHoldForBulk_(entry, waiting) {
+  if (!entry || entry.type !== 'income' || entry.status !== 'pending' || isPracticeReview_(entry)) return null;
+  return waitingMatchFor_(entry, waiting);
+}
+
 // "Yes, it is": the waiting entry becomes a repayment of that income's debt. Same call as the app's button.
 function applyWaitingPayment_(entry, match) {
   var amount = Math.abs(Number(entry.amount));

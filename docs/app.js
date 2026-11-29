@@ -9942,7 +9942,7 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   if ((entry.twins || []).length) return "duplicate";
   // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review, 2026-11-28).
   // Its own card asks "Is this the payment you were waiting for?"; the server keeps it too (confirmEntries, reason "waiting").
-  if (entry.waiting_match) return "waiting";
+  if (entry.waiting_match || entry.waiting_hold) return "waiting";
   return "";
 }
 const reviewIsRepaymentPart_ = (entry) => !!(entry.link && (entry.link.kind === "repaymentExtra" || entry.link.kind === "repayment"));
@@ -10051,14 +10051,30 @@ document.getElementById("review-confirm-selected-btn").addEventListener("click",
 // way was never found): every waiting item that already has its category and its account, in one question.
 const reviewReadyForAll_ = (e) => !isPracticeReviewEntry_(e) && !reviewIssue_(e) && !reviewIsRepaymentPart_(e) && !reviewRepayIntentOn_(e)
   && (e.type === "transfer" || e.type === "investment" || !!e.payment_method_id);
+// A currency exchange's two halves are confirmed together or not at all (security re-check, 2026-11-28; the server and the bots keep a
+// lone half too): a half whose other half is waiting but not in the list stays.
+function reviewLoneHalves_(list) {
+  const ids = new Set(list.map((e) => e.id));
+  return new Set(list.filter((e) => {
+    const pair = String(e.exchange_pair || "");
+    if (e.type !== "transfer" || !pair) return false;
+    const other = reviewEntries_.find((x) => x.id !== e.id && x.type === "transfer" && String(x.exchange_pair || "") === pair);
+    return !!other && !ids.has(other.id);
+  }).map((e) => e.id));
+}
+function reviewReadyList_() {
+  const list = reviewEntries_.filter(reviewReadyForAll_);
+  const lone = reviewLoneHalves_(list);
+  return list.filter((e) => !lone.has(e.id));
+}
 function syncReviewReadyBtn_() {
   const btn = document.getElementById("review-confirm-ready-btn");
   if (!btn) return;
-  const n = reviewEntries_.filter(reviewReadyForAll_).length;
+  const n = reviewReadyList_().length;
   btn.hidden = n < 2 || reviewEditing_ || Spotlight.isRunning();
   btn.textContent = tr("review.confirmReady", { n });
 }
-document.getElementById("review-confirm-ready-btn").addEventListener("click", () => confirmReviewBulk_(reviewEntries_.filter(reviewReadyForAll_)));
+document.getElementById("review-confirm-ready-btn").addEventListener("click", () => confirmReviewBulk_(reviewReadyList_()));
 async function confirmReviewBulk_(chosen) {
   if (!chosen.length) return;
   // Repayments a bot kept waiting for their loans (backend RepayIntent.gs): recorded, not confirmed. One with nothing owed any more stays;
@@ -10067,11 +10083,14 @@ async function confirmReviewBulk_(chosen) {
   chosen = chosen.filter((e) => !reviewRepayIntentOn_(e));
   const markedOk = marked.filter((e) => e.repay_intent.owed);
   const markedNone = marked.filter((e) => !e.repay_intent.owed);
-  const ready = chosen.filter((e) => !reviewIssue_(e));
+  const readyAll = chosen.filter((e) => !reviewIssue_(e));
+  const lone = reviewLoneHalves_(readyAll);
+  const ready = readyAll.filter((e) => !lone.has(e.id));
   const notReady = chosen.filter((e) => reviewIssue_(e));
-  const notReadyText = notReady.map((e) => reviewIssueText_(e, reviewIssue_(e))).concat(markedNone.map((e) => reviewIssueText_(e, "repayNothingOwed"))).join(", ");
+  const notReadyText = notReady.map((e) => reviewIssueText_(e, reviewIssue_(e))).concat(readyAll.filter((e) => lone.has(e.id)).map((e) => reviewIssueText_(e, "exchangeHalf")))
+    .concat(markedNone.map((e) => reviewIssueText_(e, "repayNothingOwed"))).join(", ");
   if (!ready.length && !markedOk.length) { showAppMessage_(tr("reviewBulk.noneReady", { items: notReadyText })); return; }
-  const left = notReady.length || markedNone.length ? tr("reviewBulk.leftNote", { items: notReadyText }) : "";
+  const left = notReady.length || lone.size || markedNone.length ? tr("reviewBulk.leftNote", { items: notReadyText }) : "";
   // Items that look like a Programmed item's month and were not unticked: linked by the same confirm, one per item and month (the server
   // checks again). Only where the server can (`bulkPlanLink`), so an older one is never promised a link.
   const canLink = !!(meta && meta.capabilities && meta.capabilities.bulkPlanLink);

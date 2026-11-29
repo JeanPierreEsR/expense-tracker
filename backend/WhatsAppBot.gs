@@ -362,7 +362,7 @@ function botListTap_(id, p) {
   if (action === 'wapick') return whatsappPick_(entryId, parts[2], parts.slice(3).join(':'), p);
   if (action === 'wahelp') return whatsappOtherChanges_(entryId, p);
   if (action === 'wamore') return parts[1] === 'catch' ? whatsappCatchUp_(true) : whatsappSendPending_(Number(parts[2]) || 0);
-  if (action === 'waall') return botConfirmAll_(parts.slice(1).join(':'), p.id);   // "Confirm all ready" (BotConfirmAll.gs)
+  if (action === 'waall') return botConfirmAll_(parts.slice(1).join(':') || 'none', p.id);   // a button always names its list: an empty one is old, never "everything"   // "Confirm all ready" (BotConfirmAll.gs)
   if (action === 'palink' || action === 'paone' || action === 'pano') return botPlanAllTap_(action, parts[1], p);   // its Programmed-item question
   if (action === 'waconv') return whatsappFriendList_(entryId, parts[2], 0, p.id);
   if (action === 'wafp') return whatsappFriendList_(entryId, parts[2], Number(parts[3]) || 0, p.id);

@@ -45,7 +45,7 @@ function botReadyPending_(until) {
     // (security review, 2026-11-28). Its own card asks "Income I was waiting for".
     if (e.type === 'income') {
       if (waiting === null) waiting = listWaitingIncome_();
-      if (waitingMatchForPending_(e, waiting)) return keep('waiting');
+      if (waitingHoldForBulk_(e, waiting)) return keep('waiting');
     }
     out.ready.push(e);
   });

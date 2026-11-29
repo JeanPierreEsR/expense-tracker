@@ -223,3 +223,42 @@ test("the grouped question keeps its last line with very long names", () => {
   assert.match(q.text, /Link them\? Each then counts once in Projections, and the missing tags are added\.$/);
   assert.ok(q.text.split("\n").every((l) => l.length < 200));
 });
+
+// Re-check by the security tester (2026-11-28): three gaps left by the first fixes.
+test("an income with no account that matches a waiting one is kept too, by the bots and confirmEntries", () => {
+  const a = waApp();
+  waitingIncome(a);
+  const pay = a.add({ type: "income", amount: 100, category_id: a.cat("income").id, description: "Transfer received", payment_method_id: "" });
+  const t1 = a.add({}), t2 = a.add({});
+  a.text("confirm all");
+  assert.equal(a.entry(pay).status, "pending", "would count the income twice");
+  assert.equal(a.entry(t1).status, "confirmed");
+  assert.equal(a.entry(t2).status, "confirmed");
+  const res = a.rt.api("confirmEntries", { items: [{ id: pay }] });
+  assert.deepEqual(res.kept, [{ id: pay, reason: "waiting" }]);
+  const listed = a.rt.api("listPendingEntries").find((e) => e.id === pay);
+  assert.ok(listed && listed.waiting_hold && !listed.waiting_match, "the app is told to keep it out of its bulk confirm");
+});
+
+test("a Confirm-all button with no code is an old list, never 'everything ready'", () => {
+  const a = waApp();
+  const t1 = a.add({}), t2 = a.add({});
+  a.tap("waall:");
+  assert.match(a.last(), /old list/);
+  assert.equal(a.entry(t1).status, "pending");
+  assert.equal(a.entry(t2).status, "pending");
+});
+
+test("confirmEntries keeps a lone half of a currency exchange; both halves together are confirmed", () => {
+  const a = waApp();
+  const tr = a.cat("transfer") ? a.cat("transfer").id : a.cat("expense").id;
+  a.rt.run("ensureColumn_('Entries', 'exchange_pair'); ensureEntriesExchangeColumn_(); ensureEntriesToPaymentMethodColumn_();");
+  const out1 = a.add({ type: "transfer", amount: 370, currency: "PEN", category_id: tr, exchange_pair: "xp-1", exchange: "1", to_payment_method_id: "" });
+  const in1 = a.add({ type: "transfer", amount: 100, currency: "USD", category_id: tr, exchange_pair: "xp-1", exchange: "1", payment_method_id: "", to_payment_method_id: a.pm });
+  const lone = a.rt.api("confirmEntries", { items: [{ id: out1 }] });
+  assert.deepEqual(lone.confirmed, []);
+  assert.deepEqual(lone.kept, [{ id: out1, reason: "exchangeHalf" }]);
+  assert.equal(a.entry(out1).status, "pending");
+  const both = a.rt.api("confirmEntries", { items: [{ id: out1 }, { id: in1 }] });
+  assert.deepEqual(both.confirmed.sort(), [out1, in1].sort());
+});
