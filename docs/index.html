@@ -1593,6 +1593,7 @@
           </div>
 
           <div id="be-view-ap" hidden>
+            <p class="hint" data-i18n="ap.needs">You need an iPhone with your cards in Apple Wallet.</p>
             <p class="hint" data-i18n="ap.intro">After each Apple Pay payment, your iPhone sends it here by itself. It waits in Needs review until you confirm it.</p>
         <div id="apple-pay-loading"></div>
         <div id="apple-pay-body" hidden>
@@ -1601,6 +1602,7 @@
           <p class="hint" data-i18n="ap.linkHint">The shortcut sends your payments to this link. Keep it private: with it, someone could add payments to Needs review, but never see or change anything.</p>
           <button type="button" class="add-inline" id="apple-pay-make-btn" data-i18n="ap.make">Make my link</button>
           <button type="button" class="add-inline" id="apple-pay-copy-btn" hidden data-i18n="ap.copy">Copy my link</button>
+          <p class="hint apple-pay-link" id="apple-pay-link" hidden></p>
           <p class="hint" id="apple-pay-msg" role="status"></p>
           <div id="apple-pay-quick" hidden>
             <h3 data-i18n="ap.quickHead">2. Set it up on your iPhone (once, about 2 minutes)</h3>
@@ -1610,7 +1612,7 @@
               <li data-i18n="ap.q1">Tap Add the shortcut, above: it copies your link and opens the Shortcuts app. (If Shortcuts opens without showing the shortcut, come back here and tap the button again.)</li>
               <li data-i18n="ap.qLink">If you see Set Up Shortcut, tap it. When it asks for your link, paste it and tap Add Shortcut. If nothing happens, tap Skip Setup: your link is kept.</li>
               <li id="apple-pay-q2"></li>
-              <li data-i18n="ap.q3">At the top it says "Automation is turned off": tap it and switch Automation on. (Older iPhones: in the Automation tab, tap +, choose Wallet or Transaction, tap Run Immediately, then Next, and pick the shortcut.)</li>
+              <li><strong data-i18n="ap.q3Lead">At the top it says "Automation is turned off": tap it and switch Automation on.</strong> <span data-i18n="ap.q3Old">(Older iPhones: in the Automation tab, tap +, choose Wallet or Transaction, tap Run Immediately, then Next, and pick the shortcut.)</span></li>
               <li data-i18n="ap.q4">To check it, tap the play button at the bottom right, and Allow notifications if asked: you will see "Test received: your link works." Nothing is added.</li>
             </ol>
           </div>

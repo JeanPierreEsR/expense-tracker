@@ -1062,6 +1062,9 @@ button.primary.danger {
   color: var(--muted);
   margin-top: 8px;
 }
+/* Apple Pay tab: the person's link, shown under "Copy my link" (owner, 2026-11-29). Long (address + ?k= + 40 letters): it wraps
+   anywhere instead of running off the screen, and can be selected by hand if copying fails. */
+.apple-pay-link { margin: 0 0 4px; font-family: ui-monospace, Menlo, monospace; overflow-wrap: anywhere; word-break: break-all; user-select: text; -webkit-user-select: text; }
 
 /* Statements screen: the app is working on something. A small ring that turns, and what it is doing, where the person tapped. */
 .stmt-loading {

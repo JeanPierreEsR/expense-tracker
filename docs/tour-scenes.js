@@ -675,14 +675,15 @@
   };
 
   // The Needs review card of Home, as the app draws it, opened: a short row with a quick category pick and a one-tap Confirm.
-  function reviewCard(parent, ctx) {
+  // opts.hint: the grey line under the title (default: the app's own "Caught automatically from your email").
+  function reviewCard(parent, ctx, opts) {
     const tr = ctx.tr;
     const card = h("div", "card review-queue", null, parent);
     const bh = h("div", "budgets-header", null, card);
     const h2 = h("h2", null, null, bh);
     const toggle = h("div", "review-toggle", null, h2);
     h("span", null, tr("review.title") + " (1)", toggle); h("span", "review-toggle-chev", "›", toggle);
-    h("p", "hint", tr("review.intro"), card);
+    h("p", "hint", (opts && opts.hint) || tr("review.intro"), card);
     const item = h("div", "review-item review-collapsed review-more-closed", null, card);
     const top = h("div", "review-item-top", null, item);
     const left = h("div", null, null, top);
@@ -749,22 +750,23 @@
     hold: 3000,
     build(stage, ctx) {
       const p = device(stage, ctx, { header: false, h: WN_H });
-      p.pay = h("div", "card ts-mail", null, p.scroll); p.pay.hidden = true;
+      p.pay = h("div", "card ts-mail", null, p.scroll);
+      p.pay.style.marginTop = "24px";   // clear of the "Example" tag on the phone's top edge (no header above it in this picture)
       const ic = h("span", "row-icon", null, p.pay); ic.innerHTML = ctx.icon ? ctx.icon("card") : "";
       const who = h("div", "ts-mail-who", null, p.pay);
       h("b", null, "Apple Pay", who);
       h("div", "hint", "Cafe Luna", who);
       h("b", null, out(ctx, 48), p.pay);
       p.arrow = h("div", "ts-arrow", "↓", p.scroll); p.arrow.hidden = true;
-      p.review = reviewCard(p.scroll, ctx); p.review.hidden = true;
+      p.review = reviewCard(p.scroll, ctx, { hint: ctx.tr("scene.apReview") }); p.review.hidden = true;
       return p;
     },
+    // The payment is there from the first instant (drawn at once, and again at each loop): never an empty phone between loops.
     timeline(p) {
       return [
-        [0, () => { p.pay.hidden = true; p.arrow.hidden = true; p.review.hidden = true; }],
-        [500, () => { p.pay.hidden = false; p.pay.classList.add("ts-pop"); }],
-        [1500, () => { p.arrow.hidden = false; }],
-        [1900, () => { p.review.hidden = false; p.review.classList.add("ts-pop"); }]
+        [0, () => { p.arrow.hidden = true; p.review.hidden = true; }],
+        [1000, () => { p.arrow.hidden = false; }],
+        [1400, () => { p.review.hidden = false; p.review.classList.add("ts-pop"); }]
       ];
     }
   };

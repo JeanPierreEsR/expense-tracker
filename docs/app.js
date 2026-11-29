@@ -19863,6 +19863,10 @@ function drawApplePay_() {
   document.getElementById("apple-pay-make-btn").hidden = has;
   document.getElementById("apple-pay-copy-btn").hidden = !has;
   document.getElementById("apple-pay-replace-btn").disabled = !has;
+  // The link itself, under "Copy my link" (owner, 2026-11-29): the person sees what is copied, and can select it by hand.
+  const shown = document.getElementById("apple-pay-link"), link = has ? applePayLink_() : "";
+  shown.textContent = link;
+  shown.hidden = !link;
   drawApplePayQuick_();
   const st = applePaySetup_ || {};
   document.getElementById("apple-pay-status").textContent = st.lastAt
@@ -19890,7 +19894,7 @@ async function makeApplePayLink_(replace) {
   try {
     applePaySetup_ = await callApi("makeApplePayKey", { replace: !!replace });
     drawApplePay_();
-    if (replace) msg.textContent = tr("ap.replaced");
+    msg.textContent = tr(replace ? "ap.replaced" : "ap.made");
   } catch (e) {
     msg.textContent = e.message;
   }
@@ -32763,8 +32767,10 @@ function popSeriesDone_(tip) {
   if (tip.at >= tip.steps.length) popSet_(POP_SEEN_KEY_, popGet_(POP_SEEN_KEY_, []).concat(tip.key));
 }
 // A heading spans the whole width: point at its words, not at the middle of the line (owner's walk, 2026-11-12: "These days…").
+// A borderless link-style button (.add-inline) is 44 px tall for the thumb but its words are about 15 px: point at the words too, or
+// the bubble floats well above what the person sees (owner, 2026-11-29: "Show me" on "Make my link" stopped short of it).
 function popTargetRect_(el) {
-  if (!/^H[1-6]$/.test(el.tagName)) return el.getBoundingClientRect();
+  if (!/^H[1-6]$/.test(el.tagName) && !el.classList.contains("add-inline")) return el.getBoundingClientRect();
   const r = document.createRange();
   r.selectNodeContents(el);
   const t = r.getBoundingClientRect();
@@ -32828,7 +32834,7 @@ function popTipShowNow_(tip, el) {
   const place = () => {
     if (!el.isConnected) { const n = refind(); if (n && n.isConnected) el = n; }
     if (!el.isConnected || !el.getClientRects().length) { unSee(); close(); return; }
-    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight }, { above: !!tip.above });
+    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight }, { above: !!tip.above, pad: 0 });
     b.style.top = pos.top + "px";
     b.style.left = pos.left + "px";
     b.dataset.side = pos.side;
