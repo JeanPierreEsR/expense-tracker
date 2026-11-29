@@ -168,7 +168,8 @@ test("promote copies the chosen release's screens into stable/, marks them stabl
   const st = (f) => path.join(r.work, "docs", "stable", f);
   assert.match(fs.readFileSync(st("index.html"), "utf8"), /<meta name="app-channel" content="stable">/);
   assert.match(fs.readFileSync(st("index.html"), "utf8"), /content="0\.1\.1"/);
-  assert.deepEqual(JSON.parse(fs.readFileSync(st("version.json"), "utf8")), { version: "2026-01-02T00:00:00Z", release: "0.1.1" });
+  const { pin: _pin, pairs: _pairs, ...ver } = JSON.parse(fs.readFileSync(st("version.json"), "utf8"));   // + the pairing for open phones (2026-11-29)
+  assert.deepEqual(ver, { version: "2026-01-02T00:00:00Z", release: "0.1.1" });
   for (const gone of ["setup", "setup-test", "vendor", "stable"]) assert.ok(!fs.existsSync(st(gone)), `${gone} is not copied into stable/`);
   assert.equal(JSON.parse(fs.readFileSync(path.join(r.work, "docs", "setup", "pin.json"), "utf8")).pin, r.backendTwo, "the pin is the release's last backend commit");
   assert.match(fs.readFileSync(path.join(r.work, "docs", "index.html"), "utf8"), /app-channel" content="live"/, "live is untouched");
@@ -270,6 +271,12 @@ test("promote keeps the old screens as stable-<pin>/ when the pin moves, lists t
   const cur = fs.readFileSync(path.join(r.work, "docs", "stable", "index.html"), "utf8");
   assert.match(cur, new RegExp(`name="app-pin" content="${r.backendTwo}"`));
   assert.match(cur, new RegExp(`name="app-pairs" content="${old7}"`));
+  // The friends' version file names the pin and the kept pairs, so an open phone whose backend is a kept pair skips the reload banner.
+  const ver = JSON.parse(fs.readFileSync(path.join(r.work, "docs", "stable", "version.json"), "utf8"));
+  assert.equal(ver.pin, new7);
+  assert.equal(ver.pairs, old7);
+  const keptVer = JSON.parse(fs.readFileSync(path.join(r.work, "docs", `stable-${old7}`, "version.json"), "utf8"));
+  assert.equal(keptVer.pin, undefined, "a kept copy's version file stays frozen");
   assert.ok(!fs.existsSync(path.join(r.work, "docs", `stable-${new7}`)));
   assert.equal(git(r.work, "status", "--porcelain"), "", "everything is committed");
   const back = promote(r.work, "0.1.0");
@@ -454,4 +461,17 @@ test("What's new: a promote with 2+ new features asks for the owner's top 3, and
   whatsNewRelease(r, "0.3.0", "2026-01-04T00:00:00Z", [["aa", 1, true], ["bb", 2, true], ["cc", 3, true], ["dd", 4, true], ["draft", 5, true]]);
   const next = promote(r.work);
   assert.ok(next.ok, next.out);
+});
+
+test("an open friend's phone whose backend is a kept pair gets no 'tap to reload' banner after a promote (owner, 2026-11-29)", () => {
+  const app = fs.readFileSync(path.join(ROOT, "docs", "app.js"), "utf8");
+  const src = /function updateLandsOnKeptPair_\(data\) \{[\s\S]*?\n\}/.exec(app)[0];
+  const store = {};
+  const fn = new Function("localStorage", src + "; return updateLandsOnKeptPair_;")({ getItem: (k) => store[k] ?? null });
+  const data = { version: "v2", pin: "bbbbbbb", pairs: "aaaaaaa,ccccccc" };
+  store.etBackendRef = "aaaaaaa1234567"; assert.equal(fn(data), true, "older backend with kept screens: no banner");
+  store.etBackendRef = "bbbbbbb9999"; assert.equal(fn(data), false, "backend already updated: banner");
+  store.etBackendRef = "ddddddd0000"; assert.equal(fn(data), false, "no kept screens for it: banner, as before");
+  delete store.etBackendRef; assert.equal(fn(data), false, "backend not known yet: banner, as before");
+  assert.match(app, /if \(data\.pin && updateLandsOnKeptPair_\(data\)\) return;/);
 });

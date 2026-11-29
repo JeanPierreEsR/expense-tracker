@@ -111,6 +111,18 @@ elif pairs: tags += '<meta name="app-pairs" content="%s">' % pairs
 s, n = re.subn(r'(<meta name="app-channel" content="stable">)', lambda m: m.group(1) + tags, s, count=1)
 if n != 1: sys.exit("no app-channel tag")
 open(f, 'w').write(s)
+# The current stable/ copy also names its pin and kept pairs in its version.json (owner, 2026-11-29): a friend's phone already open when a
+# promote lands reads it, and skips the "tap to reload" banner when its own backend is a kept pair (the reload would only land on the same
+# kept screens; "Update my app" brings the new ones, screens and backend together). A kept copy's version.json stays frozen.
+import json, os
+vf = os.path.join(os.path.dirname(f), 'version.json')
+if os.path.exists(vf):
+    v = json.load(open(vf))
+    v.pop('pin', None); v.pop('pairs', None)
+    if not arch:
+        v['pin'] = pin[:7]
+        v['pairs'] = pairs
+    open(vf, 'w').write(json.dumps(v) + '\n')
 PY
 }
 # kept_pairs ROOT KEEP COPIES_JSON — prunes the older kept copies and prints the ones that stay as a comma list. A copy stays when it is among the
