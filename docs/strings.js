@@ -2546,7 +2546,7 @@
     "recDel.deleteBtn": { en: "Delete the programmed item", es: "Eliminar el movimiento programado" },
     "recDel.deleteHint": { en: "It was a mistake, or I don't want it tracked. Your recorded entries stay, but they stop counting as this item's payments and become ordinary spending: about +{amount} a month in your Expected for up to 12 months.", es: "Fue un error, o no quiero llevarlo. Tus movimientos se quedan, pero dejan de contar como pagos de este movimiento programado y pasan a ser gasto normal: unos +{amount} al mes en tu Calculado durante hasta 12 meses." },
     "recDel.onceWarn": { en: "This one-time item was already paid. Deleting the programmed item does not delete the entry you recorded, but that payment then counts as ordinary spending: about +{amount} a month in your Expected for up to 12 months. Delete the programmed item anyway?", es: "Este movimiento de una sola vez ya se pagó. Eliminar el movimiento programado no elimina el pago que registraste, pero ese pago pasa a contar como gasto normal: unos +{amount} al mes en tu Calculado durante hasta 12 meses. ¿Eliminar el movimiento programado de todos modos?" },
-    "income.waitingToggle": { en: "Not received yet", es: "Aún no lo recibo" },
+    "income.waitingToggle": { en: "Not received yet", es: "Todavía no lo recibí" },
     "income.waitingHint": { en: "It counts as income on this date. Your accounts change when the money arrives.", es: "Cuenta como ingreso en esta fecha. Tus cuentas cambian cuando llega el dinero." },
     "income.waitingDue": { en: "Expected by (optional)", es: "Lo espero para (opcional)" },
     "income.waitingBadge": { en: "Not received yet", es: "Aún no recibido" },

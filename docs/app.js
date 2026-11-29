@@ -18726,7 +18726,7 @@ function renderWaWalletQuestion_() {
     box.appendChild(sel);
   }
   // Says what the tap did, in words (testers 2.89, #33: "Yape → BCP soles." alone read as a code): "Yape added to your BCP account in
-  // soles. Not your bank? Pick yours."
+  // soles." Only Plin adds "Not your bank? Pick yours.": Yape is always BCP, so there is nothing to pick.
   const lines = [["yape_pen", "Yape"], ["plin_pen", "Plin"]].filter(([k]) => welcome_.links[k]).map(([k, w]) => {
     const acct = welcome_.accounts.find((a) => a.cid === welcome_.links[k]);
     return acct ? tr("wa.walletOn", { wallet: w, bank: waShort_(acct.bank) }) : "";
@@ -18735,7 +18735,7 @@ function renderWaWalletQuestion_() {
     const p = document.createElement("p");
     p.className = "hint";
     p.setAttribute("role", "status");
-    p.textContent = lines.join(" ") + " " + tr("wa.walletNotYours");
+    p.textContent = lines.join(" ") + (welcome_.links.plin_pen ? " " + tr("wa.walletNotYours") : "");
     box.appendChild(p);
   }
 }
