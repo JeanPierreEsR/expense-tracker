@@ -47,7 +47,8 @@ const FEATURES = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "Fe
 test("every What's new note names a capability the server really has", () => {
   for (const n of NOTES) {
     assert.equal(typeof n.needs, "string", `${n.id}: needs (the server capability the feature needs)`);
-    assert.ok(new RegExp(`\\n    ${n.needs}: true,`).test(FEATURES), `${n.id}: "${n.needs}" is not a capability in backend/Features.gs`);
+    // true, or decided per copy (applePay: off on company copies)
+    assert.ok(new RegExp(`\\n    ${n.needs}: (true|[A-Za-z_]+\\(\\)),`).test(FEATURES), `${n.id}: "${n.needs}" is not a capability in backend/Features.gs`);
   }
 });
 

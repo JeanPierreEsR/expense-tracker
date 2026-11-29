@@ -17514,6 +17514,16 @@ function showWhatsNew_(list) {
 // closes it). A note's `go` names one of these; `ready()` false hides "Show me" (e.g. no purchase to refund yet), and so does a
 // note whose server capability (`needs`) is missing.
 const WHATS_NEW_GO_ = {
+  // More → Bank emails & Apple Pay → the Apple Pay tab: its first step ("Make my link", or "Add the shortcut" once the link exists).
+  applepay: {
+    screen: true,
+    open: () => { showScreen("more"); showBankEmailsScreen().then(() => setBeView_("ap")); },
+    target: () => {
+      const make = document.getElementById("apple-pay-make-btn"), add = document.getElementById("apple-pay-add-btn");
+      return make && !make.hidden && make.getClientRects().length ? make : add;
+    },
+    above: true   // below it sit step 2 and "Add the shortcut", the next thing to tap
+  },
   // The + form: "Split into categories".
   parts: { ready: () => !companyCopyOn_(), open: () => whatsNewNewEntry_("expense"), target: "#parts-open-btn" },   // a company copy splits between projects instead
   // The newest purchase's edit window: "Refund…".
@@ -17563,7 +17573,7 @@ async function whatsNewPoint_(g, n) {
   // ("Pick a category first"), then at the button when it appears. Closing the window or two minutes without a pick stops it.
   let el = null, pointedAtGrid = false;
   for (let i = 0; i < 1200 && !(el = find()); i++) {
-    if (i > 5 && !sheetOpen()) return;
+    if (i > 5 && !g.screen && !sheetOpen()) return;   // a screen (not the + form) only waits for its content to load
     const grid = shown(document.getElementById("category-picker"));
     if (grid && !pointedAtGrid && i > 2) {
       pointedAtGrid = true;
