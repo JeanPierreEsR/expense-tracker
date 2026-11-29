@@ -185,7 +185,7 @@ test("different amounts never join", () => {
   assert.equal(shortcutRows(rt)[0].applepay, "wait");
 });
 
-test("friends' copies get it (owner, 2026-11-29); company copies do not", () => {
+test("friends' copies get it, company copies too (owner, 2026-11-29)", () => {
   const { rt } = freshApp({ small: true });
   rt.svc.props.set("FEATURES", "gmail");
   assert.equal(rt.api("getMeta").capabilities.applePay, true);
@@ -194,9 +194,8 @@ test("friends' copies get it (owner, 2026-11-29); company copies do not", () => 
   const k = key(rt);
   assert.equal(pay(rt, k, { amount: "S/ 1.00", merchant: "X", card: "Y" }).ok, true);
   rt.svc.props.set("COMPANY_COPY", "yes");
-  assert.equal(rt.api("getMeta").capabilities.applePay, false);
-  assert.equal(pay(rt, k, { amount: "S/ 2.00", merchant: "X", card: "Y" }).ok, false);
-  assert.throws(() => rt.api("getApplePaySetup"));
+  assert.equal(rt.api("getMeta").capabilities.applePay, true);
+  assert.equal(pay(rt, k, { amount: "S/ 2.00", merchant: "X", card: "Z" }).ok, true);
 });
 
 test("the owner's copy is known by its address even when it has a FEATURES list", () => {
