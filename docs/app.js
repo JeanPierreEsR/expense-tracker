@@ -2340,6 +2340,16 @@ function renderTagChips_(box, opts) {
     chip.setAttribute("aria-pressed", String(opts.selected.has(tag.id)));
     chip.textContent = tag.name;
     chip.addEventListener("click", () => opts.onToggle(tag.id));
+    // The built-in "Annual" tag is often the only one on a new copy, and its name alone says little: an ⓘ right beside it (owner,
+    // 2026-11-28). The pair hides with its chip when the chip does not fit the three rows.
+    if (tag.id === "system-annual") {
+      const pair = document.createElement("span");
+      pair.className = "info-pair tag-info-pair";
+      pair.appendChild(chip);
+      pair.insertAdjacentHTML("beforeend", infoBtnHtml_("annualTag"));
+      box.appendChild(pair);
+      return;
+    }
     box.appendChild(chip);
   });
   const more = document.createElement("div");
@@ -2680,6 +2690,12 @@ function populateRepaymentFriendOptions_() {
   const select = document.getElementById("repayment-friend");
   const previous = select.value;
   select.innerHTML = "";
+  // Nobody chosen to start with (owner, 2026-11-28, option b): the first friend was picked for the person and their debt filled in as
+  // the amount (Lucho). Save refuses an empty friend ("Pick a friend.").
+  const ask = document.createElement("option");
+  ask.value = "";
+  ask.textContent = tr(companyCopyOn_() ? "review.pickFriend.co" : "review.pickFriend");
+  select.appendChild(ask);
   // The trips' hidden group friends come last, so a group settlement or group cash loan can also be entered
   // from here (the trip screen's "Group settlement" does the same through the same repayment engine).
   // People with something owed either way come first (design review 2026-11-12); the rest keep their order. Names only:
@@ -2723,9 +2739,8 @@ function autoPickRepaymentGroup_() {
     sel.value = group.id;
     repaymentAutoPickedId_ = group.id;
   } else if (repaymentAutoPickedId_ && sel.value === repaymentAutoPickedId_) {
-    // The date left the trip and the group was only our suggestion: back to the usual first friend.
-    const first = plainFriends_()[0];
-    sel.value = first ? first.id : "";
+    // The date left the trip and the group was only our suggestion: back to nobody chosen.
+    sel.value = "";
     repaymentAutoPickedId_ = "";
   }
 }
@@ -5955,8 +5970,9 @@ function joinPurchaseParts_(list) {
   });
   return out;
 }
+// Each part's amount stays glued to its category (no-break spaces): the line wraps between parts, never inside a number (owner, 2026-11-28).
 function purchasePartsLine_(entry) {
-  return entry._parts.map((p) => `${categoryName(p.category_id)} ${moneyFmt(Number(p.amount))}`).join(" · ");
+  return entry._parts.map((p) => `${categoryName(p.category_id)}\u00a0${moneyFmt(Number(p.amount))}`).join("\u00a0· ");
 }
 // A list that holds only one part of a purchase (a category's list): "PEN 40.00 of 160.00 · split purchase".
 function purchasePartOfNote_(entry) {
@@ -9924,6 +9940,9 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   if (entry.type === "investment" && !entry.to_payment_method_id) return "needsPlatform";
   if (!(Math.abs(Number(entry.amount)) > 0)) return "badAmount";
   if ((entry.twins || []).length) return "duplicate";
+  // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review, 2026-11-28).
+  // Its own card asks "Is this the payment you were waiting for?"; the server keeps it too (confirmEntries, reason "waiting").
+  if (entry.waiting_match || entry.waiting_hold) return "waiting";
   return "";
 }
 const reviewIsRepaymentPart_ = (entry) => !!(entry.link && (entry.link.kind === "repaymentExtra" || entry.link.kind === "repayment"));
@@ -9946,7 +9965,7 @@ function compactReviewRow_(entry) {
   row.dataset.entryId = entry.id;
   const category = meta.categories.find((c) => c.id === entry.category_id);
   const issue = reviewIssue_(entry);
-  const chip = issue === "duplicate" ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.duplicate"))}</span>`
+  const chip = issue === "duplicate" || issue === "waiting" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "waiting" ? "reviewBulk.chip.waiting" : "reviewBulk.why.duplicate"))}</span>`
     : issue ? `<span class="review-compact-chip">${escapeHtml(tr(`reviewBulk.why.${issue}`))}</span>`
     : category ? `<span class="review-compact-chip ok">${escapeHtml(category.icon ? `${category.icon} ${category.name}` : category.name)}</span>` : "";
   const part = reviewIsRepaymentPart_(entry) ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.repayment"))}</span>` : "";
@@ -10032,14 +10051,30 @@ document.getElementById("review-confirm-selected-btn").addEventListener("click",
 // way was never found): every waiting item that already has its category and its account, in one question.
 const reviewReadyForAll_ = (e) => !isPracticeReviewEntry_(e) && !reviewIssue_(e) && !reviewIsRepaymentPart_(e) && !reviewRepayIntentOn_(e)
   && (e.type === "transfer" || e.type === "investment" || !!e.payment_method_id);
+// A currency exchange's two halves are confirmed together or not at all (security re-check, 2026-11-28; the server and the bots keep a
+// lone half too): a half whose other half is waiting but not in the list stays.
+function reviewLoneHalves_(list) {
+  const ids = new Set(list.map((e) => e.id));
+  return new Set(list.filter((e) => {
+    const pair = String(e.exchange_pair || "");
+    if (e.type !== "transfer" || !pair) return false;
+    const other = reviewEntries_.find((x) => x.id !== e.id && x.type === "transfer" && String(x.exchange_pair || "") === pair);
+    return !!other && !ids.has(other.id);
+  }).map((e) => e.id));
+}
+function reviewReadyList_() {
+  const list = reviewEntries_.filter(reviewReadyForAll_);
+  const lone = reviewLoneHalves_(list);
+  return list.filter((e) => !lone.has(e.id));
+}
 function syncReviewReadyBtn_() {
   const btn = document.getElementById("review-confirm-ready-btn");
   if (!btn) return;
-  const n = reviewEntries_.filter(reviewReadyForAll_).length;
+  const n = reviewReadyList_().length;
   btn.hidden = n < 2 || reviewEditing_ || Spotlight.isRunning();
   btn.textContent = tr("review.confirmReady", { n });
 }
-document.getElementById("review-confirm-ready-btn").addEventListener("click", () => confirmReviewBulk_(reviewEntries_.filter(reviewReadyForAll_)));
+document.getElementById("review-confirm-ready-btn").addEventListener("click", () => confirmReviewBulk_(reviewReadyList_()));
 async function confirmReviewBulk_(chosen) {
   if (!chosen.length) return;
   // Repayments a bot kept waiting for their loans (backend RepayIntent.gs): recorded, not confirmed. One with nothing owed any more stays;
@@ -10048,11 +10083,14 @@ async function confirmReviewBulk_(chosen) {
   chosen = chosen.filter((e) => !reviewRepayIntentOn_(e));
   const markedOk = marked.filter((e) => e.repay_intent.owed);
   const markedNone = marked.filter((e) => !e.repay_intent.owed);
-  const ready = chosen.filter((e) => !reviewIssue_(e));
+  const readyAll = chosen.filter((e) => !reviewIssue_(e));
+  const lone = reviewLoneHalves_(readyAll);
+  const ready = readyAll.filter((e) => !lone.has(e.id));
   const notReady = chosen.filter((e) => reviewIssue_(e));
-  const notReadyText = notReady.map((e) => reviewIssueText_(e, reviewIssue_(e))).concat(markedNone.map((e) => reviewIssueText_(e, "repayNothingOwed"))).join(", ");
+  const notReadyText = notReady.map((e) => reviewIssueText_(e, reviewIssue_(e))).concat(readyAll.filter((e) => lone.has(e.id)).map((e) => reviewIssueText_(e, "exchangeHalf")))
+    .concat(markedNone.map((e) => reviewIssueText_(e, "repayNothingOwed"))).join(", ");
   if (!ready.length && !markedOk.length) { showAppMessage_(tr("reviewBulk.noneReady", { items: notReadyText })); return; }
-  const left = notReady.length || markedNone.length ? tr("reviewBulk.leftNote", { items: notReadyText }) : "";
+  const left = notReady.length || lone.size || markedNone.length ? tr("reviewBulk.leftNote", { items: notReadyText }) : "";
   // Items that look like a Programmed item's month and were not unticked: linked by the same confirm, one per item and month (the server
   // checks again). Only where the server can (`bulkPlanLink`), so an older one is never promised a link.
   const canLink = !!(meta && meta.capabilities && meta.capabilities.bulkPlanLink);
@@ -17439,7 +17477,8 @@ function showWhatsNew_(list) {
   el("dots").onclick = (e) => { const d = e.target.closest(".whats-new-dot"); if (d) goTo(Number(d.dataset.i)); };
   // The slide follows a sideways finger (held back at the first and last), then glides on or back.
   let x0 = null, y0 = null, dx = 0, sideways = null;
-  slide.ontouchstart = (e) => { if (busy) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; sideways = null; };
+  let touched = false;
+  slide.ontouchstart = (e) => { touched = true; if (busy) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; sideways = null; };
   slide.ontouchmove = (e) => {
     if (x0 == null) return;
     dx = e.touches[0].clientX - x0;
@@ -17458,12 +17497,17 @@ function showWhatsNew_(list) {
     else if (far && dx > 0 && at > 0) goTo(at - 1);
     else place(0, false, () => slide.classList.remove("is-moving"));
   };
+  // The first slide is in place before the window shows: no glide left over from an earlier opening (closed mid-glide).
+  slide.classList.remove("is-moving");
   place(0, true);
+  void slide.offsetWidth;
   bringModalToFront_(backdrop);
   backdrop.hidden = false;
   fill(0);   // after it is on screen: the animation is sized to the window's width
   // With more than one feature, the first slide nudges left once, so the person sees there is more to swipe.
-  if (list.length > 1 && !still) setTimeout(() => { if (!backdrop.hidden && at === 0 && !busy && x0 == null) place(-36, false, () => place(0, false, () => slide.classList.remove("is-moving"))); }, 1400);
+  // (owner, 2026-11-28: at 1.4 s it came while the window still looked like it was arriving, and read as a first slide out of place;
+  // now it waits until the window has clearly settled, and only if nobody has touched it.)
+  if (list.length > 1 && !still) setTimeout(() => { if (!backdrop.hidden && at === 0 && !busy && x0 == null && !touched) place(-36, false, () => place(0, false, () => slide.classList.remove("is-moving"))); }, 2600);
 }
 // "Show me" takes the person straight to the button the feature is about (owner, 2026-11-28): it opens the screen or window, opens
 // the tab or fold on the way, scrolls the button into view, makes it pulse and points at it with a small bubble ("Got it" or any tap
@@ -33875,7 +33919,15 @@ function guidedEntrySteps_() {
   const accountText = { expense: "spot.g.accExp", income: "spot.g.accInc", transfer: "spot.g.accFrom", investment: "spot.g.accInv" };
   return [
     { key: "intro", text: () => tr("spot.g.intro"), button: () => tr("spot.g.start") },   // (seen only once it ends: onFinish)
-    { key: "type", target: "#entry-type-tabs", text: () => tr(payVaries_() ? "spot.g.typeVaries" : "spot.g.type"), tap: "#entry-type-tabs", button: () => tr("spot.g.keepExpense") },
+    // Someone whose income varies is told to start with Income: the form is put on Income for them, and the button keeps it (owner, 2026-11-28:
+    // the advice and an "An expense" button contradicted each other). A tap on any tab still chooses.
+    { key: "type", target: "#entry-type-tabs", text: () => tr(payVaries_() ? "spot.g.typeVaries" : "spot.g.type"), tap: "#entry-type-tabs",
+      button: () => tr(payVaries_() && selectedType === "income" ? "spot.g.keepIncome" : "spot.g.keepExpense"),
+      before: async () => {
+        const inc = document.querySelector('#entry-type-tabs .type-tab[data-type="income"]');
+        if (payVaries_() && selectedType === "expense" && inc && !inc.hidden) inc.click();
+        return true;
+      } },
     { key: "category", field: "category", target: "#category-picker", text: () => tr(selectedType === "income" ? "spot.g.catIncome" : "spot.g.cat"),
       until: () => !document.getElementById("entry-form").hidden, available: () => ICON_PICKER_TYPES.includes(selectedType), before: async () => shownNow("category-picker") },
     { target: "#repayment-field", text: () => tr("spot.g.transferKind"), visit: "#transfer-kind", button: next,
@@ -39029,7 +39081,8 @@ function populateLoanFriendOptions(keepId) {
     hint.textContent = tr("loanModal.pickOrAddFriend");
     hint.disabled = true;
     select.appendChild(hint);
-  } else if (companyCopyOn_()) {   // nobody chosen for the person: the box asks (testers 2.80.0, Lucho)
+  } else {   // nobody chosen for the person: the box asks (company copies since testers 2.80.0; every copy since 2026-11-28, owner:
+    // a friend picked for them records the debt against the wrong person)
     const ask = document.createElement("option");
     ask.value = "";
     ask.textContent = tr("loanModal.pickOrAddFriend");
@@ -39387,8 +39440,9 @@ function openLoanModal(loan, returnFriend, opts) {
   document.getElementById("loan-friend-error").hidden = true;
   populateLoanFriendOptions(loan && loan.friend_id);
   populateLoanPaymentMethodOptions();
-  // A company copy starts with nobody chosen (testers 2.80.0, Lucho: the first contact was picked for them).
-  document.getElementById("loan-friend").value = loan ? loan.friend_id : ((opts && opts.friendId) || (meta.friends.length && !companyCopyOn_() ? meta.friends[0].id : ""));
+  // A new loan starts with nobody chosen, unless it was opened from a person's own screen (owner, 2026-11-28, option b; company copies
+  // since testers 2.80.0): the first friend in the list was picked for them (Lucho).
+  document.getElementById("loan-friend").value = loan ? loan.friend_id : ((opts && opts.friendId) || "");
   setLoanDirection_(loan ? loan.direction : ((opts && opts.direction) || "they_owe_me"));   // the "You owe" card's + starts on "I owe them"
   document.getElementById("loan-amount").value = loan ? loan.amount : "";
   document.getElementById("loan-currency").value = loan ? loan.currency : homeCur();

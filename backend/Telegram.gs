@@ -1738,7 +1738,7 @@ function parseSplitPart_(part) {
 
 // The amount (in the entry's currency, to the cent) a split part stands for; null when the number is unreadable.
 function splitPartAmount_(p, entry) {
-  var n = parseFloat(p.num.replace(/,/g, ''));
+  var n = parseTypedAmount_(p.num);   // the same reading as every typed amount ("45,50" = 45.50, never 4550)
   if (isNaN(n)) return null;
   return p.pct ? Math.round(Number(entry.amount) * n) / 100 : n;
 }

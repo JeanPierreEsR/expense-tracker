@@ -1433,7 +1433,7 @@ function unconfirmEntry_(payload) {
 // Each is judged by the SAME rules as the row's own Confirm / Discard, in ONE call, never throwing for a single entry.
 // confirmEntries({ items: [{ id, trip_id? }] }): an entry is confirmed only if it is still pending and READY — it has a category (an investment: a platform) and
 // an amount; `trip_id` is the trip the card suggested (a trip is linked only by the owner's Confirm, as in the single path). Answers
-// { confirmed: [ids], kept: [{ id, reason: missing|notPending|needsCategory|needsPlatform|badAmount|refused, message? }] }. The "blank look-alikes follow" learning
+// { confirmed: [ids], kept: [{ id, reason: missing|notPending|needsCategory|needsPlatform|badAmount|waiting|exchangeHalf|refused, message? }] }. The "blank look-alikes follow" learning
 // (categoryFollowAfterEdit_) is NOT run here — it belongs to the single Confirm; Telegram's Confirm does not run it either.
 function confirmEntries(payload) {
   var items = [], seen = {};
@@ -1442,6 +1442,7 @@ function confirmEntries(payload) {
     if (id && !seen[id]) { seen[id] = true; items.push({ id: id, trip_id: it.trip_id, link_recurring_id: it.link_recurring_id ? String(it.link_recurring_id) : '', repay: !!(it && it.repay) }); }
   });
   var out = { confirmed: [], kept: [] };   // (+ linked / link_skipped, only when links were asked for; + repaid)
+  var waitingIncome = null;
   // A repayment kept waiting for its loans (RepayIntent.gs), `repay: true` = the person said "Pay the oldest first": recorded oldest
   // first, in date order, so two repayments to one friend pay the loans in turn. Each answer carries what the Undo needs.
   var repayItems = items.filter(function (it) { return it.repay; });
@@ -1461,13 +1462,36 @@ function confirmEntries(payload) {
         out.kept.push({ id: id, reason: 'refused', message: String(err && err.message || err) });
       }
     });
-  items.forEach(function (it) {
+  var checked = items.map(function (it) {
     var entry = getEntryById_(it.id);
-    if (!entry) { out.kept.push({ id: it.id, reason: 'missing' }); return; }
-    if (entry.status !== 'pending') { out.kept.push({ id: it.id, reason: 'notPending' }); return; }
-    if (entry.type !== 'investment' && !entry.category_id) { out.kept.push({ id: it.id, reason: 'needsCategory' }); return; }
-    if (entry.type === 'investment' && !entry.to_payment_method_id) { out.kept.push({ id: it.id, reason: 'needsPlatform' }); return; }
-    if (!(Math.abs(Number(entry.amount)) > 0)) { out.kept.push({ id: it.id, reason: 'badAmount' }); return; }
+    var why = function (r) { return { it: it, entry: entry, reason: r }; };
+    if (!entry) return why('missing');
+    if (entry.status !== 'pending') return why('notPending');
+    if (entry.type !== 'investment' && !entry.category_id) return why('needsCategory');
+    if (entry.type === 'investment' && !entry.to_payment_method_id) return why('needsPlatform');
+    if (!(Math.abs(Number(entry.amount)) > 0)) return why('badAmount');
+    // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review,
+    // 2026-11-28). Its own card's "Yes, it is" records it as that payment, or its own Confirm as new income.
+    if (entry.type === 'income') {
+      if (waitingIncome === null) waitingIncome = listWaitingIncome_();
+      if (waitingHoldForBulk_(entry, waitingIncome)) return why('waiting');
+    }
+    return why('');
+  });
+  // A currency exchange: both halves in this confirm and both fine, or neither (security re-check, 2026-11-28: one half alone left a
+  // one-sided exchange; the bots already refused it).
+  var okIds = {}, allEntries = null;
+  checked.forEach(function (c) { if (!c.reason) okIds[c.it.id] = true; });
+  checked.forEach(function (c) {
+    if (c.reason || c.entry.type !== 'transfer' || !c.entry.exchange_pair) return;
+    var pair = pendingExchangePair_(c.entry, allEntries || (allEntries = getAllRows('Entries')));
+    if (!pair) return;
+    var other = pair.out.id === c.entry.id ? pair['in'] : pair.out;
+    if (!okIds[other.id]) c.reason = 'exchangeHalf';
+  });
+  checked.forEach(function (c) {
+    var it = c.it, entry = c.entry;
+    if (c.reason) { out.kept.push({ id: it.id, reason: c.reason }); return; }
     try {
       if (it.trip_id !== undefined && entry.type === 'expense') updateEntryFromApp_({ id: it.id, fields: { trip_id: it.trip_id } });
       confirmEntryWithLearning_(it.id);
@@ -2200,6 +2224,7 @@ function listPendingEntries() {
     if (refundMatch) entry.refund_match = refundMatch;
     var waitingMatch = waitingMatchForPending_(entry, waitingIncome);   // "Is this the payment you were waiting for?" (IncomeWaiting.gs)
     if (waitingMatch) entry.waiting_match = waitingMatch;
+    else if (waitingHoldForBulk_(entry, waitingIncome)) entry.waiting_hold = true;   // no account yet: no question, but never confirmed in bulk
     // "This is my Salary for August": the Programmed item this waiting payment most likely pays (RecurringExpenses.gs planMatchFor_).
     var planMatch = isPracticeReview_(entry) ? null : planMatchFor_(entry, all, planLists || (planLists = planMatchLists_()));
     if (planMatch) entry.plan_match = planMatch;

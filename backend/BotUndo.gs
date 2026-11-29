@@ -242,6 +242,35 @@ function botActionSafetyCopy_(ids) {
   try { BOT_ACTION_.batch = snapshotEntriesForUndo_(ids); } catch (err) { /* the undo still has its own copy */ }
 }
 
+// The "before" copy as it is kept: { before: JSON, billsDropped }, or null when it is too big for a cell even without receipt photos.
+// A receipt photo is left out (the same as the app's safety copy, payload.partial); Discard brings it back from that copy.
+function botActionFit_(diff) {
+  var before = JSON.stringify(diff.before), billsDropped = false;
+  if (before.length > BOT_UNDO_CELL_MAX_) {
+    billsDropped = Object.keys(diff.before.c['Entry Bills'] || {}).length > 0;
+    delete diff.before.c['Entry Bills'];
+    delete diff.after.c['Entry Bills'];
+    before = JSON.stringify(diff.before);
+    if (before.length > BOT_UNDO_CELL_MAX_) return null;
+  }
+  return { before: before, billsDropped: billsDropped };
+}
+
+// Before an answer that says "write undo" (security review, 2026-11-28: a big batch was not kept while the answer still offered it):
+// 'ok' when the action so far can be kept for "deshacer", 'nothing' when nothing changed, 'tooBig' when it cannot be kept, 'off' when
+// nothing is being recorded. It only measures; botActionEnd_ still records what the action did by its end.
+function botActionMeasure_() {
+  var act = BOT_ACTION_;
+  if (!act) return 'off';
+  try {
+    var diff = botWorldDiff_(act.snap.w, botWorldAfter_(act), act.snap.known);
+    if (!diff) return 'nothing';
+    return botActionFit_(diff) ? 'ok' : 'tooBig';
+  } catch (err) {
+    return 'off';
+  }
+}
+
 // Called at the same door after the action and its answers. Records nothing when nothing changed.
 function botActionEnd_(kind) {
   var act = BOT_ACTION_;
@@ -255,15 +284,9 @@ function botActionEnd_(kind) {
       if (act.batch) deleteRowsWhere_('Deleted Entries', function (r) { return String(r.batch_id) === act.batch; });
       return;
     }
-    var before = JSON.stringify(diff.before), billsDropped = false;
-    if (before.length > BOT_UNDO_CELL_MAX_) {
-      // A receipt photo is left out (the same as the app's safety copy, payload.partial); Discard brings it back from that copy.
-      billsDropped = Object.keys(diff.before.c['Entry Bills'] || {}).length > 0;
-      delete diff.before.c['Entry Bills'];
-      delete diff.after.c['Entry Bills'];
-      before = JSON.stringify(diff.before);
-      if (before.length > BOT_UNDO_CELL_MAX_) return;   // too big to keep: this one cannot be undone
-    }
+    var kept = botActionFit_(diff);
+    if (!kept) return;   // too big to keep: this one cannot be undone (botActionMeasure_ lets the answer say so)
+    var before = kept.before, billsDropped = kept.billsDropped;
     ensureBotActionsSheet_();
     purgeOldBotActions_();
     var entryIds = {};
