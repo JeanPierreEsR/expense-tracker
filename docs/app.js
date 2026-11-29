@@ -2977,7 +2977,7 @@ function typeCanSplit_(type) { return type === "expense" || type === "income"; }
 // An income is never split while it is "not received yet", once it was such an income, nor for a company or project
 // (backend saveEntryAll / saveEntrySplits refuse too), nor on a company copy or for a refund.
 function incomeSplitAllowed_() {
-  return selectedType === "income" && !incomeWaitingOn_() && !editingIncomeWaiting_ && !incomeHasBusinessLink_() && !companyCopyOn_() && !refundIncomeNow_();
+  return selectedType === "income" && !!(meta && meta.capabilities && meta.capabilities.incomeSplit) && !incomeWaitingOn_() && !editingIncomeWaiting_ && !incomeHasBusinessLink_() && !companyCopyOn_() && !refundIncomeNow_();
 }
 function splitTypeOn_() { return selectedType === "expense" || incomeSplitAllowed_(); }
 // The "Not received yet" switch, the company / project pick: an income's split field follows them (no reset of anything else).
@@ -7759,7 +7759,7 @@ function watchRefundTip_(moment) {
   // (found testing, 2026-11-28). So it waits for the form to settle; then the usual rule holds it while the keyboard is up.
   const since = Date.now(), ready = () => Date.now() - since > 800;
   popTipWatch_(moment === "A" ? {
-    key: "refund", place: "entry", level: "medium", text: tr("pop.refundA"), ready,
+    key: "refund", place: "entry", level: "medium", text: tr("pop.refundA"), ready, above: true,
     target: () => document.getElementById("refund-open-btn"),
     stillWanted: () => formOpen() && !document.getElementById("refund-field").hidden && !document.getElementById("refund-open-btn").hidden
   } : {
@@ -17176,8 +17176,11 @@ const WHATS_NEW_SEEN_KEY_ = "whatsNewSeen", WHATS_NEW_MAX_ = 3;
 let whatsNewRetry_ = null;
 function whatsNewMaybe_(tries) {
   clearTimeout(whatsNewRetry_);
-  const notes = (window.WHATS_NEW || []).filter((n) => n && n.id);
-  if (!notes.length || !meta) return;
+  if (!meta) return;
+  // A note whose server capability is missing (a friend's screens newer than their server, before "Update my app") is left out
+  // here, so it is neither shown nor marked seen: it comes once the server has it.
+  const notes = (window.WHATS_NEW || []).filter((n) => n && n.id && whatsNewServerHas_(n));
+  if (!notes.length) return;
   const seen = popGet_(WHATS_NEW_SEEN_KEY_, null);
   if (!seen && popFirstUse_() === todayLocalISO()) { popSet_(WHATS_NEW_SEEN_KEY_, notes.map((n) => n.id)); return; }
   const own = perfIsOwnerCopy_();
@@ -17215,7 +17218,7 @@ function showWhatsNew_(list) {
     el("go").onclick = () => { close(); whatsNewGo_(n); };
     el("dots").hidden = list.length < 2;
     el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
-    el("dots").innerHTML = list.map((x, j) => `<button type="button" class="whats-new-dot${j === i ? " on" : ""}" data-i="${j}" aria-label="${escapeHtml(tr("whatsNew.step", { n: j + 1, total: list.length }))}"></button>`).join("");
+    el("dots").innerHTML = list.map((x, j) => `<button type="button" class="whats-new-dot${j === i ? " on" : ""}" data-i="${j}"${j === i ? ' aria-current="step"' : ""} aria-label="${escapeHtml(tr("whatsNew.step", { n: j + 1, total: list.length }))}"></button>`).join("");
     if (typeof TourScenes !== "undefined") TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_());
   };
   // Moves the slide to x px (and fades it), gliding unless `instant`; `done` runs once it is there.
@@ -17275,18 +17278,20 @@ function showWhatsNew_(list) {
 }
 // "Show me" takes the person straight to the button the feature is about (owner, 2026-11-28): it opens the screen or window, opens
 // the tab or fold on the way, scrolls the button into view, makes it pulse and points at it with a small bubble ("Got it" or any tap
-// closes it). A note's `go` names one of these; `ready()` false hides "Show me" (e.g. no purchase to refund yet).
+// closes it). A note's `go` names one of these; `ready()` false hides "Show me" (e.g. no purchase to refund yet), and so does a
+// note whose server capability (`needs`) is missing.
 const WHATS_NEW_GO_ = {
   // The + form: "Split into categories".
-  parts: { open: () => whatsNewNewEntry_("expense"), target: "#parts-open-btn" },
+  parts: { ready: () => !companyCopyOn_(), open: () => whatsNewNewEntry_("expense"), target: "#parts-open-btn" },   // a company copy splits between projects instead
   // The newest purchase's edit window: "Refund…".
   refund: {
     ready: () => refundsOn_() && !!whatsNewPurchase_(),
     open: () => { const e = whatsNewPurchase_(); if (e) openEditPopup(e); },
-    target: "#refund-open-btn"
+    target: "#refund-open-btn",
+    above: true   // under it sit "See the refunds" and the window's own buttons (testers 2.89.1: the bubble covered them)
   },
   // The + form on Income, More details open: "Split this…".
-  "split-income": { open: () => { whatsNewNewEntry_("income"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
+  "split-income": { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("income"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
   // The + form on Transfer → Repayments: the friend, whose loans then list with their ticks.
   repay: {
     open: () => {
@@ -17306,7 +17311,8 @@ function whatsNewNewEntry_(type) {
 function whatsNewPurchase_() {
   return (lastRenderedEntries_ || []).find((e) => e && e.type === "expense" && e.status !== "pending" && !e.refund_of && Number(e.amount) > 0 && !e._queueStatus);
 }
-function whatsNewGoReady_(n) { const g = WHATS_NEW_GO_[n.go]; return !!g && (!g.ready || g.ready()); }
+function whatsNewServerHas_(n) { return !n.needs || !!(meta && meta.capabilities && meta.capabilities[n.needs]); }
+function whatsNewGoReady_(n) { const g = WHATS_NEW_GO_[n.go]; return !!g && whatsNewServerHas_(n) && (!g.ready || g.ready()); }
 async function whatsNewGo_(n) {
   const g = WHATS_NEW_GO_[n.go];
   if (!g) return;
@@ -17334,7 +17340,7 @@ async function whatsNewGo_(n) {
   el.classList.add("whats-new-pulse");
   setTimeout(() => el.classList.remove("whats-new-pulse"), 2600);
   await sleep(450);   // the scroll settles before the bubble measures where the button is
-  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, text: tr("whatsNew." + n.id + ".here") }, el);
+  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, above: !!g.above, text: tr("whatsNew." + n.id + ".here") }, el);
 }
 
 // Paired screens: remember which backend this phone is on (the channel script at the top of index.html reads it to pick the matching screens), and a frozen
@@ -31760,6 +31766,12 @@ const TIP_CARDS_PER_DAY_ = 2;
 // Practice tips the limit is lifted for the rest of the day. It replaces "2 cards a day" and "1 bubble a day" as the cap.
 const TEACH_DAY_KEY_ = "teachToday", TEACH_PER_DAY_ = 3, TEACH_FIRST_DAY_ = 2, TEACH_GAP_MS_ = 120000;
 let teachVisit_ = 0, teachSpotVisit_ = -1;   // screen visits (showScreen counts them); the visit a tutorial ran on
+// Every walkthrough (a real tutorial, a guided practice, a practice) marks the visit it runs on, so nothing unasked follows it on
+// that visit (testers 2.89.1: "First split?" came right after the first-entry guide, on the same visit of Home).
+if (window.Spotlight) {
+  const spotRun0_ = Spotlight.run;
+  Spotlight.run = function (steps, ctx) { teachSpotVisit_ = teachVisit_; return spotRun0_.call(this, steps, ctx); };
+}
 function teachAllows_(key) {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(TEACH_DAY_KEY_) || "null"); } catch (e) { d = null; }
@@ -32428,7 +32440,7 @@ function popTipShow_(tip, el) {
   const place = () => {
     if (!el.isConnected) { const n = refind(); if (n && n.isConnected) el = n; }
     if (!el.isConnected || !el.getClientRects().length) { unSee(); close(); return; }
-    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight });
+    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight }, { above: !!tip.above });
     b.style.top = pos.top + "px";
     b.style.left = pos.left + "px";
     b.dataset.side = pos.side;
@@ -32919,7 +32931,7 @@ function watchProfileTip_() {
 // My tabs (kind A, owner 2026-11-28): one bubble at its row in My profile, on the visit after the series above (the row stays closed).
 function watchMyTabsTip_() {
   popTipWatch_({
-    key: "myTabs", place: "myProfile", own: true, text: tr("pop.myTabs"),
+    key: "myTabs", place: "myProfile", own: true, text: tr("pop.myTabs", { trips: tr("nav.tripsTab"), programmed: tr("nav.programmedTab"), mydata: tr("more.myData") }),
     target: () => { const c = document.getElementById("my-profile-tabs-card"); return c && !c.hidden ? document.getElementById("tabs-toggle") : null; },
     stillWanted: () => !document.getElementById("screen-my-profile").hidden
   });
@@ -34144,6 +34156,7 @@ function offerConvGuideAny_() {
     if (Spotlight.isRunning() || popOpen_ || !document.getElementById("split-toggle").checked) return;
     const row = splitTarget_();
     if (!popInView_(row)) return;
+    if (!teachAllows_("offer:split")) return;   // unasked: one teaching item per screen visit, in the day's budget (a later visit asks again)
     spendRealChance_("split");
     popTipShow_({ key: "offer-split", text: tr("rt.split.offer"), offer: startSplitReal_ }, row);
   }, 350);
