@@ -193,6 +193,13 @@ test("e-mail second: a tie between look-alike Apple Pay payments goes to the mat
   bcpEmail(rt, { amount: "18.00", merchant: "COMERCIO 0042", op: "888011" });
   rt.run("processEmails()");
   assert.match(shortcutRows(rt).find((e) => e.description === "Kiosko Mar").applepay, /^joined\|/);
+  // Names that differ by one letter (testers re-check): the e-mail of "KIOSKO B SAC" joins Kiosko B, even when Kiosko A is closer.
+  pay(rt, k, { amount: "S/ 21.00", merchant: "Kiosko B", card: "BCP Debit 1234", time: iso(40 * 60000) });
+  pay(rt, k, { amount: "S/ 21.00", merchant: "Kiosko A", card: "BCP Debit 1234", time: iso(60000) });
+  bcpEmail(rt, { amount: "21.00", merchant: "KIOSKO B SAC", op: "888012" });
+  rt.run("processEmails()");
+  assert.match(shortcutRows(rt).find((e) => e.description === "Kiosko B").applepay, /^joined\|/);
+  assert.equal(shortcutRows(rt).find((e) => e.description === "Kiosko A").applepay, "wait");
 });
 
 test("Apple Pay second: a tie between look-alike bank e-mails goes to the matching shop", () => {

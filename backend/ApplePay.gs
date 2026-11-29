@@ -222,26 +222,29 @@ function ensureApplePayColumns_() {
 }
 
 // The shop's words of 3 or more letters ("Corner Cafe Miraflores" -> corner, cafe, miraflores), for telling two look-alike payments apart.
+// A shop's words for comparing two names: every word and number, even one letter ("Kiosko A" vs "Kiosko B"; testers re-check,
+// 2026-11-29: only 3-letter words were kept, so the two looked the same), without accents or company endings (SAC, SA, EIRL…).
+var APPLE_PAY_SHOP_NOISE_ = ['sac', 'sa', 'saa', 'eirl', 'srl', 'sl', 'spa', 'ltda', 'ltd', 'inc', 'llc', 'co', 'de', 'del', 'la', 'el', 'los', 'las', 'the', 'and', 'y'];
 function applePayShopWords_(text) {
-  return normalizeMerchant_(text).split(' ').filter(function (w) { return /^[a-z]{3,}$/.test(w); });
+  return String(text || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').split(/[^a-z0-9]+/)
+    .filter(function (w) { return w && APPLE_PAY_SHOP_NOISE_.indexOf(w) < 0; });
 }
 
-function applePaySameShop_(words, text) {
-  if (!words.length) return false;
+function applePayShopScore_(words, text) {
   var other = applePayShopWords_(text);
-  return other.some(function (w) { return words.indexOf(w) >= 0; });
+  return words.filter(function (w, i) { return words.indexOf(w) === i && other.indexOf(w) >= 0; }).length;
 }
 
-// Of the candidates, the closest in time — but one whose shop shares a word with this payment's shop comes first (owner, 2026-11-29:
-// two coffees of the same amount the same day joined the wrong e-mail). candidates: [{ e, gap, shop }].
+// Of the candidates, the one whose shop shares the MOST words with this payment's shop; on a tie (or none shared), the closest in
+// time (owner, 2026-11-29: two coffees of the same amount the same day joined the wrong e-mail). candidates: [{ e, gap, shop }].
 function applePayPickTwin_(candidates, shop) {
   var words = applePayShopWords_(shop);
-  var best = null, bestShop = null;
+  var best = null, bestScore = -1;
   candidates.forEach(function (c) {
-    if (!best || c.gap < best.gap) best = c;
-    if (applePaySameShop_(words, c.shop) && (!bestShop || c.gap < bestShop.gap)) bestShop = c;
+    var score = words.length ? applePayShopScore_(words, c.shop) : 0;
+    if (score > bestScore || (score === bestScore && c.gap < best.gap)) { best = c; bestScore = score; }
   });
-  return (bestShop || best || {}).e || null;
+  return (best || {}).e || null;
 }
 
 // A bank e-mail entry this Apple Pay payment repeats (it came first), or null. shop = the shop as iOS names it.
