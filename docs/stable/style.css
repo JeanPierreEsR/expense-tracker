@@ -61,6 +61,7 @@
   --z-toast: 400;
   --z-welcome-exit: 450;
   --z-pop-tip: 99990;
+  --z-demo-line: 100003;   /* the company test copy's line at the top: above everything, practices included */
 }
 
 * { box-sizing: border-box; }
@@ -288,6 +289,11 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
    labels ("Presup.", "Proyec.") instead of shrinking every label to 8.6px; the full name is the button's spoken name.
    Only phones narrower than 340px shrink the labels with the width, so neighbours never touch. */
 .nav-btn { font-size: 0.6875rem; margin: 6px 0; }
+@media (max-width: 340px) { .nav-btn { font-size: 3.2vw; } }
+/* Larger text on the phone (testers 2.89, #24: a 22 px root made "Proyec." and "Préstamos" touch, and the More tab's pill cut
+   "Préstamos"): the labels grow with the text only up to what a sixth of the screen holds (3vw, 11.7 px at 390 px; 11 px, the
+   normal size, is below it on every phone from 367 px up, so nothing changes there), and a tab is never under 44 px high. */
+.nav-btn { font-size: min(0.6875rem, 3vw); min-height: 44px; }
 @media (max-width: 340px) { .nav-btn { font-size: 3.2vw; } }
 .nav-btn > span:last-child { white-space: nowrap; }
 
@@ -755,6 +761,54 @@ input[type="date"] {
   text-align: right;
 }
 
+/* Split by category (2026-11-27): one row per part, category and amount side by side, its sharing line under it. */
+.part-row {
+  margin-top: 8px;
+  padding: 8px 0;
+  border-bottom: 1px solid var(--border);
+}
+.part-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.part-line .part-cat {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.part-line .part-amt {
+  flex: 0 0 104px;
+  width: 104px;
+  text-align: right;
+}
+.part-line .part-amt[readonly] {
+  background: var(--surface);
+  color: var(--text-2);
+}
+.part-line .part-amt.part-amt-bad { color: var(--danger); }
+.part-line .part-del {
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  border: none;
+  background: none;
+  color: var(--muted);
+  font-size: 1rem;
+}
+.part-row .part-share { margin-top: 4px; }
+#part-share-tabs { margin: 12px 0 4px; }
+.part-share-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+}
+.part-share-row input {
+  width: 110px;
+  text-align: right;
+}
+
 .loan-row {
   display: flex;
   justify-content: space-between;
@@ -936,6 +990,8 @@ input[type="date"] {
 .category-banner .add-inline {
   padding: 4px 0;
 }
+
+#recurring-type-tabs { grid-template-columns: repeat(2, 1fr); }   /* Programmed items: Expense and Income only */
 
 #investment-direction-field {
   margin-top: 12px;
@@ -1395,8 +1451,10 @@ body.sheet-open {
 }
 
 .review-queue {
-  border: 1px solid var(--gold);
-  background: var(--warn-bg-soft);
+  /* No outline; the fill is the Home wait line's hue and the shadow is a Home card's (owner, 2026-11-26). */
+  background: var(--warn-bg);
+  border-radius: var(--r-xl);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
 }
 
 /* Needs review opens and closes from its title row (owner, 2026-11-09). */
@@ -1410,14 +1468,20 @@ body.sheet-open {
 .fold-head:has(> .review-toggle[aria-expanded="true"]) .review-toggle-chev { transform: rotate(90deg); }
 .review-queue.review-closed .budgets-header { margin-bottom: 0; padding-bottom: 0; border-bottom: 0; }
 
+/* Each waiting item is its own white card on the yellow queue, so neighbours never blend (owner, 2026-11-26). */
 .review-item {
-  border-bottom: 1px solid var(--border);
-  padding: 14px 0;
+  background: var(--card);
+  border-radius: var(--r-md);
+  padding: 14px;
+  margin-bottom: 10px;
 }
 
 .review-item:last-child {
-  border-bottom: none;
+  margin-bottom: 0;
 }
+
+/* A confirmed / discarded card waits faded until the list has had no tap for 0.8 s (reviewItemLeaves_ in app.js). */
+.review-item.review-leaving { opacity: 0.35; transition: opacity 0.15s; }
 
 .review-item-top {
   display: flex;
@@ -1461,6 +1525,7 @@ body.sheet-open {
 .review-item-fields .review-transfer-label,
 .review-item-fields .review-trip,
 .review-item-fields .review-business,
+.review-item-fields .review-unit,
 .review-item-fields .review-from,
 .review-item-fields .review-to,
 .review-item-fields .review-x-out,
@@ -1485,8 +1550,9 @@ body.sheet-open {
   font-weight: 600;
 }
 
+/* Discard on the left, a blue Confirm on the right (owner, 2026-11-26). */
 .review-confirm-btn {
-  background: var(--income);
+  background: var(--accent);
   color: white;
 }
 
@@ -1541,6 +1607,9 @@ body.sheet-open {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A split purchase's parts wrap onto more lines instead of being cut (owner, 2026-11-28: "Bank fees 400.00 · Demo H…" in search);
+   each part's name and amount are held together by no-break spaces (purchasePartsLine_). */
+.entry-desc.entry-parts { white-space: normal; overflow: visible; text-overflow: clip; }
 
 .entry-meta {
   color: var(--muted);
@@ -1554,7 +1623,7 @@ body.sheet-open {
   display: inline-block;
   max-width: 100%;
   overflow-wrap: anywhere;
-  vertical-align: bottom;
+  vertical-align: baseline;
 }
 
 .entry-tags {
@@ -1625,6 +1694,10 @@ body.sheet-open {
   font-size: 0.75rem;
   color: var(--muted);
 }
+/* "Before refund PEN 300.00" sits under the amount at the amount's own width (min-content + min-width 100%: it never widens the
+   column, so the date/account line beside it keeps its room; testers 2.89.1). It breaks between words, never inside the amount. */
+.entry-amount .original-amt.refund-before-amt { width: min-content; min-width: 100%; margin-left: auto; white-space: normal; }
+.entry-amount .refund-before-amt .amt { white-space: nowrap; }
 
 /* ---- "Expected this month" (Entries tab) ---- */
 
@@ -2595,6 +2668,9 @@ body.income-revealed .sens-mask { display: none; }
 .stmt-counters { font-size: 1rem; font-weight: 600; margin: 4px 0 8px; }
 /* Order B (2026-11-11): the two parts of the preview, and the "N to decide" badge on a group of choices. */
 .stmt-section-title { font-size: 1rem; margin: 16px 0 4px; }
+/* A folded group ends at its title's tap area, and the next section's heading follows closely (testers 2.75.0: ~80 px of blank under it). */
+.stmt-group:not([open]) { padding-bottom: 0; }
+.stmt-group:not([open]) + .stmt-section-title { margin-top: 8px; }
 .stmt-count.stmt-todo { background: var(--warn-bg); color: var(--warn-text); }
 .stmt-line2 { padding: 4px 0; border-bottom: 1px solid var(--border); }
 .stmt-line2 .stmt-line { border-bottom: none; padding-bottom: 0; }
@@ -2677,12 +2753,14 @@ body.income-revealed .sens-mask { display: none; }
 .search-results-card .entry-updating { opacity: 0.45; pointer-events: none; }
 .search-show-more { width: 100%; margin-top: 8px; }
 
-/* "Possible duplicate" note on a review-queue row (see findSameDayTwins_ in Api.gs). */
+/* "Possible duplicate" note on a review-queue row (see findSameDayTwins_ in Api.gs). White with an amber stripe: a pale
+   orange fill looked like the queue's own background showing through the card (owner, 2026-11-26). */
 .review-dup-warning {
   margin: 8px 0;
-  padding: 8px 10px;
+  padding: 8px 10px 8px 12px;
+  border-left: 4px solid var(--warn);
   border-radius: var(--r-sm);
-  background: var(--warn-bg);
+  background: var(--card);
   color: var(--warn-text);
   font-size: 0.875rem;
 }
@@ -2747,6 +2825,7 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .fits-toggle { width: 100%; }
 #fits-body { padding-top: 6px; }
 #fits-body h3 { margin: 14px 0 8px; }
+.fits-business { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 .welcome-currencies { display: flex; flex-wrap: wrap; gap: 8px; }
 .welcome-currencies .welcome-choice { padding: 10px 14px; min-height: 44px; }
 .welcome-body { font-size: 1.125em; line-height: 1.5; min-height: 6em; }
@@ -2768,7 +2847,7 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .ts-stage { position: relative; margin: 16px auto 0; max-width: 320px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ts-device { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--bg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
 .ts-device * { pointer-events: none; }
-.ts-example-tag { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 2px 8px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--warn-text); font-size: 0.75rem; font-weight: 600; }
+.ts-example-tag { position: absolute; top: -10px; right: 16px; z-index: 2; pointer-events: none; padding: 2px 8px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--warn-text); font-size: 0.75rem; font-weight: 600; }
 .ts-app { position: absolute; top: 0; left: 0; width: 390px; display: flex; flex-direction: column; background: var(--bg); color: var(--text); transform-origin: 0 0; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .ts-app header { flex: none; }
 .ts-main { position: relative; flex: 1; min-height: 0; overflow: hidden; padding: 0 16px; }
@@ -2810,7 +2889,7 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .ts-mail { display: flex; align-items: center; gap: 10px; }
 .ts-mail-who { flex: 1; min-width: 0; }
 .ts-arrow { text-align: center; color: var(--muted); font-size: 1.25rem; line-height: 1; margin: -8px 0 8px; }
-.bm-stage { margin-top: 4px; margin-bottom: 4px; }
+.bm-stage { margin-top: 14px; margin-bottom: 4px; }
 /* "Big picture": a diagram, not a screen (a flow chart in the app's colours, told in 4 steps) */
 .ts-chartframe { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-xl); padding: 8px 8px 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
 .ts-chart-svg { width: 100%; height: auto; display: block; }
@@ -2985,6 +3064,8 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .tour-track.fast { scroll-snap-type: none; }
 .tour-slide { flex: 0 0 100%; box-sizing: border-box; height: 100%; min-width: 0; overflow-y: auto; overscroll-behavior-y: contain; -webkit-overflow-scrolling: touch; padding-bottom: 16px; scroll-snap-align: start; scroll-snap-stop: always; }
 .tour-done-btn { width: 100%; margin-top: 18px; min-height: 52px; border-radius: var(--r-md); }
+.tour-end { position: sticky; bottom: 0; z-index: 2; margin-top: 18px; padding: 10px 0 6px; background: var(--bg); }
+.tour-end .tour-done-btn { margin-top: 0; }
 .tour-pro-btn { width: 100%; margin-top: 10px; min-height: 52px; border-radius: var(--r-md); border: 2px solid var(--accent); background: transparent; color: var(--accent); font: inherit; font-weight: 600; cursor: pointer; }
 .tour-foot { flex: none; background: var(--bg); padding: 2px 0 calc(8px + env(safe-area-inset-bottom, 0px)); text-align: center; }
 .tour-foot-row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; min-height: 40px; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; touch-action: manipulation; }
@@ -3209,7 +3290,7 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .first-step.late .hint { color: var(--warn-text); font-weight: 600; }
 
 /* More → Bank emails: short sheet, one tap-to-open row per bank, long text behind "details" (tour-scenes.js SCENES.bankalerts draws the animation) */
-.bm-stage { margin-top: 4px; margin-bottom: 4px; }
+.bm-stage { margin-top: 14px; margin-bottom: 4px; }
 .bm-alerts { margin: 4px 0 8px; }
 .bm-bank { border-top: 1px solid var(--border); padding: 8px 0; }
 .bm-bank:last-child { border-bottom: 1px solid var(--border); }
@@ -3491,8 +3572,13 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .reassign-limit-box[hidden] { display: none; }
 .reassign-limit-label { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; font-weight: 600; margin: 0; }
 .reassign-limit-label span { flex: 1; min-width: 0; }
-.reassign-limit-label input[type="checkbox"] { -webkit-appearance: checkbox; appearance: auto; accent-color: var(--accent); width: 20px; height: 20px; min-height: 0; flex: none; }
+.reassign-limit-label input[type="checkbox"] { -webkit-appearance: checkbox; appearance: auto; accent-color: var(--accent); width: 24px; height: 24px; min-height: 0; flex: none; }
 .reassign-limit-box #reassign-gap { margin-top: 10px; }
+/* "Looking up their loans…": always in the page so a screen reader reads it when it fills; takes no room while empty. */
+.choose-loading:empty { margin: 0; padding: 0; }
+/* The whole box taps the switch (testers 2.85.0, Paola: only the words did, 26 px): the label takes the box's padding. */
+.reassign-limit-box > .reassign-limit-label { margin: -10px -12px; padding: 10px 12px; min-height: 48px; box-sizing: border-box; cursor: pointer; }
+.reassign-limit-box > .reassign-limit-label + #reassign-gap { margin-top: 20px; }
 .settle-choose-assigned { flex: none !important; font-weight: 600; white-space: nowrap; }
 
 /* Two small actions side by side (a person's screen: Record repayment / Repayment history). */
@@ -3555,7 +3641,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .spot-arrow[hidden] { display: none; }
 .spot-bubble[data-side="below"] .spot-arrow { top: -7px; }
 .spot-bubble[data-side="above"] .spot-arrow { bottom: -7px; }
-.spot-text { margin: 0 0 6px; font-size: 1rem; line-height: 1.35; }
+.spot-text { margin: 0 0 6px; font-size: 1rem; line-height: 1.35; white-space: pre-line; }   /* a text may hold short lines (spot.g.type) */
 .spot-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; }
 .spot-foot[hidden] { display: none; }
 .spot-count { color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
@@ -3948,6 +4034,9 @@ body.fab-room .app-toast { bottom: calc(150px + env(safe-area-inset-bottom, 0px)
 /* A message never covers a question: it steps aside while the app's question window is open, and shows again after if still due
    (Tomás, testers 2026-11-21: "Quedaron como estaban…" sat over the discard question). */
 body:has(#app-confirm-backdrop:not([hidden])) #app-toast { visibility: hidden; }
+/* …and so does the one with Undo (testers 2.89.1: "Saved … Undo" covered "Which part of the purchase was refunded?" when Refund…
+   was tapped right after a save); its Undo is back when the question closes. */
+body:has(#app-confirm-backdrop:not([hidden])) #app-undo-toast { visibility: hidden; }
 body:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
 body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px + env(safe-area-inset-bottom, 0px)); }
 /* WhatsApp number: country on the left, number on the right, one row. */
@@ -4087,6 +4176,9 @@ body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-i
 .more-details-toggle { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 52px; margin: 12px 0 4px; padding: 8px 12px; border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); font: inherit; text-align: left; color: var(--text); cursor: pointer; }
 .more-details-toggle[hidden] { display: none; }
 .more-details-title { font-weight: 600; }
+.more-details-toggle.more-details-arrow { justify-content: center; }
+.more-details-toggle.more-details-arrow .more-details-title::after { content: "\00a0›"; font-weight: 400; color: var(--muted); }
+.more-details-sum[hidden] { display: none; }
 .more-details-sum { font-size: 0.8125rem; color: var(--muted); }
 
 /* Needs review short rows (owner, 2026-11-12). */
@@ -4105,7 +4197,7 @@ body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-i
 
 /* One split control: "By items" is the fourth choice; the old separate link stays in the page, hidden (design review). */
 #split-field > #bill-open-btn { display: none; }
-#split-mode-tabs { grid-template-columns: repeat(4, 1fr); }
+#split-mode-tabs, #refund-split-tabs { grid-template-columns: repeat(4, 1fr); }
 
 /* Line icons (option C): the tab bar and More rows. The active tab's icon is drawn in the app blue, a little bolder. */
 .nav-btn .nav-icon { display: inline-flex; align-items: center; justify-content: center; color: var(--muted); }
@@ -4122,7 +4214,7 @@ body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-i
 #tour-skip-btn { position: absolute; top: calc(env(safe-area-inset-top, 0px) + 4px); right: 4px; z-index: 4; min-height: 44px; min-width: 44px; padding: 0 12px; font-size: 0.875rem; color: var(--muted); }
 
 /* "+" form currencies: main, USD and the most recent, with "More…" the same size, in one row (owner, 2026-11-13). */
-.currency-chips.currency-row3 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; flex-wrap: nowrap; }
+.currency-chips.currency-row3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(4.5rem, 100%), 1fr)); gap: 8px; flex-wrap: nowrap; }
 .currency-chips.currency-row3 .currency-chip { padding: 8px 4px; justify-content: center; gap: 4px; min-width: 0; }
 .currency-chips.currency-row3 .currency-chip.more { border: 1px solid var(--border); background: var(--white); color: var(--accent); font-size: 0.875rem; font-weight: 600; }
 .md-row > .row-icon + span { flex: 1; min-width: 0; }
@@ -4183,10 +4275,11 @@ body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-i
 body.tabs-drag-on { -webkit-user-select: none; user-select: none; }
 .tabs-out-head { margin: 14px 0 4px; }
 
-/* ---- Info buttons (owner, 2026-11-16): a small blue outlined ⓘ after a label; a tap shows a small white card ---- */
+/* ---- Info buttons (owner, 2026-11-16): a small outlined ⓘ after a label; a tap shows a small white card.
+   Grey, not blue, on purpose (owner, 2026-11-28): it stays quiet next to its label. The darker grey: the lighter one is too faint at 15 px. ---- */
 .info-btn {
   position: relative; display: inline-flex; align-items: center; justify-content: center; flex: none;
-  width: 15px; height: 15px; padding: 0; margin: 0 0 0 5px; border: 0; background: none; color: var(--accent);
+  width: 15px; height: 15px; padding: 0; margin: 0 0 0 5px; border: 0; background: none; color: var(--muted);
   vertical-align: -2px; cursor: pointer; -webkit-tap-highlight-color: transparent;
 }
 .info-btn::before { content: ""; position: absolute; inset: -15px; }   /* drawn small, tapped like a 44 px button */
@@ -4231,6 +4324,10 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 .info-pair { display: inline-flex; align-items: center; }
 .info-pair > .info-btn { margin-left: 0; }
 .info-pair:has(> [hidden]:first-child) { display: none; }
+/* The ⓘ right beside the "Annual" tag chip (owner, 2026-11-28): the button itself is 44 × 44 (as tall as the chip), so its tap area
+   never reaches into the chip before it or the one after it; the icon sits in its middle. */
+.tag-info-pair > .info-btn { width: 44px; height: 44px; margin: 0 -8px 0 0; vertical-align: middle; }
+.tag-info-pair > .info-btn::before { inset: 0; }
 /* A window title with its ⓘ: written as running text, so a title that wraps (Larger Text, a narrow phone) keeps the ⓘ right after
    its last word; where the ⓘ's 45 px tap area meets the ✕, the ✕ is on top, so a tap there closes (testers, 2026-11-17). */
 .cm-title-info { display: block; flex: 0 1 auto; min-width: 0; text-wrap: balance; }   /* balanced lines: the ⓘ goes down with the last word(s), never alone */
@@ -4308,6 +4405,10 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 .unit-row small, .unit-payment small, #unit-stages small, #co-next-body small { display: block; font-size: 0.75rem; font-weight: 400; color: var(--muted); }
 .unit-name { font-weight: 600; }
 .unit-sum { font-weight: 600; }
+#contract-sum { display: flex; flex-direction: column; gap: 2px; margin-top: 0; font-weight: 400; }
+#contract-sum[hidden] { display: none; }
+.contract-sum-row { display: flex; justify-content: space-between; gap: 12px; }
+.contract-sum-row b { font-weight: 600; white-space: nowrap; }
 .unit-stage-new { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
 .unit-stage-new select, .unit-stage-new .add-inline { grid-column: 1 / -1; }
 .unit-stage-new input { min-width: 0; }
@@ -4350,7 +4451,7 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 .close-diff-off { color: var(--warn-text); }
 .close-changed { color: var(--warn-text); font-weight: 600; }
 #co-close-body .add-inline { display: block; }
-.partner-kind { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; font-weight: 400; }
+.partner-kind { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; min-height: 44px; box-sizing: border-box; font-weight: 400; }
 .partner-kind input { margin-top: 4px; }
 .partner-kind span { display: flex; flex-direction: column; }
 .partner-kind small { font-size: 0.75rem; color: var(--muted); }
@@ -4386,3 +4487,125 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 #share-sections .checkbox-row input[type="checkbox"] { flex: none; margin-top: 1px; }
 .close-year-open { display: flex; flex-wrap: wrap; gap: 4px 12px; }
 .close-year-open .add-inline, .close-year-open .add-inline + .add-inline { margin: 0; }
+
+/* Refund window (owner, 2026-11-24): the tabs and Save keep the same gap from what is above them as the other fields. */
+#refund-when-tabs { margin-top: 12px; }
+#refund-save { margin-top: 16px; }
+/* Save always reachable (testers 2.89.1: at 375×667 it sat below the screen): the window's body scrolls, and Save stays at its
+   bottom edge while what is above it scrolls under (like the Home bulk sheets' button). */
+#refund-body { overscroll-behavior: contain; }
+/* The purchase's currency beside the amount box (testers 2.89.1), the same height as the box; it is not a choice. */
+.refund-amount-row { display: flex; align-items: stretch; gap: 8px; min-width: 0; }
+.refund-amount-row input { flex: 1 1 0; min-width: 0; width: auto; }
+.refund-cur { flex: none; display: flex; align-items: center; padding: 0 12px; min-height: 44px; box-sizing: border-box;
+  border: 1px solid var(--border); border-radius: var(--r-md); background: var(--surface); color: var(--text-2); font-size: 1rem; white-space: nowrap; }
+#refund-amount-error { margin: 6px 0 0; }
+#refund-save { position: sticky; bottom: 0; z-index: 2; box-shadow: 0 -10px 10px -4px var(--card), 0 6px 0 0 var(--card); }
+#refund-wont-come { margin-top: 8px; }
+/* "Which purchase?": Home's own rows, tappable. */
+#refund-pick-list .entry { cursor: pointer; }
+
+/* Add to Home Screen: a drawing of the iPhone screens, one per step (owner, 2026-11-25). Tap for the next picture. */
+.a2-note { display: block; margin-top: 4px; }
+.a2-anim { position: relative; width: 100%; max-width: 280px; height: 300px; margin: 18px auto 6px; border: 6px solid var(--text); border-radius: var(--r-xl); background: var(--surface); overflow: hidden; cursor: pointer; text-align: left; user-select: none; -webkit-user-select: none; }
+.a2-frame { position: absolute; inset: 0; opacity: 0; transition: opacity .3s; }
+.a2-frame.on { opacity: 1; }
+.a2-num { position: absolute; top: 8px; left: 8px; z-index: 3; width: 26px; height: 26px; line-height: 26px; text-align: center; border-radius: 50%; background: var(--accent); color: var(--white); font-weight: 700; font-size: 0.875rem; }
+.a2-page { padding: 44px 16px 0; }
+.a2-page i, .a2-menu i { display: block; height: 9px; margin: 10px 0; border-radius: var(--r-xs); background: var(--border); width: 85%; }
+.a2-page i.s, .a2-menu i.s { width: 55%; }
+.a2-ic { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.a2-bar { position: absolute; left: 8px; right: 8px; bottom: 10px; display: flex; align-items: center; justify-content: space-between; gap: 6px; color: var(--text); }
+.a2-round { display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%; background: var(--card); }
+.a2-addr { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 7px 10px; border-radius: var(--r-pill); background: var(--muted); color: var(--white); font-size: 0.8125rem; }
+.a2-addr .a2-url { overflow: hidden; white-space: nowrap; }
+.a2-hl { outline: 3px solid var(--warn); outline-offset: 2px; border-radius: var(--r-sm); }
+.a2-menu { position: absolute; left: 34px; right: 34px; bottom: 58px; padding: 6px 12px; border-radius: var(--r-lg); background: var(--card); box-shadow: 0 4px 16px rgba(0, 0, 0, .18); }
+.a2-row { display: flex; align-items: center; gap: 10px; padding: 8px 6px; font-size: 0.875rem; color: var(--text); }
+.a2-sheet { position: absolute; left: 0; right: 0; bottom: 0; padding: 12px 12px 14px; border-radius: var(--r-xl) var(--r-xl) 0 0; background: var(--card); box-shadow: 0 -4px 16px rgba(0, 0, 0, .14); }
+.a2-sheet.a2-full { top: 30px; }
+.a2-head { display: flex; align-items: center; gap: 10px; padding: 4px 4px 10px; font-size: 0.875rem; color: var(--text); }
+.a2-appicon { width: 30px; height: 30px; border-radius: var(--r-sm); background: var(--accent-bg); border: 1px solid var(--border); flex: none; }
+.a2-apps { display: flex; justify-content: space-around; padding: 6px 0 10px; border-top: 1px solid var(--border); }
+.a2-apps i { width: 36px; height: 36px; border-radius: var(--r-md); background: var(--border); }
+.a2-acts { display: flex; justify-content: space-between; gap: 4px; padding-top: 8px; border-top: 1px solid var(--border); }
+.a2-act { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; font-size: 0.6875rem; color: var(--text); text-align: center; line-height: 1.2; }
+.a2-circle { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 50%; background: var(--surface); }
+.a2-addtop { display: flex; justify-content: space-between; padding: 0 4px 12px; font-size: 0.875rem; color: var(--accent); }
+.a2-addbtn { font-weight: 700; padding: 0 6px; }
+.a2-switch { justify-content: space-between; border-top: 1px solid var(--border); }
+.a2-sw { position: relative; width: 40px; height: 24px; border-radius: var(--r-pill); background: var(--switch-on); flex: none; }
+.a2-sw::after { content: ""; position: absolute; top: 2px; right: 2px; width: 20px; height: 20px; border-radius: 50%; background: var(--white); }
+.a2-cap { margin: 4px 0 14px; }
+@media (prefers-reduced-motion: reduce) { .a2-frame { transition: none; } }
+.a2-add26 { background: var(--surface); padding: 10px 0 14px; }
+.a2-add26 .a2-addtop { align-items: center; gap: 6px; padding: 0 10px 10px; color: var(--text); font-size: 0.8125rem; }
+.a2-add26 .a2-addtop b { flex: 1; text-align: center; white-space: nowrap; overflow: hidden; }
+.a2-x { width: 28px; height: 28px; border: 1px solid var(--border); font-size: 0.875rem; }
+.a2-addpill { padding: 5px 12px; border-radius: var(--r-pill); background: var(--accent); color: var(--white); font-weight: 700; }
+.a2-addname { display: flex; align-items: center; gap: 10px; padding: 10px 12px; background: var(--card); }
+.a2-addname > span:last-child { display: flex; flex-direction: column; min-width: 0; font-size: 0.875rem; color: var(--text); }
+.a2-addname i { font-style: normal; color: var(--muted); font-size: 0.75rem; white-space: nowrap; overflow: hidden; }
+.a2-letter { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; flex: none; border-radius: var(--r-md); background: var(--transfer); color: var(--white); font-size: 1.25rem; font-weight: 600; }
+.a2-add26 .a2-switch { margin-top: 12px; padding: 10px 12px; background: var(--card); border-top: 0; }
+
+/* Tour drawings borrow the real screen's pieces; a span is not a button, so the ‹ › arrows and the period's pill are set here
+   (owner, 2026-11-25: the arrows sat in the circles' corners and the month had no outline). */
+.ts-device .period-nav-btn { display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.ts-device .ts-period-label { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; padding: 0 16px; border: 1px solid var(--border); border-radius: var(--r-pill); background: var(--white); white-space: nowrap; }
+
+/* The welcome's last save: only a spinner and one line, no buttons (owner, 2026-11-25). */
+.welcome-saving { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 16px; min-height: 60vh; text-align: center; color: var(--muted); font-size: 1.125rem; }
+.welcome-saving[hidden] { display: none; }
+.welcome-spinner { width: 36px; height: 36px; border-radius: 50%; border: 4px solid var(--border); border-top-color: var(--accent); animation: welcome-spin .9s linear infinite; }
+@keyframes welcome-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .welcome-spinner { animation-duration: 3s; } }
+
+/* A company copy has no investments (owner, 2026-11-26; syncTextVariant_ in app.js sets the class). Loans then takes the whole row. */
+.co-no-invest #entry-type-tabs .type-tab[data-type="investment"],
+.co-no-invest .ov-sum-tile.investment,
+.co-no-invest #investments-card,
+.co-no-invest #investments-tip-invite,
+.co-no-invest .home-four-invest { display: none !important; }
+.co-no-invest .ov-sum-tile.loans { grid-column: 1 / -1; }
+.co-no-invest #entry-type-tabs { grid-template-columns: repeat(3, 1fr); }
+.co-no-invest .home-four { grid-template-columns: repeat(3, minmax(max-content, auto)); }
+
+/* Company test copy (app.js § Company test copy): a thin line at the very top says which copy this is; its card leads More. */
+body.company-demo::before {
+  content: ""; position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px); height: 3px; background: var(--warn); z-index: var(--z-demo-line); pointer-events: none;
+}
+body.company-demo #more-signout-btn { display: none; }
+.more-demo-card { border: 1px solid var(--warn-border); background: var(--warn-bg-soft); }
+.more-demo-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.more-demo-actions .add-inline, .more-demo-actions button.primary + button { margin: 0; }
+
+/* "Mark as paid…" opens at its full height (owner, 2026-11-28): a sheet sits at the bottom of the screen, so the list arriving
+   later grew it upward and moved "Record the payment…" away from the finger, which then picked an entry. */
+#paid-picker-modal-backdrop .currency-modal { height: 75vh; height: 75dvh; box-sizing: border-box; }
+
+/* What's new after an update (owner, 2026-11-28): one feature at a time, as slides that follow the finger; a short title on top,
+   the animation (the biggest thing), one short sentence, "Show me", and the dots. No Next button: swipe or tap a dot; ✕ closes. */
+.currency-modal.whats-new-modal { max-height: 92vh; max-height: 92dvh; }   /* the whole feature fits without scrolling, on a small iPhone too */
+.whats-new-modal .currency-modal-header { font-size: 1.5rem; font-weight: 700; }   /* "What's new" reads as the window's title (owner, 2026-11-28) */
+.whats-new-viewport { overflow: hidden; margin: 0 -16px; padding: 0 16px; touch-action: pan-y; }   /* the slides move sideways inside it */
+.whats-new-slide { will-change: transform; }
+.whats-new-slide.is-moving { transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.28s ease; }
+.whats-new-stage { position: relative; width: min(100%, 40vh); width: min(100%, 40dvh); margin: 16px auto 14px; cursor: pointer; }   /* the animation: as big as the screen's height allows */
+.whats-new-name { margin: 0; font-size: 1.25rem; font-weight: 700; text-align: center; }
+.whats-new-body { margin: 0; min-height: 2.8em; font-size: 0.875rem; line-height: 1.4; color: var(--text-2); text-align: center; }   /* two lines kept, so the window keeps its height */
+.whats-new-draft { font-size: 0.75rem; font-weight: 600; color: var(--warn-text); background: var(--warn-bg); border-radius: var(--r-pill); padding: 1px 8px; vertical-align: middle; }
+button.whats-new-go { display: block; background: none; border: 0; padding: 0; margin: 0 auto; min-height: 44px; color: var(--accent); font-size: 0.875rem; font-weight: 600; text-align: center; width: auto; }
+.whats-new-dots { display: flex; justify-content: center; margin-top: 4px; }
+.whats-new-dots[hidden] { display: none; }
+button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width: 28px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.whats-new-dot::after { content: ""; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--border-strong); transition: width 0.28s ease, background 0.28s ease; }
+.whats-new-dot.on::after { width: 20px; background: var(--accent); }   /* the one on screen is a short bar */
+@media (prefers-reduced-motion: reduce) { .whats-new-slide.is-moving, .whats-new-dot::after { transition: none; } }
+/* "Show me": the button the feature is about pulses while the bubble points at it. */
+.whats-new-pulse { animation: whats-new-pulse 0.9s ease-in-out 3; border-radius: var(--r-md); }
+@keyframes whats-new-pulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 6px var(--accent-border); } }
+
+/* A window gets the focus as it opens (for VoiceOver), but the window itself is not something to press: no ring round all of it
+   (owner, 2026-11-28: a blue frame flashed round What's new, which opens by itself). Its buttons keep their own :focus-visible ring. */
+.currency-modal:focus { outline: none; }
