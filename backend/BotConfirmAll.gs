@@ -41,6 +41,8 @@ function botReadyPending_(until) {
     if (e.type === 'investment' && !e.to_payment_method_id) return keep('needsPlatform');
     if (!(Math.abs(Number(e.amount)) > 0)) return keep('badAmount');
     if (findSameDayTwins_(e, groups[twinGroupKey_(e)] || []).length) return keep('duplicate');
+    // An Apple Pay payment whose amount or currency is to check (ApplePay.gs, owner 2026-11-29): only on its own message.
+    if (String(e[APPLE_PAY_COLUMN_] || '') === 'check') return keep('applePayCheck');
     // The payment of an income saved as "Not received yet" (IncomeWaiting.gs): confirmed as new income it would count twice
     // (security review, 2026-11-28). Its own card asks "Income I was waiting for".
     if (e.type === 'income') {
@@ -201,7 +203,7 @@ function botFitList_(head, lines, tail, max) {
 // "\n\nStill waiting: 1 with no category yet, 1 that looks like a duplicate. Their messages keep their buttons."
 function botConfirmAllKeptText_(kept) {
   var parts = [];
-  ['needsCategory', 'needsPlatform', 'badAmount', 'duplicate', 'loans', 'waiting', 'exchange'].forEach(function (r) {
+  ['needsCategory', 'needsPlatform', 'badAmount', 'duplicate', 'loans', 'waiting', 'applePayCheck', 'exchange'].forEach(function (r) {
     if (kept[r]) parts.push(tr_('botAll.kept.' + r, { n: kept[r] }));
   });
   if (!parts.length) return '';

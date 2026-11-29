@@ -4470,6 +4470,8 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 
 /* A forwarder's address can be long with nothing to break it at: it wraps inside the card instead of running off (Wilmer, 375 px). */
 .review-forwarded { overflow-wrap: anywhere; }
+/* "Apple Pay · <card>": a Wallet card's name can be long too. */
+.review-wallet-card { overflow-wrap: anywhere; }
 
 /* Up and down only (owner, 2026-11-23). A box that scrolls up and down also scrolls sideways unless told not to, so a form a few px
    too wide (the new-loan window) slid left and right under the finger. Every up-and-down box is locked sideways here; the rows built
