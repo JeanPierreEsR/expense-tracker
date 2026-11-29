@@ -32411,7 +32411,33 @@ function popTargetRect_(el) {
 // redraw or by the keyboard, counted as seen and never came back). Closed within POP_BLINK_MS_ of appearing by its row vanishing or by
 // typing, it is not seen and comes back on a later visit.
 const POP_BLINK_MS_ = 1500;
+// A bubble never shows with the keyboard up (owner's iPhone, 2026-11-28: "Show me" landed on the heading): an iPhone's keyboard moves
+// the page in ways a web page cannot measure. A text box with the cursor is let go first (the person has just tapped something else:
+// a tab, a switch, a button); an open dropdown is waited for (closing it would cut the choice short). The place is held meanwhile, so
+// no other bubble slips in; the bubble shows once the screen has settled, if what it points at is still there.
 function popTipShow_(tip, el) {
+  if (!popTyping_()) { popTipShowNow_(tip, el); return; }
+  let dropped = false;
+  const held = { close: () => { dropped = true; if (popOpen_ === held) popOpen_ = null; } };
+  popOpen_ = held;
+  const a = document.activeElement;
+  if (a.tagName !== "SELECT" && a.blur) a.blur();
+  const t0 = Date.now();
+  const wait = () => {
+    if (dropped) return;
+    if (popTyping_()) { if (Date.now() - t0 < 60000) setTimeout(wait, 200); else held.close(); return; }
+    setTimeout(() => {   // the keyboard takes a moment to slide away
+      if (dropped) return;
+      if (popTyping_()) { wait(); return; }
+      held.close();
+      if (!el.isConnected || !el.getClientRects().length) return;
+      el.scrollIntoView({ block: "nearest" });
+      popTipShowNow_(tip, el);
+    }, 450);
+  };
+  setTimeout(wait, 50);
+}
+function popTipShowNow_(tip, el) {
   if (tip.steps) tip = Object.assign({}, tip, { text: tip.steps[tip.at].text });
   let seenAt = 0;
   const markSeen = () => {
