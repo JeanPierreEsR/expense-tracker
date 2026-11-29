@@ -40,3 +40,52 @@ test("every What's new note is complete", () => {
     }
   }
 });
+
+// A friend's screens can be newer than their server until they tap "Update my app" (testers, 2.89.1): a note names the server
+// capability it needs, and a note whose capability is missing is neither shown nor marked seen, so it shows after the update.
+const FEATURES = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "Features.gs"), "utf8");
+test("every What's new note names a capability the server really has", () => {
+  for (const n of NOTES) {
+    assert.equal(typeof n.needs, "string", `${n.id}: needs (the server capability the feature needs)`);
+    assert.ok(new RegExp(`\\n    ${n.needs}: true,`).test(FEATURES), `${n.id}: "${n.needs}" is not a capability in backend/Features.gs`);
+  }
+});
+
+// Runs the app's own whatsNewMaybe_ (cut out of app.js) on a fake phone: caps = the server's capabilities, store = localStorage.
+function whatsNewRun_(caps, store, today, firstUse) {
+  const vm = require("vm");
+  const code = APP.slice(APP.indexOf("const WHATS_NEW_SEEN_KEY_"), APP.indexOf("// One feature at a time, as slides"))
+    + "\n" + APP.slice(APP.indexOf("function whatsNewServerHas_"), APP.indexOf("async function whatsNewGo_"));
+  const shown = [];
+  const sb = {
+    window: { WHATS_NEW: NOTES }, meta: { capabilities: caps },
+    popGet_: (k, d) => (k in store ? JSON.parse(store[k]) : d), popSet_: (k, v) => { store[k] = JSON.stringify(v); },
+    popFirstUse_: () => firstUse, todayLocalISO: () => today, perfIsOwnerCopy_: () => false,
+    document: { getElementById: (id) => ({ hidden: id !== "screen-entries" }), querySelector: () => null, hidden: false },
+    Spotlight: { isRunning: () => false }, editModeOn_: () => false,
+    showWhatsNew_: (list) => shown.push(list.map((n) => n.id)), teachVisit_: 0, teachSpotVisit_: 0,
+    setTimeout: () => 0, clearTimeout: () => {}
+  };
+  vm.createContext(sb);
+  vm.runInContext(code, sb);
+  sb.whatsNewMaybe_(0);
+  return shown;
+}
+test("What's new: a note whose capability is missing waits for the server update", () => {
+  const all = Object.fromEntries(NOTES.map((n) => [n.needs, true]));
+  const old = Object.assign({}, all); delete old[NOTES[0].needs];
+  const store = { whatsNewSeen: "[]" };
+  let shown = whatsNewRun_(old, store, "2026-11-29", "2026-10-01");
+  assert.equal(shown.length, 1);
+  assert.ok(!shown[0].includes(NOTES[0].id), "shown before the server has it");
+  assert.ok(!JSON.parse(store.whatsNewSeen).includes(NOTES[0].id), "marked seen before the server has it");
+  shown = whatsNewRun_(all, store, "2026-11-30", "2026-10-01");   // after "Update my app"
+  assert.deepEqual(shown, [[NOTES[0].id]]);
+  assert.deepEqual(whatsNewRun_(all, store, "2026-12-01", "2026-10-01"), [], "shown once");
+  // A phone's first day marks seen only what its server has
+  const fresh = {};
+  assert.deepEqual(whatsNewRun_(old, fresh, "2026-11-29", "2026-11-29"), []);
+  assert.ok(!JSON.parse(fresh.whatsNewSeen).includes(NOTES[0].id));
+  assert.equal(JSON.parse(fresh.whatsNewSeen).length, NOTES.length - 1);
+  assert.deepEqual(whatsNewRun_(all, fresh, "2026-11-30", "2026-11-29"), [[NOTES[0].id]]);
+});

@@ -103,9 +103,15 @@
     frame.style.height = Math.round(H * k) + "px";
     // Every animated phone says it is an example, and nothing in it can be tapped (journeys run, 2026-11-17: three people tried to
     // confirm the made-up "Cafe Luna" item; others took the tour's figures for their own).
+    // inert (testers 2.89.1): its copied buttons (the tab bar) are not reached by Tab or a screen reader either; a tap still lands on
+    // the stage (tap to replay).
     frame.setAttribute("aria-hidden", "true");
+    frame.inert = true;
     const app = h("div", "ts-app", null, frame);
-    h("div", "ts-example-tag", ctx.tr("tour.exampleTag"), frame);
+    // The "Example" tag sits ON the phone's top edge, outside its screen (testers 2.89.1: inside, it covered the header's
+    // "Expense Tracker" on a narrow stage, where the picture shrinks and the tag does not).
+    const tag = h("div", "ts-example-tag", ctx.tr("tour.exampleTag"), stage);
+    tag.setAttribute("aria-hidden", "true");
     app.style.height = H + "px";
     app.style.transform = "scale(" + k + ")";
     if (o.header !== false) { const hd = h("header", null, null, app); h("h1", null, ctx.tr("app.title"), hd); }

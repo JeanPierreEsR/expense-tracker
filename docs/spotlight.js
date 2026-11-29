@@ -66,13 +66,15 @@
 
   // rect = the target's box in screen coordinates; view = { w, h }; bubble = { w, h } (measured after its text is in).
   // Below the target when it fits, else above, else (a target as tall as the screen) over its lower part. No target: centred.
-  function placeBubble(rect, view, bubble) {
+  // opts.above: try above the target first (it would cover what sits right under it).
+  function placeBubble(rect, view, bubble, opts) {
     var left = Math.round((view.w - bubble.w) / 2);
     if (!rect) return { side: "center", top: Math.round((view.h - bubble.h) / 2), left: left, arrowLeft: null };
     var hole = { top: rect.top - PAD, bottom: rect.bottom + PAD, left: rect.left - PAD, right: rect.right + PAD };
     var cx = (hole.left + hole.right) / 2;
     left = Math.round(Math.min(Math.max(cx - bubble.w / 2, EDGE), Math.max(EDGE, view.w - bubble.w - EDGE)));
     var arrowLeft = Math.round(Math.min(Math.max(cx - left, 18), bubble.w - 18));
+    if (opts && opts.above && hole.top - GAP - bubble.h >= EDGE) return { side: "above", top: Math.round(hole.top - GAP - bubble.h), left: left, arrowLeft: arrowLeft };
     if (hole.bottom + GAP + bubble.h <= view.h - EDGE) return { side: "below", top: Math.round(hole.bottom + GAP), left: left, arrowLeft: arrowLeft };
     if (hole.top - GAP - bubble.h >= EDGE) return { side: "above", top: Math.round(hole.top - GAP - bubble.h), left: left, arrowLeft: arrowLeft };
     return { side: "inside", top: Math.round(Math.max(EDGE, view.h - bubble.h - EDGE)), left: left, arrowLeft: null };

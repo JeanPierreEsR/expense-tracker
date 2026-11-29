@@ -2836,7 +2836,7 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .ts-stage { position: relative; margin: 16px auto 0; max-width: 320px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
 .ts-device { position: relative; overflow: hidden; border: 1px solid var(--border); border-radius: var(--r-xl); background: var(--bg); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
 .ts-device * { pointer-events: none; }
-.ts-example-tag { position: absolute; top: 8px; right: 8px; z-index: 2; padding: 2px 8px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--warn-text); font-size: 0.75rem; font-weight: 600; }
+.ts-example-tag { position: absolute; top: -10px; right: 16px; z-index: 2; pointer-events: none; padding: 2px 8px; border-radius: var(--r-sm); background: var(--warn-bg); color: var(--warn-text); font-size: 0.75rem; font-weight: 600; }
 .ts-app { position: absolute; top: 0; left: 0; width: 390px; display: flex; flex-direction: column; background: var(--bg); color: var(--text); transform-origin: 0 0; overflow: hidden; pointer-events: none; user-select: none; -webkit-user-select: none; }
 .ts-app header { flex: none; }
 .ts-main { position: relative; flex: 1; min-height: 0; overflow: hidden; padding: 0 16px; }
@@ -2878,7 +2878,7 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .ts-mail { display: flex; align-items: center; gap: 10px; }
 .ts-mail-who { flex: 1; min-width: 0; }
 .ts-arrow { text-align: center; color: var(--muted); font-size: 1.25rem; line-height: 1; margin: -8px 0 8px; }
-.bm-stage { margin-top: 4px; margin-bottom: 4px; }
+.bm-stage { margin-top: 14px; margin-bottom: 4px; }
 /* "Big picture": a diagram, not a screen (a flow chart in the app's colours, told in 4 steps) */
 .ts-chartframe { background: var(--card); border: 1px solid var(--border); border-radius: var(--r-xl); padding: 8px 8px 10px; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08); }
 .ts-chart-svg { width: 100%; height: auto; display: block; }
@@ -3279,7 +3279,7 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .first-step.late .hint { color: var(--warn-text); font-weight: 600; }
 
 /* More → Bank emails: short sheet, one tap-to-open row per bank, long text behind "details" (tour-scenes.js SCENES.bankalerts draws the animation) */
-.bm-stage { margin-top: 4px; margin-bottom: 4px; }
+.bm-stage { margin-top: 14px; margin-bottom: 4px; }
 .bm-alerts { margin: 4px 0 8px; }
 .bm-bank { border-top: 1px solid var(--border); padding: 8px 0; }
 .bm-bank:last-child { border-bottom: 1px solid var(--border); }
@@ -3630,7 +3630,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .spot-arrow[hidden] { display: none; }
 .spot-bubble[data-side="below"] .spot-arrow { top: -7px; }
 .spot-bubble[data-side="above"] .spot-arrow { bottom: -7px; }
-.spot-text { margin: 0 0 6px; font-size: 1rem; line-height: 1.35; }
+.spot-text { margin: 0 0 6px; font-size: 1rem; line-height: 1.35; white-space: pre-line; }   /* a text may hold short lines (spot.g.type) */
 .spot-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 8px; }
 .spot-foot[hidden] { display: none; }
 .spot-count { color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
@@ -4023,6 +4023,9 @@ body.fab-room .app-toast { bottom: calc(150px + env(safe-area-inset-bottom, 0px)
 /* A message never covers a question: it steps aside while the app's question window is open, and shows again after if still due
    (Tomás, testers 2026-11-21: "Quedaron como estaban…" sat over the discard question). */
 body:has(#app-confirm-backdrop:not([hidden])) #app-toast { visibility: hidden; }
+/* …and so does the one with Undo (testers 2.89.1: "Saved … Undo" covered "Which part of the purchase was refunded?" when Refund…
+   was tapped right after a save); its Undo is back when the question closes. */
+body:has(#app-confirm-backdrop:not([hidden])) #app-undo-toast { visibility: hidden; }
 body:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
 body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px + env(safe-area-inset-bottom, 0px)); }
 /* WhatsApp number: country on the left, number on the right, one row. */
@@ -4573,7 +4576,7 @@ body.company-demo #more-signout-btn { display: none; }
 .whats-new-viewport { overflow: hidden; margin: 0 -16px; padding: 0 16px; touch-action: pan-y; }   /* the slides move sideways inside it */
 .whats-new-slide { will-change: transform; }
 .whats-new-slide.is-moving { transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.28s ease; }
-.whats-new-stage { width: min(100%, 40vh); width: min(100%, 40dvh); margin: 12px auto 14px; cursor: pointer; }   /* the animation: as big as the screen's height allows */
+.whats-new-stage { position: relative; width: min(100%, 40vh); width: min(100%, 40dvh); margin: 16px auto 14px; cursor: pointer; }   /* the animation: as big as the screen's height allows */
 .whats-new-name { margin: 0; font-size: 1.25rem; font-weight: 700; text-align: center; }
 .whats-new-body { margin: 0; min-height: 2.8em; font-size: 0.875rem; line-height: 1.4; color: var(--text-2); text-align: center; }   /* two lines kept, so the window keeps its height */
 .whats-new-draft { font-size: 0.75rem; font-weight: 600; color: var(--warn-text); background: var(--warn-bg); border-radius: var(--r-pill); padding: 1px 8px; vertical-align: middle; }
