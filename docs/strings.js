@@ -533,6 +533,7 @@
     "split.dueClear": { en: "No date", es: "Sin fecha" },
     "split.equal": { en: "Equal", es: "Igual" },
     "split.custom": { en: "Custom", es: "Personalizado" },
+    "split.youBox": { en: "You", es: "Tú" },
     "split.percent": { en: "%", es: "%" },
     "split.summaryPercent": { en: "{pct}% to friends ({cur} {friends}) · {cur} {own} to you", es: "{pct}% para los amigos ({cur} {friends}) · {cur} {own} para ti" },
     "split.summaryPercent.co": { en: "{pct}% to contacts ({cur} {friends}) · {cur} {own} to you", es: "{pct}% para los contactos ({cur} {friends}) · {cur} {own} para ti" },
@@ -860,6 +861,7 @@
     "entry.newTitle": { en: "New entry", es: "Nuevo movimiento" },
     "entry.savedToast": { en: "Entry saved", es: "Movimiento guardado" },
     "entry.savedWhat": { en: "Saved: {what}", es: "Guardado: {what}" },
+    "entry.savedCategories": { en: { one: "{n} category", other: "{n} categories" }, es: { one: "{n} categoría", other: "{n} categorías" } },
     "entry.undone": { en: "Undone: the entry was removed.", es: "Deshecho: se quitó el movimiento." },
 
     // ---- Home tab: the quick glance at the top, and the entries grouped by day ----
@@ -2592,6 +2594,7 @@
     "refund.purchaseGone": { en: "This purchase is no longer in the app.", es: "Esta compra ya no está en la app." },
     "refund.belowRefundedPhone": { en: "This purchase already had {amount} refunded: the amount can't be lower.", es: "A esta compra ya le reembolsaron {amount}: el monto no puede ser menor." },
     "refund.waitingPickPurchase": { en: "Choose which purchase this refund is for: Home then shows it under Refunds on the way.", es: "Elige de qué compra es este reembolso: así Inicio lo muestra en Reembolsos en camino." },
+    "refund.otherCurrency": { en: "This account is in {account}. The refund is recorded in {cur}, like the purchase.", es: "Esta cuenta es en {account}. El reembolso se registra en {cur}, como la compra." },
     "refund.tooMuchPhone": { en: "At most {max} can still come back on this purchase.", es: "De esta compra todavía pueden volver como máximo {max}." },
     "refund.partTooMuchPhone": { en: "{name} can get back at most {max}.", es: "A {name} le pueden volver como máximo {max}." },
     "refund.partsDontAddPhone": { en: "The parts must add up to {amount}.", es: "Las partes deben sumar {amount}." },

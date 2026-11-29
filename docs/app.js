@@ -3256,6 +3256,7 @@ function renderSplitRows() {
     input.inputMode = "decimal";
     if (splitMode === "percent") input.dataset.amountKind = "rate";
     input.placeholder = "0.00";
+    input.setAttribute("aria-label", label);   // each box says whose it is, also to a screen reader
     input.value = getValue() || "";
     input.addEventListener("input", (e) => {
       setValue(e.target.value);
@@ -3279,7 +3280,8 @@ function renderSplitRows() {
     showPercentPlaceholders_(splitInputEls, computePercentShares(0, [...splitFriendIds], splitPercents));
     return;
   }
-  addRow("me", tr("common.me"), () => customOwnAmount, (v) => { customOwnAmount = v; });
+  // A split income's boxes say "You" and the friend's name (testers 2.89.1: the first box read as the friend's part).
+  addRow("me", selectedType === "income" ? tr("split.youBox") : tr("common.me"), () => customOwnAmount, (v) => { customOwnAmount = v; });
   Array.from(splitFriendIds).forEach((id) => {
     const friend = meta.friends.find((f) => f.id === id);
     if (!friend) return;
@@ -3851,6 +3853,7 @@ function closePartShare_(keep) {
   document.getElementById("part-share-backdrop").hidden = true;
   partShareIdx_ = -1;
   renderParts_();
+  scheduleEntryDraftSave_();   // the share window sits outside the form: its picks reach the draft from here
 }
 document.getElementById("part-share-close").addEventListener("click", () => closePartShare_(false));
 document.getElementById("part-share-done").addEventListener("click", () => closePartShare_(true));
@@ -4623,6 +4626,7 @@ async function reopenRefusedConfirm_(id, action, reason) {
 document.getElementById("entry-form").addEventListener("submit", async (e) => {
   if (document.getElementById("entry-card").classList.contains("entry-loading")) { e.preventDefault(); return; }
   e.preventDefault();
+  if (e.target.closest("[hidden]")) return;   // its window already closed (a late tap or Go key): never a second, half-formed copy
   if (await saveRefundFromEntryForm_()) return;   // "+" Income in Refunds with "Which purchase?" chosen: saved as that purchase's refund
   if (entryRepayTooQuick_()) return;   // a repayment amount the form filled in, saved too quickly to have been read
   if (!(await closedMonthOk_([editingEntryId ? editingEntryOriginalDate_ : "", document.getElementById("date").value]))) return;   // piece 8
@@ -5552,7 +5556,10 @@ function renderEntryAmountHtml(entry) {
     const net = Object.assign({}, entry, { refund_folded: 0, amount: less(entry.amount, f), amount_pen: less(entry.amount_pen, fp),
       own_share: less(entry.own_share, f), own_share_pen: less(entry.own_share_pen, fp), own_share_usd: undefined });
     const before = entry.own_share != null ? Number(entry.own_share) : Number(entry.amount);
-    return `${renderEntryAmountHtml(net)}<span class="original-amt">${escapeHtml(tr("refund.beforeRefund", { amount: formatAmount(before, entry.currency) }))}</span>`;
+    // The grey line never widens the amount column (testers 2.89.1: in Spanish it squeezed the date/account line until it wrapped):
+    // it takes the column's width and breaks between its words, the amount itself kept on one line.
+    const beforeHtml = escapeHtml(tr("refund.beforeRefund", { amount: "@@AMT@@" })).replace("@@AMT@@", `<span class="amt">${escapeHtml(formatAmount(before, entry.currency))}</span>`);
+    return `${renderEntryAmountHtml(net)}<span class="original-amt refund-before-amt">${beforeHtml}</span>`;
   }
   const html = renderEntryAmountPlainHtml_(entry);
   if (String(entry.charge_pending || "") === "1") return html.replace(/<span class="primary-amt">/, `<span class="primary-amt">≈ `);
@@ -6239,7 +6246,7 @@ function dayHeadLabel_(isoDate) {
 // While searching, the tab shows only the search box and its results.
 const SEARCH_MIN_CHARS = 2;
 const SEARCH_PAGE_SIZE = 50;
-const SEARCH_CACHE_VERSION = 5;          // bump to drop every phone's saved copy
+const SEARCH_CACHE_VERSION = 6;          // bump to drop every phone's saved copy (6: rows carry splits, refunds and the Programmed-item link, 2.89.1)
 const SEARCH_FULL_RELOAD_MS = 24 * 3600 * 1000; // hand edits in the Sheet aren't tracked
 let searchIndex = null;          // array once loaded (from the phone's copy or the server)
 let searchSync = null;           // {structureVersion, entriesVersion, since, fullAt}
@@ -6317,6 +6324,9 @@ function syncSearchIndex_(opts) {
         searchSync = { structureVersion: r.structureVersion, entriesVersion: r.entriesVersion, since: r.syncedAt, fullAt: Date.now() };
       } else if (r.mode === "delta") {
         const byId = new Map(searchIndex.map((e) => [e.id, e]));
+        // A deleted refund changes what its purchase's row says, and the server cannot tell which purchase that was: start over.
+        const changedIds = new Set(r.changed.map((e) => e.id));
+        if (r.removedIds.some((id) => { const old = byId.get(id); return old && old.refund_of && byId.has(old.refund_of) && !changedIds.has(old.refund_of); })) throw new Error("__resync__");
         r.removedIds.forEach((id) => byId.delete(id));
         r.changed.forEach((e) => byId.set(e.id, e));
         searchIndex = Array.from(byId.values()).sort(compareSearchRows_);
@@ -6898,14 +6908,33 @@ function searchMatches_() {
   const words = useText ? normalizeSearchText_(term).split(/\s+/).filter(Boolean) : [];
   return searchIndex.filter((e) => words.every((w) => e._s.indexOf(w) !== -1) && (!test || test(e)));
 }
+// The matches as Home's list shows them (testers 2.89.1): a same-month refund whose purchase is among them is folded into it
+// ("before refund", foldSameMonthRefunds_ in Api.gs), and the parts of one split purchase are ONE row. Counted and drawn so.
+function searchShownRows_(matches) {
+  if (!matches) return matches;
+  const byId = new Map(matches.map((e) => [e.id, e]));
+  const folded = new Map();
+  const kept = matches.filter((e) => {
+    const p = e.refund_of && e.type === "expense" && Number(e.amount) < 0 ? byId.get(String(e.refund_of)) : null;
+    if (!p) return true;
+    const f = folded.get(p.id) || { amt: Number(p.refund_folded || 0), pen: Number(p.refund_folded_pen || 0) };
+    f.amt = refundR2_(f.amt - Number(e.amount));
+    if (e.amount_pen != null) f.pen = refundR2_(f.pen - Number(e.amount_pen));
+    folded.set(p.id, f);
+    return false;
+  });
+  const rows = folded.size ? kept.map((e) => (folded.has(e.id) ? Object.assign({}, e, { refund_folded: folded.get(e.id).amt, refund_folded_pen: folded.get(e.id).pen }) : e)) : kept;
+  return joinPurchaseParts_(rows);
+}
 // The matches' total, signed like the rows (owner's rule: money in +, money out −; a move between my own accounts does not count).
 function searchMatchesTotal_(matches) {
   let total = 0, counted = 0, noRate = 0;
   matches.forEach((e) => {
     const dir = entryFlowDirection_(e);
     if (!dir) return;
-    const v = searchRowMain_(e);
+    let v = searchRowMain_(e);
     if (v == null) { noRate++; return; }
+    if (Number(e.refund_folded) > 0) v -= Number(e.currency === homeCur() ? e.refund_folded : e.refund_folded_pen || 0);   // a purchase after its folded refund
     total += dir === "in" ? v : -v;
     counted++;
   });
@@ -7028,7 +7057,7 @@ function searchFiltersChanged_() {
   if (friendScreen_ && friendScreen_.filterKey) document.getElementById("friend-screen-done").textContent = label;
 }
 function searchShowLabel_() {
-  const m = searchMatches_();
+  const m = searchShownRows_(searchMatches_());
   return m ? tr("search.f.show", { n: m.length }) : tr("search.f.showAll");
 }
 
@@ -7174,7 +7203,7 @@ function renderSearchResults_() {
     return;
   }
 
-  const matches = searchMatches_() || [];
+  const matches = searchShownRows_(searchMatches_()) || [];
   const sum = searchMatchesTotal_(matches);
   hint.textContent = matches.length === 0 ? ""
     : sum.counted ? tr("search.matchesTotal", { n: matches.length, total: formatPenSigned_(sum.total) }) + (sum.noRate ? " " + tr("search.noRateNote", { n: sum.noRate }) : "")
@@ -7339,7 +7368,9 @@ function captureEntryDraft_() {
     igvOn: document.getElementById("igv-toggle").checked,
     igvAmount: document.getElementById("igv-amount").value,
     igvTouched: igvTouched_,
-    split: entryDraftSplit_()
+    split: entryDraftSplit_(),
+    // Split into categories (testers 2.89.1: a draft came back without its parts): each part's category, typed amount and friends.
+    parts: partsActive_() ? partsState_.rows.map((r) => ({ category_id: r.category_id || "", amount: r.amount || "", friends: (r.friends || []).slice(), mode: r.mode || "equal", custom: Object.assign({}, r.custom || {}) })) : null
   };
 }
 
@@ -7504,6 +7535,15 @@ function applyEntryDraft_(d) {
   if (d.expectedPick) setExpectedPick_(d.expectedPick);
   setIgvState_(d.igvOn, d.igvAmount, d.igvTouched);
   applyEntryDraftSplit_(d.split);   // after the trip: picking a trip drops the friends it does not allow
+  // A split purchase comes back with its parts (each a fresh id: the draft was never saved). Friends no longer in the list are left out.
+  if (d.type === "expense" && Array.isArray(d.parts) && d.parts.length >= 2 && partsAllowedHere_()) {
+    const known = new Set((meta.friends || []).map((f) => f.id));
+    partsOn_(d.parts.map((p) => Object.assign(newPartRow_(p.category_id || ""), { amount: p.amount || "",
+      friends: (p.friends || []).filter((id) => known.has(id)), mode: p.mode === "custom" ? "custom" : "equal", custom: Object.assign({}, p.custom || {}) })));
+    // The parts' own boxes are drawn from the state; the description and amount stay as the draft had them.
+    document.getElementById("amount").value = d.amount;
+    document.getElementById("description").value = d.description;
+  }
 }
 
 (function setupEntryDraft_() {
@@ -7960,6 +8000,8 @@ function openRefundSheet_(entry, opts) {
   document.getElementById("refund-purchase").textContent = refundPurchaseLabel_(entry);
   const expected = Number(entry.refund_expected || 0);
   document.getElementById("refund-amount").value = String(opts.amount || (expected > 0 ? Math.min(expected, left) : left));
+  const curFlag = entry.currency === homeCur() ? "" : (findCurrency(entry.currency) || {}).flag || "";   // a flag as formatAmount shows it
+  document.getElementById("refund-currency").textContent = (curFlag ? curFlag + " " : "") + entry.currency;
   const to = document.getElementById("refund-to");
   const accounts = ((meta && meta.paymentMethods) || []).filter((pm) => pm.type !== "investment" && !pmHidden_(pm));
   to.innerHTML = accounts.map((pm) => `<option value="${escapeHtml(pm.id)}">${escapeHtml(pmPickLabel_(pm))}</option>`).join("") +
@@ -8069,6 +8111,24 @@ function updateRefundSheet_() {
   if (!c) return;
   const e = c.entry, cur = e.currency;
   const amount = refundAmountOf_("refund-amount");
+  // More than can still come back (testers 2.89.1: 500 on a 120 purchase silently became 120 in the sentence): the typed number
+  // stays, the limit is said under the box, nothing below pretends otherwise, and Save refuses it until it fits.
+  const tooMuch = amount > c.max + 0.004;
+  const amtErr = document.getElementById("refund-amount-error");
+  amtErr.hidden = !tooMuch;
+  amtErr.textContent = tooMuch ? tr("refund.tooMuchPhone", { max: formatAmount(c.max, cur) }) : "";
+  // Back to an account kept in another currency: the refund is still recorded in the purchase's currency.
+  const toPm = ((meta && meta.paymentMethods) || []).find((pm) => pm.id === document.getElementById("refund-to").value);
+  const toCurs = accountCurrencyList_(toPm);
+  const curNote = document.getElementById("refund-cur-note");
+  curNote.hidden = !(c.when === "received" && toCurs.length && !toCurs.includes(cur));
+  curNote.textContent = curNote.hidden ? "" : tr("refund.otherCurrency", { account: toCurs.join(" / "), cur });
+  if (tooMuch) {
+    document.getElementById("refund-divided-line").textContent = "";
+    document.getElementById("refund-error").textContent = "";
+    document.getElementById("refund-outcome").textContent = "";
+    return;
+  }
   const split = refundSplitNow_(amount);
   const parts = split.parts || {};
   document.getElementById("refund-divided-line").textContent = split.error ? "" : refundSplitKeys_()
@@ -8107,6 +8167,40 @@ function closePurchaseWindow_(id) {
   else resetToFreshEntryScreen_();
 }
 function closeRefundSheet_() { document.getElementById("refund-backdrop").hidden = true; refundCtx_ = null; }
+// The purchase's window still open behind the Refund window after a save (a split purchase whose refunded part is not its first one
+// keeps it open): which opening it is, so only that one is redrawn.
+function refundWindowBehind_() {
+  return editingRefundEntry_ && editingEntryId === editingRefundEntry_.id ? { id: editingRefundEntry_.id, seq: entrySheetSeq_ } : null;
+}
+// Once the refund has landed, that window says what came back (testers 2.89.1: it kept the old figures and no "Refunded X of Y"):
+// the purchase is read again (every part's refunds, for a split purchase, as Home's row adds them up) and its line drawn again.
+async function redrawPurchaseAfterRefund_(behind) {
+  if (!behind) return;
+  const still = () => editingRefundEntry_ && editingRefundEntry_.id === behind.id && editingEntryId === behind.id && entrySheetSeq_ === behind.seq;
+  if (!still()) return;
+  let fresh = null, parts = null;
+  try {
+    [fresh, parts] = await Promise.all([
+      callApi("listEntries", { entryIds: [behind.id] }).then((r) => (r || [])[0] || null),
+      partsOrigin_ ? callApi("getPurchaseParts", { id: behind.id }).then((r) => (r && r.parts) || null) : Promise.resolve(null)
+    ]);
+  } catch (err) { return; }   // the line stays as it was; the next opening shows the new figures
+  if (!fresh || !still()) return;
+  const e = editingRefundEntry_;
+  ['refund_expected', 'refund_expected_by', 'refund_parts'].forEach((k) => { e[k] = fresh[k]; });
+  e.refunded = Number(fresh.refunded || 0);
+  if (parts && partsOrigin_) {
+    parts.forEach((p) => { const o = partsOrigin_.find((x) => x.id === p.id); if (o) o.refunded = Number(p.refunded || 0); });
+    e.refunded = refundR2_(parts.reduce((n, p) => n + Number(p.refunded || 0), 0));
+    e.amount = refundR2_(parts.reduce((n, p) => n + Number(p.amount || 0), 0));   // "of" the whole purchase
+  } else {
+    // A plain purchase: its amount as saved now, unless the person has typed another one meanwhile.
+    const box = document.getElementById("amount");
+    if (Number(box.value) === Number(e.amount) && Number(fresh.amount) !== Number(e.amount)) box.value = fresh.amount;
+    e.amount = fresh.amount;
+  }
+  updateRefundField_();
+}
 document.getElementById("refund-close").addEventListener("click", closeRefundSheet_);
 function refreshAfterRefund_() {
   return Promise.all([refreshEntryList().catch(() => {}), refreshExpectedRecurring(), refreshLoans().catch(() => {})]).then(() => refreshHomeGlance_(true));
@@ -8118,7 +8212,7 @@ document.getElementById("refund-save").addEventListener("click", () => {
   err.textContent = "";
   const amount = refundAmountOf_("refund-amount");
   if (!(amount > 0)) { err.textContent = tr("error.validAmount"); return; }
-  if (amount > c.max + 0.004) { err.textContent = tr("refund.tooMuchPhone", { max: formatAmount(c.max, cur) }); return; }
+  if (amount > c.max + 0.004) { updateRefundSheet_(); document.getElementById("refund-amount").scrollIntoView({ block: "center" }); return; }   // said under the box
   const payload = { entry_id: e.id, amount };
   if (c.when === "waiting") {
     payload.waiting = true;
@@ -8152,7 +8246,8 @@ document.getElementById("refund-save").addEventListener("click", () => {
   }
   closeRefundSheet_();
   closePurchaseWindow_(e.id);
-  saveBehindScreen_(() => callApi("recordRefund", payload), refreshAfterRefund_, { done: payload.waiting ? "refund.savedWaiting" : "refund.saved" });
+  const behind = refundWindowBehind_();
+  saveBehindScreen_(() => callApi("recordRefund", payload), () => refreshAfterRefund_().then(() => redrawPurchaseAfterRefund_(behind)), { done: payload.waiting ? "refund.savedWaiting" : "refund.saved" });
 });
 document.getElementById("refund-wont-come").addEventListener("click", async () => {
   const c = refundCtx_;
@@ -8160,7 +8255,8 @@ document.getElementById("refund-wont-come").addEventListener("click", async () =
   const id = c.entry.id;
   closeRefundSheet_();
   closePurchaseWindow_(id);
-  saveBehindScreen_(() => callApi("cancelExpectedRefund", { entry_id: id }), refreshAfterRefund_);
+  const behind = refundWindowBehind_();
+  saveBehindScreen_(() => callApi("cancelExpectedRefund", { entry_id: id }), () => refreshAfterRefund_().then(() => redrawPurchaseAfterRefund_(behind)));
 });
 
 // ---- Editing a previously confirmed entry ----
@@ -11412,10 +11508,11 @@ function hideToast_(text) {
 // screen, a refusal comes back as a message, and `after` (the refresh) runs
 // either way so the screen always ends up showing what the server has.
 // A save button inside a sheet that has already closed does nothing: a second tap (or click) arriving while the first save is
-// already on its way must not save the same thing twice.
+// already on its way must not save the same thing twice. The "+" form's Save (#submit-btn) too: once its window closes the form
+// sits in the hidden #entry-card-home, and a late click there saved a second, half-formed copy (testers 2.89.1).
 document.addEventListener("click", (e) => {
   const b = e.target && e.target.closest ? e.target.closest("button") : null;
-  if (b && (/(-save(-btn)?|-record(-btn)?|-apply(-btn)?)$/.test(b.id) || /^entries-bulk-(cat-go|trip-go|tag-add|tag-remove)$/.test(b.id)) && b.closest("[hidden]")) {
+  if (b && (/(-save(-btn)?|-record(-btn)?|-apply(-btn)?)$/.test(b.id) || b.id === "submit-btn" || /^entries-bulk-(cat-go|trip-go|tag-add|tag-remove)$/.test(b.id)) && b.closest("[hidden]")) {
     e.stopImmediatePropagation();
     e.preventDefault();
   }
@@ -20388,7 +20485,11 @@ function showSavedWithUndo_(edit) {
   const plain = (f.type === "expense" || f.type === "income") && (!f.paid_by || f.paid_by === "me") && !(edit.splits && edit.splits.length)
     && !edit.linkRecurringId && !edit.repeat && !edit.bill;
   const sign = f.type === "income" ? "+" : "−";
-  const what = [formatAmount(Number(f.amount) || 0, f.currency || homeCur(), sign), f.category_id ? categoryName(f.category_id) : (f.description || "")].filter(Boolean).join(" · ");
+  // Split by category: the whole purchase (every part's amount) and how many categories, never only the first part (testers 2.89.1).
+  const parts = Array.isArray(edit.parts) && edit.parts.length ? edit.parts : null;
+  const total = parts ? Math.round((Number(f.amount) || 0) * 100 + parts.reduce((n, p) => n + Math.round((Number(p.amount) || 0) * 100), 0)) / 100 : Number(f.amount) || 0;
+  const what = [formatAmount(total, f.currency || homeCur(), sign),
+    parts ? tr("entry.savedCategories", { n: parts.length + 1 }) : f.category_id ? categoryName(f.category_id) : (f.description || "")].filter(Boolean).join(" · ");
   const text = tr("entry.savedWhat", { what });
   if (!plain) { showToast_(text); return; }
   showUndoToast_(text, async () => {
