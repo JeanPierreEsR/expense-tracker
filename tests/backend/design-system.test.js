@@ -34,6 +34,7 @@ test("text sizes come from the scale, in rem (em inside a sized parent)", () => 
       const v = m[1].trim();
       if (["inherit", "revert"].includes(v)) continue;
       if (/^[\d.]+vw$/.test(v) && sel.includes(".nav-btn")) continue;   // the tab bar on phones under 340px
+      if (v === "min(0.6875rem, 3vw)" && sel.includes(".nav-btn")) continue;   // the tab bar with larger text: never wider than its tab (#24)
       const mm = v.match(/^([\d.]+)(rem|em)$/);
       if (!mm || !SCALE.includes(String(Number(mm[1])))) bad.push(`${sel.slice(-60)} → ${v}`);
     }
