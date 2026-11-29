@@ -57,9 +57,11 @@ function createRuntime(opts = {}) {
       if (!res.ok) throw new Error(res.error);
       return res.data;
     },
-    rawPost(bodyText) {
+    // params = the link's query (?k=… for the Apple Pay shortcut's door), as Apps Script hands it over in e.parameter.
+    rawPost(bodyText, params) {
       ctx.__body = bodyText;
-      return JSON.parse(changeChecked("rawPost", () => vm.runInContext("doPost({ postData: { contents: __body } }).getContent()", ctx)));
+      ctx.__params = params || {};
+      return JSON.parse(changeChecked("rawPost", () => vm.runInContext("doPost({ postData: { contents: __body }, parameter: __params }).getContent()", ctx)));
     },
     // Rows of a sheet as plain objects (by header), straight from the fake sheet.
     rows(name) { return vm.runInContext(`getAllRows(${JSON.stringify(name)})`, ctx); },
