@@ -242,3 +242,43 @@ test("the card's name reaches the Needs review card", () => {
   const src = fs.readFileSync(path.join(__dirname, "../../docs/strings.js"), "utf8");
   assert.match(src, /"review\.applePayCard": \{ en: "Apple Pay · \{card\}", es: "Apple Pay · \{card\}" \}/);
 });
+
+// Re-check by the security tester (2026-11-29): what the first fixes still let through.
+test("more odd amounts wait as 'check': other dashes, a minus after the number, brackets, junk after the digits, a second number", () => {
+  const { rt } = freshApp({ small: true });
+  const k = key(rt);
+  const odd = ["S/ ‒5", "S/ ﹣5", "S/ －5", "S/ 5-", "(S/ 5)", "S/ 1×10^3", "S/ 1٬234.50", "S/ 5e", "S/ 12.345"];
+  odd.forEach((amount, i) => { pay(rt, k, { amount, merchant: "Odd shop " + i, card: "Visa 1234" }); });
+  const rows = shortcutRows(rt);
+  odd.forEach((amount, i) => {
+    const e = rows.find((r) => r.description.startsWith("Odd shop " + i + " ("));
+    assert.ok(e, `${amount}: saved with the check text`);
+    assert.equal(e.applepay, "check", amount);
+  });
+  pay(rt, k, { amount: "¥1,500", merchant: "Tokyo shop", card: "Visa 1234" });
+  const yen = shortcutRows(rt).find((r) => r.description === "Tokyo shop");
+  assert.ok(yen && yen.applepay === "wait" && Number(yen.amount) === 1500, "a currency with no cents: 1,500 is a thousands mark, sure");
+  pay(rt, k, { amount: "5 EUR", merchant: "Euro shop", card: "Visa 1234" });
+  assert.equal(shortcutRows(rt).find((r) => r.description === "Euro shop").applepay, "wait", "a code after the number is not an exponent");
+});
+
+test("a shop's digits count: 'Cafe Luna 2' right after 'Cafe Luna' is a new payment, not a repeat", () => {
+  const { rt } = freshApp({ small: true });
+  const k = key(rt);
+  pay(rt, k, { amount: "S/ 10.00", merchant: "Cafe Luna", card: "Visa 1234" });
+  const r = pay(rt, k, { amount: "S/ 10.00", merchant: "Cafe Luna 2", card: "Visa 1234" });
+  assert.equal(r.data.saved, true, JSON.stringify(r));
+  assert.equal(shortcutRows(rt).length, 2);
+  const again = pay(rt, k, { amount: "S/ 10.00", merchant: "cafe  luna 2", card: "Visa 1234" });
+  assert.equal(again.data.repeat, true, "case and spaces still ignored");
+});
+
+test("a new link starts a fresh hour", () => {
+  const { rt } = freshApp({ small: true });
+  const k = key(rt);
+  rt.svc.props.set("APPLE_PAY_RECENT", JSON.stringify(Array.from({ length: 100 }, () => Date.now() - 1000)));
+  assert.equal(pay(rt, k, { amount: "S/ 3.00", merchant: "Blocked", card: "Visa 1234" }).data.limited, true);
+  const k2 = rt.api("makeApplePayKey", { replace: true }).key;
+  assert.equal(pay(rt, k2, { amount: "S/ 3.00", merchant: "Fresh", card: "Visa 1234" }).data.saved, true);
+  assert.equal(pay(rt, k, { amount: "S/ 4.00", merchant: "Old link", card: "Visa 1234" }).ok, false, "the old link is dead");
+});

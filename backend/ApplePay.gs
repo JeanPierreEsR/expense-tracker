@@ -76,6 +76,11 @@ function makeApplePayKey(payload) {
   if (!applePayOffered_()) throw codedError_('feature_off', tr_('applepay.off'));
   if (applePayKey_() && !(payload && payload.replace)) return getApplePaySetup();
   newApplePayKey_();
+  // A new link starts a fresh hour (testers re-check, 2026-11-29: the limit message says "make a new link", and the new one was
+  // still blocked). The old link is dead at once, so whoever flooded it cannot use the fresh count.
+  var props = PropertiesService.getScriptProperties();
+  props.deleteProperty('APPLE_PAY_RECENT');
+  props.deleteProperty('APPLE_PAY_LIMIT_WARNED_AT');
   return getApplePaySetup();
 }
 
@@ -85,6 +90,9 @@ function isApplePayKey_(key) {
 }
 
 // ---- reading the amount ----
+
+// Currencies written with no cents: "¥1,500" or Chile's "$1.500" is a thousands mark, never decimals.
+var APPLE_PAY_NO_CENTS_ = ['JPY', 'KRW', 'CLP', 'ISK', 'VND', 'PYG', 'UGX', 'HUF', 'COP', 'IDR'];
 
 // Signs that name one currency whatever the phone's region. Longest first (so "US$" is never read as "$").
 var APPLE_PAY_SIGNS_ = [
@@ -109,7 +117,10 @@ function applePayAmountInfo_(text) {
   var str = String(text || '');
   var m = str.match(/\d[\d.,'   ]*/);
   if (!m) return { number: NaN, odd: false };
-  var odd = /[-−–—]/.test(str.slice(0, m.index)) || /\d\s*[eE]\s*[-+]?\d/.test(str);
+  // Odd = anything but ONE plain number with its separators and a currency sign or code (testers re-check, 2026-11-29): any dash or
+  // minus (also after the number), brackets, "×", "^", an "e" right after the digits, or a second number ("1٬234" with an Arabic mark).
+  var odd = /[\p{Pd}\u2212\uFE63\uFF0D()×^*]/u.test(str) || /\d\s*[eE](?![a-zA-Z])/.test(str)
+    || (str.match(/\d[\d.,'   ]*/g) || []).length > 1;
   var token = m[0].replace(/[.,'   ]+$/, '');
   var s = token.replace(/['   ]/g, '');
   var lastDot = s.lastIndexOf('.'), lastComma = s.lastIndexOf(',');
@@ -130,7 +141,10 @@ function applePayAmountInfo_(text) {
   if (isNaN(n)) return { number: NaN, odd: odd };
   n = Math.round(n * 100) / 100;
   if (Math.abs(n) > MAX_AMOUNT_) odd = true;
-  return { number: n, odd: odd };
+  // One separator followed by exactly 3 digits ("12.345", "1,500"): thousands or decimals? Sure only for a currency with no cents
+  // (decided by the caller, which knows the currency).
+  var three = !dec && /^\d{1,3}[.,]\d{3}$/.test(s);
+  return { number: n, odd: odd, three: three };
 }
 
 // Pure: { currency, sure } from the amount's text (a bare "$" on a card whose only currency has no "$": not sure). accountCurrencies = the card's own currencies ([] = not known); home = main currency.
@@ -290,12 +304,16 @@ var APPLE_PAY_LIMIT_PER_HOUR_ = 100;   // (the warning text applepay.limitedBot 
 
 // True when the shortcut already saved this payment (same card, amount, currency and shop) less than 3 minutes from `at`.
 function applePayRecentRepeat_(entries, card, amount, currency, merchant, at) {
-  var cardKey = applePayCardKey_(card), shop = normalizeMerchant_(merchant);
+  // The shop as iOS wrote it, only case and spaces ignored: "Cafe Luna 2" is another shop (testers re-check, 2026-11-29: the
+  // normalized merchant drops digits, so two branches looked like one and a real payment was dropped silently).
+  var plain = function (t) { return String(t || '').toLowerCase().replace(/\s+/g, ' ').trim(); };
+  var cardKey = applePayCardKey_(card), shop = plain(merchant);
   return entries.some(function (e) {
     var fromShortcut = e.source === 'shortcut' || /^joined\|applepay-/.test(String(e[APPLE_PAY_COLUMN_] || ''));
     if (!fromShortcut || applePayCardKey_(e[APPLE_PAY_CARD_COLUMN_]) !== cardKey) return false;
     if (e.currency !== currency || Math.abs(Number(e.amount)).toFixed(2) !== Number(amount).toFixed(2)) return false;
-    if (String(e.merchant || '') !== shop) return false;
+    var was = plain(e.description);
+    if (was !== shop && was.indexOf(shop + ' (') !== 0) return false;   // an unsure one's description is "<shop> (check …)"
     var t = applePayTime_(e.created_at);
     return t !== null && Math.abs(t - at) < APPLE_PAY_REPEAT_MINUTES_ * 60000;
   });
@@ -361,7 +379,7 @@ function captureApplePay_(payload) {
     var amount = isNaN(info.number) || Math.abs(info.number) > MAX_AMOUNT_ ? 0 : Math.abs(info.number);
     // Unsure (owner, 2026-11-29): a currency we cannot be sure of, no amount, or an odd amount (a minus sign, an exponent, odd
     // thousands groups, too large). It waits as "check": never joined with a bank e-mail, never confirmed in bulk.
-    var unsure = !cur.sure || !(amount > 0) || info.odd;
+    var unsure = !cur.sure || !(amount > 0) || info.odd || (info.three && APPLE_PAY_NO_CENTS_.indexOf(cur.currency) < 0);
     var shop = merchant || tr_('applepay.noShop');
     var description = unsure ? tr_('applepay.check', { shop: shop, raw: raw || '?' }) : shop;
 
