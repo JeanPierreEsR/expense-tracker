@@ -2054,6 +2054,18 @@ function twinFriendsOf_(entry) {
   return names;
 }
 
+// Only entries of a kind that can be the same money are compared (testers 2.89, #12: a waiting INCOME was flagged as a copy of a
+// saved EXPENSE of the same amount): income with income, expense with expense, investment with investment. A transfer can still be
+// the same money as an income or an expense: a repayment recorded by hand is a transfer, the bank's e-mail of that money an income
+// or an expense (the friends check below exists for that case).
+function twinKindsFit_(a, b) {
+  var x = String(a.type || ''), y = String(b.type || '');
+  if (x === y) return true;
+  if (x === 'transfer') return y === 'income' || y === 'expense';
+  if (y === 'transfer') return x === 'income' || x === 'expense';
+  return false;
+}
+
 function findSameDayTwins_(entry, allEntries) {
   var who = entryTwinWho_(entry);
   var mine = null;   // the friends this entry names, worked out only when a wide match needs it
@@ -2067,6 +2079,7 @@ function findSameDayTwins_(entry, allEntries) {
   if (!who && !fromEmail) return [];
   return allEntries.filter(function (o) {
     if (o.id === entry.id || o.currency !== entry.currency || Math.abs(Number(o.amount)).toFixed(2) !== amount) return false;
+    if (!twinKindsFit_(entry, o)) return false;
     if (who && o.date === entry.date && entryTwinWho_(o) === who) return true;
     if (!(fromEmail && o.source !== 'email' && (o.status === 'confirmed' || o.status === 'pending') &&
       Math.abs(daysBetweenDates_(String(o.date).substring(0, 10), String(entry.date).substring(0, 10))) <= 1)) return false;

@@ -290,6 +290,11 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
    Only phones narrower than 340px shrink the labels with the width, so neighbours never touch. */
 .nav-btn { font-size: 0.6875rem; margin: 6px 0; }
 @media (max-width: 340px) { .nav-btn { font-size: 3.2vw; } }
+/* Larger text on the phone (testers 2.89, #24: a 22 px root made "Proyec." and "Préstamos" touch, and the More tab's pill cut
+   "Préstamos"): the labels grow with the text only up to what a sixth of the screen holds (3vw, 11.7 px at 390 px; 11 px, the
+   normal size, is below it on every phone from 367 px up, so nothing changes there), and a tab is never under 44 px high. */
+.nav-btn { font-size: min(0.6875rem, 3vw); min-height: 44px; }
+@media (max-width: 340px) { .nav-btn { font-size: 3.2vw; } }
 .nav-btn > span:last-child { white-space: nowrap; }
 
 .nav-btn.active {
@@ -1474,6 +1479,9 @@ body.sheet-open {
 .review-item:last-child {
   margin-bottom: 0;
 }
+
+/* A confirmed / discarded card waits faded until the list has had no tap for 0.8 s (reviewItemLeaves_ in app.js). */
+.review-item.review-leaving { opacity: 0.35; transition: opacity 0.15s; }
 
 .review-item-top {
   display: flex;
@@ -3557,7 +3565,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .reassign-limit-box[hidden] { display: none; }
 .reassign-limit-label { display: flex; align-items: center; gap: 8px; font-size: 0.875rem; font-weight: 600; margin: 0; }
 .reassign-limit-label span { flex: 1; min-width: 0; }
-.reassign-limit-label input[type="checkbox"] { -webkit-appearance: checkbox; appearance: auto; accent-color: var(--accent); width: 20px; height: 20px; min-height: 0; flex: none; }
+.reassign-limit-label input[type="checkbox"] { -webkit-appearance: checkbox; appearance: auto; accent-color: var(--accent); width: 24px; height: 24px; min-height: 0; flex: none; }
 .reassign-limit-box #reassign-gap { margin-top: 10px; }
 /* "Looking up their loans…": always in the page so a screen reader reads it when it fills; takes no room while empty. */
 .choose-loading:empty { margin: 0; padding: 0; }

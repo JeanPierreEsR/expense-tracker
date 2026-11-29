@@ -33,6 +33,21 @@ test("a save waiting for a connection can still be opened, changed or deleted", 
 test("a tap that removes a row or closes a sheet holds real taps for a moment, not the app's own clicks", () => {
   assert.match(app, /if \(e\.isTrusted && Date\.now\(\) < tapHoldUntil_\)/);
   assert.match(between("function saveBehindScreen_", "(async () =>"), /holdTaps_\(\)/);
-  assert.match(between('confirmBtn.addEventListener("click"', 'discardBtn.addEventListener("click"'), /holdTaps_\(\);\s*item\.remove\(\)/);
   assert.match(app, /holdTaps_\(\); dismissNotices_/);
+});
+
+// Testers 2.89 (#9): Needs review holds a SECOND tap on the same card only; other cards stay tappable, and nothing moves under the finger.
+test("Needs review: a confirmed card stays in place, deaf to taps, until the list has had no tap for a moment", () => {
+  const card = between('confirmBtn.addEventListener("click"', 'discardBtn.addEventListener("click"');
+  assert.match(card, /confirmBtn\.addEventListener\("click", reviewCardOnce_\(item, async/);
+  assert.match(card, /reviewItemLeaves_\(item, list\);/);
+  assert.doesNotMatch(card, /holdTaps_\(\)/, "no screen-wide hold after a Confirm");
+  const leaves = between("function reviewItemLeaves_", "function exchangeReviewItem_");
+  assert.match(leaves, /if \(Spotlight\.isRunning\(\)\) \{\s*holdTaps_\(\);\s*item\.remove\(\);/, "a walkthrough keeps the old way");
+  assert.match(leaves, /item\.classList\.add\("review-leaving"\)/);
+  assert.match(leaves, /addEventListener\("pointerdown", \(\) => \{ if \(reviewLeaveTimer_\) reviewLeaveLater_\(list\); \}, true\)/);
+  assert.match(between("function reviewCardOnce_", "function reviewCountShown_"), /if \(busy \|\| item\.classList\.contains\("review-leaving"\)\) return;/);
+  // A list fetched while a confirm was on its way never draws that item again.
+  assert.match(between("async function refreshReviewQueue", "const card = "), /!queuedIds\.has\(e\.id\) && !reviewRecentlyGone_\(e\.id\)/);
+  assert.match(between("function queueReviewAction_", "function syncReviewTwins_"), /reviewGoneAt_\.set\(id, Date\.now\(\)\)/);
 });

@@ -5745,6 +5745,20 @@ let entriesShown = ENTRY_PAGE_SIZE;
 // (Home list, drill-downs, trip screen, search) show "Deleting…" meanwhile.
 const deletingEntryIds_ = new Set();
 
+// A list row that opens something, built as a <div>, made a button for a screen reader and a keyboard (testers 2.89, #25: the Loans
+// rows and the tag rows were never reached by Tab and said nothing): reachable by Tab, opened with Enter or Space, and `name` is
+// what is read aloud.
+function rowAsButton_(row, name) {
+  row.setAttribute("role", "button");
+  row.tabIndex = 0;
+  if (name) row.setAttribute("aria-label", String(name).replace(/\s+/g, " ").trim());
+  row.addEventListener("keydown", (ev) => {
+    if (ev.target !== row || (ev.key !== "Enter" && ev.key !== " ")) return;
+    ev.preventDefault();
+    row.click();
+  });
+}
+
 // Marks the rows already on screen for this entry, without a re-render.
 // "🗑️ Deleting…" on ANY list row while its delete runs behind the screen (owner, 2026-11-02: the status was missing for
 // everything but an entry deleted from its own form). A row carries data-del-key = "<kind>:<id>" (delKey_); markDeleting_ adds
@@ -8801,6 +8815,17 @@ function setQueuedReviewActions_(actions) {
   }
 }
 
+// Items confirmed / discarded on this phone in the last 2 minutes (testers 2.89, #9): a list fetched while their save was still on
+// its way can still name them as waiting; they are not drawn again. Undo and a refused save take an item off this list.
+const reviewGoneAt_ = new Map();
+const REVIEW_GONE_MS_ = 120000;
+function reviewRecentlyGone_(id) {
+  const at = reviewGoneAt_.get(id);
+  if (at && Date.now() - at < REVIEW_GONE_MS_) return true;
+  if (at) reviewGoneAt_.delete(id);
+  return false;
+}
+
 // extra: { splits, tagIds } for a confirmation made through the full form (null/absent = nothing to send for them).
 function queueReviewAction_(id, action, fields, extra) {
   const actions = getQueuedReviewActions_().filter((a) => a.id !== id);
@@ -8808,6 +8833,7 @@ function queueReviewAction_(id, action, fields, extra) {
     split: extra && extra.split ? extra.split : null,   // split: a project split's percentages (Business 2, piece 6)
     parts: extra && extra.parts ? extra.parts : null });   // split by category: the other parts of the purchase
   setQueuedReviewActions_(actions);
+  reviewGoneAt_.set(id, Date.now());
   syncReviewTwins_(id, action === "discard" ? null : "confirmed");
   // The item has left Needs review for the person: Overview / Budgets / Projections' "N wait" line drops it at once, not only after
   // Home's list is fetched again (journeys run, 2026-11-17: the old count stayed for 6 people). A failed save refetches the list.
@@ -8872,6 +8898,7 @@ function offerUnconfirmUndo_(entry, fields, whatText) {
   showUndoToast_(tr("review.confirmedWhat", { what }), async () => {
     try {
       await callApi("unconfirmEntry", { id: entry.id });
+      reviewGoneAt_.delete(entry.id);   // waiting again: drawn again
       showToast_(tr("review.unconfirmed"));
       refreshReviewQueue().catch(() => {});
       refreshEntryList().catch(() => {});
@@ -8892,6 +8919,7 @@ async function flushQueuedReviewActions_() {
       // retry and would keep the entry hidden: drop it, so the entry shows in the review list again, and say why.
       if (!isUnreachable_(err)) {
         unqueueReviewAction_(a.id);
+        reviewGoneAt_.delete(a.id);
         showToast_(err.message);
       }
     }
@@ -10125,6 +10153,66 @@ function reviewExchangePairs_(entries) {
   });
   return { byOut, skip };
 }
+// Needs review: a card's Confirm / Discard is held per CARD, not for the whole screen (testers 2.89, #9: the screen-wide 0.8 s hold
+// after any save let only the first of four quick Confirms through, silently). A confirmed or discarded card stays where it is, faded
+// and deaf to taps (so a double tap's second tap lands on it, never on the next card moved up under the finger), and the cards that
+// left go away together once the list has had no tap for 0.8 s; other cards stay tappable all along. During a walkthrough the card
+// leaves at once, as before (its steps wait for it to go).
+const REVIEW_LEAVE_MS_ = 800;
+let reviewLeaveTimer_ = null;
+function reviewCardOnce_(item, fn) {
+  let busy = false;   // this button's own work (a question it asks, a check) is still running
+  return async (ev) => {
+    if (busy || item.classList.contains("review-leaving")) return;
+    busy = true;
+    try { await fn(ev); } finally { busy = false; }
+  };
+}
+function reviewCountShown_(list) {
+  const n = [...list.children].filter((el) => !el.classList.contains("review-leaving")).length;
+  document.getElementById("review-count").textContent = n;
+  return n;
+}
+function reviewLeftGo_(list) {
+  clearTimeout(reviewLeaveTimer_);
+  reviewLeaveTimer_ = null;
+  const gone = list.querySelectorAll(":scope > .review-leaving");
+  if (!gone.length) return;
+  gone.forEach((el) => el.remove());
+  if (reviewCountShown_(list) === 0) document.getElementById("review-queue-card").hidden = true;
+}
+function reviewLeaveLater_(list) {
+  clearTimeout(reviewLeaveTimer_);
+  reviewLeaveTimer_ = setTimeout(() => reviewLeftGo_(list), REVIEW_LEAVE_MS_);
+}
+function reviewItemLeaves_(item, list) {
+  if (Spotlight.isRunning()) {
+    holdTaps_();
+    item.remove();
+    if (reviewCountShown_(list) === 0) document.getElementById("review-queue-card").hidden = true;
+    return;
+  }
+  item.classList.add("review-leaving");
+  item.setAttribute("aria-hidden", "true");
+  // Confirmed from its short row: back to that short form, so the cards under it do not move down while it waits.
+  if (item.dataset.quick === "1") item.classList.add("review-collapsed");
+  // Out of the keyboard's way at once. Not `inert`: an inert card lets a tap fall through to what is behind it (the list's own
+  // header closed the list in the test); a tap on it is swallowed by the list's guard below instead.
+  item.querySelectorAll("button, input, select, textarea, [tabindex]").forEach((el) => { el.tabIndex = -1; });
+  if (!list.dataset.leaveWatch) {
+    list.dataset.leaveWatch = "1";
+    // Every touch on the list puts the clean-up off, so nothing moves while the person is still tapping cards.
+    list.addEventListener("pointerdown", () => { if (reviewLeaveTimer_) reviewLeaveLater_(list); }, true);
+    // A tap on a card that already left does nothing (it never reaches what is under it).
+    list.addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest(".review-leaving")) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  }
+  // The last card: nothing is under the finger any more, the card closes at once.
+  if (reviewCountShown_(list) === 0) { reviewLeftGo_(list); return; }
+  reviewLeaveLater_(list);
+}
+
 function exchangeReviewItem_(x, list) {
   const item = document.createElement("div");
   item.className = "review-item review-exchange";
@@ -10148,13 +10236,8 @@ function exchangeReviewItem_(x, list) {
       <button type="button" class="review-confirm-btn">${tr("review.confirm")}</button>
     </div>`;
   const outside = (v) => (v === REVIEW_OUTSIDE_ ? "" : v);
-  const done = () => {
-    holdTaps_();
-    item.remove();
-    document.getElementById("review-count").textContent = list.children.length;
-    if (list.children.length === 0) document.getElementById("review-queue-card").hidden = true;
-  };
-  item.querySelector(".review-confirm-btn").addEventListener("click", async () => {
+  const done = () => reviewItemLeaves_(item, list);
+  item.querySelector(".review-confirm-btn").addEventListener("click", reviewCardOnce_(item, async () => {
     const outPm = outside(item.querySelector(".review-x-out").value), inPm = outside(item.querySelector(".review-x-in").value);
     if (!outPm && !inPm) { showAppMessage_(tr("error.pickAccount")); return; }
     const legFields = (e, from, to) => ({ category_id: e.category_id, description: e.description || "", amount: Math.abs(Number(e.amount)), payment_method_id: from, to_payment_method_id: to });
@@ -10167,7 +10250,7 @@ function exchangeReviewItem_(x, list) {
       refreshHomeGlance_(true);
       showToast_(tr("review.exchangeConfirmed"));
     } catch (err) { /* stays queued: the next refresh retries it */ }
-  });
+  }));
   item.querySelector(".review-discard-btn").addEventListener("click", async () => {
     const what = `${formatAmount(x.out.amount, x.out.currency)} → ${formatAmount(x.in.amount, x.in.currency)}`;
     if (!await askConfirmApp_(tr("review.exchangeDiscardAsk", { what }), tr("confirmBtn.discard"))) return;
@@ -10182,9 +10265,11 @@ function exchangeReviewItem_(x, list) {
 let reviewExpanded_ = new Set(), reviewMoreOpen_ = new Set();   // Needs review items the person opened / whose extra actions are showing
 async function refreshReviewQueue(prefetchedPending, skipFlush) {
   if (!skipFlush) await flushQueuedReviewActions_();
-  const queuedIds = new Set(getQueuedReviewActions_().map((a) => a.id));
   const source = prefetchedPending || await callApi("listPendingEntries", {});
-  const entries = source.filter((e) => !queuedIds.has(e.id));
+  // Read the queue only once the list is here (a Confirm tapped while it was on its way is in it by then), and leave out what this
+  // phone just confirmed or discarded: a list fetched before that save landed still names it (two confirms in flight, testers 2.89 #9).
+  const queuedIds = new Set(getQueuedReviewActions_().map((a) => a.id));
+  const entries = source.filter((e) => !queuedIds.has(e.id) && !reviewRecentlyGone_(e.id));
   const card = document.getElementById("review-queue-card");
   const list = document.getElementById("review-list");
   document.getElementById("review-count").textContent = entries.length;
@@ -10368,12 +10453,24 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       if (!box) return;
       try { if (box.showPicker) box.showPicker(); } catch (e) { /* not every phone lets a page open the list itself */ }
     });
-    item.querySelector(".review-quick-confirm").addEventListener("click", () => {
+    item.querySelector(".review-quick-confirm").addEventListener("click", reviewCardOnce_(item, async () => {
+      // A trip the app only SUGGESTS is asked, never added silently (owner, 2026-11-18, as on "Confirm the N that are ready"; testers
+      // 2.89, #13: the closed card's one-tap Confirm put the expense on the trip with nothing said). One the entry carries stays.
+      const tripEl = item.querySelector(".review-trip");
+      const suggested = entry.type === "expense" && !entry.trip_id && entry.suggested_trip_id && tripEl && tripEl.value === entry.suggested_trip_id
+        ? (meta.trips || []).find((t) => t.id === entry.suggested_trip_id) : null;
+      if (suggested && !Spotlight.isRunning() && !isPracticeReviewEntry_(entry)) {
+        const answer = await askConfirmApp_(tr("reviewBulk.tripAsk", { n: 1, trip: tripLabel_(suggested), list: reviewListText_([entry]) }),
+          tr("reviewBulk.tripAdd"), { plain: true, cancel: tr("reviewBulk.tripLeave"), closeValue: null });
+        if (answer === null) return;   // the X: nothing confirmed
+        if (!answer) tripEl.value = "";
+      }
       // One tap: the same Confirm, with what the item already holds. Anything missing opens the item with the message.
       item.classList.remove("review-collapsed");
       reviewExpanded_.add(entry.id);
+      item.dataset.quick = "1";   // confirmed from its short row: it waits to go in that short form (reviewItemLeaves_)
       confirmBtn.click();
-    });
+    }));
     // Discard without opening the card (owner, 2026-11-21): the short row's trash button, and the duplicate warning's own
     // "Discard this copy". Both press the card's Discard, so its question and its repayment guard still apply.
     item.querySelector(".review-quick-discard").addEventListener("click", () => discardBtn.click());
@@ -10408,7 +10505,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); });
     });
 
-    confirmBtn.addEventListener("click", async () => {
+    confirmBtn.addEventListener("click", reviewCardOnce_(item, async () => {
       // Marked as a repayment waiting for its loans: the person chooses them (or oldest first) in Mark as repayment, or, for a
       // transfer (that window is for expenses and incomes), in the full form's Transfer → Repayment.
       if (reviewRepayIntentOn_(entry)) {
@@ -10493,10 +10590,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const extra = Object.assign({}, planCheck && planCheck.checked && entry.plan_match ? { planId: entry.plan_match.recurring_id } : {}, split ? { split } : {});
       queueReviewAction_(entry.id, "confirm", fields, Object.keys(extra).length ? extra : null);
       if (navigator.onLine === false) noteSaveWaiting_();   // said at once, and retried by itself when the connection is back
-      holdTaps_();
-      item.remove();
-      document.getElementById("review-count").textContent = list.children.length;
-      if (list.children.length === 0) document.getElementById("review-queue-card").hidden = true;
+      reviewItemLeaves_(item, list);
 
       try {
         // The SAME action that was queued (owner, 2026-11-22: a copy without `planId` left "This is my Salary for August" unlinked since
@@ -10514,9 +10608,9 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         if (navigator.onLine === false || /fetch|network|load failed|timed? ?out/i.test(String((err && err.message) || ""))) noteSaveWaiting_();
         practiceNActionFailed_(entry.id, err);   // (a practice entry that could not be confirmed stops the practice)
       }
-    });
+    }));
 
-    discardBtn.addEventListener("click", async () => {
+    discardBtn.addEventListener("click", reviewCardOnce_(item, async () => {
       // A repayment's extra (waiting for a category) is part of that repayment: never discarded on its own. Offer the
       // repayment's screen, where the whole repayment can be deleted.
       const partOf = entry.link && (entry.link.kind === "repaymentExtra" || entry.link.kind === "repayment") ? entry.link : null;
@@ -10533,16 +10627,13 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
 
       if (!isPracticeReviewEntry_(entry)) betaRecordEvents_(PerfShare.queueEvents(entry, null, betaEntryPlace_(entry)));
       queueReviewAction_(entry.id, "discard", null);
-      holdTaps_();
-      item.remove();
-      document.getElementById("review-count").textContent = list.children.length;
-      if (list.children.length === 0) document.getElementById("review-queue-card").hidden = true;
+      reviewItemLeaves_(item, list);
 
       applyReviewAction_({ id: entry.id, action: "discard", fields: null }).catch((err) => {
         // Stays queued, same as above.
         practiceNActionFailed_(entry.id, err);
       });
-    });
+    }));
 
     // Phase 5.7's three deferred review-queue actions — only ever shown
     // for a pending expense (Split too) or a pending income (the two friend
@@ -15073,7 +15164,8 @@ function slicePartEntry_(entry) {
 }
 
 function renderDrilldownEntries(entries) {
-  renderEntriesInto_(document.getElementById("drilldown-list"), entries);
+  // A tag's list covers all dates: "no entries in this period" under "All dates" contradicted itself (testers 2.89, #27).
+  renderEntriesInto_(document.getElementById("drilldown-list"), entries, drilldownTag_ ? "tagsScreen.noEntries" : undefined);
 }
 
 // A plain list of entry rows (tap one to edit it in a pop-up), shared by the
@@ -17996,6 +18088,7 @@ function maybeShowWelcome_() {
   const caps = (meta && meta.capabilities) || {};
   let done = false;
   try { done = localStorage.getItem(WELCOME_FLAG_KEY) === "1"; } catch (e) { /* storage blocked: ask again next time */ }
+  if (meta && meta.capabilities && !caps.onboarding && welcomeSavedProgress_()) welcomeForgetProgress_();   // answered already (saved before the app closed)
   if (!caps.onboarding || done || !welcomeEl_("welcome-overlay").hidden) return;
   startWelcome_(false);
 }
@@ -18020,6 +18113,15 @@ function startWelcome_(preview) {
   welcomeEl_("welcome-accounts").hidden = true;
   welcomeEl_("welcome-platforms").hidden = true;
   welcomeEl_("welcome-tour").hidden = true;
+  // Reopened after the app was closed midway: back on the same step with the answers given so far (#11).
+  const saved = preview ? null : welcomeSavedProgress_();
+  if (saved) {
+    Object.assign(welcome_, saved.state, { preview: false, appLang: lang, bankOpen: null, form: null, done: false });
+    if (welcome_.lang && welcome_.lang !== I18n.getLang()) I18n.setLang(welcome_.lang);
+    showWelcomeStep_(saved.step);
+    return;
+  }
+  welcome_.step = 1;
   renderWelcomeQuestions_();
 }
 function renderWelcomeQuestions_() {
@@ -18214,7 +18316,43 @@ function waDisplayNames_() {
 }
 const waBanksOfList_ = (list) => list.slice().sort((x, y) => x.name.localeCompare(y.name, I18n.getLang()));
 
+// A quick double tap on Next skipped a whole step (testers 2.89, #11: the accounts step never showed): for 0.4 s after a step
+// appears, a tap on a button that moves between steps (Next, Back, Skip) is ignored.
+const WELCOME_STEP_TAP_MS_ = 400;
+let welcomeStepAt_ = 0;
+document.getElementById("welcome-overlay").addEventListener("click", (e) => {
+  if (!e.isTrusted || Date.now() - welcomeStepAt_ >= WELCOME_STEP_TAP_MS_) return;
+  if (!e.target.closest || !e.target.closest(".welcome-tour-buttons button, .welcome-skip-top, #wf-skip-btn, #welcome-continue-btn")) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
+// The welcome survives closing the app (testers 2.89, #11: closed midway, or during "Setting up your app…", it started again at
+// step 1 with every pick lost): the step and the answers so far are kept on this phone and the welcome reopens there. The batch ids
+// are kept too, so a save that was cut off and is sent again never makes a second copy. Cleared once the welcome is saved.
+const WELCOME_PROGRESS_KEY_ = "welcomeProgress";
+function welcomeSaveProgress_() {
+  if (!welcome_ || welcome_.preview || welcome_.done) return;
+  try {
+    const state = Object.assign({}, welcome_, { bankOpen: null, form: null });
+    delete state.preview; delete state.appLang;
+    localStorage.setItem(WELCOME_PROGRESS_KEY_, JSON.stringify({ v: 1, step: welcome_.step || 1, state }));
+  } catch (e) { /* no storage: the welcome starts over, as before */ }
+}
+function welcomeSavedProgress_() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(WELCOME_PROGRESS_KEY_) || "null");
+    return saved && saved.v === 1 && saved.state && saved.step >= 1 && saved.step <= 4 ? saved : null;
+  } catch (e) { return null; }
+}
+function welcomeForgetProgress_() { try { localStorage.removeItem(WELCOME_PROGRESS_KEY_); } catch (e) { /* nothing kept */ } }
+["click", "change", "input"].forEach((type) => document.getElementById("welcome-overlay").addEventListener(type, () => {
+  if (welcome_ && !welcome_.preview && !document.getElementById("welcome-overlay").hidden) setTimeout(welcomeSaveProgress_, 0);
+}));
+
 function showWelcomeStep_(step) {
+  welcomeStepAt_ = Date.now();
+  if (welcome_) { welcome_.step = step; welcomeSaveProgress_(); }
   const company = companyWelcome_();
   welcomeEl_("welcome-questions").hidden = step !== 1;
   welcomeEl_("welcome-fits").hidden = step !== 2 || company;
@@ -18484,9 +18622,19 @@ function renderWaWalletQuestion_() {
     box.appendChild(lab);
     box.appendChild(sel);
   }
-  const names = waDisplayNames_();
-  const lines = [["yape_pen", "Yape"], ["plin_pen", "Plin"]].filter(([k]) => welcome_.links[k]).map(([k, w]) => tr("wa.walletOn", { wallet: w, account: names[welcome_.links[k]] || "" }));
-  if (lines.length) { const p = document.createElement("p"); p.className = "hint"; p.textContent = lines.join(" "); box.appendChild(p); }
+  // Says what the tap did, in words (testers 2.89, #33: "Yape → BCP soles." alone read as a code): "Yape added to your BCP account in
+  // soles. Not your bank? Pick yours."
+  const lines = [["yape_pen", "Yape"], ["plin_pen", "Plin"]].filter(([k]) => welcome_.links[k]).map(([k, w]) => {
+    const acct = welcome_.accounts.find((a) => a.cid === welcome_.links[k]);
+    return acct ? tr("wa.walletOn", { wallet: w, bank: waShort_(acct.bank) }) : "";
+  }).filter(Boolean);
+  if (lines.length) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.setAttribute("role", "status");
+    p.textContent = lines.join(" ") + " " + tr("wa.walletNotYours");
+    box.appendChild(p);
+  }
 }
 
 // Yape works only with BCP accounts; Plin works with other banks, never BCP. Soles accounts for the _pen links, dollar accounts for _usd.
@@ -18814,6 +18962,8 @@ async function finishWelcome_() {
     return;
   }
   btn.disabled = false; btn.textContent = tr("welcome.next");
+  welcome_.done = true;   // saved: nothing more to resume (#11)
+  welcomeForgetProgress_();
   try {
     localStorage.setItem("recentCurrencies", JSON.stringify([welcome_.home].concat(welcome_.currencies)));
     localStorage.setItem(WELCOME_FLAG_KEY, "1");
@@ -23214,9 +23364,11 @@ function renderTagsList_() {
     }
     // Tapping a tag lists its entries; renaming and deleting are in that list's ⋯ menu (owner, 2026-11-27). An older backend cannot
     // list one tag's entries: there the tap opens the rename window as before.
+    const opens = tagEntriesOn_() || (manage && !builtIn);
     if (tagEntriesOn_()) row.addEventListener("click", () => openTagDrilldown_(t));
     else if (manage && !builtIn) row.addEventListener("click", () => openTagModal_(t));
     else row.style.cursor = "default";
+    if (opens) rowAsButton_(row, [t.name, sub].filter(Boolean).join(", "));
     list.appendChild(row);
   });
   if (manage && !tagCounts_) loadTagCounts_();
@@ -36239,6 +36391,8 @@ function renderLoanBalanceList_(listId, emptyNoteId, rows, kind) {
       <span class="loan-row-amount ${kind}">${amounts}</span>
     `;
     row.dataset.friendId = r.friend_id;
+    rowAsButton_(row, [r.has_overdue ? tr("loans.overdueAria") : "", r.friend_name, projectNames.join(", "), r.unknown ? tr("loans.unknownHint") : "",
+      row.querySelector(".loan-row-amount").textContent].filter(Boolean).join(", "));
     // Someone typed in the Sheet who is not in Friends: their screen could not be used, so the row asks who they are (C22).
     row.addEventListener("click", () => (r.unknown ? openUnknownFriend_(r, kind) : openLoanDetail(r.friend_id, r.friend_name, "")));   // "" = every debt of this person
     list.appendChild(row);
@@ -39386,7 +39540,10 @@ function updateRepaySaveLabel_() {
   // The whole debt: the button says so before the tap, and one tap records it (owner, 2026-11-24, after the testers: the old second
   // "Tap again…" read as if the first tap had failed).
   const owed = Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0);
-  const all = v > 0 && owed > 0.004 && Math.abs(v - owed) < 0.005;
+  // "and settle everything" only while nothing is limited: with "Pay only the selected loans" on, the other loans stay owed
+  // (testers 2.89, #3: the line said the rest becomes income while the button still promised to settle everything).
+  const limited = !document.getElementById("settlement-choose").hidden && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_);
+  const all = !limited && v > 0 && owed > 0.004 && Math.abs(v - owed) < 0.005;
   btn.textContent = v > 0 ? tr(all ? "settle.recordSettleAll" : "settle.recordAmount", { amount: formatAmount(v, repaymentCurrency) }) : tr("settle.save");
 }
 // True when this tap should only arm the second-tap safeguard.
@@ -39527,14 +39684,19 @@ function chooseAssignments_(ctx) {
 function settlementAssignments_() { return chooseAssignments_(CHOOSE_SHEET_); }
 
 function renderChooseSummary_(ctx) {
+  if (ctx === CHOOSE_SHEET_) updateRepaySaveLabel_();   // the Save button names what it does: no "settle everything" while limited
   const paid = ctx.amount();
   const assignments = chooseAssignments_(ctx);
   const assigned = assignments.reduce((n, a) => n + a.amount, 0);
   const cur = ctx.cur();
-  // Each ticked loan shows how much of the payment it takes.
+  // Each ticked loan shows how much of the payment it takes, only when that is not the whole amount the row already says is left
+  // (testers 2.89, #26: "…PEN 124.31 left" and "PEN 124.31" again on the right wrapped the row).
+  const leftOf = {};
+  ctx.loans().forEach((l) => { leftOf[l.id] = Number(l.remaining) || 0; });
   chooseEl_(ctx, "list").querySelectorAll("input[data-loan]").forEach((input) => {
     const a = assignments.find((x) => x.loan_id === input.dataset.loan);
-    input.closest("label").querySelector(".settle-choose-assigned").textContent = a ? `${cur} ${moneyFmt(a.amount)}` : "";
+    const whole = a && Math.abs(a.amount - (leftOf[input.dataset.loan] || 0)) < 0.005;
+    input.closest("label").querySelector(".settle-choose-assigned").textContent = a && !whole ? `${cur} ${moneyFmt(a.amount)}` : "";
   });
   const limited = chooseLimitOn_(ctx);
   const hint = chooseEl_(ctx, "hint");
@@ -39595,6 +39757,7 @@ function resetChoose_(ctx, show) {
   }
   ctx.forgiveOff = false;
   if (chooseEl_(ctx, "forgive-row")) chooseEl_(ctx, "forgive-row").hidden = true;
+  if (ctx === CHOOSE_SHEET_ && document.getElementById("settlement-save-btn")) updateRepaySaveLabel_();
 }
 // "Pay only the selected loans" follows the loans ticked: on when the first one is ticked, off when none is left. A change by hand
 // stays until the count goes back to none.
