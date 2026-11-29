@@ -89,7 +89,7 @@ function buildBudgetContext_(opts) {
   var spendEntries = entries.map(function (e) {
     var entryMonth = String(e.date).substring(0, 7);
     var rate = latestRateAtOrBefore_(ctxForEntryRates, e.currency, entryMonth);
-    var ownAmount = Number(e.amount) - (splitSumByEntry[e.id] || 0);
+    var ownAmount = ownShareOf_(e.amount, splitSumByEntry[e.id]);
     return {
       category_id: e.category_id,
       // Annual (AnnualTag.gs § What counts as ANNUAL): the tag, unless the expense's trip made its own choice.
@@ -1126,7 +1126,7 @@ function computeCategoryMonthlyAverages_(startDate, endDate, monthCount) {
     if (e.trip_id && tripRoutes[e.trip_id]) return;
     var rate = getRateForTotals_(e.currency, e.date);
     if (rate == null) return;
-    var ownAmount = Number(e.amount) - (splitSumByEntry[e.id] || 0);
+    var ownAmount = ownShareOf_(e.amount, splitSumByEntry[e.id]);
     var key = e.category_id || '';
     totals[key] = (totals[key] || 0) + ownAmount * rate;
   });

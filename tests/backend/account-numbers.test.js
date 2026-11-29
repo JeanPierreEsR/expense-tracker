@@ -310,3 +310,25 @@ test("the old Plin-in-dollars link can be cleared, never set", () => {
   rt.api("saveRailLinks", { plin_usd: "" });
   assert.equal(String(run(rt, "getSettingsMap()").plin_usd || ""), "");
 });
+
+// Testers 2026-11-28 (#16): an account that lists one currency but whose entries are in several can be separated too; the
+// currencies its entries use are added first (add_currencies), and Restore puts the old list back.
+test("separate an account whose entries are in currencies it does not list: they are added first", () => {
+  const { rt } = freshApp({ small: true });
+  const pm = rt.api("savePaymentMethod", { nickname: "Listed soles", type: "debit", bank_id: bcp(rt).id, last_4: "4321", currencies: ["PEN"] });
+  const ex = rows(rt, "Entries").filter((e) => e.type === "expense").slice(0, 4);
+  rt.run("ensureColumn_('Entries', 'currency');" + ex.map((e, i) => `setEntryField_(${JSON.stringify(e.id)}, 'payment_method_id', ${JSON.stringify(pm.id)}); setEntryField_(${JSON.stringify(e.id)}, 'currency', ${JSON.stringify(["PEN", "USD", "EUR", "CLP"][i])});`).join(""));
+  assert.throws(() => rt.api("previewAccountSplit", { id: pm.id, currency: "EUR" }), /separa/, "an older phone: as before");
+  const p = rt.api("previewAccountSplit", { id: pm.id, currency: "EUR", add_currencies: true });
+  assert.deepEqual(p.added.slice().sort(), ["CLP", "EUR", "USD"]);
+  assert.deepEqual(p.rest.slice().sort(), ["CLP", "PEN", "USD"]);
+  assert.equal(p.counts.entries, 1);
+  assert.equal(String(pmById(rt, pm.id).currencies), "PEN", "the preview changes nothing");
+  const res = rt.api("splitAccount", { id: pm.id, currency: "EUR", name: "Listed soles EUR", add_currencies: true });
+  assert.equal(String(pmById(rt, res.to.id).currencies), "EUR");
+  assert.deepEqual(String(pmById(rt, pm.id).currencies).split(",").sort(), ["CLP", "PEN", "USD"]);
+  assert.equal(rows(rt, "Entries").find((e) => e.id === ex[2].id).payment_method_id, res.to.id);
+  rt.api("restoreAccountMove", { move_id: res.move_id });
+  assert.equal(String(pmById(rt, pm.id).currencies), "PEN", "Restore: the list it had");
+  assert.equal(rows(rt, "Entries").find((e) => e.id === ex[2].id).payment_method_id, pm.id);
+});

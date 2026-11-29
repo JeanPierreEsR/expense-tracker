@@ -601,7 +601,7 @@ function businessRows_(match, startDate, endDate, keepOpened) {
     var currency = e.currency || homeCurrency_();
     var cutoff = cutoffs[openingKey_(e.project_id, e.company_id, currency)];
     if (cutoff && String(e.date) <= cutoff) return;
-    var own = typeCanSplit_(e.type) ? Number(e.amount) - (splitSum[e.id] || 0) : Number(e.amount);
+    var own = typeCanSplit_(e.type) ? ownShareOf_(e.amount, splitSum[e.id]) : Number(e.amount);
     rows.push({ entry: e, own: own, igv: igvShareOf_(e, own), currency: currency });
   });
   return rows;

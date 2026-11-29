@@ -214,6 +214,7 @@ var BACKEND_STRINGS_ = {
   "label.pendingIncome": { en: "Income not received yet", es: "Ingreso aún no recibido" },
   "income.waitingNeedsPerson": { en: "Choose who owes you this income.", es: "Elige quién te debe este ingreso." },
   "income.splitNoBusiness": { en: "Income from a company or project stays whole, so it can't be split with friends.", es: "El ingreso de una empresa o proyecto se queda entero, así que no se puede repartir con amigos." },
+  "income.splitNoRefund": { en: "A refund stays whole, so it can't be split with friends.", es: "Un reembolso se queda entero, así que no se puede repartir con amigos." },
   "income.splitAndWaiting": { en: "An income can be split or not received yet, not both. Turn one of them off.", es: "Un ingreso puede repartirse o quedar como aún no recibido, pero no las dos cosas. Desactiva una." },
   "income.waitingSplitRepaid": { en: "Part of this income was already paid to a friend, so it can't become not received yet.", es: "Ya le pagaste a un amigo parte de este ingreso, así que no puede pasar a aún no recibido." },
   "split.onlyExpenseIncome": { en: "Only an expense or an income can be split.", es: "Solo un gasto o un ingreso se puede repartir." },
@@ -574,6 +575,7 @@ var BACKEND_STRINGS_ = {
   "bot.partsLine": { en: "Split into: {parts}", es: "Dividida en: {parts}" },
   "parts.pickCategory": { en: "Pick a category for every part.", es: "Elige una categoría para cada parte." },
   "loan.splitTooLarge": { en: "The split ({split}) is larger than the expense ({amount}).", es: "La repartición ({split}) es mayor que el gasto ({amount})." },
+  "loan.splitTooLargeIncome": { en: "The split ({split}) is larger than the income ({amount}).", es: "La repartición ({split}) es mayor que el ingreso ({amount})." },
   "loan.amountBelowSettled": { en: "This loan already has {settled} repaid or forgiven — the amount can't be lower than that. Move or lower a repayment, or undo a forgiveness, first.", es: "Este préstamo ya tiene {settled} repagado o perdonado: el monto no puede ser menor. Mueve o baja un repago, o deshaz un perdón, primero." },
 
   // ---- convert ----
@@ -629,6 +631,7 @@ var BACKEND_STRINGS_ = {
   "repay.moreThanRemaining": { en: "That's more than the remaining balance ({cur} {amount}).", es: "Eso es más que el saldo restante ({cur} {amount})." },
   "repay.noLoanFromYou": { en: "{friend} has no {cur} loan from you on record, so there is nothing for this to repay. Add the loan first (Loans tab), or use \"Convert to loan\" if they lent you this money.", es: "{friend} no tiene un préstamo tuyo en {cur} registrado, así que no hay nada que repagar. Agrega primero el préstamo (pestaña Préstamos), o usa \"Convertir en préstamo\" si te prestaron este dinero." },
   "repay.moveBad": { en: "That loan can't take this repayment (it must be the same person, kind and currency, and not forgiven).", es: "Ese préstamo no puede recibir este repago (debe ser de la misma persona, del mismo tipo y moneda, y no estar perdonado)." },
+  "repay.allocUnreadable": { en: "One of the loans could not be read, so nothing was saved. Choose the loans again.", es: "No se pudo leer uno de los préstamos, así que no se guardó nada. Vuelve a elegir los préstamos." },
   "repay.allocBad": { en: "Choose each loan once, with an amount above 0.", es: "Elige cada préstamo una sola vez, con un monto mayor que 0." },
   "repay.allocTooMuch": { en: "That's more than this loan still owes ({cur} {amount}).", es: "Eso es más de lo que aún debe este préstamo ({cur} {amount})." },
   "repay.allocOverPayment": { en: "The amounts you chose add up to more than the payment.", es: "Los montos que elegiste suman más que el pago." },

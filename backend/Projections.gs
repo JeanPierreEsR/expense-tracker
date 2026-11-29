@@ -253,7 +253,7 @@ function computeAllCategoryProjections_(bounds, onlyCategoryId) {
     var rate = rateToMain_(ratesByCurrency, currency, String(dateStr).substring(0, 7));
     return rate != null ? amount * rate : null;
   }
-  function ownAmount_(e) { return Number(e.amount) - (splitSumByEntry[e.id] || 0); }
+  function ownAmount_(e) { return ownShareOf_(e.amount, splitSumByEntry[e.id]); }
 
   var overridesByKey = {};
   getProjectionOverrideRows_().forEach(function (o) {
@@ -576,7 +576,7 @@ function getCategoryProjectionDetail(payload) {
     .forEach(function (e) {
       // Same rule as Actual: a Month view leaves Annual-tagged expenses out.
       if (annualLeftOut && annualIdsInDetail[e.id]) return;
-      var ownAmount = Number(e.amount) - (splitSumByEntry[e.id] || 0);
+      var ownAmount = ownShareOf_(e.amount, splitSumByEntry[e.id]);
       var pen = toPen_(ownAmount, e.currency, e.date);
       if (pen == null) return;
       dailyActualPen[e.date] = (dailyActualPen[e.date] || 0) + pen;

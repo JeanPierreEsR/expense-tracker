@@ -22883,6 +22883,25 @@ document.getElementById("move-summary").addEventListener("change", (e) => {
   const bank = (meta.banks || []).find((b) => String(b.id) === e.target.value);
   document.getElementById("move-old-bank-hint").textContent = tr(bank ? "move.oldBankYes" : "move.oldBankHint", { digits, bank: bank ? bank.name : "" });
 });
+// The move or join has landed (testers 2026-11-28, #15: the old account stayed in More → Accounts and every account list for 18 s
+// and more, until the refresh of the whole app came back): the phone drops it and points its copy of the entries to the new account
+// at once; the refresh that follows brings the server's own figures.
+function dropMovedAccountLocally_(fromId, toId, toName) {
+  if (!meta || !Array.isArray(meta.paymentMethods)) return;
+  meta.paymentMethods = meta.paymentMethods.filter((p) => p.id !== fromId);
+  const to = meta.paymentMethods.find((p) => p.id === toId);
+  if (to && toName) to.nickname = toName;
+  const repoint = (e) => {
+    if (!e) return;
+    if (e.payment_method_id === fromId) e.payment_method_id = toId;
+    if (e.to_payment_method_id === fromId) e.to_payment_method_id = toId;
+  };
+  (lastRenderedEntries_ || []).forEach(repoint);
+  (searchIndex || []).forEach(repoint);
+  try { refreshAccountPickers_(); } catch (e) { /* redrawn by the refresh */ }
+  try { renderAccountsList_(); } catch (e) { /* redrawn by the refresh */ }
+  redrawEntriesSafely_();
+}
 document.getElementById("move-save-btn").addEventListener("click", () => {
   const fromId = moveFromId_, toId = document.getElementById("move-to").value;
   if (!fromId || !toId) return;
@@ -22910,6 +22929,7 @@ document.getElementById("move-save-btn").addEventListener("click", () => {
   saveBehindScreen_(async () => {
     try { res = await callApi("moveAccountHistory", { from: fromId, to: toId, old_bank_id: oldBankId || undefined, keep_balances: keepBalances, ...(merge ? { merge: true, merge_name: mergeName } : {}) }); }
     catch (err) { unmarkDeleting_("pm:" + fromId); throw err; }
+    dropMovedAccountLocally_(fromId, toId, res && res.to && res.to.nickname);   // gone at once, not when the full refresh lands
     unmarkDeleting_("pm:" + fromId);
   }, async () => {
     await refresh();
@@ -22927,9 +22947,23 @@ document.getElementById("move-save-btn").addEventListener("click", () => {
 // ---- Separate one account into two (owner, 2026-11-26; the reverse of a join; backend/AccountNumbers.gs splitAccount) ----
 // A bank account in two or more currencies: the currency picked leaves for a new account of the same bank, with its number and everything
 // recorded in it. Opens at once with "Loading…" for the summary (loading standard); closes at once and saves behind the screen, then Undo.
+// Offered too when the account lists one currency but its entries are in several (testers 2026-11-28, #16): the server adds the
+// missing ones first, in the same save (capability accountSplitAdd), and the window says so in one line.
+const splitAddOn_ = () => !!((meta && meta.capabilities) || {}).accountSplitAdd;
 function splitCurrencies_(pm) {
   if (!pm || pm.type !== "debit" || !((meta && meta.capabilities) || {}).accountSplit) return [];
-  const list = accountCurrencyList_(pm);
+  const list = accountCurrencyList_(pm).slice();
+  if (splitAddOn_()) {
+    const n = new Map();
+    const seen = new Set();
+    [...(searchIndex || []), ...(lastRenderedEntries_ || [])].forEach((e) => {
+      if (!e || seen.has(e.id) || (e.payment_method_id !== pm.id && e.to_payment_method_id !== pm.id)) return;
+      seen.add(e.id);
+      const c = String(e.currency || homeCur()).toUpperCase();
+      n.set(c, (n.get(c) || 0) + 1);
+    });
+    [...n.keys()].sort((a, b) => n.get(b) - n.get(a)).forEach((c) => { if (!list.includes(c)) list.push(c); });
+  }
   return list.length >= 2 ? list : [];
 }
 let splitFromId_ = null, splitReq_ = 0;
@@ -22966,14 +23000,16 @@ async function splitCurChanged_() {
   const req = ++splitReq_;
   box.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
   try {
-    const p = await callApi("previewAccountSplit", { id, currency: cur });
+    const p = await callApi("previewAccountSplit", { id, currency: cur, ...(splitAddOn_() ? { add_currencies: true } : {}) });
     if (req !== splitReq_) return;
     if ((p.closedMonths || []).length) { box.innerHTML = `<p class="stmt-note warn">${escapeHtml(tr("move.closed", { months: p.closedMonths.join(", ") }))}</p>`; return; }
     const c = p.counts, lines = [];
     const add = (n, key) => { if (n) lines.push(tr(key, { n })); };
     add(c.entries, "move.n.entries"); add(c.loans, "move.n.loans"); add(c.repayments, "move.n.repayments"); add(c.statements, "move.n.statements"); add(c.balances, "move.n.balances");
     if ((p.links || []).length) lines.push(tr("move.n.link", { wallet: p.links.join(" / ") }));
-    box.innerHTML = `<p style="margin:10px 0 4px">${escapeHtml(tr(lines.length ? "split.willMove" : "split.nothing"))}</p>`
+    // Currencies its entries use that the account did not list: added first, in the same save (one line, #16).
+    box.innerHTML = ((p.added || []).length ? `<p class="hint">${escapeHtml(tr("split.addsFirst", { currencies: p.added.join(", ") }))}</p>` : "")
+      + `<p style="margin:10px 0 4px">${escapeHtml(tr(lines.length ? "split.willMove" : "split.nothing"))}</p>`
       + (lines.length ? `<ul style="list-style:disc;margin:4px 0;padding-left:20px">${lines.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : "")
       + (p.digits ? `<p class="hint">${escapeHtml(tr("split.digits", { digits: p.digits }))}</p>` : "")
       + `<p class="hint">${escapeHtml(tr("split.keeps", { name: p.nickname, currencies: p.rest.join(" + ") }))}</p>`;
@@ -23002,7 +23038,7 @@ document.getElementById("pmsplit-save-btn").addEventListener("click", () => {
     refreshTabsAhead_();
   };
   let res = null;
-  saveBehindScreen_(async () => { res = await callApi("splitAccount", { id, currency: cur, name }); }, async () => {
+  saveBehindScreen_(async () => { res = await callApi("splitAccount", { id, currency: cur, name, ...(splitAddOn_() ? { add_currencies: true } : {}) }); }, async () => {
     await refresh();
     if (!res) return;
     showUndoToast_(tr("split.done", { from: from ? from.nickname : "", to: res.to.nickname }), async () => {

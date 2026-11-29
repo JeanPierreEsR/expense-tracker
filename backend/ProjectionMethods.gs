@@ -161,7 +161,7 @@ function buildMonthlySeries_(categoryIds, excludeRecurringIds) {
     var totals = {}, annual = {};
     typed.forEach(function (e) {
       if (matched[e.id] || installmentEntryIds[e.id]) return;
-      var pen = toPen_(Number(e.amount) - (splitSumByEntry[e.id] || 0), e.currency, e.date);
+      var pen = toPen_(ownShareOf_(e.amount, splitSumByEntry[e.id]), e.currency, e.date);
       if (pen == null) return;
       var key = String(e.date).substring(0, 7);
       if (annualEntryIds[e.id]) {

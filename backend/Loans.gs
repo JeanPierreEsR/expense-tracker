@@ -9,6 +9,27 @@
 // each friend's part is a debt the person owes them; only the person's own share counts as income).
 function typeCanSplit_(type) { return type === 'expense' || type === 'income'; }
 
+// The person's own share of an entry: its amount less what friends have of it. A split typed BY HAND in the Sheet larger than
+// its entry (testers 2026-11-28, #18) counts as the whole entry: the own share is never below zero (a negative own share turned
+// Overview's figures upside down). A negative amount (a refund in the same month) keeps the plain difference.
+function ownShareOf_(amount, splitSum) {
+  var a = Number(amount) || 0, s = Number(splitSum) || 0;
+  return a >= 0 ? Math.max(0, a - s) : a - s;
+}
+
+// "The split (…) is larger than the expense / income (…)."
+function splitTooLargeMsg_(type, split, amount) {
+  return tr_(type === 'income' ? 'loan.splitTooLargeIncome' : 'loan.splitTooLarge', { split: moneyFmt_(split), amount: moneyFmt_(amount) });
+}
+
+// The income category "Refunds" (Refunds.gs refundsCategory_), found without making or showing it.
+function isRefundsCategoryId_(id) {
+  if (!id) return false;
+  return getAllRows('Categories').some(function (c) {
+    return String(c.id) === String(id) && c.type === 'income' && (String(c.key || '') === 'refunds' || String(c.name) === 'Refunds' || String(c.name) === 'Reembolsos');
+  });
+}
+
 function getEntrySplits(entryId) {
   return getAllRows('Entry Splits')
     .filter(function (s) { return s.entry_id === entryId; })
@@ -43,7 +64,7 @@ function saveEntrySplits(entryId, splits) {
   // A company's or project's income stays whole (cash basis, principle 9): it is never split with friends.
   if (splits.length && entry.type === 'income' && (String(entry.project_id || '') || String(entry.company_id || ''))) throw new Error(tr_('income.splitNoBusiness'));
   if (requestedTotal > Number(entry.amount) + 0.005) {
-    throw new Error(tr_('loan.splitTooLarge', { split: moneyFmt_(requestedTotal), amount: moneyFmt_(Number(entry.amount)) }));
+    throw new Error(splitTooLargeMsg_(entry.type, requestedTotal, Number(entry.amount)));
   }
 
   // The optional due date of the debts (owner's request, 2026-10-29): the app sends one `due_date` on the splits ('' = none).
@@ -1318,10 +1339,13 @@ function recordRepaymentWithOpening_(payload) {
 // direction being paid down (`primary`), each used once, each amount > 0 and no more than that loan still owes, and the
 // total no more than the payment. Returns the cleaned list ([] = plain FIFO).
 function cleanRepaymentAllocations_(list, primary, paymentAmount) {
+  // Not a list at all (a hand-made request): refused, never read as "none chosen", which would pay oldest first (testers 2026-11-28).
+  if (list !== undefined && list !== null && list !== '' && !Array.isArray(list)) throw new Error(tr_('repay.allocUnreadable'));
   if (!Array.isArray(list) || !list.length) return [];
   var seen = {};
   var total = 0;
   var out = list.map(function (a) {
+    if (!a || typeof a !== 'object') throw new Error(tr_('repay.allocUnreadable'));
     var loan = primary.find(function (l) { return l.id === String((a && a.loan_id) || ''); });
     var amount = Math.round(Number(a && a.amount) * 100) / 100;
     if (!loan || seen[loan.id] || !(amount > 0)) throw new Error(tr_('repay.allocBad'));
@@ -3472,7 +3496,8 @@ function getFriendLoanDetail(friendId) {
   // A split purchase's parts shared with this person: their debts show as ONE line on the phone (PurchaseParts.gs).
   if (loans.some(function (l) { return l.origin === 'entry' && l.entry_id; })) {
     var pidOf = {};
-    getAllRows('Entries').forEach(function (e) { if (e.purchase_id) pidOf[String(e.id)] = String(e.purchase_id); });
+    var entryRows = getAllRows('Entries'), lead = purchaseLeadMap_(entryRows);   // a first part deleted by hand: the next one leads
+    entryRows.forEach(function (e) { var pid = leadPurchaseId_(lead, String(e.purchase_id || '')); if (pid) pidOf[String(e.id)] = pid; });
     loans.forEach(function (l) { if (l.origin === 'entry' && pidOf[String(l.entry_id)]) l.purchase_id = pidOf[String(l.entry_id)]; });
   }
   loans.sort(function (a, b) { return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); });

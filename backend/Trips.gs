@@ -290,7 +290,7 @@ function tripExpenseRows_(onlyTripId) {
   getAllRows('Entries').forEach(function (e) {
     if (e.status !== 'confirmed' || e.type !== 'expense' || !e.trip_id) return;
     if (onlyTripId && e.trip_id !== onlyTripId) return;
-    var own = Number(e.amount) - (splitSum[e.id] || 0);
+    var own = ownShareOf_(e.amount, splitSum[e.id]);
     var rate = getRateForEntryCurrency_(e.currency, e.date);
     rows.push({
       entry: e, own: own, currency: e.currency,
@@ -563,7 +563,7 @@ function findTripCandidates(payload) {
     var cat = categoryById[e.category_id];
     return {
       id: e.id, date: e.date, description: e.description || '', currency: e.currency,
-      amount: Number(e.amount), own_share: Number(e.amount) - (splitSum[e.id] || 0),
+      amount: Number(e.amount), own_share: ownShareOf_(e.amount, splitSum[e.id]),
       category_name: cat ? categoryLabel_(cat) : '', category_icon: cat ? cat.icon : ''
     };
   });

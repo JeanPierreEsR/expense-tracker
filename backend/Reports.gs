@@ -83,7 +83,7 @@ function getPeriodSummary(payload) {
     // own_share: amount minus whatever's been split off to friends (an expense, or an income partly a friend's).
     var ownAmount = Number(e.amount);
     if (typeCanSplit_(e.type)) {
-      ownAmount -= (splitSumByEntry[e.id] || 0);
+      ownAmount = ownShareOf_(ownAmount, splitSumByEntry[e.id]);
     }
     var ownAmountPen = ownAmount * rate;
 

@@ -5368,6 +5368,7 @@
     "split.willMove": { en: "This goes to the new account:", es: "Esto pasa a la cuenta nueva:" },
     "split.nothing": { en: "Nothing is recorded in this currency yet.", es: "Aún no hay nada registrado en esta moneda." },
     "split.digits": { en: "The new account recognizes the number …{digits}.", es: "La cuenta nueva reconocerá el número …{digits}." },
+    "split.addsFirst": { en: "First, {currencies} are added to this account's currencies (its entries use them).", es: "Primero se añaden {currencies} a las monedas de esta cuenta (sus movimientos las usan)." },
     "split.keeps": { en: "{name} keeps {currencies}.", es: "{name} se queda con {currencies}." },
     "split.go": { en: "Separate", es: "Separar" },
     "split.done": { en: "{to} separated from {from}.", es: "{to} se separó de {from}." },
