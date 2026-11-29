@@ -472,7 +472,6 @@
     // What's new window after an update (owner, 2026-11-28; notes listed in whats-new.js)
     "whatsNew.title": { en: "What's new", es: "Novedades" },
     "whatsNew.showMe": { en: "Show me", es: "Muéstrame" },
-    "whatsNew.next": { en: "Next", es: "Siguiente" },
     "whatsNew.step": { en: "{n} of {total}", es: "{n} de {total}" },
     "whatsNew.draft": { en: "Draft", es: "Borrador" },
     "whatsNew.pickFirst": { en: "Pick a category first.", es: "Primero elige una categoría." },

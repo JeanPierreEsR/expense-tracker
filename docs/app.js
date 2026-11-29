@@ -17195,13 +17195,16 @@ function whatsNewMaybe_(tries) {
   showWhatsNew_(fresh.slice(0, WHATS_NEW_MAX_));
   teachSpotVisit_ = teachVisit_;   // no bubble or yellow card on top of it
 }
-// One feature at a time: its animation (tour-scenes.js, scene "new.<id>") on top, then the title, the sentence and "Show me"; "Next"
-// (and a swipe) goes to the next one, "Got it" on the last closes. A tap on the animation replays it.
+// One feature at a time, as slides (owner, 2026-11-28): the title on top, its animation (tour-scenes.js, scene "new.<id>"), the
+// sentence and "Show me". No Next button: the slide follows the finger sideways and glides to the next one; a tap on a dot jumps
+// there. ✕ and a tap outside close it. A tap on the animation replays it.
 function showWhatsNew_(list) {
   const backdrop = document.getElementById("whats-new-backdrop");
   const el = (k) => document.getElementById("whats-new-" + k);
-  let at = 0;
-  const show = (i) => {
+  const slide = el("slide");
+  const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let at = 0, busy = false;
+  const fill = (i) => {
     at = i;
     const n = list[i];
     el("name").innerHTML = escapeHtml(tr("whatsNew." + n.id + ".title")) + (n.ok ? "" : ` <span class="whats-new-draft">${escapeHtml(tr("whatsNew.draft"))}</span>`);
@@ -17212,28 +17215,63 @@ function showWhatsNew_(list) {
     el("go").onclick = () => { close(); whatsNewGo_(n); };
     el("dots").hidden = list.length < 2;
     el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
-    el("dots").innerHTML = list.map((x, j) => `<span class="whats-new-dot${j === i ? " on" : ""}"></span>`).join("");
-    el("ok").textContent = i < list.length - 1 ? tr("whatsNew.next") : tr("common.gotIt");
+    el("dots").innerHTML = list.map((x, j) => `<button type="button" class="whats-new-dot${j === i ? " on" : ""}" data-i="${j}" aria-label="${escapeHtml(tr("whatsNew.step", { n: j + 1, total: list.length }))}"></button>`).join("");
     if (typeof TourScenes !== "undefined") TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_());
   };
-  const close = () => { backdrop.hidden = true; if (typeof TourScenes !== "undefined") TourScenes.stop(); };
-  el("ok").onclick = () => { if (at < list.length - 1) show(at + 1); else close(); };
-  el("close").onclick = close;
-  // A sideways swipe on the window moves between the features.
-  const modal = backdrop.querySelector(".whats-new-modal");
-  let x0 = null, y0 = null;
-  modal.ontouchstart = (e) => { x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; };
-  modal.ontouchend = (e) => {
-    if (x0 == null) return;
-    const dx = e.changedTouches[0].clientX - x0, dy = e.changedTouches[0].clientY - y0;
-    x0 = null;
-    if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
-    if (dx < 0 && at < list.length - 1) show(at + 1);
-    else if (dx > 0 && at > 0) show(at - 1);
+  // Moves the slide to x px (and fades it), gliding unless `instant`; `done` runs once it is there.
+  const place = (x, instant, done) => {
+    slide.classList.toggle("is-moving", !instant && !still);
+    slide.style.transform = x ? `translateX(${x}px)` : "";
+    slide.style.opacity = x ? String(Math.max(0.4, 1 - Math.abs(x) / slide.offsetWidth)) : "";
+    if (!done) return;
+    if (instant || still) { done(); return; }
+    let ended = false;
+    const end = () => { if (ended) return; ended = true; slide.removeEventListener("transitionend", end); done(); };
+    slide.addEventListener("transitionend", end);
+    setTimeout(end, 400);
   };
+  // To feature i: the current one glides out to one side, the new one comes in from the other.
+  const goTo = (i) => {
+    if (busy || i === at || i < 0 || i >= list.length) { place(0); return; }
+    busy = true;
+    const dir = i > at ? -1 : 1, w = slide.offsetWidth;
+    place(dir * w, false, () => {
+      fill(i);
+      place(-dir * w, true);
+      void slide.offsetWidth;   // the browser takes the new start before gliding in
+      place(0, false, () => { busy = false; slide.classList.remove("is-moving"); });
+    });
+  };
+  const close = () => { backdrop.hidden = true; if (typeof TourScenes !== "undefined") TourScenes.stop(); };
+  el("close").onclick = close;
+  el("dots").onclick = (e) => { const d = e.target.closest(".whats-new-dot"); if (d) goTo(Number(d.dataset.i)); };
+  // The slide follows a sideways finger (held back at the first and last), then glides on or back.
+  let x0 = null, y0 = null, dx = 0, sideways = null;
+  slide.ontouchstart = (e) => { if (busy) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; sideways = null; };
+  slide.ontouchmove = (e) => {
+    if (x0 == null) return;
+    dx = e.touches[0].clientX - x0;
+    const dy = e.touches[0].clientY - y0;
+    if (sideways == null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) sideways = Math.abs(dx) > Math.abs(dy);
+    if (!sideways) return;
+    const edge = (dx > 0 && at === 0) || (dx < 0 && at === list.length - 1);
+    place(edge ? dx / 3 : dx, true);
+  };
+  slide.ontouchend = slide.ontouchcancel = () => {
+    if (x0 == null) return;
+    x0 = null;
+    if (!sideways) return;
+    const far = Math.abs(dx) > Math.min(80, slide.offsetWidth / 4);
+    if (far && dx < 0 && at < list.length - 1) goTo(at + 1);
+    else if (far && dx > 0 && at > 0) goTo(at - 1);
+    else place(0, false, () => slide.classList.remove("is-moving"));
+  };
+  place(0, true);
   bringModalToFront_(backdrop);
   backdrop.hidden = false;
-  show(0);   // after it is on screen: the animation is sized to the window's width
+  fill(0);   // after it is on screen: the animation is sized to the window's width
+  // With more than one feature, the first slide nudges left once, so the person sees there is more to swipe.
+  if (list.length > 1 && !still) setTimeout(() => { if (!backdrop.hidden && at === 0 && !busy && x0 == null) place(-36, false, () => place(0, false, () => slide.classList.remove("is-moving"))); }, 1400);
 }
 // "Show me" takes the person straight to the button the feature is about (owner, 2026-11-28): it opens the screen or window, opens
 // the tab or fold on the way, scrolls the button into view, makes it pulse and points at it with a small bubble ("Got it" or any tap

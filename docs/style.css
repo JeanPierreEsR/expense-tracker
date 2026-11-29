@@ -4552,20 +4552,24 @@ body.company-demo #more-signout-btn { display: none; }
    later grew it upward and moved "Record the payment…" away from the finger, which then picked an entry. */
 #paid-picker-modal-backdrop .currency-modal { height: 75vh; height: 75dvh; box-sizing: border-box; }
 
-/* What's new after an update (owner, 2026-11-28): one feature at a time; the animation is the biggest thing, then a short title,
-   one short sentence, "Show me", and the dots with Next / Got it. */
+/* What's new after an update (owner, 2026-11-28): one feature at a time, as slides that follow the finger; a short title on top,
+   the animation (the biggest thing), one short sentence, "Show me", and the dots. No Next button: swipe or tap a dot; ✕ closes. */
 .currency-modal.whats-new-modal { max-height: 92vh; max-height: 92dvh; }   /* the whole feature fits without scrolling, on a small iPhone too */
-.whats-new-stage { width: min(100%, 40vh); width: min(100%, 40dvh); margin: 4px auto 14px; cursor: pointer; }   /* the animation: as big as the screen's height allows */
-.whats-new-name { margin: 0; font-size: 1.125rem; font-weight: 700; }
-.whats-new-body { margin: 6px 0 0; min-height: 2.8em; font-size: 0.875rem; line-height: 1.4; color: var(--text-2); }   /* two lines kept, so the window keeps its height */
+.whats-new-modal .currency-modal-header { font-size: 1.5rem; font-weight: 700; }   /* "What's new" reads as the window's title (owner, 2026-11-28) */
+.whats-new-viewport { overflow: hidden; margin: 0 -16px; padding: 0 16px; touch-action: pan-y; }   /* the slides move sideways inside it */
+.whats-new-slide { will-change: transform; }
+.whats-new-slide.is-moving { transition: transform 0.28s cubic-bezier(0.22, 0.61, 0.36, 1), opacity 0.28s ease; }
+.whats-new-stage { width: min(100%, 40vh); width: min(100%, 40dvh); margin: 12px auto 14px; cursor: pointer; }   /* the animation: as big as the screen's height allows */
+.whats-new-name { margin: 0; font-size: 1.25rem; font-weight: 700; text-align: center; }
+.whats-new-body { margin: 0; min-height: 2.8em; font-size: 0.875rem; line-height: 1.4; color: var(--text-2); text-align: center; }   /* two lines kept, so the window keeps its height */
 .whats-new-draft { font-size: 0.75rem; font-weight: 600; color: var(--warn-text); background: var(--warn-bg); border-radius: var(--r-pill); padding: 1px 8px; vertical-align: middle; }
-button.whats-new-go { display: block; background: none; border: 0; padding: 0; margin: 0; min-height: 44px; color: var(--accent); font-size: 0.875rem; font-weight: 600; text-align: left; width: auto; }
-.whats-new-foot { display: flex; align-items: center; gap: 12px; margin-top: 8px; }
-.whats-new-foot .primary { flex: 1; margin: 0; }
-.whats-new-dots { display: flex; gap: 6px; flex: none; }
+button.whats-new-go { display: block; background: none; border: 0; padding: 0; margin: 0 auto; min-height: 44px; color: var(--accent); font-size: 0.875rem; font-weight: 600; text-align: center; width: auto; }
+.whats-new-dots { display: flex; justify-content: center; margin-top: 4px; }
 .whats-new-dots[hidden] { display: none; }
-.whats-new-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
-.whats-new-dot.on { background: var(--accent); }
+button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width: 28px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
+.whats-new-dot::after { content: ""; width: 8px; height: 8px; border-radius: var(--r-pill); background: var(--border-strong); transition: width 0.28s ease, background 0.28s ease; }
+.whats-new-dot.on::after { width: 20px; background: var(--accent); }   /* the one on screen is a short bar */
+@media (prefers-reduced-motion: reduce) { .whats-new-slide.is-moving, .whats-new-dot::after { transition: none; } }
 /* "Show me": the button the feature is about pulses while the bubble points at it. */
 .whats-new-pulse { animation: whats-new-pulse 0.9s ease-in-out 3; border-radius: var(--r-md); }
 @keyframes whats-new-pulse { 0%, 100% { box-shadow: 0 0 0 0 transparent; } 50% { box-shadow: 0 0 0 6px var(--accent-border); } }
