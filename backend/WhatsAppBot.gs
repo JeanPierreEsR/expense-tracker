@@ -599,7 +599,8 @@ function whatsappOtherChanges_(entryId, p) {
   else if (entry.type === 'investment') keys = ['i.direction', 'i.paymentMethod', 'i.receivedAt', 'currency', 'label', 'i.type', '', 'wa:i'];
   else {
     keys = ['o.paidBy', 'currency', 'label', 'o.split', 'o.type', '', 'wa:o', 'o.names'];
-    if (entry.type === 'expense' && getTripRows_().length) keys.splice(keys.indexOf('o.split'), 0, 'trip');
+    // A trip's group split has its own line, only for someone with trips: inside the split line it read like a friend's name.
+    if (entry.type === 'expense' && getTripRows_().length) keys.splice(keys.indexOf('o.split'), 1, 'trip', 'o.split', 'o.splitGroup');
   }
   // 'wa:x' = a "combine several" example made only of the words listed here (the shared ones also use category, amount…).
   var lines = [tr_('whatsapp.otherIntro')].concat(keys.map(function (k) {
