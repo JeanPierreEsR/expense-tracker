@@ -334,7 +334,8 @@ function captureApplePay_(payload) {
   }
 }
 
-// "PEN 12.50" — plain, for the shortcut's notification.
+// "PEN 1,212.50" — plain, for the shortcut's notification and the bots' short lists. Always with thousands separators (owner,
+// 2026-11-28), the same as the bot's cards (moneyFmt_).
 function formatAmountText_(amount, currency) {
-  return currency + ' ' + Number(amount || 0).toFixed(2);
+  return currency + ' ' + moneyFmt_(Number(amount || 0));
 }
