@@ -9940,6 +9940,9 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   if (entry.type === "investment" && !entry.to_payment_method_id) return "needsPlatform";
   if (!(Math.abs(Number(entry.amount)) > 0)) return "badAmount";
   if ((entry.twins || []).length) return "duplicate";
+  // An Apple Pay payment whose amount or currency is to check (backend ApplePay.gs, owner 2026-11-29): only its own card confirms it;
+  // the server keeps it too (confirmEntries, reason "applePayCheck").
+  if (entry.applepay === "check") return "applePayCheck";
   // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review, 2026-11-28).
   // Its own card asks "Is this the payment you were waiting for?"; the server keeps it too (confirmEntries, reason "waiting").
   if (entry.waiting_match || entry.waiting_hold) return "waiting";
@@ -9965,7 +9968,7 @@ function compactReviewRow_(entry) {
   row.dataset.entryId = entry.id;
   const category = meta.categories.find((c) => c.id === entry.category_id);
   const issue = reviewIssue_(entry);
-  const chip = issue === "duplicate" || issue === "waiting" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "waiting" ? "reviewBulk.chip.waiting" : "reviewBulk.why.duplicate"))}</span>`
+  const chip = issue === "duplicate" || issue === "waiting" || issue === "applePayCheck" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "duplicate" ? "reviewBulk.why.duplicate" : `reviewBulk.chip.${issue}`))}</span>`
     : issue ? `<span class="review-compact-chip">${escapeHtml(tr(`reviewBulk.why.${issue}`))}</span>`
     : category ? `<span class="review-compact-chip ok">${escapeHtml(category.icon ? `${category.icon} ${category.name}` : category.name)}</span>` : "";
   const part = reviewIsRepaymentPart_(entry) ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.repayment"))}</span>` : "";
@@ -10457,6 +10460,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           <div class="review-item-desc">${escapeHtml(entry.description || tr("review.noDescription"))}</div>
           <div class="review-item-meta">${listDate_(entry.date)} · ${escapeHtml((TYPE_LABELS[entry.type] || entry.type).toLowerCase())}</div>
           ${reviewAccountLine_(entry) ? `<div class="review-item-meta review-account-line">${escapeHtml(reviewAccountLine_(entry))}</div>` : ""}
+          ${entry.wallet_card ? `<div class="review-item-meta review-wallet-card">${escapeHtml(tr("review.applePayCard", { card: entry.wallet_card }))}</div>` : ""}
           ${entry.maybe_own ? `<div class="review-maybe-own">${escapeHtml(tr("review.maybeYours"))}</div>` : ""}
           ${reviewForwardedBy_(entry) ? `<div class="review-item-meta review-forwarded">${escapeHtml(reviewForwardedBy_(entry))}</div>` : ""}
           ${reviewRepayIntentText_(entry) ? `<div class="review-loan-hint review-repay-intent">${escapeHtml(reviewRepayIntentText_(entry))}</div>` : reviewLoanHintText_(entry) ? `<div class="review-loan-hint">${escapeHtml(reviewLoanHintText_(entry))}</div>` : ""}
@@ -17514,6 +17518,16 @@ function showWhatsNew_(list) {
 // closes it). A note's `go` names one of these; `ready()` false hides "Show me" (e.g. no purchase to refund yet), and so does a
 // note whose server capability (`needs`) is missing.
 const WHATS_NEW_GO_ = {
+  // More → Bank emails & Apple Pay → the Apple Pay tab: its first step ("Make my link", or "Add the shortcut" once the link exists).
+  applepay: {
+    screen: true,
+    open: () => { showScreen("more"); showBankEmailsScreen().then(() => setBeView_("ap")); },
+    target: () => {
+      const make = document.getElementById("apple-pay-make-btn"), add = document.getElementById("apple-pay-add-btn");
+      return make && !make.hidden && make.getClientRects().length ? make : add;
+    },
+    above: true   // below it sit step 2 and "Add the shortcut", the next thing to tap
+  },
   // The + form: "Split into categories".
   parts: { ready: () => !companyCopyOn_(), open: () => whatsNewNewEntry_("expense"), target: "#parts-open-btn" },   // a company copy splits between projects instead
   // The newest purchase's edit window: "Refund…".
@@ -17563,7 +17577,7 @@ async function whatsNewPoint_(g, n) {
   // ("Pick a category first"), then at the button when it appears. Closing the window or two minutes without a pick stops it.
   let el = null, pointedAtGrid = false;
   for (let i = 0; i < 1200 && !(el = find()); i++) {
-    if (i > 5 && !sheetOpen()) return;
+    if (i > 5 && !g.screen && !sheetOpen()) return;   // a screen (not the + form) only waits for its content to load
     const grid = shown(document.getElementById("category-picker"));
     if (grid && !pointedAtGrid && i > 2) {
       pointedAtGrid = true;
@@ -19831,7 +19845,7 @@ let applePaySetup_ = null;
 // The ready-made shortcut friends add from iCloud (owner, 2026-11-21). It holds no key: a setup question asks for the person's own link
 // when it is added. On the owner's iPhone "Add Shortcut" then does nothing, but "Skip Setup" adds it AND keeps the pasted link, so the
 // step names both.
-const APPLE_PAY_SHORTCUT_URL_ = "https://www.icloud.com/shortcuts/73f300c75c6e46b2a56bc13ecb50786b";
+const APPLE_PAY_SHORTCUT_URL_ = "https://www.icloud.com/shortcuts/d00870cbb4844d65a418e6f66506bac1";   // 2026-11-29: shows a notification only when the reply has a message (a repeat has none)
 const APPLE_PAY_SHORTCUT_NAME_ = "Expense Tracker - Apple Pay";
 function applePayShortcutUrl_() { return /^https:\/\/www\.icloud\.com\/shortcuts\/[0-9a-f]{32}$/.test(APPLE_PAY_SHORTCUT_URL_) ? APPLE_PAY_SHORTCUT_URL_ : ""; }
 // With the shared shortcut, the hand-made steps fold away under "Build it by hand instead"; without it they stay open as before.
@@ -19853,6 +19867,10 @@ function drawApplePay_() {
   document.getElementById("apple-pay-make-btn").hidden = has;
   document.getElementById("apple-pay-copy-btn").hidden = !has;
   document.getElementById("apple-pay-replace-btn").disabled = !has;
+  // The link itself, under "Copy my link" (owner, 2026-11-29): the person sees what is copied, and can select it by hand.
+  const shown = document.getElementById("apple-pay-link"), link = has ? applePayLink_() : "";
+  shown.textContent = link;
+  shown.hidden = !link;
   drawApplePayQuick_();
   const st = applePaySetup_ || {};
   document.getElementById("apple-pay-status").textContent = st.lastAt
@@ -19880,7 +19898,7 @@ async function makeApplePayLink_(replace) {
   try {
     applePaySetup_ = await callApi("makeApplePayKey", { replace: !!replace });
     drawApplePay_();
-    if (replace) msg.textContent = tr("ap.replaced");
+    msg.textContent = tr(replace ? "ap.replaced" : "ap.made");
   } catch (e) {
     msg.textContent = e.message;
   }
@@ -31948,6 +31966,11 @@ document.getElementById("projection-override-reset-btn").addEventListener("click
   saveBehindScreen_(() => callApi("deleteProjectionOverride", { categoryId, periodKey }), async () => { refreshProjectionAfterOverrideChange_(); });
 });
 
+function updateLandsOnKeptPair_(data) {
+  let have = "";
+  try { have = (localStorage.getItem("etBackendRef") || "").slice(0, 7); } catch (e) { return false; }
+  return !!have && have !== String(data.pin).slice(0, 7) && ("," + (data.pairs || "") + ",").includes("," + have + ",");
+}
 (function setupUpdateCheck() {
   const banner = document.getElementById("update-banner");
   let knownVersion = null;
@@ -31961,6 +31984,9 @@ document.getElementById("projection-override-reset-btn").addEventListener("click
         return;
       }
       if (data.version !== knownVersion) {
+        // A friend whose backend is older than the newly promoted screens (owner, 2026-11-29): reloading would land on the same kept screens
+        // (stable-<pin>/, index.html's paired-screens switch), so no banner; "Update my app" brings screens and backend together.
+        if (data.pin && updateLandsOnKeptPair_(data)) return;
         banner.textContent = tr("banner.update");   // re-set so a screen reader announces it
         banner.hidden = false;
         // Pushes the save-failed banner down below this one instead of
@@ -32745,8 +32771,10 @@ function popSeriesDone_(tip) {
   if (tip.at >= tip.steps.length) popSet_(POP_SEEN_KEY_, popGet_(POP_SEEN_KEY_, []).concat(tip.key));
 }
 // A heading spans the whole width: point at its words, not at the middle of the line (owner's walk, 2026-11-12: "These days…").
+// A borderless link-style button (.add-inline) is 44 px tall for the thumb but its words are about 15 px: point at the words too, or
+// the bubble floats well above what the person sees (owner, 2026-11-29: "Show me" on "Make my link" stopped short of it).
 function popTargetRect_(el) {
-  if (!/^H[1-6]$/.test(el.tagName)) return el.getBoundingClientRect();
+  if (!/^H[1-6]$/.test(el.tagName) && !el.classList.contains("add-inline")) return el.getBoundingClientRect();
   const r = document.createRange();
   r.selectNodeContents(el);
   const t = r.getBoundingClientRect();
@@ -32810,7 +32838,7 @@ function popTipShowNow_(tip, el) {
   const place = () => {
     if (!el.isConnected) { const n = refind(); if (n && n.isConnected) el = n; }
     if (!el.isConnected || !el.getClientRects().length) { unSee(); close(); return; }
-    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight }, { above: !!tip.above });
+    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight }, { above: !!tip.above, pad: 0 });
     b.style.top = pos.top + "px";
     b.style.left = pos.left + "px";
     b.dataset.side = pos.side;

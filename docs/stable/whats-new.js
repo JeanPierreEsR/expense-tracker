@@ -17,10 +17,12 @@
 // Remove notes older than about three months.
 (function (root) {
   root.WHATS_NEW = [
-    { id: "split-categories", rank: 1, added: "2026-11-28", go: "parts", needs: "purchaseParts", ok: true },
-    { id: "refunds", rank: 2, added: "2026-11-28", go: "refund", needs: "refunds", ok: true },
-    { id: "split-income", rank: 3, added: "2026-11-28", go: "split-income", needs: "incomeSplit", ok: true },
+    // Apple Pay first, then split purchases and refunds; split income is not announced (owner, 2026-11-29).
+    { id: "applepay", rank: 1, added: "2026-11-29", go: "applepay", needs: "applePay", ok: true },
+    { id: "split-categories", rank: 2, added: "2026-11-28", go: "parts", needs: "purchaseParts", ok: true },
+    { id: "refunds", rank: 3, added: "2026-11-28", go: "refund", needs: "refunds", ok: true },
+    { id: "split-income", rank: 4, added: "2026-11-28", go: "split-income", needs: "incomeSplit", ok: false },
     // Not announced to friends (owner, 2026-11-29): paying only the chosen loans existed before; this note only explained it better.
-    { id: "pay-selected", rank: 104, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: false }
+    { id: "pay-selected", rank: 5, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: false }
   ];
 })(typeof window !== "undefined" ? window : globalThis);

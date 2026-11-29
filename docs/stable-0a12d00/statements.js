@@ -115,6 +115,7 @@
     });
     const loaded = [refreshStatementCoverage(), refreshStatementGaps(), refreshStatementBatches(), refreshStatementInbox()];
     screenLoaded = Promise.allSettled(loaded);
+    stmtUnfinishedNote_();
     renderSteps();
     // Loading standard: the tabs and "Loading…" first; everything below appears together once it has all arrived.
     $("stmt-head-card").dataset.loading = tr("common.loading");
@@ -184,6 +185,8 @@
     usable = [];
     historyPlan = null;
     addedAccounts = [];
+    linkedAccounts = [];
+    Object.keys(acctAnswer).forEach((k) => delete acctAnswer[k]);
     savedThisRun = false;
   }
 
@@ -207,6 +210,7 @@
       return `<button type="button" class="stmt-pill ${cls}" data-step="${n}" ${can ? "" : "disabled"} aria-current="${n === stepNow ? "step" : "false"}">${n < stepNow ? "✓ " : `${n} `}${escapeHtml(tr(key))}</button>`;
     }).join("");
     [1, 2, 3, 4].forEach((n) => { $("stmt-step-" + n).hidden = pastOpen || n !== stepNow; });
+    renderDigitsNudge();
     $("statement-past").hidden = !pastOpen;
     updateStepUi();
   }
@@ -233,6 +237,24 @@
     // pills that became (un)reachable
     document.querySelectorAll("#stmt-stepper .stmt-pill").forEach((b) => { const n = Number(b.dataset.step); b.disabled = !(n === stepNow || canGoTo(n)); });
   }
+
+  // Cards and bank accounts with no last 4 digits (owner, 2026-11-23, after a tester's report): a statement is matched to its account by those
+  // digits, so without them the statement looks like a NEW account. Step 1 names them, each with a button to its own window.
+  function digitlessAccounts() {
+    return ((typeof meta !== "undefined" && meta && meta.paymentMethods) || []).filter((pm) => (pm.type === "debit" || pm.type === "credit")
+      && !pmLast4All_(pm).length && !pmHidden_(pm) && !/^(Practice account|Cuenta de práctica)$/i.test(String(pm.nickname || "").trim()));
+  }
+  function renderDigitsNudge() {
+    const card = $("stmt-digits-card");
+    if (!card) return;
+    const list = digitlessAccounts();
+    card.hidden = !list.length || stepNow !== 1 || pastOpen;
+    if (card.hidden) { card.innerHTML = ""; return; }
+    card.innerHTML = `<p class="stmt-note warn" style="margin-top:0">${escapeHtml(tr("stmt.digits.title", { n: list.length }))}</p>
+      <p class="hint" style="margin:0 0 6px">${escapeHtml(tr("stmt.digits.hint", { n: list.length }))}</p>
+      ${list.map((pm) => `<div class="stmt-kv" style="align-items:center"><span>${escapeHtml(pm.nickname)}</span><button type="button" class="add-inline stmt-digits-add" data-id="${escapeHtml(pm.id)}">${escapeHtml(tr("stmt.digits.add"))}</button></div>`).join("")}`;
+  }
+  window.stmtDigitsNudgeRefresh_ = renderDigitsNudge;   // app.js calls it once an account's save has landed
 
   // Step 4: the accounts that still need a statement (the coverage list, shortened to what is left to do).
   function renderWaiting() {
@@ -1185,7 +1207,7 @@
     if (!state.accountId) {
       const fileDigits = (file.name.match(/\d{4}/g) || []);
       const banks = accounts.filter((a) => a.type !== "cash");   // Cash is offered, never picked by itself (a file without accounts stays with none)
-      const hit = banks.find((a) => fileDigits.includes(String(a.last_4 || "").padStart(4, "0"))) || (banks.length === 1 ? banks[0] : null);
+      const hit = banks.find((a) => pmLast4All_(a).some((d) => fileDigits.includes(d))) || (banks.length === 1 ? banks[0] : null);   // any of its numbers
       if (hit) state.accountId = hit.id;
     }
 
@@ -1198,7 +1220,7 @@
     const sel = (cls, label, inner) => `<label>${escapeHtml(label)}</label><select class="tm-${cls}">${inner}</select>`;
     const currencyOptions = (selected) => CURRENCIES.map((c) => `<option value="${c.code}"${c.code === selected ? " selected" : ""}>${c.code}</option>`).join("");
     const accountOptions = (selectedId, extra, after, list) => `<option value="">${escapeHtml(tr(noneOk ? "imp.noAccountOption" : "table.pickAccount"))}</option>` + (extra || "") +
-      (list || accounts).map((a) => `<option value="${escapeHtml(a.id)}"${a.id === selectedId ? " selected" : ""}>${escapeHtml(a.nickname + (a.last_4 ? ` (${a.last_4})` : ""))}</option>`).join("") + (after || "");
+      (list || accounts).map((a) => `<option value="${escapeHtml(a.id)}"${a.id === selectedId ? " selected" : ""}>${escapeHtml(a.nickname + pmDigitsSuffix_(a))}</option>`).join("") + (after || "");
     // A file's account can be one the save creates (backend capability importNewAccounts; see "accounts the file names" below).
     const newOk = !!(((typeof meta !== "undefined" && meta && meta.capabilities) || {}).importNewAccounts);
     const singleNewOption = newOk ? `<option value="new:*">${escapeHtml(tr("imp.newAcctSingle"))}</option>` : "";
@@ -1367,7 +1389,7 @@
       // "Interbank 1408" in another app's export: the account whose last 4 digits are in the name, when only one has them (journeys run,
       // 2026-11-17: all 712 lines of a Money Manager file were saved with no account).
       const digits = String(value).match(/\d{4}/g) || [];
-      const byDigits = accounts.filter((a) => a.last_4 && digits.includes(String(a.last_4).padStart(4, "0")));
+      const byDigits = accounts.filter((a) => pmLast4All_(a).some((d) => digits.includes(d)));   // any of the account's numbers (soles and dollars)
       return byDigits.length === 1 ? byDigits[0].id : "";
     }
     function renderValues() {
@@ -2079,8 +2101,11 @@
     });
     root.querySelector(".tm-use").addEventListener("click", async () => {
       const m = currentMapping();
-      const { lines } = usableLines(StatementTable.applyMapping(rows, m).lines);
+      const mapped = StatementTable.applyMapping(rows, m);
+      const { lines } = usableLines(mapped.lines);
       if (!lines.length) return;
+      // Lines whose amount could not be read: a missing line may then be the reader's, so the save never asks "not charged?" for this file.
+      const unclear = (mapped.skipped || []).filter((x) => x.reason === "amountUnclear").length;
       // A chosen rename changes the name of entries already recorded: said once more, in a pop-up, before going on (owner, 2026-11-04).
       const renames = nameConflicts().filter((c) => c.renamed);
       if (renames.length && !practiceNoConfirm_(true) && !await askConfirmApp_(tr("table.conflictConfirm", { list: renames.map((c) => tr("table.conflictLine", { mine: c.info.name, to: String(state.catNames[c.it.key] || "").trim(), n: c.info.entries })).join("\n") }), tr("confirmBtn.renameThem"), { plain: true })) return;
@@ -2106,7 +2131,7 @@
         const accountKey = a ? tableAccountKey(a) : newAccount ? `NEW-${body.dataset.slot || "x"}-${newIdx++}` : NO_ACCOUNT_KEY;
         results.push({ name: byAccount.size > 1 ? `${file.name} · ${a ? a.nickname : newAccount ? newAccount.name : tr("imp.noAccountOption")}` : file.name,
           result: { kind: "csv", ok: true, verified: false, accountKey, newAccount: newAccount || undefined, rail: !newAccount && a ? railOfAccountLines(accLines) : undefined, account: { last4: /^\d{4}$/.test(accountKey) ? accountKey : "" }, holder: "",
-            period: { start: dates[0], end: dates[dates.length - 1] }, balances: {}, lines: accLines, warnings: [], source: state.m.source === "app" ? "app" : "", categoryMap: plainChoices(state.catChoice), categoryNames: namesToSend(), catDest: destsToSend() } });
+            period: { start: dates[0], end: dates[dates.length - 1] }, balances: {}, lines: accLines, warnings: [], unclear: unclear || undefined, source: state.m.source === "app" ? "app" : "", categoryMap: plainChoices(state.catChoice), categoryNames: namesToSend(), catDest: destsToSend() } });
       });
       // A "move" to an account this import creates goes to that statement's stand-in (backend: new:<key>, swapped for the real one on save).
       const keyOfNew = {};
@@ -2188,6 +2213,7 @@
       balances: result.balances,
       due: result.due || "",   // a card's pay-by date read from the file: when missing, the preview asks for it (due_asks)
       verified: !!(result.ok && result.verified !== false),
+      unclear: result.unclear || undefined,   // a spreadsheet's lines whose amount could not be read: no "not charged?" for it
       lines: result.lines.map((l) => ({ date: l.date, description: l.description, amount: l.amount, currency: l.currency, section: l.section, category: l.category, transfer: l.transfer }))
     }));
   }
@@ -2236,7 +2262,7 @@
     const nLines = forPlan.reduce((n, st) => n + ((st && st.lines) || []).length, 0);
     out.innerHTML = loadingHtml(nLines >= 200 ? tr("hist.planningN", { n: nLines }) : tr("hist.planning")) + `<p class="hint">${escapeHtml(tr("hist.keepOpen"))}</p>`;
     try {
-      historyPlan = await callApi("planStatementHistory", { statements: forPlan, startBank: true });
+      historyPlan = await callApi("planStatementHistory", { statements: forPlan, startBank: true, flips: true, notCharged: true });
       // Lines whose file category the person already sent to a place in the app (Loans, another account…) are not offered again as income.
       // Another app's export: every line already went through its category ("Goes into"), so these two lists would ask it again (owner, 2026-11-21).
       const fromApp = (x) => !!(usable[x.stmt] && usable[x.stmt].result && usable[x.stmt].result.source === "app");
@@ -2250,6 +2276,8 @@
       historyPlan.noAcctOff = new Set();      // lineKey of a no-account pair the person said is a different entry (added as new instead)
       historyPlan.rechargeChoice = new Map(); // index into summary.recharges -> the entry id that takes the card's charge, or "add"; absent = the plan's own
       historyPlan.discountChoice = new Map(); // index into summary.discounts -> the entry id that takes the bank's amount, or "add"; absent = the plan's own
+      historyPlan.flipChoice = new Map();     // index into summary.flips -> the entry id turned the right way round, or "add"; absent = the plan's own
+      historyPlan.ncChoice = new Map();       // index into summary.notCharged -> "remove" | "keep" | "move" (no account yet) | "move:<account id>"; absent = nothing
       historyPlan.chargeChoice = new Map(); // index into summary.charges -> the entry id it fills, or "add" (a new purchase); absent = the plan's own
       historyPlan.chosen = new Map();      // index into summary.aside -> "cash" (spending/income) or "transfer", what the person counted after all
       historyPlan.exchanges = [];          // lines linked as a currency exchange: { out: {stmt, line}, in: {stmt, line} }
@@ -2429,12 +2457,39 @@
         changed = true;
       }
     });
+    // An entry saved the wrong way round that the person turned around by hand (owner, 2026-11-26): the line is that entry, so it leaves
+    // "not in the app", and the fix moves the balance by twice the line (once when the entry had no account yet).
+    let flipped = { ...(c.flipped || { net: 0, lines: 0 }) };
+    (s.flips || []).forEach((d, k) => {
+      const pick = d.clear ? "" : flipOf(k);
+      if (!pick || pick === "add") return;
+      const o = (d.options || []).find((x) => x.id === pick);
+      if (!o || !takeLine(d)) return;
+      const times = o.account && o.account === c.account || o.to_account && o.to_account === c.account ? 2 : 1;
+      flipped = { net: round(flipped.net + times * d.amount), lines: flipped.lines + 1 };
+      unexplained = round(unexplained - (times - 1) * d.amount);
+      changed = true;
+    });
+    // An entry the bank never charged that the person removes or moves to another account (owner, 2026-11-26, Part B): the app's balance
+    // here no longer has it, so that much is explained.
+    let ncFixed = { net: 0, lines: 0 };
+    const ncGone = new Set();
+    (s.notCharged || []).forEach((n, k) => {
+      const pick = ncOf_(k);
+      if (pick !== "remove" && !pick.startsWith("move:")) return;
+      ncGone.add(String(n.id));
+      if (n.stmt !== c.stmt || n.currency !== c.currency || !n.counted) return;
+      ncFixed = { net: round(ncFixed.net - n.effect), lines: ncFixed.lines + 1 };
+      unexplained = round(unexplained + n.effect);
+      changed = true;
+    });
     // A purchase the person paired with a line is no longer "in the app but not on this statement" (nor "probably on the next
     // statement"): the server could only leave out the pairs it ticked itself (owner, 2026-11-14: Amazon, fixed to USD, stayed listed and
     // "Still unexplained after it" took it off a second time).
     const paired = new Set();
     const pick_ = (list, of) => (list || []).forEach((d, k) => { const id = d.clear ? "" : of(k); if (id && id !== "add") paired.add(String(id)); });
-    pick_(s.discounts, discountOf); pick_(s.recharges, rechargeOf); pick_(s.charges, chargeOf);
+    pick_(s.discounts, discountOf); pick_(s.recharges, rechargeOf); pick_(s.charges, chargeOf); pick_(s.flips, flipOf);
+    ncGone.forEach((id) => paired.add(id));
     let appOnly = c.appOnly, late = c.late;
     if (paired.size && appOnly && appOnly.items && appOnly.items.some((it) => paired.has(String(it.id)))) {
       const gone = appOnly.items.filter((it) => paired.has(String(it.id)));
@@ -2449,7 +2504,7 @@
       unexplained = round(unexplained + back);
       changed = true;
     }
-    return changed ? { ...c, notInApp: notIn, discounted: disc, otherCurrency: other, startShift: shift, unexplained, appOnly, late } : c;
+    return changed ? { ...c, notInApp: notIn, discounted: disc, otherCurrency: other, startShift: shift, flipped, ncFixed, unexplained, appOnly, late } : c;
   }
   // Lines an action adds to the app (an entry, a transfer, an exchange, a Needs review item); "ignore" and "wait" add nothing.
   function coveredLines(actions) {
@@ -2546,6 +2601,21 @@
         chargeActions.push({ type: "use_bank_charge", stmt: d.stmt, line: d.line, entryId: pick, ...(o && o.wrong ? { wrong: true } : {}) });
       }
     });
+    // An entry saved the wrong way round: it is turned around, or the line is a new entry after all.
+    (p.summary.flips || []).forEach((d, k) => {
+      chargeKeys[lineKey(d)] = true;
+      const pick = flipOf(k);
+      if (pick === "add") chargeActions.push({ type: d.amount < 0 ? "add_history_expense" : "add_history_income", stmt: d.stmt, line: d.line });
+      else if (pick) chargeActions.push({ type: "fix_entry_type", stmt: d.stmt, line: d.line, entryId: pick });
+    });
+    // An entry no line shows: removed, moved to another account, or kept (never asked again). Nothing until the person picks.
+    (p.summary.notCharged || []).forEach((n, k) => {
+      const pick = ncOf_(k);
+      const seen = { amount: n.amount, date: n.date, description: n.description };   // the server refuses an entry changed since (testers 2.75.0)
+      if (pick === "remove") chargeActions.push({ type: "remove_not_charged", stmt: n.stmt, entryId: n.id, seen });
+      else if (pick === "keep") chargeActions.push({ type: "keep_not_charged", stmt: n.stmt, entryId: n.id, seen });
+      else if (pick.startsWith("move:")) chargeActions.push({ type: "move_not_charged", stmt: n.stmt, entryId: n.id, pmId: pick.slice(5), seen });
+    });
     // A card charge lower than a purchase in the app (a discount): the purchase takes the bank's amount, or the line is a new purchase.
     (p.summary.discounts || []).forEach((d, k) => {
       chargeKeys[lineKey(d)] = true;
@@ -2639,6 +2709,79 @@
       <p class="hint">${escapeHtml(tr("hist.rech.hint"))}${items.some(({ d }) => (d.options || []).some((o) => o.wrong)) ? " " + escapeHtml(tr("hist.rech.wrongHint")) : ""}</p>${rows}</details>`;
   }
 
+  const ncOf_ = (k) => (historyPlan && historyPlan.ncChoice && historyPlan.ncChoice.get(k)) || "";
+  const ncDone_ = (k) => { const v = ncOf_(k); return v === "remove" || v === "keep" || v.startsWith("move:"); };
+  // The accounts an entry the bank never charged may have been paid from: the person's own, not this one, never a platform.
+  function ncAccountOptions_(n, current) {
+    const list = ((typeof meta !== "undefined" && meta && meta.paymentMethods) || []).filter((pm) => pm.type !== "investment" && String(pm.id) !== String(n.accountId) && !(typeof pmHidden_ === "function" && pmHidden_(pm)));
+    return `<option value="">${escapeHtml(tr("hist.nc.pickAccount"))}</option>` + list.map((pm) => `<option value="${escapeHtml(pm.id)}"${ACCT_ATTR_}${String(pm.id) === current ? " selected" : ""}>${escapeHtml(pm.nickname)}</option>`).join("");
+  }
+  const ACCT_ATTR_ = ' data-acct="1"';   // the account box is shortened to the five used most recently, then More… (app.js)
+
+  // ---- "Not on this statement": entries on this account inside the statement's period that no line shows (owner's plan, Part B) ----
+  function notChargedHtml() {
+    const p = historyPlan, all = p.summary.notCharged || [];
+    if (!all.length) return "";
+    const id = "statement-history-notcharged";
+    const todo = all.filter((n, k) => !ncDone_(k)).length;
+    // All of one account: named once under the title, not on every row (testers 2.75.0, Tomás).
+    const oneAccount = new Set(all.map((n) => n.account)).size === 1 ? all[0].account : "";
+    const rows = all.map((n, k) => {
+      const pick = ncOf_(k), moving = pick === "move" || pick.startsWith("move:");
+      const whyTxt = [n.reason && n.reason !== "twice" ? tr("hist.nc.why." + n.reason) : "", n.twinDate ? tr("hist.nc.why.twiceOf", { date: fmtDate(n.twinDate, true) }) : ""].filter(Boolean).join(" ");
+      const why = whyTxt ? `<p class="stmt-note warn" style="margin:6px 0 0">${escapeHtml(whyTxt)}</p>` : "";
+      // Who owes how much less once it goes (testers 2.75.0, Lucho): named when the server sent the shares.
+      const sharesTxt = (n.shares || []).map((x) => `${x.name} ${fmtMoney(n.currency, x.amount)}`).join(", ");
+      const shared = n.shared ? `<p class="hint">${escapeHtml(sharesTxt ? tr("hist.nc.sharedWho", { list: sharesTxt }) : tr("hist.nc.shared"))}</p>` : "";
+      const picker = moving ? `<select class="stmt-nc-account" data-ncpm="${k}" style="margin-top:6px">${ncAccountOptions_(n, pick.startsWith("move:") ? pick.slice(5) : "")}</select>` : "";
+      const body = `${why}<div class="stmt-choices" style="padding-left:0">${modeButton(`data-nc="${k}" data-pick="remove"`, pick === "remove", tr("hist.nc.remove"))}${modeButton(`data-nc="${k}" data-pick="move"`, pick.startsWith("move:"), tr("hist.nc.move"))}${modeButton(`data-nc="${k}" data-pick="keep"`, pick === "keep", tr("hist.nc.keep"))}</div>${picker}${pick === "remove" ? shared : ""}`;
+      return { n, html: lineRow({ date: n.date, description: n.description || tr("type." + n.type), amount: n.effect, currency: n.currency }, `${oneAccount ? "" : escapeHtml(n.account)}${body}`) };
+    });
+    // Strongest first (the server's order: a bank e-mail or Apple Pay, a possible double), then oldest first.
+    return `<details class="stmt-group" id="${id}" data-sec="${id}" ${secOpen_(id)}><summary>${escapeHtml(tr("hist.nc.title"))} <span class="stmt-count">${all.length}</span>${toDecideBadge_(todo)}</summary>
+      <p class="hint">${escapeHtml(tr("hist.nc.hint"))}</p>${oneAccount ? `<p class="hint"><b>${escapeHtml(tr("hist.nc.account", { account: oneAccount }))}</b></p>` : ""}${rows.map((r) => r.html).join("")}</details>`;
+  }
+
+  function flipOf(k) {
+    const d = historyPlan.summary.flips[k];
+    return historyPlan.flipChoice.has(k) ? historyPlan.flipChoice.get(k) : (d.clear ? d.entryId : "");
+  }
+  // A row's entry can only be turned around here when nothing stops it (StatementMatch.gs, stmtFlipLock_): else it is fixed by hand on Home.
+  const flipFree_ = (d) => (d.options || []).some((o) => !o.locked);
+
+  // ---- "Saved the wrong way round?": a line that IS an entry going the other way (an income that is an expense, a transfer the wrong way) ----
+  function flipsHtml(part) {
+    const p = historyPlan, all = p.summary.flips || [];
+    const items = all.map((d, k) => ({ d, k })).filter(({ d }) => (part === "ready") === isReady_(d)).sort((x, y) => byDate_(x.d, y.d));
+    if (!items.length) return "";
+    const id = "statement-history-flips-" + part;
+    const todo = items.filter(({ d, k }) => !flipOf(k) && flipFree_(d)).length;
+    const rows = items.map(({ d, k }) => {
+      const pick = flipOf(k);
+      const bank = tr(d.amount < 0 ? "hist.flip.bankOut" : "hist.flip.bankIn", { amount: fmtMoney(d.currency, Math.abs(d.amount)), date: fmtDate(d.date, true) });
+      const option = (o) => `${tr("type." + o.type)} · ${o.description || ""} · ${fmtMoney(o.currency, o.amount)} · ${fmtDate(o.date, true)}`;
+      const fixLabel = (o) => tr(o.kind === "swap" ? "hist.flip.swap" : o.type === "income" ? "hist.flip.toExpense" : "hist.flip.toIncome");
+      const lockNote = (o) => `<p class="stmt-note warn" style="margin:6px 0 0">${escapeHtml(tr("hist.flip.locked." + o.locked))}</p>`;
+      let body;
+      if (d.options.length === 1) {
+        const o = d.options[0];
+        body = `<div>${escapeHtml(tr("hist.flip.recorded", { entry: option(o) }))}</div><div class="hint">${escapeHtml(bank)}</div>`
+          + (o.locked ? lockNote(o) : "")
+          + `<div class="stmt-choices" style="padding-left:0">${o.locked ? "" : modeButton(`data-flip="${k}" data-pick="${escapeHtml(o.id)}"`, pick === o.id, fixLabel(o))}${modeButton(`data-flip="${k}" data-pick="add"`, pick === "add", tr("hist.flip.not"))}</div>`;
+      } else {
+        body = `<div>${escapeHtml(tr("hist.flip.pick"))}</div><div class="hint">${escapeHtml(bank)}</div>` + d.options.map((o) => `<div class="stmt-charge-option"><div>${escapeHtml(option(o))}</div>
+          ${o.locked ? lockNote(o) : `<div class="stmt-choices" style="padding-left:0">${modeButton(`data-flip="${k}" data-pick="${escapeHtml(o.id)}"`, pick === o.id, fixLabel(o))}</div>`}</div>`).join("")
+          + `<div class="stmt-choices" style="padding-left:0">${modeButton(`data-flip="${k}" data-pick="add"`, pick === "add", tr("hist.flip.not"))}</div>`;
+      }
+      const unpicked = !pick ? `<p class="stmt-note info" style="margin:6px 0 0">${escapeHtml(tr("hist.charge.unpicked"))}</p>` : "";
+      // The other statement's line of the same transfer (both accounts read together): one entry, turned around once.
+      const twin = pick && pick !== "add" && all.some((x, j) => j !== k && flipOf(j) === pick && byDate_(x, d) < 0) ? `<p class="hint" style="margin:6px 0 0">${escapeHtml(tr("hist.flip.sameTransfer"))}</p>` : "";
+      return lineRow({ date: d.date, description: d.description, amount: d.amount, currency: d.currency }, `${escapeHtml(d.account)}${body}${twin}${unpicked}`);
+    }).join("");
+    return `<details class="stmt-group" id="${id}" data-sec="${id}" ${secOpen_(id)}><summary>${escapeHtml(tr("hist.flip.title"))} <span class="stmt-count">${new Set(items.map(({ d, k }) => flipOf(k) || "l" + k)).size}</span>${toDecideBadge_(todo)}</summary>
+      <p class="hint">${escapeHtml(tr("hist.flip.hint"))}</p>${rows}</details>`;
+  }
+
   function discountOf(k) {
     const d = historyPlan.summary.discounts[k];
     return historyPlan.discountChoice.has(k) ? historyPlan.discountChoice.get(k) : (d.clear ? d.entryId : "");
@@ -2708,7 +2851,8 @@
 
   // What the summary shows, worked out from the final list of actions so it always matches what will be saved.
   function historyCounts() {
-    const c = { loans: 0, charges: 0, discounts: 0, recharges: 0, currencyFixed: 0, accountsFilled: 0, expenses: 0, income: 0, refunds: 0, refundIncome: 0, transfers: 0, legs: 0, investments: 0, pendingInvestments: 0, pending: 0, left: 0, exchanges: 0, fees: 0, linked: 0, balances: 0, spent: {} };
+    const flipIds = new Set();
+    const c = { loans: 0, charges: 0, discounts: 0, flips: 0, ncRemoved: 0, ncMoved: 0, ncKept: 0, recharges: 0, currencyFixed: 0, accountsFilled: 0, expenses: 0, income: 0, refunds: 0, refundIncome: 0, transfers: 0, legs: 0, investments: 0, pendingInvestments: 0, pending: 0, left: 0, exchanges: 0, fees: 0, linked: 0, balances: 0, spent: {} };
     historyActions().forEach((a) => {
       if (a.type === "add_history_expense") {
         const l = usable[a.stmt].result.lines[a.line];
@@ -2729,6 +2873,10 @@
       else if (a.type === "set_balance") c.balances++;
       else if (a.type === "fill_charge") c.charges++;
       else if (a.type === "use_bank_amount") c.discounts++;
+      else if (a.type === "fix_entry_type") { if (!flipIds.has(a.entryId)) c.flips++; flipIds.add(a.entryId); }   // a transfer on two statements is ONE entry
+      else if (a.type === "remove_not_charged") c.ncRemoved++;
+      else if (a.type === "move_not_charged") c.ncMoved++;
+      else if (a.type === "keep_not_charged") c.ncKept++;
       else if (a.type === "use_bank_charge") { c.recharges++; if (a.wrong) c.currencyFixed++; }
       else if (a.type === "assign_account") c.accountsFilled++;
       else if (["link", "complete_transfer"].includes(a.type)) c.linked++;
@@ -2958,7 +3106,8 @@
     const more = a.n > a.items.length ? `<p class="hint">${escapeHtml(tr("stmt.balAppOnlyMore", { n: a.n - a.items.length }))}</p>` : "";
     const left = Math.round((c.unexplained + a.net) * 100) / 100;
     const end = Math.abs(left) < 0.005 ? tr("stmt.balAppOnlyAll", { n: a.n }) : tr("stmt.balAppOnlyLeft", { n: a.n, amount: signed(c.currency, left) });
-    return `<p class="hint"><b>${escapeHtml(tr("stmt.balAppOnlyTitle", { n: a.n }))}</b></p>${rows}${more}<p class="hint">${escapeHtml(end)} ${escapeHtml(tr("stmt.balAppOnlyHint"))}</p>`;
+    const toGroup = ((historyPlan && historyPlan.summary.notCharged) || []).some((n) => n.stmt === c.stmt) ? " " + tr("stmt.balAppOnlyToGroup") : "";
+    return `<p class="hint"><b>${escapeHtml(tr("stmt.balAppOnlyTitle", { n: a.n }))}</b></p>${rows}${more}<p class="hint">${escapeHtml(end)} ${escapeHtml(tr("stmt.balAppOnlyHint") + toGroup)}</p>`;
   }
 
   // The first statement after a starting balance checks it (owner's plan, 2026-11-11, step 3, option 4b): when what is left unexplained
@@ -3000,6 +3149,8 @@
         if (c.pending.lines) parts.push(tr("stmt.balPending", { amount: signed(c.currency, c.pending.net), n: c.pending.lines }));
         if (c.discounted && c.discounted.lines) parts.push(tr("stmt.balDiscounted", { amount: signed(c.currency, c.discounted.net), n: c.discounted.lines }));
         if (c.noAccount && c.noAccount.lines) parts.push(tr("stmt.balNoAccount", { amount: signed(c.currency, c.noAccount.net), n: c.noAccount.lines }));
+        if (c.flipped && c.flipped.lines) parts.push(tr("stmt.balFlipped", { amount: signed(c.currency, c.flipped.net), n: c.flipped.lines }));
+        if (c.ncFixed && c.ncFixed.lines) parts.push(tr("stmt.balNotCharged", { amount: signed(c.currency, c.ncFixed.net), n: c.ncFixed.lines }));
         if (c.otherCurrency && c.otherCurrency.lines) parts.push(tr("stmt.balOtherCurrency", { amount: signed(c.currency, c.otherCurrency.net), n: c.otherCurrency.lines }));
         if (c.late && c.late.lines) parts.push(tr("stmt.balLate", { amount: signed(c.currency, c.late.net), n: c.late.lines }));
         if (c.startShift && c.startShift.lines) parts.push(tr("stmt.balStartShift", { amount: signed(c.currency, c.startShift.net), n: c.startShift.lines }));
@@ -3046,19 +3197,53 @@
   // The plan proposes them with defaults; one tap adds them and reads the statements again. They can be changed afterwards in
   // More → Accounts, cards & platforms, which is where the "added" note points.
   let addedAccounts = [];   // accounts added from the statements on this screen: [{ id, nickname }]
+  let linkedAccounts = [];  // the person's own accounts that got a statement's digits here: [{ id, nickname, last_4 }]
+  // "Is this your …?" (owner, 2026-11-23): a statement for unknown digits whose bank has an account of the same type with NO digits asks
+  // first (backend matches). Answer per statement key: an account id, or "new". Nothing is saved until the button below.
+  const acctAnswer = {};
 
   function newAccountsHtml(proposals) {
     if (!proposals.length) return "";
-    const items = proposals.map((a) => `<li><strong>${escapeHtml(a.nickname)}</strong> · ${escapeHtml(tr(a.type === "credit" ? "acct.typeCredit" : "acct.typeDebit"))} · ${escapeHtml(a.bank)} · …${escapeHtml(a.last4)}</li>`).join("");
-    return `<div class="stmt-new-accounts" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px">
-      <p class="stmt-verdict warn" style="margin-top:0">${escapeHtml(tr("acct.newTitle", { n: proposals.length }))}</p>
+    const asks = proposals.filter((a) => (a.matches || []).length), plain = proposals.filter((a) => !(a.matches || []).length);
+    let html = "";
+    if (asks.length) {
+      html += `<p class="stmt-verdict warn" style="margin-top:0">${escapeHtml(tr("acct.ask.title", { n: asks.length }))}</p>
+        <p class="hint" style="margin:0 0 6px">${escapeHtml(tr("acct.ask.why", { n: asks.length }))}</p>`;
+      html += asks.map((a) => {
+        const ans = acctAnswer[a.key];
+        // An account already chosen for another statement is not offered again.
+        const usedElsewhere = new Set(Object.keys(acctAnswer).filter((k) => k !== a.key && acctAnswer[k] !== "new").map((k) => acctAnswer[k]));
+        const matches = a.matches.filter((m) => !usedElsewhere.has(m.id));
+        const one = matches.length === 1;
+        const q = tr(a.type === "credit" ? "acct.ask.card" : "acct.ask.account", { bank: a.bank, last4: a.last4 }) + " "
+          + (one ? tr("acct.ask.one", { name: matches[0].nickname }) : matches.length ? tr("acct.ask.many") : "");
+        const btns = matches.map((m) => modeButton(`data-acctask="${escapeHtml(a.key)}" data-acctid="${escapeHtml(m.id)}"`, ans === m.id, one ? tr("acct.ask.yes") : m.nickname)).join("")
+          + modeButton(`data-acctask="${escapeHtml(a.key)}" data-acctid="new"`, ans === "new" || !matches.length, tr("acct.ask.no"));
+        const chosen = matches.find((m) => m.id === ans);
+        const after = chosen ? tr("acct.ask.yesNote", { last4: a.last4, name: chosen.nickname })
+          : ans === "new" || !matches.length ? tr("acct.ask.newName", { name: a.nickname }) : "";
+        return `<div class="stmt-line2"><p style="margin:6px 0">${escapeHtml(q)}</p><div class="stmt-choices" style="padding-left:0">${btns}</div>${after ? `<p class="hint" style="margin:4px 0 0">${escapeHtml(after)}</p>` : ""}</div>`;
+      }).join("");
+    }
+    if (plain.length) {
+      const items = plain.map((a) => `<li><strong>${escapeHtml(a.nickname)}</strong> · ${escapeHtml(tr(a.type === "credit" ? "acct.typeCredit" : "acct.typeDebit"))} · ${escapeHtml(a.bank)} · …${escapeHtml(a.last4)}</li>`).join("");
+      html += `<p class="stmt-verdict warn" style="margin-top:${asks.length ? "12px" : "0"}">${escapeHtml(tr("acct.newTitle", { n: plain.length }))}</p>
       <ul style="list-style:disc;margin:6px 0;padding-left:20px">${items}</ul>
-      <p class="hint">${escapeHtml(tr("acct.newHint", { n: proposals.length }))}</p>
-      <button type="button" class="primary" id="statement-add-accounts">${escapeHtml(tr("acct.addBtn", { n: proposals.length }))}</button></div>`;
+      <p class="hint">${escapeHtml(tr("acct.newHint", { n: plain.length }))}</p>`;
+    }
+    const open = asks.filter((a) => acctAnswer[a.key] === undefined && a.matches.some((m) => !Object.keys(acctAnswer).some((k) => k !== a.key && acctAnswer[k] === m.id)));
+    const nNew = plain.length + asks.filter((a) => !open.includes(a) && !a.matches.some((m) => m.id === acctAnswer[a.key])).length;
+    const label = open.length ? tr("acct.ask.answerFirst", { n: open.length }) : nNew ? tr("acct.addBtn", { n: nNew }) : tr("acct.ask.saveBtn");
+    return `<div class="stmt-new-accounts" style="border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-bottom:12px">${html}
+      <button type="button" class="primary" id="statement-add-accounts"${open.length ? " disabled" : ""}>${escapeHtml(label)}</button></div>`;
   }
 
   function addedAccountsHtml() {
-    if (!addedAccounts.length) return "";
+    const linkedNote = linkedAccounts.length ? `<p class="stmt-note ok" style="margin:0 0 12px">${escapeHtml(tr("acct.ask.linked", { n: linkedAccounts.length, names: linkedAccounts.map((a) => a.nickname).join(", ") }))}</p>` : "";
+    if (!addedAccounts.length) return linkedNote;
+    return linkedNote + addedAccountsInner();
+  }
+  function addedAccountsInner() {
     return `<div class="stmt-note ok" style="margin-bottom:12px"><p style="margin:0 0 6px">${escapeHtml(tr("acct.added", { n: addedAccounts.length, names: addedAccounts.map((a) => a.nickname).join(", ") }))}</p>
       <p class="hint" style="margin:0 0 6px">${escapeHtml(tr("acct.addedHint", { n: addedAccounts.length }))}</p>
       <button type="button" class="add-inline" id="statement-open-accounts">${escapeHtml(tr("acct.review", { n: addedAccounts.length }))}</button>${incompleteHtml()}</div>`;
@@ -3089,16 +3274,22 @@
     const btn = $("statement-add-accounts");
     if (!btn || !historyPlan) return;
     const proposals = (historyPlan.summary && historyPlan.summary.newAccounts) || [];
+    const before = btn.textContent;
     btn.disabled = true;
     btn.textContent = tr("acct.adding");
     try {
-      const res = await callApi("createStatementAccounts", { accounts: proposals.map((a) => ({ last4: a.last4, bank: a.bank, kind: a.kind })) });
+      const res = await callApi("createStatementAccounts", { accounts: proposals.map((a) => {
+        const id = acctAnswer[a.key];
+        return { last4: a.last4, bank: a.bank, kind: a.kind, ...(id && id !== "new" && (a.matches || []).some((m) => m.id === id) ? { id } : {}) };
+      }) });
+      Object.keys(acctAnswer).forEach((k) => delete acctAnswer[k]);
       addedAccounts = addedAccounts.concat(res.created || []);
+      linkedAccounts = linkedAccounts.concat(res.linked || []);
       if (typeof loadMeta === "function") await loadMeta();   // the new accounts are known to the rest of the app from now on
       await runHistoryPlan();                                   // the statements are read again, now with their account
     } catch (err) {
       btn.disabled = false;
-      btn.textContent = tr("acct.addBtn", { n: proposals.length });
+      btn.textContent = before;
       showAppMessage_(err.message || String(err));
     }
   }
@@ -3129,7 +3320,7 @@
   // The account a statement belongs to, as the plan names it (any of its lines the plan lists carries it).
   function stmtAccountName_(stmt) {
     const sm = historyPlan.summary;
-    const hit = [sm.candidates, sm.recharges, sm.discounts, sm.charges, sm.aside, sm.noAccount].flat().find((x) => x && x.stmt === stmt && x.account);
+    const hit = [sm.candidates, sm.recharges, sm.discounts, sm.flips, sm.charges, sm.aside, sm.noAccount].flat().find((x) => x && x.stmt === stmt && x.account);
     return hit ? hit.account : "";
   }
   function newLinesHtml_() {
@@ -3177,6 +3368,10 @@
     if (c.recharges - c.currencyFixed) lines.push(tr("hist.sum.recharges", { n: c.recharges - c.currencyFixed }));
     if (c.currencyFixed) lines.push(tr("hist.sum.currencyFixed", { n: c.currencyFixed }));
     if (c.discounts) lines.push(tr("hist.sum.discounts", { n: c.discounts }));
+    if (c.flips) lines.push(tr("hist.sum.flips", { n: c.flips }));
+    if (c.ncRemoved) lines.push(tr("hist.sum.ncRemoved", { n: c.ncRemoved }));
+    if (c.ncMoved) lines.push(tr("hist.sum.ncMoved", { n: c.ncMoved }));
+    if (c.ncKept) lines.push(tr("hist.sum.ncKept", { n: c.ncKept }));
     if (c.linked) lines.push(tr("hist.sum.linked", { n: c.linked }));
     if (c.left) lines.push(tr("hist.sum.left", { n: c.left }));
     if (c.balances) lines.push(tr("hist.sum.balances", { n: c.balances }));
@@ -3189,9 +3384,13 @@
     if (left.possible) notes.push(tr("hist.left.possible", { n: left.possible }));
     if (left.noAccount && stillUnknown.length) notes.push(tr("hist.left.noAccount", { n: left.noAccount, keys: stillUnknown.join(", ") }));
     if (left.handled) notes.push(tr("hist.left.handled", { n: left.handled }));
+    // Entries still waiting in Needs review (testers 2.75.0, Valeria): the ones the statement proves, and the ones it does not show.
+    if (summary.waitingProved) notes.push(tr("hist.left.waitingProved", { n: summary.waitingProved }));
+    const wm = summary.waitingMissing || [];
+    if (wm.length) notes.push(tr("hist.left.waitingMissing", { n: wm.length, list: wm.slice(0, 3).map((x) => `${x.description || tr("type." + x.type)} (${fmtDate(x.date, true)})`).join(", ") + (wm.length > 3 ? "…" : "") }));
     const pre = newAccountsHtml(proposals) + addedAccountsHtml();
-    const readyHtml = noAccountHtml() + chargesHtml("ready") + rechargesHtml("ready") + discountsHtml("ready");
-    const decideHtml = discountsHtml("decide") + chargesHtml("decide") + rechargesHtml("decide") + peopleHtml() + incomeHtml()
+    const readyHtml = noAccountHtml() + chargesHtml("ready") + rechargesHtml("ready") + discountsHtml("ready") + flipsHtml("ready");
+    const decideHtml = flipsHtml("decide") + notChargedHtml() + discountsHtml("decide") + chargesHtml("decide") + rechargesHtml("decide") + peopleHtml() + incomeHtml()
       + (StatementTable.canLinkExchange(summary.candidates) && (screenMode !== "import" || (summary.exchangeSuggestions || []).length || historyPlan.exchanges.length) ? exchangeHtml() : "") + asideHtml();
     // (another app's file: the exchange fold only when the app found a pair; a closed fold with nothing in it read as an empty
     // heading, Elena 2026-11-21. A bank statement keeps it for linking two lines by hand.)
@@ -3199,11 +3398,11 @@
       + (readyHtml ? `<h3 class="stmt-section-title">${escapeHtml(tr("hist.sec.ready"))}</h3>${readyHtml}` : "")
       + (decideHtml ? `<h3 class="stmt-section-title">${escapeHtml(tr("hist.sec.decide"))}</h3>${decideHtml}` : "")
       + (() => { const b = balancesHtml(); return b && (readyHtml || decideHtml) ? `<h3 class="stmt-section-title">${escapeHtml(tr("hist.sec.balances"))}</h3>${b}` : b; })();
-    if (!actions.length && !(summary.aside || []).length && !(summary.peopleOut || []).length && !(summary.charges || []).length && !(summary.discounts || []).length && !(summary.recharges || []).length && !(historyPlan.checks || []).length) {
+    if (!actions.length && !(summary.aside || []).length && !(summary.peopleOut || []).length && !(summary.charges || []).length && !(summary.discounts || []).length && !(summary.recharges || []).length && !(summary.flips || []).length && !(summary.notCharged || []).length && !(historyPlan.checks || []).length) {
       out.innerHTML = pre + (proposals.length ? "" : `<p class="stmt-verdict warn">${escapeHtml(tr("hist.nothing"))}</p>`) + noteHtml;
       return;
     }
-    if (!c.entries && !c.charges && !c.discounts && !c.recharges) {
+    if (!c.entries && !c.charges && !c.discounts && !c.recharges && !c.flips && !c.ncRemoved && !c.ncMoved) {
       // Nothing to add. Lines waiting for their other statement can still be remembered so they pair up later, and balances set.
       out.innerHTML = pre + `<p class="stmt-verdict warn">${escapeHtml(tr("hist.nothing"))}</p>${lines.length ? `<ul style="list-style:disc;margin:6px 0;padding-left:20px">${lines.map(sumLi_).join("")}</ul>` : ""}${noteHtml}
         ${historyActions().length ? `${dueAskHtml_()}<button type="button" class="${c.balances ? "primary" : "stmt-choice"}" id="statement-history-save">${escapeHtml(tr(c.balances ? "hist.saveBalances" : "hist.remember"))}</button>` : ""}`;
@@ -3212,16 +3411,17 @@
     const range = summary.from && summary.to ? `<p class="hint">${escapeHtml(summary.from === summary.to ? tr("hist.rangeOne", { date: fmtDate(summary.from, true) })
       : tr("hist.range", { from: fmtDate(summary.from, true), to: fmtDate(summary.to, true) }))}</p>` : "";
     // Three counters first (owner, 2026-11-11): new entries · entries you have that change · choices still open.
-    const nUpdated = c.accountsFilled + c.charges + c.recharges + c.discounts;
+    const nUpdated = c.accountsFilled + c.charges + c.recharges + c.discounts + c.flips + c.ncRemoved + c.ncMoved;
     const nDecide = (summary.charges || []).filter((x, k) => !chargeOf(k)).length + (summary.recharges || []).filter((x, k) => !rechargeOf(k)).length
-      + (summary.discounts || []).filter((x, k) => !discountOf(k)).length;
+      + (summary.discounts || []).filter((x, k) => !discountOf(k)).length + (summary.flips || []).filter((x, k) => !flipOf(k) && flipFree_(x)).length
+      + (summary.notCharged || []).filter((x, k) => !ncDone_(k)).length;
     const counters = `<p class="stmt-counters">${[
       `<span>➕ ${escapeHtml(tr("hist.cnt.new", { n: c.entries }))}</span>`,
       `<span>✏️ ${escapeHtml(tr("hist.cnt.updated", { n: nUpdated }))}</span>`,
       `<span>❓ ${escapeHtml(tr("hist.cnt.decide", { n: nDecide }))}</span>`].join(" · ")}</p>`;
     out.innerHTML = pre + `<p class="stmt-verdict good">${escapeHtml(tr("hist.ready"))}</p>${counters}
       <ul style="list-style:disc;margin:6px 0;padding-left:20px">${lines.map(sumLi_).join("")}</ul>
-      ${newLinesHtml_()}${range}<p class="hint">${escapeHtml(tr(!usable.some((u) => u.result.lines.some((l) => l.category)) ? "hist.noCategory" : usable.every((u) => u.catLeft === 0) ? "hist.categoryAsNamed" : "hist.noCategoryUnlessNamed"))}</p>${noteHtml}
+      ${newLinesHtml_()}${range}${c.entries ? `<p class="hint">${escapeHtml(tr(!usable.some((u) => u.result.lines.some((l) => l.category)) ? "hist.noCategory" : usable.every((u) => u.catLeft === 0) ? "hist.categoryAsNamed" : "hist.noCategoryUnlessNamed"))}</p>` : ""}${noteHtml}
       ${planMatchesHtml_()}${dueAskHtml_()}
       <button type="button" class="primary" id="statement-history-save">${escapeHtml(tr("hist.add"))}</button>`;
   }
@@ -3248,8 +3448,13 @@
     const waiting = (hc.pending || 0) + (hc.pendingInvestments || 0), confirming = adding - waiting;
     const addText = (confirming > 0 ? tr(screenMode === "import" ? "hist.confirmImport" : "hist.confirm", { n: confirming }) : "")
       + (waiting > 0 ? (confirming > 0 ? " " : "") + tr("hist.confirmWaiting", { n: waiting }) : "");
-    const askText = adding ? addText + (updating ? " " + tr("hist.confirmAlsoUpdate", { n: updating }) : "")
-      : updating ? tr("hist.confirmUpdate", { n: updating }) : tr("hist.confirmKeep");
+    // Entries the bank never charged that the person removes (Part B) are said apart: removing is not "updating".
+    // Entries turned around and entries removed (Part A / B) are said by name, not as "updated with what the statement shows" (testers 2.75.0).
+    const extra = [hc.flips ? tr("hist.confirmFlips", { n: hc.flips }) : "", hc.ncMoved ? tr("hist.confirmMovedNc", { n: hc.ncMoved }) : "",
+      hc.ncRemoved ? tr("hist.confirmRemoveNc", { n: hc.ncRemoved }) : ""].filter(Boolean).join(" ");
+    const askText = (adding ? addText + (updating ? " " + tr("hist.confirmAlsoUpdate", { n: updating }) : "")
+      : updating ? tr("hist.confirmUpdate", { n: updating }) : extra ? tr("hist.confirmNothingNew") : tr("hist.confirmKeep"))
+      + (extra ? " " + extra : "");
     // A starting balance this save corrects (owner's plan, step 3): said too, since it moves every balance after it.
     const coveredNow = coveredLines(historyActions(false));
     // (an accepted correction made only of "already charged" purchases leaves the number as typed: not counted as a correction)
@@ -3258,7 +3463,7 @@
     const askFull = askText + (fixes ? " " + tr("hist.confirmStartFix", { n: fixes }) : "");
     const dueProblem = applyDueTyped_();   // a pay-by date typed on or before the close: said here, nothing saved
     if (dueProblem) { status.innerHTML = `<p class="stmt-verdict warn">${escapeHtml(dueProblem)}</p>`; return; }
-    if (!practiceNoConfirm_(practiceIOwns_(usable.map((u) => u.group || u.file))) && !await askConfirmApp_(askFull + "\n\n" + tr("stmt.confirmUndoable"), tr("confirmBtn.yes"), { plain: true })) return;   // (the practice's own file asks nothing while the walkthrough runs)
+    if (!practiceNoConfirm_(practiceIOwns_(usable.map((u) => u.group || u.file))) && !await askConfirmApp_(askFull + "\n\n" + tr("stmt.confirmUndoable"), tr("confirmBtn.addToHistory"), { plain: true })) return;   // (the practice's own file asks nothing while the walkthrough runs)
     btn.insertAdjacentHTML("afterend", loadingHtml(tr("hist.saving")));   // right where the person tapped, not in a box further down
     btn.hidden = true;
     status.innerHTML = "";
@@ -3280,7 +3485,9 @@
     const planLinks = planLinksChosen_();   // read before the preview is cleared
     try {
       await callApi("applyStatementDecisions", payload(true));   // validates first, writes nothing
+      stmtSavingMark_(true);   // the app closed before the answer? the next visit says so (testers 2.75.0, Nico)
       const res = await callApi("applyStatementDecisions", payload(false));
+      stmtSavingMark_(false);
       lastBatchId = res.batchId;
       practiceINote_("saved", res.batchId);
       const made = res.created.transfers + res.created.fees + res.created.purchases + (res.created.income || 0) + (res.created.reversals || 0) + (res.created.investments || 0) + (res.created.pending || 0) + (res.created.loans || 0) + (res.created.repayments || 0);
@@ -3293,6 +3500,10 @@
       const outcome = (loanFails.length ? `<p class="stmt-note warn">${escapeHtml(tr("hist.loanFailed", { n: loanFails.length }))}<br>${loanFails.map(escapeHtml).join("<br>")}</p>` : "") + (waiting ? `<p class="stmt-note info">${escapeHtml(tr("hist.savedPending", { n: waiting }))}</p><div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice stmt-goreview-btn">${escapeHtml(tr("added.goReview"))}</button></div>` : "")
         + (res.chargesFilled ? `<p class="stmt-note info">${escapeHtml(tr("hist.sum.charges", { n: res.chargesFilled }))}</p>` : "")
         + (res.discounts ? `<p class="stmt-note info">${escapeHtml(tr("hist.sum.discounts", { n: res.discounts }))}</p>` : "")
+        + (res.flips ? `<p class="stmt-note info">${escapeHtml(tr("hist.sum.flips", { n: res.flips }))}</p>` : "")
+        + (res.notChargedRemoved ? `<p class="stmt-note info">${escapeHtml(tr("hist.sum.ncRemoved", { n: res.notChargedRemoved }))}</p>` : "")
+        + (res.notChargedMoved ? `<p class="stmt-note info">${escapeHtml(tr("hist.sum.ncMoved", { n: res.notChargedMoved }))}</p>` : "")
+        + (res.notChargedKept ? `<p class="stmt-note info">${escapeHtml(tr("hist.sum.ncKept", { n: res.notChargedKept }))}</p>` : "")
         + (res.recharges ? `<p class="stmt-note info">${escapeHtml(tr("hist.sum.recharges", { n: res.recharges }))}</p>` : "")
         + (notAdded ? `<p class="stmt-note info">${escapeHtml(tr("hist.savedNotAdded", { n: notAdded }))}</p>` : "")
         + (res.categoriesGuessed ? `<p class="stmt-note info">${escapeHtml(tr("hist.savedGuessed", { n: res.categoriesGuessed }))}</p>` : "")
@@ -3312,6 +3523,7 @@
         <button type="button" class="cancel-edit-btn" id="stmt-undo-btn">${escapeHtml(tr("stmt.undoUpload"))}</button></div>`;
       historyPlan = null;
       addedAccounts = [];
+      linkedAccounts = [];
       $("statement-history").innerHTML = "";
       // The files just saved leave the Upload step: a next upload counts only its own files (journeys run, 2026-11-17: Lucía read
       // "2 of 2 ready" with one file left, Julia "4 of 4" with an already-added file still listed).
@@ -3326,6 +3538,7 @@
       savedThisRun = true;
       showStep(4);
     } catch (err) {
+      stmtSavingMark_(false);   // a refusal is shown here, so nothing is left unsaid
       // The failure stays on the Preview step, where the Add button is.
       $("statement-plan-status").innerHTML = `<p class="stmt-verdict bad">${escapeHtml(tr("stmt.nothingSaved"))}</p><p class="hint">${escapeHtml(err.message)}</p>`;
       renderHistoryPlan();   // brings the Add button back and drops the loading line
@@ -3442,8 +3655,23 @@
     currentDrilldown = null;
   }
 
+  // A statement save the app was closed during (testers 2.75.0, Nico: it saved nothing and said nothing): remembered while it runs, and
+  // said once on the next visit to this screen. The save is ONE server call, so it either went through whole or not at all.
+  const STMT_SAVING_KEY_ = "stmtSaveInFlight";
+  function stmtSavingMark_(on) {
+    try { if (on) localStorage.setItem(STMT_SAVING_KEY_, String(Date.now())); else localStorage.removeItem(STMT_SAVING_KEY_); } catch (e) { /* storage blocked: no note */ }
+  }
+  function stmtUnfinishedNote_() {
+    const old = $("stmt-unfinished-note");
+    if (old) old.remove();
+    let at = 0;
+    try { at = Number(localStorage.getItem(STMT_SAVING_KEY_) || 0); localStorage.removeItem(STMT_SAVING_KEY_); } catch (e) { at = 0; }
+    if (!at) return;
+    $("stmt-head-card").insertAdjacentHTML("beforeend", `<p class="stmt-note warn" id="stmt-unfinished-note">${escapeHtml(tr("stmt.unfinishedSave"))}</p>`);
+  }
+
   async function undoBatch(batchId, trigger) {
-    if (!practiceNoConfirm_(practiceIOwnsBatch_(batchId)) && !await askConfirmApp_(tr("stmt.confirmUndo"), tr("confirmBtn.yes"), { plain: true })) return;
+    if (!practiceNoConfirm_(practiceIOwnsBatch_(batchId)) && !await askConfirmApp_(tr("stmt.confirmUndo"), tr("confirmBtn.undoUpload"), { plain: true })) return;
     // The Undo buttons sit in Recent uploads (a side panel) or in step 4: the result is always shown in step 4.
     savedThisRun = true;
     showStep(4);
@@ -3456,7 +3684,12 @@
     $("statement-review-status").innerHTML = loadingHtml(tr("stmt.undoing"));
     try {
       const r = await callApi("undoStatementBatch", { batchId });
-      $("statement-review-status").innerHTML = `<p class="stmt-verdict good">${escapeHtml(tr("stmt.undone", { n: r.deletedEntries, r: r.reverted }))}</p>${r.categoriesRemoved ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneCategories", { n: r.categoriesRemoved }))}</p>` : ""}${r.categoriesKept ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneCategoriesKept", { n: r.categoriesKept }))}</p>` : ""}${r.categoriesRenamedBack ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneRenamed", { n: r.categoriesRenamedBack }))}</p>` : ""}`;
+      // Entries put back count once each, the ones removed as never charged included; any that could not come back are named.
+      const putBack = (r.entriesPutBack !== undefined ? r.entriesPutBack : r.reverted) + (r.restoredEntries || 0);
+      const lost = (r.notRestored || []).map((x) => `${x.date ? fmtDate(x.date, true) + " · " : ""}${x.description || ""}${x.currency ? " · " + fmtMoney(x.currency, x.amount) : ""}`);
+      $("statement-review-status").innerHTML = `<p class="stmt-verdict good">${escapeHtml(tr("stmt.undone", { n: r.deletedEntries, r: putBack }))}</p>`
+        + (lost.length ? `<p class="stmt-note warn">${escapeHtml(tr("stmt.undoneNotBack", { n: lost.length }))}<br>${lost.map(escapeHtml).join("<br>")}</p>` : "")
+        + `${r.categoriesRemoved ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneCategories", { n: r.categoriesRemoved }))}</p>` : ""}${r.categoriesKept ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneCategoriesKept", { n: r.categoriesKept }))}</p>` : ""}${r.categoriesRenamedBack ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneRenamed", { n: r.categoriesRenamedBack }))}</p>` : ""}`;
       practiceINote_("undone", batchId);
       lastBatchId = null;
       historyPlan = null;
@@ -3539,6 +3772,7 @@
   });
   $("stmt-status-toggle").addEventListener("click", () => setStatusOpen($("statement-coverage-list").hidden));
   $("stmt-step1-continue").addEventListener("click", () => showStep(2));
+  $("stmt-digits-card").addEventListener("click", (e) => { const b = e.target.closest(".stmt-digits-add"); if (b) completeAccount(b.dataset.id); });
   $("stmt-next-2").addEventListener("click", () => { if (!readingBusy()) showStep(3); });
   $("stmt-add-more").addEventListener("click", () => showStep(1));
   $("stmt-back-3").addEventListener("click", () => showStep(2));
@@ -3551,6 +3785,8 @@
   $("statement-history").addEventListener("click", (e) => {
     if (e.target.closest("#statement-history-save")) { saveHistory(); return; }
     if (e.target.closest("#statement-add-accounts")) { addProposedAccounts(); return; }
+    const ask = e.target.closest("[data-acctask]");
+    if (ask) { acctAnswer[ask.dataset.acctask] = ask.dataset.acctid; renderHistoryPlan(); return; }
     if (e.target.closest("#statement-open-accounts")) { $("more-accounts-btn").click(); return; }
     if (!historyPlan) return;
     const one = e.target.closest("[data-aside]"), grp = e.target.closest("[data-agroup]");
@@ -3593,6 +3829,20 @@
     const rech = e.target.closest("[data-rech]");
     if (rech) {
       historyPlan.rechargeChoice.set(Number(rech.dataset.rech), rechargeOf(Number(rech.dataset.rech)) === rech.dataset.pick ? "" : rech.dataset.pick);
+      renderHistoryPlan();
+      return;
+    }
+    const nc = e.target.closest("[data-nc]");
+    if (nc) {
+      const k = Number(nc.dataset.nc), cur = ncOf_(k), want = nc.dataset.pick;
+      const same = want === "move" ? cur === "move" || cur.startsWith("move:") : cur === want;
+      if (same) historyPlan.ncChoice.delete(k); else historyPlan.ncChoice.set(k, want);
+      renderHistoryPlan();
+      return;
+    }
+    const flip = e.target.closest("[data-flip]");
+    if (flip) {
+      historyPlan.flipChoice.set(Number(flip.dataset.flip), flipOf(Number(flip.dataset.flip)) === flip.dataset.pick ? "" : flip.dataset.pick);
       renderHistoryPlan();
       return;
     }
@@ -3668,6 +3918,14 @@
     renderHistoryPlan();
   });
   $("statement-history").addEventListener("change", (e) => {
+    if (historyPlan && e.target.dataset && e.target.dataset.ncpm !== undefined) {
+      // (the box's own "More…" opens the accounts screen and sets the value; an empty value keeps "Paid from another account" open)
+      const k = Number(e.target.dataset.ncpm), v = e.target.value;
+      if (!v || v.startsWith("__")) return;
+      historyPlan.ncChoice.set(k, "move:" + v);
+      renderHistoryPlan();
+      return;
+    }
     if (!historyPlan || !e.target.classList || !e.target.classList.contains("stmt-platform")) return;
     const aside = historyPlan.summary.aside || [];
     if (e.target.dataset.pidx !== undefined) historyPlan.platform.set(Number(e.target.dataset.pidx), e.target.value);

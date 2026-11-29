@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="app-release" content="2.90.2"><!-- ship.sh writes the release number here -->
-  <meta name="app-channel" content="stable"><meta name="app-pin" content="0a12d00692cc77780c3d02660d83c5e8a549927d"><meta name="app-pairs" content="c015662,9c1f663,5488808,e5e75f2,4453202"><!-- "live" here; ship.sh --promote writes "stable" in docs/stable/index.html -->
+  <meta name="app-release" content="2.91.2"><!-- ship.sh writes the release number here -->
+  <meta name="app-channel" content="stable"><meta name="app-pin" content="51e8cc16139e557c5c717c87659dc66affaf2f59"><meta name="app-pairs" content="0a12d00,c015662,5488808,e5e75f2,4453202"><!-- "live" here; ship.sh --promote writes "stable" in docs/stable/index.html -->
   <script>
   // Two channels (specs/review-telegram-email.md § Stable and live): the owner uses "live" (this file at the site root); friends use a frozen copy
   // in stable/ that only `ship.sh --promote` changes. This runs first, before anything else loads.
@@ -46,7 +46,7 @@
   })();
   </script>
   <title data-i18n="app.title">Expense Tracker</title>
-  <link rel="stylesheet" href="style.css?v=2026-11-29T13:15:17Z">
+  <link rel="stylesheet" href="style.css?v=2026-11-29T20:50:22Z">
   <link rel="manifest" href="manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Expenses">
@@ -1593,6 +1593,7 @@
           </div>
 
           <div id="be-view-ap" hidden>
+            <p class="hint" data-i18n="ap.needs">You need an iPhone with your cards in Apple Wallet.</p>
             <p class="hint" data-i18n="ap.intro">After each Apple Pay payment, your iPhone sends it here by itself. It waits in Needs review until you confirm it.</p>
         <div id="apple-pay-loading"></div>
         <div id="apple-pay-body" hidden>
@@ -1601,6 +1602,7 @@
           <p class="hint" data-i18n="ap.linkHint">The shortcut sends your payments to this link. Keep it private: with it, someone could add payments to Needs review, but never see or change anything.</p>
           <button type="button" class="add-inline" id="apple-pay-make-btn" data-i18n="ap.make">Make my link</button>
           <button type="button" class="add-inline" id="apple-pay-copy-btn" hidden data-i18n="ap.copy">Copy my link</button>
+          <p class="hint apple-pay-link" id="apple-pay-link" hidden></p>
           <p class="hint" id="apple-pay-msg" role="status"></p>
           <div id="apple-pay-quick" hidden>
             <h3 data-i18n="ap.quickHead">2. Set it up on your iPhone (once, about 2 minutes)</h3>
@@ -1610,7 +1612,7 @@
               <li data-i18n="ap.q1">Tap Add the shortcut, above: it copies your link and opens the Shortcuts app. (If Shortcuts opens without showing the shortcut, come back here and tap the button again.)</li>
               <li data-i18n="ap.qLink">If you see Set Up Shortcut, tap it. When it asks for your link, paste it and tap Add Shortcut. If nothing happens, tap Skip Setup: your link is kept.</li>
               <li id="apple-pay-q2"></li>
-              <li data-i18n="ap.q3">At the top it says "Automation is turned off": tap it and switch Automation on. (Older iPhones: in the Automation tab, tap +, choose Wallet or Transaction, tap Run Immediately, then Next, and pick the shortcut.)</li>
+              <li><strong data-i18n="ap.q3Lead">At the top it says "Automation is turned off": tap it and switch Automation on.</strong> <span data-i18n="ap.q3Old">(Older iPhones: in the Automation tab, tap +, choose Wallet or Transaction, tap Run Immediately, then Next, and pick the shortcut.)</span></li>
               <li data-i18n="ap.q4">To check it, tap the play button at the bottom right, and Allow notifications if asked: you will see "Test received: your link works." Nothing is added.</li>
             </ol>
           </div>
@@ -5190,26 +5192,26 @@
     </div>
   </div>
 
-  <script src="strings.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="i18n.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="tour-scenes.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="signin-link.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="country-guess.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="rate-quotes.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="bank-sample.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="perf-share.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="spotlight.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="receipt-parse.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="receipt-fields.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="in-process.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="bill-split.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="loan-reminder.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="whats-new.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="company-invite.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="app.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="statement-sample.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="statement-table.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="statement-parsers.js?v=2026-11-29T13:15:17Z"></script>
-  <script src="statements.js?v=2026-11-29T13:15:17Z"></script>
+  <script src="strings.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="i18n.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="tour-scenes.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="signin-link.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="country-guess.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="rate-quotes.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="bank-sample.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="perf-share.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="spotlight.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="receipt-parse.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="receipt-fields.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="in-process.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="bill-split.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="loan-reminder.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="whats-new.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="company-invite.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="app.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="statement-sample.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="statement-table.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="statement-parsers.js?v=2026-11-29T20:50:22Z"></script>
+  <script src="statements.js?v=2026-11-29T20:50:22Z"></script>
 </body>
 </html>

@@ -22,6 +22,19 @@ function setApiUrl(url) {
   }
 })();
 
+// The company test copy (§ Company test copy) never reaches Google or the owner's relay: every such request is refused on the phone.
+(function companyDemoNetGuard_() {
+  if (!companyDemoOn_() || !window.fetch) return;
+  const realFetch = window.fetch.bind(window);
+  window.fetch = (url, opts) => {
+    const u = String((url && url.url) || url || "");
+    if (/script\.google(usercontent)?\.com|googleapis\.com|workers\.dev|api\.telegram\.org|graph\.facebook\.com/i.test(u)) {
+      return Promise.reject(new TypeError("company test copy: no network to " + u.split("/")[2]));
+    }
+    return realFetch(url, opts);
+  };
+})();
+
 const TYPE_LABELS = {
   expense: tr("type.expense"),
   income: tr("type.income"),
@@ -51,7 +64,8 @@ new MutationObserver((changes) => changes.forEach((c) => {
   if (b.hidden) {
     const from = modalOpeners_.get(b);
     modalOpeners_.delete(b);
-    if (from && from.isConnected && from.focus) from.focus({ preventScroll: true });
+    // Never back onto a dropdown (owner, 2026-11-23): an iPhone opens its list again when it gets the focus.
+    if (from && from.isConnected && from.focus && from.tagName !== "SELECT") from.focus({ preventScroll: true });
     return;
   }
   box.setAttribute("role", "dialog");
@@ -112,15 +126,43 @@ const plinManyOn_ = () => !!((meta && meta.capabilities) || {}).plinMany;
 const plinMoreIds_ = () => String(((meta && meta.settings) || {}).plin_pen_more || "").split(",").filter(Boolean);
 // An account as it reads in a list to pick from: its name, the last 4 digits, and the wallets that ride on it ("BCP soles · Yape"),
 // so a person who pays with Yape or Plin finds it without knowing that the app records the bank account behind it (2026-11-04).
-function pmPickLabel_(pm) {
+// The Balances card's grey line under an account: its bank and the wallets on it (owner, 2026-11-23).
+function balanceRowMeta_(r) {
+  const pm = ((meta && meta.paymentMethods) || []).find((p) => String(p.id) === String(r.id));
+  const text = [r.bank_name || "", ...(pm ? pmWallets_(pm) : [])].filter(Boolean).join(" · ");
+  return text ? `<div class="balance-row-meta">${escapeHtml(text)}</div>` : "";
+}
+// The wallets that ride on this account ("Yape", "Plin"), left out when the name already says it.
+function pmWallets_(pm) {
   const settings = (meta && meta.settings) || {};
   const wallets = [];
   if (String(settings.yape_pen || "") === String(pm.id) || String(settings.yape_usd || "") === String(pm.id)) wallets.push("Yape");
   if (String(settings.plin_pen || "") === String(pm.id) || String(settings.plin_usd || "") === String(pm.id) || plinMoreIds_().includes(String(pm.id))) wallets.push("Plin");
-  const shown = wallets.filter((w) => !String(pm.nickname || "").toLowerCase().includes(w.toLowerCase()));
+  return wallets.filter((w) => !String(pm.nickname || "").toLowerCase().includes(w.toLowerCase()));
+}
+// An account's numbers (backend/AccountNumbers.gs, owner 2026-11-26): its main last 4 digits, then the other currencies' ("USD:0567" in
+// last_4_more) — a bank account in soles and dollars has one number per currency. ["1234", "0567"].
+function pmMoreLast4_(pm) {
+  return String((pm && pm.last_4_more) || "").split(",").map((part) => {
+    const [cur, d] = part.trim().split(":");
+    return { currency: String(cur || "").trim().toUpperCase(), digits: String(d || "").trim() };
+  }).filter((it) => /^[A-Z]{3}$/.test(it.currency) && /^\d{4}$/.test(it.digits));
+}
+function pmLast4All_(pm) {
+  const main = String((pm && pm.last_4) || "").trim();
+  return [...new Set([...(/^\d{1,4}$/.test(main) ? [main.padStart(4, "0")] : []), ...pmMoreLast4_(pm).map((it) => it.digits)])];
+}
+const pmHasLast4_ = (pm, digits) => pmLast4All_(pm).includes(String(digits || "").padStart(4, "0"));
+// " (1234 · 0567)" after an account's name, "" when it has no digits.
+const pmDigitsSuffix_ = (pm) => { const all = pmLast4All_(pm); return all.length ? ` (${all.join(" · ")})` : ""; };
+// The currency the main digits belong to: the person's main currency when the account has it, else its first one (the server's rule).
+const pmMainDigitsCur_ = (list) => (list || []).includes(homeCur()) ? homeCur() : ((list || [])[0] || "");
+
+function pmPickLabel_(pm) {
+  const shown = pmWallets_(pm);
   const bank = !String(pm.nickname || "").trim() && meta && (meta.banks || []).find((b) => String(b.id) === String(pm.bank_id));
   const name = String(pm.nickname || "").trim() || (bank ? bank.name : "") || tr("accounts.unnamed");   // never an empty row
-  return name + (pm.last_4 ? ` (${pm.last_4})` : "") + (shown.length ? " · " + shown.join(" · ") : "");
+  return name + pmDigitsSuffix_(pm) + (shown.length ? " · " + shown.join(" · ") : "");
 }
 
 // Asks for one name in the app's own small window (owner, 2026-11-04: the phone's plain "prompt" box looked out of place). Resolves
@@ -159,6 +201,8 @@ let expectedSeq_ = 0;
 let igvTouched_ = false;   // the IGV amount was typed by hand, so a changed amount no longer recalculates it
 let selectedTagIds = new Set();
 let selectedCategoryId = null;
+let partsState_ = null;    // split by category: see § Split by category
+let partsOrigin_ = null;
 let editingEntryId = null;
 // True while the entry form is open as a pop-up on top of a drill-down
 // sheet (Overview) rather than inline on the Entries screen — changes
@@ -172,6 +216,7 @@ let editingViaPopup = false;
 let splitFriendIds = new Set();
 let repaymentAutoPickedId_ = "";
 let repaymentFriendTouched_ = false;   // the person picked the Repayment / New loan friend by hand (see autoPickRepaymentGroup_)
+let repaymentDirTouched_ = false;   // the person tapped "I paid" / "They paid me" by hand (testers 2.68.2: otherwise it follows who owes whom)
 let splitMode = "equal";
 let customSplitAmounts = {};
 let splitPercents = {};   // "%" mode: friend id -> typed percentage text
@@ -193,6 +238,7 @@ let editingExchangeAccount_ = "";   // the account a money-in transfer arrived i
 let editingInvestmentLeft_ = null;   // the investment being edited: true = a deposit (money left), false = a withdrawal, null = not an investment
 let editingForgiveness_ = null;   // the entry being edited is what a forgiveness booked: {amount, currency}, else null (its amount is locked)
 let editingExchangeLeg_ = "";   // the entry being edited is one side of a currency exchange: "out" (money left) / "in" (money arrived), else ""
+let editingXLegBroken_ = null;   // that side names TWO accounts (it should name one): the entry as it was opened, else null
 let editingRepaymentExtra_ = null;   // the entry being edited is a repayment's extra (income/expense) part: {friend, friend_id, transfer_entry_id, total}, else null
 let entryLinksPrefetch_ = null;   // { id, at, p }: the open entry's getEntryRepaymentLinks, asked when its form opened (startEditEntry)
 let editingRepayment_ = null;    // the entry being edited is a repayment's money entry: {direction (of the debts it paid), friend, total, currency}, else null
@@ -206,6 +252,8 @@ let confirmingPendingId = null;
 let businessAutoPick_ = false;   // true while the form's company was put there by companyDefaultPick_, not by the person
 // The date the entry had when its edit form was opened: a save that leaves it alone does not send it (withoutUnchangedDate_).
 let editingEntryOriginalDate_ = null;
+let editingRefundEntry_ = null;   // the saved entry open in the form, for its refund line (Refunds)
+let refundOfPick_ = null;   // "+" form, income in Refunds: the purchase it gave money back for
 // Set while the new-entry sheet was opened from a programmed item's Mark as paid: the saved entry is linked to it.
 let payingRecurringId_ = null;
 
@@ -449,6 +497,7 @@ function selectCurrency(code, target, byPerson) {
     // An expected payment is in one currency: a new currency means a new list to choose from.
     expectedPick_ = ""; expectedPickTouched_ = false;
     syncExpectedField_();
+    if (typeof syncDetractionField_ === "function") syncDetractionField_();   // soles only
   } else if (resolvedTarget === "trip") {
     refreshTripRateWarning_(true);   // a newly chosen trip currency with no rate on file asks for one
   }
@@ -844,6 +893,7 @@ function accountLastUsed_() {
   if (c.src === searchIndex && c.n === rows.length) return c.map;
   const map = {};
   rows.forEach((e) => {
+    if (e.detraction_of) return;   // the app's own move to the Banco de la Nación is not a use
     const when = String(e.date || "") + "|" + String(e.created_at || "");
     [e.payment_method_id, e.to_payment_method_id].forEach((id) => { if (id && (!map[id] || when > map[id])) map[id] = when; });
   });
@@ -851,7 +901,31 @@ function accountLastUsed_() {
   return map;
 }
 function accountShortList_(sel) {
-  personShortList_(sel, { lastUsed: (id) => accountLastUsed_()[id] || "", title: () => tr("friendPick.account"), noneKey: "friendPick.noneThing" });
+  // The Banco de la Nación account (detracciones) always comes after the others (" " sorts above "", below any date).
+  personShortList_(sel, { lastUsed: (id) => isDetractionAccount_(id) ? "" : accountLastUsed_()[id] || " ", title: () => tr("friendPick.account"), noneKey: "friendPick.noneThing" });
+}
+// Loans and repayments never START on a credit card, even the most used account (owner, 2026-11-23): the money of a loan or a
+// repayment moves through a bank account, a wallet or cash. The most recently used account that is not a card is picked instead
+// (it may sit behind More…); with only cards, the box is left as it was. The person can still pick a card by hand.
+function pmIsCreditCard_(id) {
+  const pm = id && ((meta && meta.paymentMethods) || []).find((p) => String(p.id) === String(id));
+  return !!pm && pm.type === "credit";
+}
+function nonCardAccount_(sel) {
+  const ids = (sel._personShort && sel._personShort.people ? sel._personShort.people.map((p) => p.id) : [...sel.options].map((o) => o.value))
+    .filter((v) => v && !v.startsWith("__") && !pmIsCreditCard_(v) && !isDetractionAccount_(v));
+  const used = accountLastUsed_();
+  return ids.map((id, i) => ({ id, i, when: used[id] || "" }))
+    .sort((a, b) => (a.when > b.when ? -1 : a.when < b.when ? 1 : a.i - b.i))
+    .map((x) => x.id)[0] || "";
+}
+// Returns true when it moved the box off a card.
+function avoidCardDefault_(sel) {
+  if (!sel || !pmIsCreditCard_(sel.value)) return false;
+  const id = nonCardAccount_(sel);
+  if (!id) return false;
+  sel.value = id;
+  return true;
 }
 // Account boxes written as text (Needs review cards, Tidy, an exchange, a trip group) mark their lines data-acct; this shortens them
 // once they are on screen. A box already shortened (it has "More…", or the same lines as last time) is left alone.
@@ -934,12 +1008,15 @@ document.addEventListener("change", (e) => {
   const v = selectValue_.get.call(sel);
   if (v !== PERSON_MORE_) { if (!v.startsWith("__")) o.last = v; return; }
   e.stopImmediatePropagation();
+  // The box lets go of the focus first (owner, 2026-11-23): an iPhone shows a focused box's list again when its lines change, so
+  // the pick made on the screen came back as the phone's list, a second time, for nothing.
+  sel.blur();
   selectValue_.set.call(sel, o.last || "");
   const add = [...sel.options].find((x) => x.value.startsWith("__add") || x.value === "__new__");
   openFriendScreen_({
     title: o.title ? o.title() : "", noneKey: o.noneKey,
     items: o.people || [], current: o.last,
-    onPick: (id) => { sel.value = id; sel.dispatchEvent(new Event("change", { bubbles: true })); },
+    onPick: (id) => { sel.blur(); sel.value = id; sel.dispatchEvent(new Event("change", { bubbles: true })); },
     onAdd: add ? () => { selectValue_.set.call(sel, add.value); sel.dispatchEvent(new Event("change", { bubbles: true })); } : null,
     addLabel: add ? add.textContent : "",
   });
@@ -1006,9 +1083,12 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 // copy may well have been applied. Each gets one `_requestId`, created on the
 // first attempt and carried unchanged through every resend; the server
 // (routeActionOnce_ in Api.gs) runs it once and answers repeats from memory.
+// "Same day, amount and merchant" only when that is what matched; a bank e-mail matched by amount within a day says so (testers 2.68.2).
+function dupWarningKey_(twins) { return twins.length && twins.every((t) => t.near) ? "review.dupWarningNear" : "review.dupWarning"; }
 const ONCE_ACTIONS = new Set([
   "fillEntryCharge", "createEntry", "saveEntryAll", "recordCurrencyExchange", "recordRepayment", "convertEntryToRepayment", "convertEntryToLoan", "convertLoanToEntry", "convertLoanToRepayment", "convertLoanToLoan", "convertRepaymentToEntry", "convertRepaymentToLoan", "convertRepaymentToRepayment",
   "recordOverpaymentIncome", "recordOverpaymentExpense", "recordTripSettlement", "addLoan", "addFriend", "addRecurringExpense",
+  "assignUnknownFriend",   // may create a friend (testers 2.68.2, C22)
   "addCompany", "addProject", "addExpectedPayment",   // Business pack: a resend must not create a second one
   "exportData",
   "applyStatementDecisions", "undoStatementBatch",   // long statement writes: a resend must not run a second copy beside the first
@@ -1016,7 +1096,13 @@ const ONCE_ACTIONS = new Set([
   "applyAnnualCleanup", "finishAnnualCleanup",   // the owner's move out of the old "Annual budget" category (AnnualCleanup.gs)
   // Everything else that creates something (owner, 2026-11-14: a trip saved while the phone was locked was made three times)
   "addTrip", "addBudget", "addPaymentMethod", "savePaymentMethod", "addTag", "addBank", "addPayor", "saveCategory",
-  "saveBankLoan", "recordEarlyPayment", "recordInstallment", "recordRecurringPayment", "recordRepaymentEntry", "createStatementAccounts"
+  "saveBankLoan", "recordEarlyPayment", "recordInstallment", "recordRecurringPayment", "recordRepaymentEntry", "createStatementAccounts",
+  "convertEntryToPartnerMoney", "changePartnerMoney", "recordDistribution", "changeDistribution", "addPartnerMoney", "saveContract", "deleteContract",   // Business 2 piece 7: a partner's money
+  // Testers 2.68.2: these were protected on the server only, so a "Try again" made a second sale stage. Kept equal to the server's
+  // ONCE_ACTIONS_ by tests/backend/once-actions.test.js.
+  "addIgvPayment", "assignEntryAccounts", "closeMonth", "reopenMonth", "sendAccountantPackage", "addProjectUnits", "saveUnitStage", "returnUnitDeposit",
+  "moveAccountHistory", "undoAccountMove", "restoreAccountMove", "splitAccount",
+  "recordRefund", "applyRefundMatch"   // Refunds: a resend must not record the same money back twice
 ]);
 // How long the app waits for ONE attempt of a request that is legitimately long (many statements). Everything else keeps 25 s.
 // Google lets a script run about 6 minutes, so these stay well inside that. Long requests are resent at most once.
@@ -1024,7 +1110,10 @@ const LONG_ACTIONS = { applyStatementDecisions: 150000, undoStatementBatch: 1500
   applyTidyGroups: 90000, undoCategoryFollow: 90000, listTidyGroups: 60000,
   applyAnnualCleanup: 90000, undoAnnualCleanup: 90000, listAnnualCleanup: 60000,
   checkEmailsNow: 120000,   // reading the inbox for new bank e-mail can take a minute   // a history of thousands of entries reads and rewrites whole columns
-  checkAlertsNow: 60000 };   // the three alert checks can take 10-20 s on a big Sheet; a long wait is not a lost connection, so no six resends
+  checkAlertsNow: 60000,
+  // A save that waits its turn on the server (another save, a slow Sheet) used to pass 25 s, look like a lost connection and be sent
+  // again up to five times, each copy only queuing behind the first (owner's Performance log, 2026-11-28: 13 of 18 saves, ~11 minutes).
+  saveEntryAll: 60000 };   // the three alert checks can take 10-20 s on a big Sheet; a long wait is not a lost connection, so no six resends
 
 // Saving or changing any of these can cross a budget, a trip budget or a loan's due date: a few seconds later the app asks the server to
 // look at the alerts (checkAlertsSoon_, in the Alerts section below).
@@ -1083,7 +1172,12 @@ function preloadReads_(calls, ttl) {
 // A save behind the screen keeps ONE request id per call across its "Try again"s (saveBehindScreen_ sets this while its work starts):
 // the server then answers a repeat with the first one's result instead of doing it again (owner, 2026-11-14: a trip made three times).
 let saveRetryCtx_ = null;
+// Ready answers (backend ReadyAnswers.gs, 2026-11-28): the server may hand back a stored answer for these when nothing changed.
+// Pulling down to refresh always asks for a freshly worked-out one (`fresh: true`), so a change typed by hand in the Sheet shows.
+const READY_ACTIONS_ = new Set(["getStartupBundle", "getHomeGlance", "listPendingEntries", "listExpectedPayments"]);
+let pullFreshNow_ = false;
 async function callApi(action, payload, attempt = 1, startedAt = performance.now()) {
+  if (pullFreshNow_ && READY_ACTIONS_.has(action) && !(payload && payload.fresh)) payload = { ...(payload || {}), fresh: true };
   if (attempt === 1 && saveRetryCtx_ && ONCE_ACTIONS.has(action) && !(payload && payload._requestId)) {
     const ctx = saveRetryCtx_, i = ctx.seq++;
     if (!ctx.ids[i]) ctx.ids[i] = newRequestId_();
@@ -1150,7 +1244,8 @@ async function callApiOnce_(action, payload, attempt, startedAt) {
     const timeoutId = setTimeout(() => controller.abort(), LONG_ACTIONS[action] || 25000);
     let res;
     try {
-      res = await fetch(apiUrl, {
+      res = await (apiUrl === COMPANY_DEMO_API_ ? companyDemoFetch_ : fetch)(apiUrl, {
+        action,
         method: "POST",
         headers: { "Content-Type": "text/plain;charset=utf-8" },
         // `lang`: the server answers (errors, category names…) in the app's language.
@@ -1179,7 +1274,7 @@ async function callApiOnce_(action, payload, attempt, startedAt) {
     betaRecordError_(action, "network");
     throw Object.assign(new Error(tr("error.unreachable")), { code: "unreachable" });
   }
-  perfRecordCall_(action, performance.now() - startedAt, attempt, json.serverMs, json.coldInstance, !!json.ok);
+  perfRecordCall_(action, performance.now() - startedAt, attempt, json.serverMs, json.coldInstance, !!json.ok, json.serverParts);
   if (!json.ok && (json.code === "invalid_access_code" || json.error === "Invalid access code") && getSessionToken()) {
     // This device's session was ended (signed out from another device, the
     // sheet menu, or unused for 90 days): go back to the sign-in screen.
@@ -1275,12 +1370,22 @@ function perfAppend_(entry) {
   }
 }
 
-function perfRecordCall_(action, totalMs, attempts, serverMs, cold, ok) {
-  perfAppend_({
+// `parts` (2026-11-28): where the server's time went, [label, ms] longest first (backend perfPartsForResponse_). Kept on this phone
+// only: the speed sharing sends a fixed list of fields and this is not one of them.
+function perfRecordCall_(action, totalMs, attempts, serverMs, cold, ok, parts) {
+  const entry = {
     t: Date.now(), kind: "call", name: action, totalMs: Math.round(totalMs),
     serverMs: typeof serverMs === "number" ? serverMs : null,
     cold: !!cold, attempts, ok
-  });
+  };
+  if (Array.isArray(parts) && parts.length) entry.parts = parts.slice(0, 12).map((p) => [String(p[0]).slice(0, 60), Math.round(Number(p[1]) || 0)]);
+  perfAppend_(entry);
+}
+
+// The latest call of a group that brought its server parts, as "label 1.2s · …" (the Performance log shows the 8 longest).
+function perfPartsText_(entries, fmt) {
+  const last = entries.filter((e) => Array.isArray(e.parts) && e.parts.length).pop();
+  return last ? last.parts.slice(0, 8).map((p) => `${p[0]} ${fmt(p[1])}`).join(" · ") : "";
 }
 
 function perfRecordStartup_(name, ms) {
@@ -1556,6 +1661,10 @@ function showSetupScreen(message) {
     document.getElementById("install-step-copy").hidden = !waiting;
     document.getElementById("install-copy-btn").hidden = !waiting;
     document.getElementById("install-note").textContent = waiting ? "" : tr("link.noHandoff");
+    const fresh = safariNewMenu_();
+    document.querySelectorAll("#install-block .a2-new").forEach((li) => { li.hidden = !fresh; });
+    document.querySelectorAll("#install-block .a2-old").forEach((li) => { li.hidden = fresh; });
+    startA2hsAnim_(fresh);
   }
   document.getElementById("link-intro").textContent = tr(isStandaloneApp_() ? "link.introInstalled" : "link.introBrowser");
   document.getElementById("setup-error").textContent = message || "";
@@ -1566,12 +1675,76 @@ document.getElementById("install-copy-btn").addEventListener("click", async () =
   try {
     await navigator.clipboard.writeText(localStorage.getItem("etSigninHandoff") || "");
     note.style.color = "";
-    note.textContent = tr("link.copied");
+    note.textContent = tr(safariNewMenu_() ? "link.copiedNew" : "link.copied");
   } catch (err) {
     note.style.color = "var(--danger)";
     note.textContent = tr("link.copyBlocked");
   }
 });
+
+// Safari 26 on an iPhone hides Share behind the three-line button next to the address bar (owner's own install,
+// 2026-11-25: Share was not at the bottom where the steps said). Safari names its own version in the user agent; the one gap is
+// someone who put the old bottom bar back in Settings, which a page cannot see: step 2 tells them to skip ahead.
+function safariNewMenu_() {
+  const ua = navigator.userAgent || "";
+  const v = ua.match(/Version\/(\d+)/);
+  return /iPhone|iPod/.test(ua) && !!v && Number(v[1]) >= 26;
+}
+
+// A drawing of the iPhone screens, one per step, with the button to tap ringed. Tap it for the next picture; it also moves
+// on by itself every few seconds (not with reduced motion). The words are the app's; the phone shows its own language.
+let a2hsTimer_ = null;
+function startA2hsAnim_(fresh) {
+  const box = document.getElementById("a2hs-anim");
+  clearInterval(a2hsTimer_);
+  const I = {
+    share: '<svg viewBox="0 0 24 24" class="a2-ic"><path d="M12 3v12M7 8l5-5 5 5M5 11v9h14v-9"/></svg>',
+    lines: '<svg viewBox="0 0 24 24" class="a2-ic"><path d="M4 7h16M4 12h16M4 17h16"/></svg>',
+    down: '<svg viewBox="0 0 24 24" class="a2-ic"><path d="M6 9l6 6 6-6"/></svg>',
+    plus: '<svg viewBox="0 0 24 24" class="a2-ic"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M12 8v8M8 12h8"/></svg>',
+    copy: '<svg viewBox="0 0 24 24" class="a2-ic"><rect x="8" y="8" width="12" height="12" rx="2"/><path d="M4 16V4h12"/></svg>',
+    book: '<svg viewBox="0 0 24 24" class="a2-ic"><path d="M7 4h10v16l-5-4-5 4z"/></svg>',
+    tabs: '<svg viewBox="0 0 24 24" class="a2-ic"><rect x="4" y="8" width="12" height="12" rx="2"/><path d="M8 4h12v12"/></svg>',
+    back: '<svg viewBox="0 0 24 24" class="a2-ic"><path d="M15 5l-7 7 7 7"/></svg>',
+  };
+  const page = '<div class="a2-page"><i></i><i></i><i class="s"></i><i></i><i class="s"></i></div>';
+  const bar = (hl) => '<div class="a2-bar"><span class="a2-round">' + I.back + '</span><span class="a2-addr"><span class="' + (hl ? "a2-hl" : "") + '">' + I.lines + '</span><span class="a2-url">github.io</span></span><span class="a2-round">' + I.tabs + '</span></div>';
+  const oldBar = '<div class="a2-bar"><span>' + I.back + '</span><span class="a2-hl">' + I.share + '</span><span>' + I.book + '</span><span>' + I.tabs + '</span></div>';
+  const row = (icon, key, hl) => '<div class="a2-row' + (hl ? " a2-hl" : "") + '">' + icon + "<span>" + tr(key) + "</span></div>";
+  const head = '<div class="a2-head"><span class="a2-appicon"></span><b>Expense Tracker</b></div>';
+  const actions = (hl) => '<div class="a2-acts">' + [[I.copy, "link.d.copy"], [I.book, "link.d.bookmark"], [I.book, "link.d.reading"], [I.down, "link.d.viewMore"]].map(([ic, k], i) => '<span class="a2-act"><span class="a2-circle' + (hl && i === 3 ? " a2-hl" : "") + '">' + ic + "</span>" + tr(k) + "</span>").join("") + "</div>";
+  // The last screen, as Safari 26 shows it (owner's screenshot, 2026-11-25): round ✕, the title, a blue "Add" pill; the icon is a grey
+  // letter (the app has no icon of its own) next to "Expenses" and the address; "Open as Web App" is on by itself and stays on.
+  // Older Safari has Cancel / Add as plain words and no switch.
+  const addSheet = fresh
+    ? '<div class="a2-sheet a2-full a2-add26"><div class="a2-addtop"><span class="a2-round a2-x">✕</span><b>' + tr("link.d.addHome") + '</b><span class="a2-addpill a2-hl">' + tr("link.d.add") + '</span></div>'
+      + '<div class="a2-addname"><span class="a2-letter">E</span><span><b>Expenses</b><i>https://…github.io/…</i></span></div>'
+      + '<div class="a2-row a2-switch"><span>' + tr("link.d.webApp") + '</span><span class="a2-sw"></span></div></div>'
+    : '<div class="a2-sheet a2-full"><div class="a2-addtop"><span>' + tr("link.d.cancel") + '</span><span class="a2-addbtn a2-hl">' + tr("link.d.add") + "</span></div>" + head + "</div>";
+  const frames = fresh ? [
+    ["a2-s-menu", page + bar(true)],
+    ["a2-s-share", page + '<div class="a2-menu">' + row(I.share, "link.d.share", true) + row(I.copy, "link.d.copy") + '<i></i><i class="s"></i></div>' + bar(false)],
+    ["a2-s-more", page + '<div class="a2-sheet">' + head + '<div class="a2-apps"><i></i><i></i><i></i><i></i></div>' + actions(true) + "</div>"],
+    ["a2-s-add", page + '<div class="a2-sheet a2-full">' + head + actions(false) + row(I.book, "link.d.favorites") + row(I.copy, "link.d.find") + row(I.plus, "link.d.addHome", true) + "</div>"],
+    ["a2-s-add", page + addSheet],
+  ] : [
+    ["a2-s-old", page + oldBar],
+    ["a2-s-old", page + '<div class="a2-sheet">' + head + row(I.copy, "link.d.copy") + row(I.book, "link.d.bookmark") + row(I.plus, "link.d.addHome", true) + "</div>"],
+    ["a2-s-old", page + addSheet],
+  ];
+  // The number on each picture is the step's number in the list as shown (the Copy step is hidden when nothing waits to be copied).
+  const shown = [...document.querySelectorAll("#install-block .install-steps li")].filter((li) => !li.hidden);
+  box.innerHTML = frames.map(([li, html]) => '<div class="a2-frame"><span class="a2-num">' + (shown.indexOf(document.getElementById(li)) + 1) + "</span>" + html + "</div>").join("");
+  let at = 0;
+  const show = () => { [...box.children].forEach((f, i) => f.classList.toggle("on", i === at)); };
+  show();
+  box.onclick = () => { at = (at + 1) % frames.length; show(); };
+  const still = window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  if (!still) a2hsTimer_ = setInterval(() => {
+    if (!box.offsetParent) { clearInterval(a2hsTimer_); return; }
+    at = (at + 1) % frames.length; show();
+  }, 2600);
+}
 
 document.getElementById("use-safari-link").addEventListener("click", (e) => {
   e.preventDefault();
@@ -1690,15 +1863,44 @@ function refreshTelegramFields_() {
 }
 
 let metaReadAt_ = 0;   // when loadMeta last read the server itself (not the saved startup copy); see renderPullUpdateHint_
+// A company copy speaks of contacts, not friends (owner, 2026-11-26): strings.js holds "<key>.co" for every text that says
+// "friend"; I18n.tr uses it while the variant is "co". The fixed texts of index.html that have one are written again here (only
+// those: the others may have been changed by the code since the page loaded).
+function syncTextVariant_() {
+  const want = companyCopyOn_() ? "co" : "";
+  // A company copy has no investments (owner, 2026-11-26): the type tab, the Overview block and card, the search chip and the
+  // platform account type go away (style.css § co-no-invest; the server refuses a new one too). Nothing is deleted.
+  document.body.classList.toggle("co-no-invest", want === "co");
+  if (want === "co" && selectedType === "investment" && !editingEntryId && !confirmingPendingId) {
+    const tab = document.querySelector('#entry-type-tabs .type-tab[data-type="expense"]');
+    if (tab) tab.click();
+  }
+  if (I18n.getVariant() === want) return;
+  const was = I18n.getVariant();
+  I18n.setVariant(want);
+  const affected = (key) => (window.STRINGS[key + ".co"] !== undefined) && (want === "co" || was === "co");
+  document.querySelectorAll("[data-i18n]").forEach((el) => { const k = el.getAttribute("data-i18n"); if (affected(k)) el.textContent = tr(k); });
+  if (typeof sortMoreGroupsAz_ === "function") sortMoreGroupsAz_();
+  ["placeholder", "title", "aria-label"].forEach((attr) => {
+    document.querySelectorAll(`[data-i18n-${attr}]`).forEach((el) => { const k = el.getAttribute(`data-i18n-${attr}`); if (affected(k)) el.setAttribute(attr, tr(k)); });
+  });
+}
+
 async function loadMeta(prefetchedMeta, skipFormPopulate) {
   meta = prefetchedMeta || await callApi("getMeta", { tz: phoneTz_() });
   syncPairWithBackend_();
+  // A tag row the server holds twice (a new copy's first calls once both added "Annual", 2026-11-26) shows once.
+  if (Array.isArray(meta.tags)) { const seen = new Set(); meta.tags = meta.tags.filter((t) => !seen.has(t.id) && seen.add(t.id)); }
+  // A company copy has no "Annual" tag to pick (owner, 2026-11-27; testers 2.80.0, Lucho: a personal habit in a company's forms). Nothing
+  // is deleted: entries that carry it keep it.
+  if (Array.isArray(meta.tags) && companyCopyOn_()) meta.tags = meta.tags.filter((t) => t.id !== "system-annual");
   if (!meta.fromCache_) { metaReadAt_ = Date.now(); renderPullUpdateHint_(); }   // the server was really read: a "pull down after updating" bar is done
   (meta.categories || []).forEach(cleanCategoryLook_);
   refreshTelegramFields_();
   if (typeof refreshExtrasRow_ === "function") refreshExtrasRow_();
   // The order dates are written in (More → My profile → How I type dates); nothing chosen = the language decides, as before.
   if (meta.settings) I18n.setDateOrder(String(meta.settings.date_format || "").toLowerCase());
+  syncTextVariant_();   // a company copy's own words ("contact", "Split with others")
   syncNavFromMeta_();   // the tabs this person chose (More → My profile → My tabs), on every phone
   // A friend's copy remembers the quick currency buttons they chose (Settings favorite_currencies) on a new phone too.
   try {
@@ -1882,14 +2084,18 @@ function showDetailForm(category) {
   document.getElementById("entry-form").hidden = false;
   toggleSplitFieldVisibility();
   setTimeout(updateChargeBox_, 0);
+  updateRefundOfField_();   // "+" form, income in Refunds: Which purchase?
+  syncDetractionField_();   // a sale of a unit has no detracción by default
   tripPickLocked_ = false;   // a fresh form: suggest again
   repaymentFriendTouched_ = false;
+  repaymentDirTouched_ = false;
   autoPickTripForDate_();
   // Safety net: whichever way the form was reached, the labels and the
   // From/To/Paid-by fields always match the entry type being shown.
   togglePaymentMethodVisibilityBase_();
   document.getElementById("paid-by-label").hidden = selectedType === "transfer";
   document.getElementById("paid_by").hidden = selectedType === "transfer";
+  syncRefundPayer_();
   updateRepaymentUi_();
 
   const amountInput = document.getElementById("amount");
@@ -1910,6 +2116,7 @@ function showDetailForm(category) {
 // the untouched, still-null selectedCategoryId no matter what was picked
 // in it, always failing "Pick a category" even after picking one.
 function getCategoryId() {
+  if (partsActive_()) return partsState_.rows[0].category_id;   // split by category: the first part's
   // A transfer's category is always the select's value (it is hidden behind
   // the "Type of transfer" choice, but still holds "Between Accounts").
   if (selectedType === "transfer") return document.getElementById("category").value;
@@ -1932,7 +2139,12 @@ function incomeHasBusinessLink_() {
 function syncIncomeWaitingField_() {
   const field = document.getElementById("income-waiting-field");
   const box = document.getElementById("income-waiting-toggle");
-  const allowed = selectedType === "income" && !!(meta && meta.capabilities && meta.capabilities.incomeWaiting) && !confirmingPendingId && editingIncomeWaiting_ !== "paid" && !incomeHasBusinessLink_();
+  // In Refunds it means "a refund on its way" (a note on the purchase, saveRefundFromEntryForm_), so only on a new one, where the purchase
+  // is chosen; a saved refund never becomes an income someone owes (owner, 2026-11-26).
+  const refundNo = refundIncomeNow_() && !editingIncomeWaiting_ && (!!editingEntryId || !refundsOn_() || !!payingRecurringId_);
+  // A split income is received in full, so it is never also "not received yet" (owner, 2026-11-28).
+  const splitIncome = !document.getElementById("split-field").hidden && document.getElementById("split-toggle").checked;
+  const allowed = selectedType === "income" && !!(meta && meta.capabilities && meta.capabilities.incomeWaiting) && !confirmingPendingId && editingIncomeWaiting_ !== "paid" && !incomeHasBusinessLink_() && !refundNo && !splitIncome;
   field.hidden = !allowed;
   if (!allowed) box.checked = false;
   document.getElementById("income-waiting-details").hidden = !box.checked;
@@ -1963,13 +2175,12 @@ function populatePaidByOptions() {
 
   if (selectedType === "income") {
     label.textContent = tr("field.receivedFrom");
-    // With no payers yet, start on an empty choice: "+ Add payer…" must never be the one selected (it was saved as the payer, 2026-11-04).
-    if (!incomePayers_().length) {
-      const none = document.createElement("option");
-      none.value = "";
-      none.textContent = "—";
-      select.appendChild(none);
-    }
+    // Every income starts on an empty "Pick a payer…" choice, never on the last payer (owner, 2026-11-26: it filled in the wrong person);
+    // the person picks one, or leaves it empty (a refund from a shop, a bank). "+ Add payer…" is never the one selected (2026-11-04).
+    const none = document.createElement("option");
+    none.value = "";
+    none.textContent = tr("form.pickPayer");
+    select.appendChild(none);
     incomePayers_().forEach((p) => {
       const opt = document.createElement("option");
       opt.value = p.id;
@@ -2096,20 +2307,107 @@ document.getElementById("to_payment_method").addEventListener("change", (e) => {
   document.getElementById("pm-type").dispatchEvent(new Event("change"));
 });
 
-function populateTags() {
-  const container = document.getElementById("tags-list");
-  container.innerHTML = "";
-  meta.tags.forEach((tag) => {
+// ---- Tag chips: at most three rows (owner, 2026-11-27) ----
+// The "+" form, a Programmed item and a Needs review item show their tags as chips: the picked ones first, then the most recently
+// used (from the phone's copy of the entries), then by name; at most three rows, the last chip "More…" opens the full-height screen
+// with every tag (the friends screen, as the Home filters do), with a search and "+ Add tag…" pinned at the bottom.
+let tagLastUsedCache_ = { src: null, n: -1, map: {} };
+function tagLastUsed_() {
+  const rows = searchIndex || [];
+  const c = tagLastUsedCache_;
+  if (c.src === searchIndex && c.n === rows.length) return c.map;
+  const map = {};
+  rows.forEach((e) => {
+    if (e.detraction_of) return;   // the app's own move to the Banco de la Nación is not a use
+    const when = String(e.date || "") + "|" + String(e.created_at || "");
+    (e.tagIds || []).forEach((id) => { if (!map[id] || when > map[id]) map[id] = when; });
+  });
+  tagLastUsedCache_ = { src: searchIndex, n: rows.length, map };
+  return map;
+}
+// opts: { selected: Set, onToggle(id), onPicked(ids) after the "More…" screen, onAdd() for its add button }
+function renderTagChips_(box, opts) {
+  box.innerHTML = "";
+  const tags = (meta && meta.tags) || [];
+  const used = tagLastUsed_();
+  const name = (a, b) => byName_({ label: a.name }, { label: b.name });
+  const order = tags.filter((t) => opts.selected.has(t.id)).sort(name)
+    .concat(tags.filter((t) => !opts.selected.has(t.id)).sort((a, b) => String(used[b.id] || "").localeCompare(String(used[a.id] || "")) || name(a, b)));
+  order.forEach((tag) => {
     const chip = document.createElement("div");
-    chip.className = "tag-chip" + (selectedTagIds.has(tag.id) ? " selected" : "");
+    chip.className = "tag-chip" + (opts.selected.has(tag.id) ? " selected" : "");
+    chip.setAttribute("role", "button");
+    chip.setAttribute("aria-pressed", String(opts.selected.has(tag.id)));
     chip.textContent = tag.name;
-    chip.addEventListener("click", () => {
-      if (tag.id === "system-annual") annualAutoTicked = false;   // the person's own choice from here on
-      if (selectedTagIds.has(tag.id)) selectedTagIds.delete(tag.id);
-      else selectedTagIds.add(tag.id);
+    chip.addEventListener("click", () => opts.onToggle(tag.id));
+    // The built-in "Annual" tag is often the only one on a new copy, and its name alone says little: an ⓘ right beside it (owner,
+    // 2026-11-28). The pair hides with its chip when the chip does not fit the three rows.
+    if (tag.id === "system-annual") {
+      const pair = document.createElement("span");
+      pair.className = "info-pair tag-info-pair";
+      pair.appendChild(chip);
+      pair.insertAdjacentHTML("beforeend", infoBtnHtml_("annualTag"));
+      box.appendChild(pair);
+      return;
+    }
+    box.appendChild(chip);
+  });
+  const more = document.createElement("div");
+  more.className = "tag-chip more-chip";
+  more.setAttribute("role", "button");
+  more.textContent = tr("common.more");
+  more.hidden = true;
+  more.addEventListener("click", () => openFriendScreen_({
+    title: tr("tags.chooseTitle"), many: true, pickedFirst: true, selected: [...opts.selected],
+    items: tags.map((t) => ({ id: t.id, label: t.name })), noneKey: "friendPick.noneThing",
+    onAdd: opts.onAdd, addLabel: tr("common.addTag"),
+    onDone: (ids) => opts.onPicked(ids)
+  }));
+  box.appendChild(more);
+  box._tagFitW = -1;
+  fitTagRows_(box);
+  // A box drawn while its window or fold is closed has no width yet: it is fitted when it shows (and when the phone turns).
+  if (!box._tagFitObs && window.ResizeObserver) {
+    box._tagFitObs = new ResizeObserver(() => { if (box.offsetWidth !== box._tagFitW) fitTagRows_(box); });
+    box._tagFitObs.observe(box);
+  }
+}
+// Hides the chips after the third row and puts "More…" at the end of the third. Sizes are read in one go after the chips are shown
+// (one layout), then once per chip taken out to make room for "More…" (a few at most).
+function fitTagRows_(box) {
+  const more = box.querySelector(".more-chip");
+  if (!more) return;
+  const chips = [...box.querySelectorAll(".tag-chip:not(.more-chip)")];
+  chips.forEach((c) => { c.hidden = false; });
+  more.hidden = true;
+  box._tagFitW = box.offsetWidth;
+  if (!box._tagFitW) return;
+  // Measured against the box itself: a window that grows from the bottom moves as chips are hidden.
+  const topIn = (el) => Math.round(el.getBoundingClientRect().top - box.getBoundingClientRect().top);
+  const tops = chips.map(topIn);
+  const rows = [...new Set(tops)].sort((a, b) => a - b);
+  if (rows.length <= 3) return;
+  chips.forEach((c, i) => { if (tops[i] > rows[2]) c.hidden = true; });
+  more.hidden = false;
+  for (let i = tops.filter((t) => t <= rows[2]).length - 1; i >= 0 && topIn(more) > rows[2]; i--) chips[i].hidden = true;
+}
+
+function populateTags() {
+  renderTagChips_(document.getElementById("tags-list"), {
+    selected: selectedTagIds,
+    onToggle: (id) => {
+      if (id === "system-annual") annualAutoTicked = false;   // the person's own choice from here on
+      if (selectedTagIds.has(id)) selectedTagIds.delete(id);
+      else selectedTagIds.add(id);
       populateTags();
-    });
-    container.appendChild(chip);
+    },
+    onPicked: (ids) => {
+      if (selectedTagIds.has("system-annual") !== ids.includes("system-annual")) annualAutoTicked = false;
+      selectedTagIds.clear();
+      ids.forEach((id) => selectedTagIds.add(id));
+      populateTags();
+    },
+    onAdd: () => document.getElementById("add-tag-btn").click()
   });
   // The Annual tag changes what budgets count, and nothing else says so while tagging: a line appears while it is ticked.
   const annualHint = document.getElementById("annual-tag-hint");
@@ -2132,8 +2430,12 @@ function updatePaidByFriendHint_() {
   const select = document.getElementById("paid_by");
   const friend = meta.friends.find((f) => f.id === select.value);
   hint.hidden = !(selectedType === "expense" && friend && !select.hidden);
-  if (!hint.hidden) hint.textContent = tr("paidBy.friendHint", { friend: friend.name });
+  // With the split off the whole amount is the person's and they owe the payer all of it (a 100%-mine split saves no rows, so it
+  // reopens this way); the old text said the split was on while the box below showed it off.
+  const on = document.getElementById("split-toggle").checked;
+  if (!hint.hidden) hint.textContent = tr(on ? "paidBy.friendHint" : "paidBy.friendHintOff", { friend: friend.name });
 }
+document.getElementById("split-toggle").addEventListener("change", updatePaidByFriendHint_);
 
 // A new plain transfer between the owner's own accounts gets "from X to Y" as
 // its description automatically (filled as the accounts are picked, still
@@ -2276,6 +2578,7 @@ function togglePaymentMethodVisibilityBase_() {
     selectedType === "income" ? tr("field.receivedAt") :
     tr("field.paymentMethod");
   syncIncomeWaitingField_();
+  syncIncomeSplitField_();
   document.getElementById("to-payment-method-field").hidden = selectedType !== "transfer" && !isInvestment;
   document.getElementById("to-payment-method-label").textContent = isInvestment ? tr("field.platform") : tr("field.toAccount");
   document.getElementById("to-payment-method-hint").hidden = isInvestment;
@@ -2287,6 +2590,7 @@ function togglePaymentMethodVisibilityBase_() {
   document.getElementById("paid-by-label").hidden = isTransfer;
   document.getElementById("paid_by").hidden = isTransfer;
   if (isTransfer) document.getElementById("paid_by").value = "me";
+  syncRefundPayer_();
   document.getElementById("investment-direction-field").hidden = !isInvestment;
   populateToPaymentMethodOptions();
 
@@ -2386,6 +2690,12 @@ function populateRepaymentFriendOptions_() {
   const select = document.getElementById("repayment-friend");
   const previous = select.value;
   select.innerHTML = "";
+  // Nobody chosen to start with (owner, 2026-11-28, option b): the first friend was picked for the person and their debt filled in as
+  // the amount (Lucho). Save refuses an empty friend ("Pick a friend.").
+  const ask = document.createElement("option");
+  ask.value = "";
+  ask.textContent = tr(companyCopyOn_() ? "review.pickFriend.co" : "review.pickFriend");
+  select.appendChild(ask);
   // The trips' hidden group friends come last, so a group settlement or group cash loan can also be entered
   // from here (the trip screen's "Group settlement" does the same through the same repayment engine).
   // People with something owed either way come first (design review 2026-11-12); the rest keep their order. Names only:
@@ -2422,15 +2732,15 @@ function autoPickRepaymentGroup_() {
   let group = covering.length === 1 ? meta.friends.find((f) => f.trip_id === covering[0].id) : null;
   // Only a group with something owed is suggested for a repayment (Lucho, 2026-11-18: it started on a trip group that owed nothing);
   // a new loan may still start with it.
-  const groupOwes = (id) => !loansLastBalances_ || loansLastBalances_.some((b) => b.friend_id === id && (b.balances || []).some((x) => Math.abs(Number(x.net) || 0) > 0.004));
+  // Balances not known yet: no group (testers 2.68.2: Marta's form opened on a group that owed nothing); asked again once they arrive.
+  const groupOwes = (id) => !!loansLastBalances_ && loansLastBalances_.some((b) => b.friend_id === id && (b.balances || []).some((x) => Math.abs(Number(x.net) || 0) > 0.004));
   if (group && transferKind_() === "repayment" && !groupOwes(group.id)) group = null;
   if (group && Array.from(sel.options).some((o) => o.value === group.id)) {
     sel.value = group.id;
     repaymentAutoPickedId_ = group.id;
   } else if (repaymentAutoPickedId_ && sel.value === repaymentAutoPickedId_) {
-    // The date left the trip and the group was only our suggestion: back to the usual first friend.
-    const first = plainFriends_()[0];
-    sel.value = first ? first.id : "";
+    // The date left the trip and the group was only our suggestion: back to nobody chosen.
+    sel.value = "";
     repaymentAutoPickedId_ = "";
   }
 }
@@ -2465,9 +2775,12 @@ function updateRepaymentUi_() {
   syncExchangeKindOption_(kindSelect);
   syncUnloanKindOption_(kindSelect);
   syncExchangeLegKindOptions_(kindSelect);
+  syncPartnerKindOptions_(kindSelect);
   const kind = transferKind_();
   syncExchangeInline_();
   applyExchangeLegLayout_(kind);
+  syncPartnerEntryBlock_();
+  if (partnerEntryKind_()) { document.getElementById("repayment-detail").hidden = true; syncEntryOpening_(false); return; }
   const plain = kind === "between" || kind === "exchange" || kind === "unloan" || kind === "xleg" || kind === "unexchange";
   document.getElementById("repayment-detail").hidden = plain;
   if (plain) { syncEntryOpening_(false); return; }
@@ -2478,7 +2791,7 @@ function updateRepaymentUi_() {
   if (!document.getElementById("repayment-friend").options.length) populateRepaymentFriendOptions_();
   autoPickRepaymentGroup_();
 
-  document.getElementById("repayment-overpay-block").hidden = isLoan || keptDebtEdit_();   // only a re-recorded repayment can have a new extra
+  syncRepayOverpayBlock_();   // only a re-recorded repayment can have a new extra; only shown when the amount is more than owed
   document.getElementById("loan-due-block").hidden = !isLoan;
   if (!isLoan) {
     // "Decide later" comes first and is the default: an extra beyond the debt waits in Needs review unless a category was really picked.
@@ -2496,6 +2809,9 @@ function updateRepaymentUi_() {
   document.getElementById("repayment-hint").textContent = isLoan
     ? (iPaid ? tr("transfer.hintLoanIPaid") : tr("transfer.hintLoanTheyPaid"))
     : (iPaid ? tr("transfer.hintRepayIPaid") : tr("transfer.hintRepayTheyPaid"));
+  // A loan with installments: a plain repayment lowers the debt but marks no installment paid (testers 2.80.0, Lucho).
+  const repayWho = (meta.friends || []).find((f) => f.id === document.getElementById("repayment-friend").value);
+  if (!isLoan && repayWho && repayWho.bank_lender) document.getElementById("repayment-hint").textContent += " " + tr("transfer.hintScheduled");
 
   // This replaces the transfer's own fields: no "Paid by", no "To" — just
   // the one account the money moved through.
@@ -2533,6 +2849,22 @@ autoBeforeApp_("date", "entry-opening", () => !document.getElementById("entry-op
 // so the person knows before Save (which then asks what the money is, askNothingOwed_). From the Loans tab's last list; fetched
 // once in the background when the Loans tab was not opened yet. New entries only, and only where the server can ask.
 let nothingOwedFetching_ = false;
+// "Category if you paid extra" shows only once the amount is more than what is owed that way (testers 2.68.2: two paragraphs
+// about an extra on every small repayment). Unknown balance: hidden; an extra then waits in Needs review ("decide later").
+function syncRepayOverpayBlock_() {
+  const block = document.getElementById("repayment-overpay-block");
+  if (transferKind_() !== "repayment" || keptDebtEdit_()) { block.hidden = true; return; }
+  const friendId = document.getElementById("repayment-friend").value;
+  const currency = document.getElementById("currency").value.toUpperCase();
+  const amount = parseFloat(sanitizeAmountInputValue(document.getElementById("amount").value)) || 0;
+  const b = loansLastBalances_ && loansLastBalances_.find((x) => x.friend_id === friendId);
+  const row = b && (b.balances || []).find((l) => String(l.currency).toUpperCase() === currency);
+  const dir = repaymentDirectionChoice;
+  const owed = row ? (row.open ? Number(row.open[dir] || 0) : Math.max(0, dir === "they_owe_me" ? row.net : -row.net)) : null;
+  block.hidden = owed === null || !(amount > owed + 0.004);
+}
+document.getElementById("amount").addEventListener("input", () => { if (repaymentActive_()) syncRepayOverpayBlock_(); });
+
 function syncNothingOwedLine_() {
   const line = document.getElementById("repayment-nothing-owed");
   const friendId = document.getElementById("repayment-friend").value;
@@ -2551,6 +2883,7 @@ function syncNothingOwedLine_() {
           populateRepaymentFriendOptions_();
           const sel = document.getElementById("repayment-friend");
           if (sel.options.length && sel.options[0].value !== "__add__") sel.value = sel.options[0].value;
+          autoPickRepaymentGroup_();   // a trip's group that does owe something can be suggested now
           updateAutoTransferDescription_();
         }
         syncNothingOwedLine_();
@@ -2572,6 +2905,10 @@ function syncNothingOwedLine_() {
     // Owed the OTHER way: say so, with a one-tap switch (Lucho, 2026-11-18: "I paid them" for a friend who owed him, and nothing hinted).
     const other = dir === "they_owe_me" ? "i_owe_them" : "they_owe_me";
     const otherAmt = row && row.open ? Number(row.open[other] || 0) : row ? Math.max(0, (other === "they_owe_me" ? row.net : -row.net)) : 0;
+    // A new repayment whose direction nobody chose: it follows who owes whom (testers 2.68.2: Diego saved "I paid" to a friend who
+    // owed him). Only a person's own tap on the tabs keeps the other way, and then the hint below offers the switch.
+    const tabOther = document.querySelector(`#repayment-direction-tabs .type-tab[data-direction="${other}"]`);
+    if (otherAmt > 0.004 && !repaymentDirTouched_ && transferKind_() === "repayment" && tabOther && !Spotlight.isRunning()) { tabOther.click(); return; }
     if (otherAmt > 0.004) {
       line.textContent = tr(other === "they_owe_me" ? "owed.otherTheyOwe" : "owed.otherIOwe", { friend: f ? f.name : "", amount: formatAmount(otherAmt, currency) }) + " ";
       const sw = document.createElement("button");
@@ -2582,12 +2919,14 @@ function syncNothingOwedLine_() {
       line.appendChild(sw);
     }
     fillRepaymentAmount_(0);
+    syncRepayOverpayBlock_();
     return;
   }
   // What is owed that way, said under the person and filled in as the amount (the same as Loans → Record repayment).
   const amount = row.open ? Number(row.open[dir] || 0) : Math.abs(Number(row.net) || 0);
   line.textContent = tr(dir === "they_owe_me" ? "owed.lineOwesYou" : "owed.lineYouOwe", { amount: formatAmount(amount, currency) });
   fillRepaymentAmount_(amount);
+  syncRepayOverpayBlock_();
 }
 
 // The amount the form filled in itself (never over one the person typed), and when: a Save within 3 s of it, untouched,
@@ -2610,16 +2949,11 @@ document.getElementById("amount").addEventListener("input", () => {
   entryRepayFill_ = null;
 });
 // True when this Save tap should only arm the second-tap safeguard.
-function entryRepayTooQuick_() {
-  const g = entryRepayFill_;
-  if (!g || g.armed || practiceRunning_ || !repaymentActive_() || transferKind_() !== "repayment") return false;
-  if (document.getElementById("amount").value !== g.value || Date.now() - g.at > REPAY_QUICK_MS_) return false;
-  g.armed = true;
-  document.getElementById("submit-btn").textContent = tr("settle.tapAgainAll", { amount: formatAmount(parseFloat(g.value), document.getElementById("currency").value.toUpperCase()) });
-  return true;
-}
+function entryRepayTooQuick_() { return false; }   // one tap since 2.69 (owner, 2026-11-24), as on a friend's screen
 
-document.getElementById("transfer-kind").addEventListener("change", () => {
+document.getElementById("transfer-kind").addEventListener("change", (ev) => {
+  if (ev.target.value === "lender_loan") { openLenderLoanFromEntry_(); return; }
+  document.getElementById("form-error").textContent = "";   // an error about the type just left no longer applies (testers 2.68.2)
   // Undo what a previous non-"between" state hid, then let the normal rules re-apply.
   document.getElementById("paid-by-label").hidden = selectedType === "transfer";
   document.getElementById("paid_by").hidden = selectedType === "transfer";
@@ -2636,11 +2970,13 @@ document.getElementById("transfer-kind").addEventListener("change", () => {
   }
   togglePaymentMethodVisibility();
   syncConversionAmount_();
+  syncDebtAccountDefault_();
   updateAutoTransferDescription_();   // the automatic description follows the kind (loan / repayment) and the person
 });
 
 document.querySelectorAll("#repayment-direction-tabs .type-tab").forEach((tab) => {
-  tab.addEventListener("click", () => {
+  tab.addEventListener("click", (ev) => {
+    if (ev.isTrusted) repaymentDirTouched_ = true;
     repaymentDirectionChoice = tab.dataset.direction;
     updateRepaymentUi_();
     syncConversionAmount_();   // a repayment kept as it is shows its own amount; re-recorded, the whole one
@@ -2648,23 +2984,42 @@ document.querySelectorAll("#repayment-direction-tabs .type-tab").forEach((tab) =
   });
 });
 
-// ---- Splitting an expense (Phase 5) ----
-// Only expenses can be split (Entry Splits is "only used for shared
-// expenses" per CLAUDE.md) — every other type keeps the field hidden and
-// the split state gets cleared so a stale selection can't leak back in if
-// the owner switches back to expense later.
+// ---- Splitting an expense (Phase 5) or an income (owner, 2026-11-28) ----
+// An expense, or an income received in full that is partly a friend's (each friend's part becomes a debt the person owes them).
+// Every other type keeps the field hidden and the split state gets cleared so a stale selection can't leak back in if
+// the owner switches back later.
+function typeCanSplit_(type) { return type === "expense" || type === "income"; }
+// An income is never split while it is "not received yet", once it was such an income, nor for a company or project
+// (backend saveEntryAll / saveEntrySplits refuse too), nor on a company copy or for a refund.
+function incomeSplitAllowed_() {
+  return selectedType === "income" && !!(meta && meta.capabilities && meta.capabilities.incomeSplit) && !incomeWaitingOn_() && !editingIncomeWaiting_ && !incomeHasBusinessLink_() && !companyCopyOn_() && !refundIncomeNow_();
+}
+function splitTypeOn_() { return selectedType === "expense" || incomeSplitAllowed_(); }
+// The "Not received yet" switch, the company / project pick: an income's split field follows them (no reset of anything else).
+function syncIncomeSplitField_() {
+  if (selectedType !== "income") return;
+  const show = incomeSplitAllowed_();
+  const field = document.getElementById("split-field");
+  if (field.hidden === !show) return;
+  field.hidden = !show;
+  if (!show) resetSplitState();
+}
 function toggleSplitFieldVisibility() {
-  const show = selectedType === "expense";
+  const show = splitTypeOn_();
   document.getElementById("split-field").hidden = !show;
   if (!show) resetSplitState();
+  // A bill by items is an expense's (a restaurant bill); an income has Equal / % / Custom only.
+  document.getElementById("split-items-tab").hidden = selectedType !== "expense";
   // Only an expense can belong to a trip or event, so the picker follows the same rule.
   document.getElementById("trip-field").hidden = !show || (!(meta.trips || []).length && !tripFieldForced_);
   if (!show) document.getElementById("entry-trip").value = "";
   populateBusinessOptions_();   // an expense or an income may belong to a company / project
   updateRepeatField_();
+  syncPartsField_();   // split by category: shown for an expense; while on, the whole-purchase split steps aside
 }
 
 function resetSplitState() {
+  resetParts_();
   receiptFormText_ = "";
   receiptFormFile_ = null;
   billState = null;
@@ -2916,6 +3271,7 @@ function renderSplitRows() {
     input.inputMode = "decimal";
     if (splitMode === "percent") input.dataset.amountKind = "rate";
     input.placeholder = "0.00";
+    input.setAttribute("aria-label", label);   // each box says whose it is, also to a screen reader
     input.value = getValue() || "";
     input.addEventListener("input", (e) => {
       setValue(e.target.value);
@@ -2939,7 +3295,8 @@ function renderSplitRows() {
     showPercentPlaceholders_(splitInputEls, computePercentShares(0, [...splitFriendIds], splitPercents));
     return;
   }
-  addRow("me", tr("common.me"), () => customOwnAmount, (v) => { customOwnAmount = v; });
+  // A split income's boxes say "You" and the friend's name (testers 2.89.1: the first box read as the friend's part).
+  addRow("me", selectedType === "income" ? tr("split.youBox") : tr("common.me"), () => customOwnAmount, (v) => { customOwnAmount = v; });
   Array.from(splitFriendIds).forEach((id) => {
     const friend = meta.friends.find((f) => f.id === id);
     if (!friend) return;
@@ -3134,7 +3491,7 @@ function getSplitPayload() {
 // split toggle is off — throws (same as the other field checks there) so
 // a bad split blocks the save instead of silently saving a broken one.
 function validateSplitIfEnabled() {
-  if (selectedType !== "expense" || !document.getElementById("split-toggle").checked) return null;
+  if (!splitTypeOn_() || document.getElementById("split-field").hidden || !document.getElementById("split-toggle").checked) return null;
 
   const amount = parseFloat(document.getElementById("amount").value) || 0;
   const friendIds = Array.from(splitFriendIds);
@@ -3149,7 +3506,7 @@ function validateSplitIfEnabled() {
     if (pc.over) throw new Error(tr("split.errPercentOver"));
     if (pc.notFull) throw new Error(tr("split.errPercentNot100"));
     const paidBy = document.getElementById("paid_by").value;
-    if (assigned <= 0 && !(paidBy && paidBy !== "me")) throw new Error(tr("split.errNoAmount"));
+    if (assigned <= 0 && !(selectedType === "expense" && paidBy && paidBy !== "me")) throw new Error(tr("split.errNoAmount"));
   }
   if (splitMode === "custom") {
     const shares = computeCustomShares();
@@ -3158,7 +3515,7 @@ function validateSplitIfEnabled() {
     // Nothing assigned to friends is fine when a friend paid: it means "I owe
     // them all of it" (the backend then books the full amount as my debt).
     const paidBy = document.getElementById("paid_by").value;
-    const friendPaid = paidBy && paidBy !== "me";
+    const friendPaid = selectedType === "expense" && paidBy && paidBy !== "me";   // an income's paid_by is who paid the person
     if (assigned <= 0 && !friendPaid) throw new Error(tr("split.errNoAmount"));
   }
   if (assigned - amount > 0.004) {
@@ -3167,13 +3524,363 @@ function validateSplitIfEnabled() {
   return splits;
 }
 
+// ---- Split by category (owner's plan, 2026-11-27; PurchaseParts.gs) ----
+// One purchase in several categories: the Amount is the whole purchase, each part has its category and amount, and the LAST part
+// takes what is left, so the parts always add up to the purchase. Each part may be shared with friends on its own. Saved as linked
+// entries (the first part is the entry the form edits; the others go as `parts` in the same save). Expenses only; not for a
+// Needs review item, a Programmed item, a listed price in another currency, or an entry other records hang on.
+// (partsState_ / partsOrigin_ are declared at the top of the file)
+// partsState_: null = one category; { rows: [{ id, category_id, amount, friends: [], mode, custom: {} }] }; rows[0].id is the entry's own
+// partsOrigin_: the parts the edited purchase had when it opened (null = a plain entry)
+function purchasePartsOn_() { return !!(meta && meta.capabilities && meta.capabilities.purchaseParts); }
+function partsActive_() { return !!partsState_ && selectedType === "expense"; }
+function partsAllowedHere_() {
+  if (!purchasePartsOn_() || selectedType !== "expense") return false;
+  // A Needs review item (step 2): only a plain purchase waiting to be confirmed (not a repayment or a charge being matched).
+  if (confirmingPendingId && !purchasePartsReviewOk_()) return false;
+  if (editingEntryId && (editingLoanMovement_ || editingRepayment_ || editingRepaymentExtra_ || editingForgiveness_ || editingExchangeLeg_)) return false;
+  const r = editingEntryId ? editingRefundEntry_ : null;
+  if (r && (r.refund_of || Number(r.refunded || 0) > 0.004 || Number(r.paid_amount) > 0 || r.charge_pending)) return false;
+  if (businessOn() && companyCopyOn_()) return false;   // a company copy splits between projects instead (ProjectSplits.gs)
+  return true;
+}
+function purchasePartsReviewOk_() {
+  const e = (reviewEntries_ || []).find((x) => x.id === confirmingPendingId) || lastConfirmPendingEntry_ || {};
+  if (e.id && e.id !== confirmingPendingId) return false;
+  return !e.repay_intent && !e.charge_pending && !(Number(e.paid_amount) > 0) && !e.refund_of && !e.purchase_id;
+}
+function resetParts_() {
+  partsState_ = null;
+  partsOrigin_ = null;
+  const field = document.getElementById("parts-field");
+  if (field) { document.getElementById("parts-detail").hidden = true; document.getElementById("parts-open-btn").hidden = false; }
+}
+// Shows or hides the whole field, and while parts are on, the single category and the whole-purchase split step aside.
+function syncPartsField_() {
+  const field = document.getElementById("parts-field");
+  if (!field) return;
+  const allowed = partsAllowedHere_();
+  if (!allowed && partsState_) partsOff_();
+  field.hidden = !allowed;
+  const on = partsActive_();
+  document.getElementById("parts-open-btn").hidden = on;
+  document.getElementById("parts-detail").hidden = !on;
+  if (on) {
+    document.getElementById("selected-category-banner").hidden = true;
+    document.getElementById("category-select-field").hidden = true;
+    document.getElementById("split-field").hidden = true;
+    // A saved purchase: one Refund… button, which asks which part the money came back for (plan step 3).
+    const canRefund = refundsOn_() && !!partsOrigin_ && !confirmingPendingId &&
+      partsOrigin_.some((p) => refundR2_(Number(p.amount) - Number(p.refunded || 0)) > 0.004);
+    document.getElementById("refund-field").hidden = !canRefund;
+    if (canRefund) {
+      document.getElementById("refund-line").hidden = true;
+      document.getElementById("refund-list-btn").hidden = true;
+      document.getElementById("refund-open-btn").hidden = false;
+    }
+  }
+}
+function partAmountCents_(text) {
+  const n = parseFloat(sanitizeAmountInputValue(String(text == null ? "" : text)));
+  return isNaN(n) ? null : Math.round(n * 100);
+}
+function partsTotalCents_() { return partAmountCents_(document.getElementById("amount").value); }
+// What each row comes to: the last one takes what is left of the Amount (null while the Amount or a part is not typed yet).
+function partsAmounts_() {
+  const rows = partsState_ ? partsState_.rows : [];
+  const total = partsTotalCents_();
+  let used = 0, typed = true;
+  const out = rows.map((r, i) => {
+    if (i === rows.length - 1) return null;
+    const c = partAmountCents_(r.amount);
+    if (c === null) typed = false; else used += c;
+    return c;
+  });
+  if (rows.length) out[rows.length - 1] = total === null || !typed ? null : total - used;
+  return out;
+}
+// A part's friends' shares: Equal = the part divided between the person and the friends (an odd cent stays with the person, as in
+// the whole-purchase split); Custom = typed amounts, an empty box shares what is left equally with the person.
+function partSplits_(row, cents) {
+  if (!row.friends.length || !(cents > 0)) return [];
+  const amount = cents / 100;
+  if (row.mode !== "custom") {
+    const { shareEach } = computeEqualShares(amount, row.friends);
+    return row.friends.map((f) => ({ friend_id: f, amount: shareEach }));
+  }
+  const filled = row.friends.filter((f) => partAmountCents_(row.custom[f]) !== null);
+  const open = row.friends.filter((f) => partAmountCents_(row.custom[f]) === null);
+  const fixed = filled.reduce((s, f) => s + partAmountCents_(row.custom[f]), 0);
+  const rest = Math.max(cents - fixed, 0);
+  const each = open.length ? Math.floor(rest / (open.length + 1)) : 0;
+  return row.friends.map((f) => ({ friend_id: f, amount: (filled.includes(f) ? partAmountCents_(row.custom[f]) : each) / 100 })).filter((s) => s.amount > 0);
+}
+function friendNameOf_(id) { const f = (meta.friends || []).find((x) => x.id === id); return f ? f.name : ""; }
+function partShareLabel_(row, cents) {
+  if (!row.friends.length) return tr("parts.sharedNobody");
+  const sp = partSplits_(row, cents);
+  const theirs = sp.reduce((s, x) => s + Math.round(x.amount * 100), 0);
+  const cur = document.getElementById("currency").value;
+  return tr("parts.sharedWith", { names: row.friends.map(friendNameOf_).filter(Boolean).join(", "),
+    mine: cents > 0 ? formatAmount((cents - theirs) / 100, cur) : "…" });
+}
+function partCategoryOptionsHtml_(selected) {
+  const src = document.getElementById("category");
+  const opts = Array.from(src.options).filter((o) => o.value && !o.value.startsWith("__"));
+  return `<option value="">${escapeHtml(tr("parts.pickCategoryOption"))}</option>` +
+    opts.map((o) => `<option value="${escapeHtml(o.value)}"${o.value === selected ? " selected" : ""}>${escapeHtml(o.textContent)}</option>`).join("");
+}
+function renderParts_() {
+  const list = document.getElementById("parts-list");
+  if (!list || !partsState_) return;
+  // A box being typed in keeps its value and focus (the list is drawn again after every change).
+  const focused = document.activeElement && list.contains(document.activeElement) ? document.activeElement.dataset.partFocus : "";
+  const amounts = partsAmounts_();
+  const rows = partsState_.rows;
+  list.innerHTML = "";
+  rows.forEach((r, i) => {
+    const last = i === rows.length - 1;
+    const box = document.createElement("div");
+    box.className = "part-row";
+    box.innerHTML = `
+      <div class="part-line">
+        <select class="part-cat" data-part-focus="c${i}" aria-label="${escapeHtml(tr("parts.categoryN", { n: i + 1 }))}">${partCategoryOptionsHtml_(r.category_id)}</select>
+        <input type="text" inputmode="decimal" class="part-amt" data-part-focus="a${i}" placeholder="0.00" aria-label="${escapeHtml(tr("parts.amountN", { n: i + 1 }))}"${last ? " readonly tabindex=\"-1\"" : ""}>
+        ${rows.length > 2 ? `<button type="button" class="part-del" aria-label="${escapeHtml(tr("parts.removeN", { n: i + 1 }))}">✕</button>` : ""}
+      </div>
+      <button type="button" class="add-inline part-share"></button>`;
+    const amt = box.querySelector(".part-amt");
+    amt.value = last ? (amounts[i] === null ? "" : (amounts[i] / 100).toFixed(2)) : r.amount;
+    if (last) amt.classList.toggle("part-amt-bad", amounts[i] !== null && amounts[i] <= 0);
+    box.querySelector(".part-cat").addEventListener("change", (e) => { r.category_id = e.target.value; });
+    if (!last) amt.addEventListener("input", (e) => { r.amount = e.target.value; renderPartsLeft_(); });
+    const del = box.querySelector(".part-del");
+    if (del) del.addEventListener("click", () => { rows.splice(i, 1); renderParts_(); });
+    const share = box.querySelector(".part-share");
+    share.textContent = partShareLabel_(r, amounts[i]);
+    share.addEventListener("click", () => openPartShare_(i));
+    list.appendChild(box);
+  });
+  if (focused) { const el = list.querySelector(`[data-part-focus="${focused}"]`); if (el) el.focus(); }
+  renderPartsLeft_();
+}
+// Only the last part's amount and the share lines change while a part's amount is typed (the box itself is not drawn again).
+function renderPartsLeft_() {
+  const list = document.getElementById("parts-list");
+  if (!list || !partsState_) return;
+  const amounts = partsAmounts_();
+  const rows = partsState_.rows;
+  const boxes = list.querySelectorAll(".part-row");
+  boxes.forEach((box, i) => {
+    const share = box.querySelector(".part-share");
+    if (share) share.textContent = partShareLabel_(rows[i], amounts[i]);
+    if (i === rows.length - 1) {
+      const amt = box.querySelector(".part-amt");
+      amt.value = amounts[i] === null ? "" : (amounts[i] / 100).toFixed(2);
+      amt.classList.toggle("part-amt-bad", amounts[i] !== null && amounts[i] <= 0);
+    }
+  });
+  const left = document.getElementById("parts-left");
+  const last = amounts[amounts.length - 1];
+  left.textContent = last === null ? tr("parts.lastTakesRest") : last <= 0 ? tr("parts.tooMuch") : tr("parts.lastGets", { amount: formatAmount(last / 100, document.getElementById("currency").value) });
+  left.classList.toggle("error-text", last !== null && last <= 0);
+}
+function newPartRow_(categoryId) { return { id: newClientEntryId_(), category_id: categoryId || "", amount: "", friends: [], mode: "equal", custom: {} }; }
+function partsOn_(rows) {
+  partsState_ = { rows };
+  if (document.getElementById("split-toggle").checked) {   // a whole-purchase split started before goes to the first part
+    rows[0].friends = Array.from(splitFriendIds);
+  }
+  document.getElementById("split-toggle").checked = false;
+  document.getElementById("split-detail").hidden = true;
+  syncPartsField_();
+  renderParts_();
+}
+// Back to one category: the first part's category stays, and the Amount stays the whole purchase.
+function partsOff_() {
+  const first = partsState_ && partsState_.rows[0];
+  partsState_ = null;
+  document.getElementById("parts-detail").hidden = true;
+  document.getElementById("parts-open-btn").hidden = false;
+  const cat = first && first.category_id ? findCategory(first.category_id) : null;
+  if (cat) {   // the tile banner with that category, as when it was picked
+    selectedCategoryId = cat.id;
+    document.getElementById("selected-category-icon").textContent = cat.icon || "•";
+    document.getElementById("selected-category-icon").style.background = cat.color || "#eee";
+    document.getElementById("selected-category-name").textContent = cat.name;
+    document.getElementById("selected-category-banner").hidden = false;
+    document.getElementById("category-select-field").hidden = true;
+  } else {
+    document.getElementById("category-select-field").hidden = false;
+  }
+  toggleSplitFieldVisibility();
+}
+document.getElementById("parts-open-btn").addEventListener("click", () => {
+  const rows = [newPartRow_(getCategoryId() || ""), newPartRow_("")];
+  rows[0].id = editingEntryId || "";   // the entry itself (a new one gets its id when it is saved)
+  partsOn_(rows);
+  const second = document.querySelector("#parts-list .part-row .part-amt");
+  if (second) second.focus();
+  watchPartsTip_();
+});
+// The first time someone splits a purchase (they asked for it by tapping): one bubble at the first part's "Shared with" line, on
+// what is not obvious, the last part and sharing one part (plan step 3; a help bubble, shown when the keyboard closes).
+function watchPartsTip_() {
+  popTipWatch_({ key: "partsSplit", place: "entry", help: true, text: tr("pop.partsSplit"),
+    target: () => document.querySelector("#parts-list .part-row .part-share"),
+    stillWanted: () => partsActive_() && !document.getElementById("entry-form").hidden });
+}
+document.getElementById("parts-add-btn").addEventListener("click", () => {
+  if (!partsState_) return;
+  partsState_.rows.push(newPartRow_(""));
+  renderParts_();
+});
+document.getElementById("parts-remove-btn").addEventListener("click", () => partsOff_());
+document.getElementById("amount").addEventListener("input", () => { if (partsActive_()) renderPartsLeft_(); });
+
+// The parts to save, checked: [{ id, category_id, amount, splits }], the first being the entry itself. Throws in plain words.
+function partsForSave_() {
+  if (!partsActive_()) return null;
+  const rows = partsState_.rows;
+  const amounts = partsAmounts_();
+  if (partsTotalCents_() === null) throw new Error(tr("error.validAmount"));
+  rows.forEach((r, i) => {
+    if (!r.category_id) throw new Error(tr("parts.errCategory", { n: i + 1 }));
+    if (amounts[i] === null || amounts[i] <= 0) throw new Error(i === rows.length - 1 ? tr("parts.tooMuch") : tr("parts.errAmount", { n: i + 1 }));
+  });
+  const paidBy = document.getElementById("paid_by").value;
+  return rows.map((r, i) => {
+    const splits = partSplits_(r, amounts[i]);
+    if (r.friends.length && r.mode === "custom") {
+      const theirs = splits.reduce((s, x) => s + Math.round(x.amount * 100), 0);
+      if (theirs > amounts[i]) throw new Error(tr("parts.errShareOver", { n: i + 1 }));
+      if (theirs <= 0 && !(paidBy && paidBy !== "me")) throw new Error(tr("split.errNoAmount"));
+    }
+    return { id: r.id || "", category_id: r.category_id, amount: amounts[i] / 100, splits };
+  });
+}
+
+// Opens "Split into categories" once the form has finished loading (Needs review's own button for it).
+function openPartsWhenReady_(tries) {
+  tries = tries || 0;
+  const loading = document.getElementById("entry-card").classList.contains("entry-loading");
+  const btn = document.getElementById("parts-open-btn");
+  if (!loading && !document.getElementById("parts-field").hidden && !btn.hidden && !partsState_) { btn.click(); return; }
+  if (tries < 40 && !partsState_) setTimeout(() => openPartsWhenReady_(tries + 1), 100);
+}
+
+// An existing purchase opens with all its parts (from the list already on the phone when it holds them all, else from the server).
+async function purchasePartsFor_(entry) {
+  const pid = String(entry.purchase_id || "");
+  const have = applyQueuedEditOverlay_(lastRenderedEntries_ || []).filter((e) => String(e.purchase_id || "") === pid);
+  if (have.length >= 2 && have.length === Number(entry.purchase_count || have.length) && have.every((e) => Array.isArray(e.splits))) {
+    return have.slice().sort((a, b) => (a.id === pid ? -1 : 0) - (b.id === pid ? -1 : 0))
+      .map((e) => ({ id: e.id, category_id: e.category_id || "", amount: Number(e.amount), splits: e.splits, refunded: Number(e.refunded || 0) }));
+  }
+  const out = await callApi("getPurchaseParts", { id: entry.id });
+  return (out && out.parts) || [];
+}
+function partsFromSaved_(parts) {
+  return parts.map((p) => {
+    const friends = (p.splits || []).map((s) => s.friend_id);
+    const { shareEach } = computeEqualShares(Number(p.amount), friends);
+    const equal = (p.splits || []).every((s) => Math.abs(Number(s.amount) - shareEach) < 0.005);
+    const custom = {};
+    if (!equal) (p.splits || []).forEach((s) => { custom[s.friend_id] = String(s.amount); });
+    return { id: p.id, category_id: p.category_id, amount: String(p.amount), friends, mode: equal ? "equal" : "custom", custom };
+  });
+}
+
+// ---- One part shared with friends (a window over the form) ----
+let partShareIdx_ = -1;
+function openPartShare_(i) {
+  if (!partsState_ || !partsState_.rows[i]) return;
+  partShareIdx_ = i;
+  const r = partsState_.rows[i];
+  r._before = { friends: r.friends.slice(), mode: r.mode, custom: Object.assign({}, r.custom) };
+  const cat = findCategory(r.category_id);
+  document.getElementById("part-share-title").textContent = tr("parts.shareTitle", { category: cat ? cat.name : tr("parts.partN", { n: i + 1 }) });
+  renderPartShare_();
+  const backdrop = document.getElementById("part-share-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+function partShareItems_() {
+  return splitFriendsList_().filter((f) => !isGroupFriend_(f)).map((f) => ({ id: f.id, label: friendLabel_(f) }));
+}
+function renderPartShare_() {
+  const r = partsState_ && partsState_.rows[partShareIdx_];
+  if (!r) return;
+  const cents = partsAmounts_()[partShareIdx_];
+  const cur = document.getElementById("currency").value;
+  const selected = new Set(r.friends);
+  const toggle = (id) => {
+    r.friends = selected.has(id) ? r.friends.filter((x) => x !== id) : r.friends.concat(id);
+    renderPartShare_();
+  };
+  renderFriendQuickChips_({
+    box: document.getElementById("part-share-chips"), items: partShareItems_(), selected, onToggle: toggle,
+    onMore: () => openFriendScreen_({ many: true, items: partShareItems_(), selected: r.friends, pickedFirst: true,
+      onDone: (ids) => { r.friends = ids.slice(); renderPartShare_(); } })
+  });
+  document.querySelectorAll("#part-share-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === r.mode));
+  document.getElementById("part-share-tabs").hidden = !r.friends.length;
+  const rowsBox = document.getElementById("part-share-rows");
+  rowsBox.innerHTML = "";
+  const splits = partSplits_(r, cents);
+  r.friends.forEach((f) => {
+    const line = document.createElement("div");
+    line.className = "part-share-row";
+    const share = splits.find((s) => s.friend_id === f);
+    if (r.mode === "custom") {
+      line.innerHTML = `<span>${escapeHtml(friendNameOf_(f))}</span><input type="text" inputmode="decimal" placeholder="${escapeHtml(share ? share.amount.toFixed(2) : "0.00")}" aria-label="${escapeHtml(friendNameOf_(f))}">`;
+      const input = line.querySelector("input");
+      input.value = r.custom[f] || "";
+      input.addEventListener("input", (e) => { r.custom[f] = e.target.value; renderPartShareSum_(); });
+    } else {
+      line.innerHTML = `<span>${escapeHtml(friendNameOf_(f))}</span><span class="part-share-amt">${escapeHtml(share ? formatAmount(share.amount, cur) : "…")}</span>`;
+    }
+    rowsBox.appendChild(line);
+  });
+  renderPartShareSum_();
+}
+function renderPartShareSum_() {
+  const r = partsState_ && partsState_.rows[partShareIdx_];
+  if (!r) return;
+  const cents = partsAmounts_()[partShareIdx_];
+  const cur = document.getElementById("currency").value;
+  const sum = document.getElementById("part-share-sum");
+  if (!r.friends.length) { sum.textContent = tr("parts.shareNobodyHint"); return; }
+  if (!(cents > 0)) { sum.textContent = tr("parts.shareNeedAmount"); return; }
+  const theirs = partSplits_(r, cents).reduce((s, x) => s + Math.round(x.amount * 100), 0);
+  sum.textContent = theirs > cents ? tr("parts.errShareOver", { n: partShareIdx_ + 1 }) : tr("parts.shareMine", { amount: formatAmount((cents - theirs) / 100, cur), total: formatAmount(cents / 100, cur) });
+}
+document.querySelectorAll("#part-share-tabs .type-tab").forEach((t) => t.addEventListener("click", () => {
+  const r = partsState_ && partsState_.rows[partShareIdx_];
+  if (!r) return;
+  r.mode = t.dataset.mode;
+  renderPartShare_();
+}));
+function closePartShare_(keep) {
+  const r = partsState_ && partsState_.rows[partShareIdx_];
+  if (r && !keep && r._before) Object.assign(r, r._before);
+  if (r) delete r._before;
+  document.getElementById("part-share-backdrop").hidden = true;
+  partShareIdx_ = -1;
+  renderParts_();
+  scheduleEntryDraftSave_();   // the share window sits outside the form: its picks reach the draft from here
+}
+document.getElementById("part-share-close").addEventListener("click", () => closePartShare_(false));
+document.getElementById("part-share-done").addEventListener("click", () => closePartShare_(true));
+
 document.getElementById("split-toggle").addEventListener("change", (e) => {
   document.getElementById("split-detail").hidden = !e.target.checked;
   // Common case per CLAUDE.md: paying and sharing with just that one
   // friend — pre-select them so the owner isn't required to re-pick who
   // they just chose in "Paid by". Only on turning the toggle ON, and only
   // if nothing's selected yet, so it never overrides a manual edit.
-  if (e.target.checked && splitFriendIds.size === 0) {
+  syncIncomeWaitingField_();   // a split income is never "not received yet": the switch hides while the split is on
+  if (e.target.checked && splitFriendIds.size === 0 && selectedType === "expense") {
     const paidBy = document.getElementById("paid_by").value;
     if (paidBy && paidBy !== "me" && meta.friends.some((f) => f.id === paidBy)) {
       splitFriendIds.add(paidBy);
@@ -3182,7 +3889,16 @@ document.getElementById("split-toggle").addEventListener("change", (e) => {
   renderSplitFriendChips();
   renderSplitRows();
   renderSplitSummary();
+  if (e.target.checked && selectedType === "income") watchSplitIncomeTip_();
 });
+// The first time an INCOME is split (owner, 2026-11-28; a help bubble, also for people who split expenses: on an income the debt
+// goes the other way). At the "Shared with" line, in the + form or while confirming a Needs review item.
+function watchSplitIncomeTip_() {
+  popTipWatch_({ key: "splitIncome", place: "entry", help: true, text: tr("pop.splitIncome"),
+    target: () => document.querySelector('#split-detail label[data-i18n="split.sharedWith"]'),
+    stillWanted: () => selectedType === "income" && document.getElementById("split-toggle").checked &&
+      !document.getElementById("split-field").hidden && !document.getElementById("entry-form").hidden });
+}
 
 // One "Split with friends" control (owner, 2026-11-12): Equal / % / Custom, and "By items", which opens the bill splitter
 // through its own (now hidden) button, so everything that listens to that button (its tutorial too) works as before.
@@ -3269,8 +3985,25 @@ document.querySelectorAll("#entry-type-tabs .type-tab").forEach((tab) => {
       document.getElementById("payment_method").value = editingExchangeAccount_;
       document.getElementById("to_payment_method").value = "";
     }
+    syncDebtAccountDefault_();
   });
 });
+
+// A NEW Repayment / New loan never starts on a credit card (owner, 2026-11-23; `avoidCardDefault_`): when the form turns into one
+// while the account box sits on a card, it moves to the most recent other account, and back to the card if the person goes back
+// to an expense without touching the box. A card the person picks by hand stays (the usual "is this a card?" warning applies).
+let entryCardSwap_ = null;   // { from, to } while a swap is in force
+function syncDebtAccountDefault_() {
+  const sel = document.getElementById("payment_method");
+  const debt = entryFormIsNewEntry_() && repaymentActive_();
+  if (debt && !entryCardSwap_) {
+    const from = sel.value;
+    if (avoidCardDefault_(sel)) entryCardSwap_ = { from, to: sel.value };
+  } else if (!debt && entryCardSwap_) {
+    if (sel.value === entryCardSwap_.to) sel.value = entryCardSwap_.from;
+    entryCardSwap_ = null;
+  }
+}
 
 // ---- Paid by / payment method / friend & payment method inline add ----
 
@@ -3287,7 +4020,7 @@ document.getElementById("paid_by").addEventListener("change", async (e) => {
     }
   } else if (e.target.value === "__add_payor__") {
     const name = await askName_(tr("prompt.payorName"));
-    e.target.value = meta.payors.length ? meta.payors[0].id : "";
+    e.target.value = "";   // back to "Pick a payer…", never someone the person did not choose
     if (name && name.trim()) {
       const payor = await callApi("addPayor", { name: name.trim() });
       const known = meta.payors.find((p) => p.id === payor.id);
@@ -3312,7 +4045,10 @@ function applyPaidByDefaultSplit_() {
     if (splitFriendIds.size === 1 && splitFriendIds.has(paidByAutoSplit_)) splitFriendIds.delete(paidByAutoSplit_);
     paidByAutoSplit_ = null;
   }
-  const friend = selectedType === "expense" && paidBy !== "me" && meta.friends.some((f) => f.id === paidBy);
+  // A partner, lender, client or supplier paying a bill is the company's debt to them for the whole amount, never a split (testers
+  // 2.68.2, Lucho: an 800 bill paid by a partner booked 400 for the company and 400 owed). Only plain friends turn the split on.
+  const payer = (meta.friends || []).find((f) => f.id === paidBy);
+  const friend = selectedType === "expense" && paidBy !== "me" && !!payer && !isBusinessPerson_(payer);
   if (document.getElementById("split-field").hidden) return;
   const fire = () => toggle.dispatchEvent(new Event("change", { bubbles: true }));
   if (friend) {
@@ -3857,6 +4593,18 @@ function sendPendingConfirmInBackground_(id) {
     refreshHomeGlance_(true);
     refreshReviewQueue(undefined, true).catch(() => {});
     showToast_(tr("entry.savedToast"));
+    // Split into categories (owner, 2026-11-27): Undo puts it back in Needs review as it arrived, one item with the whole amount.
+    // Its friends' shares and debts go too (the server refuses only if a friend already repaid part of it).
+    const parts = action.parts && action.parts.length ? action.parts : null;
+    // Shared with friends but not split (2026-11-28): Undo too, where the backend takes the shares back (unconfirmShared).
+    const shared = !parts && ((action.splits && action.splits.length) || (action.fields && action.fields.paid_by && action.fields.paid_by !== "me"));
+    if (!followed && shared && ((meta && meta.capabilities) || {}).unconfirmShared) offerUnconfirmUndo_({ id, type: (action.fields && action.fields.type) || "expense", currency: (action.fields && action.fields.currency) || homeCur() }, action.fields || {});
+    if (!followed && parts) {
+      const f = action.fields || {};
+      const total = Number(f.amount || 0) + parts.reduce((sum, p) => sum + Number(p.amount), 0);
+      const names = [...new Set([f.category_id].concat(parts.map((p) => p.category_id)).filter(Boolean).map(categoryName))].join(" + ");
+      offerUnconfirmUndo_({ id, type: "expense" }, f, [formatAmount(total, f.currency || homeCur(), "−"), names].join(" · "));
+    }
   }).catch((err) => {
     if (isUnreachable_(err)) { showToast_(tr("review.retryToast")); return; }   // no connection: it stays queued and keeps trying
     reopenRefusedConfirm_(id, action, err.message);                              // the server said no: back to the form, with the reason
@@ -3893,7 +4641,11 @@ async function reopenRefusedConfirm_(id, action, reason) {
 document.getElementById("entry-form").addEventListener("submit", async (e) => {
   if (document.getElementById("entry-card").classList.contains("entry-loading")) { e.preventDefault(); return; }
   e.preventDefault();
+  if (e.target.closest("[hidden]")) return;   // its window already closed (a late tap or Go key): never a second, half-formed copy
+  if (await saveRefundFromEntryForm_()) return;   // "+" Income in Refunds with "Which purchase?" chosen: saved as that purchase's refund
   if (entryRepayTooQuick_()) return;   // a repayment amount the form filled in, saved too quickly to have been read
+  if (!(await closedMonthOk_([editingEntryId ? editingEntryOriginalDate_ : "", document.getElementById("date").value]))) return;   // piece 8
+  if (partnerEntryKind_()) { savePartnerFromEntryForm_(); return; }   // a partner's money from the "+": its own save (below)
   const submitBtn = document.getElementById("submit-btn");
   const errorEl = document.getElementById("form-error");
   errorEl.textContent = "";
@@ -3913,6 +4665,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
   let splitSaveFailed = false;
   let billSaveFailed = false;
   let popupHiddenEarly = false;
+  const sheetSeq = entrySheetSeq_;   // the window's opening this save belongs to
   // Set when the save was handed to the background queue (the sheet closes at once): { kind: "create", id } for a new
   // entry, { kind: "confirm", id } for a Needs-review entry confirmed through the full form.
   let backgroundSaved = null;
@@ -3929,7 +4682,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     const categoryId = isRepayment ? "" : getCategoryId();
     const description = document.getElementById("description").value.trim();
     const paidByRaw = document.getElementById("paid_by").value;
-    const paidBy = paidByRaw === "__add_payor__" || paidByRaw === "__add__" ? "" : paidByRaw;
+    const paidBy = paidByRaw === "__add_payor__" || paidByRaw === "__add__" || (selectedType === "income" && !editingEntryId && refundHidesPayer_()) ? "" : paidByRaw;
     let paymentMethodId = document.getElementById("payment_method").value;
     // Same condition togglePaymentMethodVisibility() uses to show the
     // field — income always carries a payment method (which account
@@ -3955,6 +4708,13 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
 
     if (!date) throw new Error(tr("error.dateRequired"));
     if (!amount || amount <= 0) throw new Error(tr("error.validAmount"));
+    const contractError = contractPayError_(amount);   // a construction contract's valuation must add up (Contracts.gs)
+    if (contractError) throw new Error(contractError);
+    const detrOut = detractionFieldToSend_();   // a detracción in another currency needs the soles deposited (Detractions.gs)
+    if (detrOut.detraction_amount !== undefined && detrOut.detraction_amount !== "" && detrCur_() !== "PEN" && !detrOut.detraction_pen) throw new Error(tr("detr.needPen"));
+    // A purchase can't go below what already came back (the server refuses too; checked here so the window stays open, owner 2026-11-26).
+    const backAlready = editingRefundEntry_ && editingRefundEntry_.id === editingEntryId && !editingRefundEntry_.refund_of && selectedType === "expense" ? Number(editingRefundEntry_.refunded || 0) : 0;
+    if (backAlready > 0.004 && amount < backAlready - 0.004) throw new Error(tr("refund.belowRefundedPhone", { amount: formatAmount(backAlready, editingRefundEntry_.currency) }));
     const isInvestmentEntry = selectedType === "investment";
     // The select (not a tile) is showing for income/expense = the category was left open on purpose.
     const categoryMayBeBlank = ICON_PICKER_TYPES.includes(selectedType) && !document.getElementById("category-select-field").hidden;
@@ -3971,9 +4731,14 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         !await askConfirmApp_(tr("entry.confirmNoAccount"), tr("confirmBtn.yes"), { plain: true })) {
       throw new Error(tr("error.pickPaymentMethod"));
     }
-    const splits = validateSplitIfEnabled();
-    const groupSize = splitGroupSizeToSave_(splits);
-    const charge = chargeForSave_(amount, currency, splits, selectedType, paidByForCharge_());
+    // Split by category: [{ id, category_id, amount, splits }], the first part being this entry itself (null = one category).
+    const parts = !isRepayment ? partsForSave_() : null;
+    if (parts) popUsed_("partsSplit");
+    const splits = parts ? parts[0].splits : validateSplitIfEnabled();
+    if (selectedType === "income" && Array.isArray(splits) && splits.length) popUsed_("splitIncome");
+    const groupSize = parts ? null : splitGroupSizeToSave_(splits);
+    const charge = chargeForSave_(parts ? parts[0].amount : amount, currency, splits, selectedType, paidByForCharge_());
+    if (parts && (Number(charge.fields.paid_amount) > 0 || charge.fields.charge_pending === "1")) throw new Error(tr("parts.notWithCharge"));
     if (pendingTagAdd_) await pendingTagAdd_;   // a tag still being made gets its real id first
     const tagIds = Array.from(selectedTagIds).filter((id) => !String(id).startsWith("tmp-tag-"));
     const tripId = selectedType === "expense" ? document.getElementById("entry-trip").value : "";
@@ -3997,6 +4762,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     const autoAside = businessAutoPick_ && (waitingOn || (!editingEntryId && !confirmingPendingId && date > todayLocalISO()));
     const businessLink = autoAside ? { project_id: "", company_id: "", expected_payment_id: "", igv_amount: "" } : businessLinkFields_();   // {} unless the Business pack is on and this is an expense or income
     if (Number(businessLink.igv_amount) >= amount) throw new Error(tr("business.errIgv"));
+    if (waitingOn && refundHidesPayer_()) throw new Error(tr("refund.waitingPickPurchase"));   // a refund on its way waits on its purchase
     if (waitingOn && !paidBy) throw new Error(tr("income.waitingNeedsPerson"));
     if (waitingOn && (businessLink.project_id || businessLink.company_id)) throw new Error(tr("income.waitingNoBusiness"));
     const waitingFields = selectedType === "income" && !document.getElementById("income-waiting-field").hidden ? { income_waiting: waitingOn, due_date: waitingOn ? document.getElementById("income-waiting-due").value : "" } : {};
@@ -4028,6 +4794,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (canProgram && !categoryId) throw new Error(tr("error.pickCategory"));   // a Programmed item needs its category
     const repeat = repeatChoice_();
     if (repeat && !categoryId) throw new Error(tr("error.pickCategory"));       // so does one made by "Repeat…"
+    if (parts && (isFutureDate || pendingFuture)) throw new Error(tr("parts.notFuture"));
+    if (parts && repeat) throw new Error(tr("parts.notRepeat"));
 
     if (isRepayment) {
       const friendId = document.getElementById("repayment-friend").value;
@@ -4035,6 +4803,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       const friendName = (meta.friends.find((f) => f.id === friendId) || {}).name || "";
       const isLoanKind = transferKind_() === "loan";
       const direction = debtDirection_();
+      entryRepayLimitSent_ = !isLoanKind && entryRepayLimit_() && chooseAssignments_(CHOOSE_ENTRY_).length > 0;   // (read by the message after the save)
+      if (!isLoanKind && !(entryRepayAllocations_() || []).length && !(await askRepayLoansFirst_(CHOOSE_ENTRY_))) return;   // the form stays open
       // An investment becoming a loan / repayment follows how the money moved (the server checks it too).
       if (editingInvestmentLeft_ !== null && editingEntryId) {
         const wanted = isLoanKind ? (editingInvestmentLeft_ ? "they_owe_me" : "i_owe_them") : (editingInvestmentLeft_ ? "i_owe_them" : "they_owe_me");
@@ -4135,6 +4905,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         if (editingViaPopup) {
           document.getElementById("edit-entry-modal-backdrop").hidden = true;
           popupHiddenEarly = true;
+          entrySheetSavingBehind_ = true;
           showToast_(tr("common.savingToast"), true);
         }
         const conversionAction = fromRepayment ? "convertRepaymentToLoan" : loanToRepayment ? "convertLoanToRepayment" : loanToLoan ? "convertLoanToLoan" : rerecordRepayment ? "convertRepaymentToRepayment" : isLoanKind ? "convertEntryToLoan" : "convertEntryToRepayment";
@@ -4146,6 +4917,13 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           // Money that arrived from a bank is a repayment only of a debt on record (as the card's "Mark as repayment" asks).
           ...(wasPending && !isLoanKind && direction === "they_owe_me" ? { require_owed: true } : {})
         };
+        // "Choose which loans this pays" (owner, 2026-11-23: from Home too when an entry becomes a repayment); none = oldest first.
+        if (conversionAction === "convertEntryToRepayment" || conversionAction === "convertRepaymentToRepayment" || conversionAction === "convertLoanToRepayment") {
+          const chosen = entryRepayAllocations_();
+          if (chosen && chosen.length) conversionPayload.allocations = chosen;
+          if (chosen && chosen.length && entryRepayLimit_()) conversionPayload.limit = true;
+          if (conversionPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) conversionPayload.forgive_rest = true;
+        }
         try {
           result = popupHiddenEarly ? await callApi(conversionAction, conversionPayload) : await callConversion_(conversionAction, conversionPayload);
         } finally {
@@ -4164,6 +4942,11 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         // "Choose which loans this pays" (owner, 2026-11-14): the loans ticked get the payment, oldest first; none = oldest first overall.
         const chosen = entryRepayAllocations_();
         if (chosen && chosen.length) repayPayload.allocations = chosen;
+        if (chosen && chosen.length && entryRepayLimit_()) repayPayload.limit = true;   // only those loans; the rest is the extra
+        if (repayPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) repayPayload.forgive_rest = true;   // and a small rest on them forgiven
+        // This save waits for the server's answer (it may ask what the money is). With no connection the form used to sit still with a
+        // greyed Save and no word (testers 2.68.2): now it says it is waiting, and goes on by itself once the connection is back.
+        if (navigator.onLine === false) showToast_(tr("repay.waitingNet"), false, 20000);
         if (((meta && meta.capabilities) || {}).repayNothingOwed) {
           result = await callApi("recordRepayment", { ...repayPayload, ask_if_nothing_owed: true });
           if (result && result.nothing_owed) {
@@ -4181,6 +4964,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           result = await callApi("recordRepayment", repayPayload);
         }
       }
+      hideToast_(tr("repay.waitingNet"));
       if (nothingOwedChoice === "entry") {
         // Saved as an expense / income: said in those words (no "more than the debt", no "extra").
         const isIncome = direction === "they_owe_me";
@@ -4189,11 +4973,15 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         refreshReviewQueue().catch(() => {});
       } else if (!isLoanKind && result.overpaid > 0.004) {
         const isIncome = direction === "they_owe_me";
-        const noteKey = (overpayCategoryId ? "repay.overpaidRecorded" : "repay.overpaidPending") + (isIncome ? "Income" : "Expense");
+        const limited = entryRepayLimitSent_;
+        const noteKey = (overpayCategoryId ? (limited ? "repay.limitedRecorded" : "repay.overpaidRecorded") : (limited ? "repay.limitedPending" : "repay.overpaidPending")) + (isIncome ? "Income" : "Expense");
         extraNote = tr(noteKey, { cur: currency, amount: moneyFmt(result.overpaid) });
         refreshReviewQueue().catch(() => {});
       }
       refreshLoans().catch(() => {});
+      if (!isLoanKind && result && result.forgiven && result.forgiven.length) {
+        extraNote += tr("repay.forgivenRestNote", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) });
+      }
       showFormNotice_(nothingOwedChoice === "entry" ? extraNote
         : openingDebt ? tr(direction === "they_owe_me" ? "owed.openingSavedTheyOwe" : "owed.openingSavedIOwe", { name: friendName })
         : isLoanKind
@@ -4214,6 +5002,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       const programmedExtras = {};
       if (splits && splits.length) programmedExtras.splits = splits.map((s) => ({ friend_id: s.friend_id, amount: s.amount }));
       if (programmedTagsOn_() && tagIds.length) programmedExtras.tag_ids = tagIds;
+      if (selectedType === "income" && paidBy && ((meta && meta.capabilities) || {}).recurringPayor) programmedExtras.payor_id = paidBy;   // its payer goes with it (2026-11-28)
       const item = repeat ? {
         category_id: categoryId, description, amount, currency, active: true,
         frequency: repeat.frequency, interval: repeat.interval, interval_unit: repeat.interval_unit,
@@ -4258,10 +5047,11 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         ...businessLink,
         ...waitingFields
       }, confirmingPendingId), {
-        splits: selectedType === "expense" && (paidBy !== "me" || (splits && splits.length)) ? (charge.splits || []) : null,
+        splits: (selectedType === "expense" && (paidBy !== "me" || (splits && splits.length))) || (selectedType === "income" && splits && splits.length) ? (charge.splits || []) : null,
         tagIds,
         planId: (reviewPlanFor_(confirmingPendingId) || {}).recurring_id || null,   // the card's "This is my Salary for August", left ticked
-        repeat   // "Repeat…": the confirmed entry becomes the first payment of a new Programmed item (saveEntryAll)
+        repeat,   // "Repeat…": the confirmed entry becomes the first payment of a new Programmed item (saveEntryAll)
+        parts: parts ? parts.slice(1) : null   // split by category: the other parts, made when it is confirmed (PurchaseParts.gs)
       });
       backgroundSaved = { kind: "confirm", id: confirmingPendingId };
     } else if (editingEntryId && editingRepayment_ && selectedType !== "transfer") {
@@ -4276,6 +5066,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       if (editingViaPopup) {
         document.getElementById("edit-entry-modal-backdrop").hidden = true;
         popupHiddenEarly = true;
+        entrySheetSavingBehind_ = true;
       }
       await callConversion_("convertRepaymentToEntry", {
         entry_id: editingEntryId,
@@ -4319,6 +5110,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       if (editingViaPopup) {
         document.getElementById("edit-entry-modal-backdrop").hidden = true;
         popupHiddenEarly = true;
+        entrySheetSavingBehind_ = true;
       }
       await callConversion_("convertLoanToEntry", {
         entry_id: editingEntryId,
@@ -4363,6 +5155,13 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // (below, under confirmingPendingId) — both stay blocking, being
       // less frequent and already more involved than a plain edit.
       await ensureExchangeRate(charge.currency, date);
+      // A recorded repayment kept as it is, with other loans ticked (owner, 2026-11-23): moved like the repayment's own editor does,
+      // behind the screen; the entry's own edit (date, account, description) goes on as usual. Date and account go along so both agree.
+      const reassign = entryRepayReassign_();
+      if (reassign) {
+        saveBehindScreen_(() => callApi("reassignRepayment", { ...reassign, date, payment_method_id: paymentMethodId }),
+          () => { refreshLoans().catch(() => {}); refreshEntriesInBackground_(); });
+      }
       // Switching the type of an entry other records hang on (a repayment's or loan's money movement, a forgiveness
       // entry, one side of a currency exchange) is refused: asked HERE so the reason shows before the form closes,
       // and again by the server on the queued save.
@@ -4432,7 +5231,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // Loans.gs replaces whatever was there before from scratch), and
       // how switching away from "expense" clears old splits/loans instead
       // of silently orphaning them.
-      const sendSplits = selectedType === "expense" || editingEntryWasSplittable;
+      const sendSplits = splitTypeOn_() || editingEntryWasSplittable;
       // The bill behind the split is saved only when it was (re)applied in this
       // edit and a split still exists; undefined = leave the stored bill alone.
       const billToSave = billApplied && splits && splits.length ? billToJSON_() : undefined;
@@ -4454,7 +5253,10 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         }
         return;
       }
-      queueEntryEdit_(id, fields, sendSplits ? (charge.splits || []) : null, tagIds, billToSave, repeat || groupSize ? { repeat, groupSize } : undefined);
+      // Split by category: the other parts go with the same save; a purchase turned back to one category sends none (they go).
+      const partsExtra = parts ? { parts: parts.slice(1) } : partsOrigin_ ? { parts: [] } : {};
+      const editExtra = repeat || groupSize || partsExtra.parts ? Object.assign({ repeat, groupSize }, partsExtra) : undefined;
+      queueEntryEdit_(id, fields, sendSplits ? (charge.splits || []) : null, tagIds, billToSave, editExtra);
       exitEditMode();
       flushEntryEdit_(id); // not awaited — runs in the background
       // Re-rendered from what's already in hand (with the queued edit
@@ -4485,6 +5287,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       const programmedExtras = {};
       if (splits && splits.length) programmedExtras.splits = splits.map((s) => ({ friend_id: s.friend_id, amount: s.amount }));
       if (programmedTagsOn_() && tagIds.length) programmedExtras.tag_ids = tagIds;
+      if (selectedType === "income" && paidBy && ((meta && meta.capabilities) || {}).recurringPayor) programmedExtras.payor_id = paidBy;   // its payer goes with it (2026-11-28)
       await callApi("addRecurringExpense", repeat ? {
         // "Repeat…" on a future date: the repeating item itself, starting that day (no entry yet).
         category_id: categoryId, description, amount, currency, active: true,
@@ -4523,7 +5326,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         ...businessLink,
         ...waitingFields
       }, charge.splits || [], tagIds, billApplied && splits && splits.length ? billToJSON_() : undefined,
-      { kind: "create", linkRecurringId: payingRecurringId_ || "", repeat, groupSize });
+      { kind: "create", linkRecurringId: payingRecurringId_ || "", repeat, groupSize, ...(parts ? { parts: parts.slice(1) } : {}) });
       backgroundSaved = { kind: "create", id: newId };
       tipNoteSavedEntry_(newId, description);
     } else {
@@ -4567,7 +5370,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // not something that needs an extra step to record. Skipped when
       // the owner paid and nothing was split — guaranteed to be a no-op
       // there, so there's no point in the extra round trip.
-      if (selectedType === "expense" && (paidBy !== "me" || (splits && splits.length))) {
+      if ((selectedType === "expense" && (paidBy !== "me" || (splits && splits.length))) || (selectedType === "income" && splits && splits.length)) {
         // The entry itself is already saved at this point. If only the
         // split fails, failing the whole submit would invite a retry that
         // creates a SECOND entry — so report it separately instead.
@@ -4607,6 +5410,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     editingSplitEntry_ = null; editingProjectParts_ = [];
     resetBusinessPick_();                               // same for the company / project (a company copy's one company)
     repaymentFriendTouched_ = false;
+  repaymentDirTouched_ = false;
     resetSplitState();
     resetRepeat_();
     updateRepeatField_();
@@ -4625,7 +5429,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     } else if (editingViaPopup) {
       // A conversion saved behind the screen: say it landed (the form's own notice went with the hidden pop-up).
       if (popupHiddenEarly && lastFormNotice_) showToast_(lastFormNotice_, false, 6000);
-      await refreshAfterPopupEdit();
+      entrySheetSavingBehind_ = false;
+      await refreshAfterPopupEdit(sheetSeq);
     } else if (programmedInstead) {
       // Stays on the (now-cleared) form instead of jumping back to the
       // category picker like a normal save does — that jump would hide
@@ -4675,6 +5480,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (errorEl.textContent && errorEl.scrollIntoView) errorEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
   } finally {
     submitBtn.disabled = false;
+    if (popupHiddenEarly) entrySheetSavingBehind_ = false;
   }
 });
 
@@ -4707,6 +5513,33 @@ function formatAmount(amount, currency, prefix) {
 // pattern generalized from what a plain USD split looks like.
 // One leg of a currency exchange: a one-sided transfer whose description says so (see backend CurrencyExchange.gs).
 // "in" = money arrived (has a To account, no From), "out" = money left.
+// One side of an exchange that names BOTH accounts (owner, 2026-11-23: a dollars side saved "from the soles account to the dollars
+// account", read as dollars leaving the soles account). Which side it really is: the account that holds the entry's currency (the
+// dollars account for a USD side) by its settings, else by what moves in it in the phone's copy of the entries (most of an account's
+// entries in that currency), else what the exchange house's id says. "" when it is not such an entry or nothing tells.
+function brokenExchangeLegSide_(entry) {
+  if (!exchangeLegSide_(entry) || !entry.payment_method_id || !entry.to_payment_method_id) return "";
+  const holds = (id) => accountCurrencyList_(meta.paymentMethods.find((p) => p.id === id)).includes(entry.currency);
+  let inFits = holds(entry.to_payment_method_id), outFits = holds(entry.payment_method_id);
+  if (inFits === outFits) {
+    const share = (id) => {
+      let mine = 0, all = 0;
+      (searchIndex || []).forEach((e) => {
+        if (e.id === entry.id || (e.payment_method_id !== id && e.to_payment_method_id !== id)) return;
+        all++;
+        if (e.currency === entry.currency) mine++;
+      });
+      return all ? mine / all : 0;
+    };
+    const a = share(entry.to_payment_method_id), b = share(entry.payment_method_id);
+    inFits = a > 0.5 && b < 0.5;
+    outFits = b > 0.5 && a < 0.5;
+  }
+  if (inFits && !outFits) return "in";
+  if (outFits && !inFits) return "out";
+  const ext = String(entry.external_id || "");
+  return /^cm-in-/.test(ext) ? "in" : (/^cm-out-/.test(ext) ? "out" : "");
+}
 function exchangeLegSide_(entry) {
   if (!entry || entry.type !== "transfer" || (entry.link && entry.link.friend)) return "";
   // The marker is set when a leg is saved as a "Currency exchange"; statement-made legs have none, so their description counts too.
@@ -4719,17 +5552,30 @@ function exchangeLegSide_(entry) {
 // own accounts (no sign). A transfer with a friend is a flow: a loan I give or a repayment I make is out; a loan
 // I receive or a repayment I get back is in.
 function entryFlowDirection_(entry) {
-  if (entry.type === "income") return "in";
-  if (entry.type === "expense") return "out";
+  if (entry.type === "income") return Number(entry.amount) < 0 ? "out" : "in";   // a returned deposit (piece 11) is a negative income
+  if (entry.type === "expense") return Number(entry.amount) < 0 ? "in" : "out";   // a refund in its purchase's month is a minus expense: money back
   if (entry.type === "investment") return Number(entry.amount) < 0 ? "in" : "out";   // a withdrawal is stored negative
   if (entry.type === "transfer" && entry.link && entry.link.friend) {
     const paidThem = entry.link.direction === "i_owe_them";
     return (entry.link.kind === "repayment" ? !paidThem : paidThem) ? "in" : "out";
   }
+  if (entry.type === "transfer" && entry.link && entry.link.partner_id) return entry.link.kind === "distribution" ? "out" : "in";   // a partner's money (piece 7)
   return "";
 }
 
 function renderEntryAmountHtml(entry) {
+  // Choice C (owner, 2026-11-24): a refund of the purchase's own month is shown in the purchase, "PEN 180.00 · before refund PEN 300.00".
+  if (Number(entry.refund_folded) > 0) {
+    const f = Number(entry.refund_folded), fp = Number(entry.refund_folded_pen || 0);
+    const less = (v, by) => (v == null ? v : refundR2_(Number(v) - by));
+    const net = Object.assign({}, entry, { refund_folded: 0, amount: less(entry.amount, f), amount_pen: less(entry.amount_pen, fp),
+      own_share: less(entry.own_share, f), own_share_pen: less(entry.own_share_pen, fp), own_share_usd: undefined });
+    const before = entry.own_share != null ? Number(entry.own_share) : Number(entry.amount);
+    // The grey line never widens the amount column (testers 2.89.1: in Spanish it squeezed the date/account line until it wrapped):
+    // it takes the column's width and breaks between its words, the amount itself kept on one line.
+    const beforeHtml = escapeHtml(tr("refund.beforeRefund", { amount: "@@AMT@@" })).replace("@@AMT@@", `<span class="amt">${escapeHtml(formatAmount(before, entry.currency))}</span>`);
+    return `${renderEntryAmountHtml(net)}<span class="original-amt refund-before-amt">${beforeHtml}</span>`;
+  }
   const html = renderEntryAmountPlainHtml_(entry);
   if (String(entry.charge_pending || "") === "1") return html.replace(/<span class="primary-amt">/, `<span class="primary-amt">≈ `);
   if (Number(entry.paid_amount) > 0 && entry.paid_currency) return `${html}<span class="original-amt charge-paid-line">${escapeHtml(tr("charge.paid", { amount: formatAmount(entry.paid_amount, entry.paid_currency) }))}</span>`;
@@ -4738,7 +5584,7 @@ function renderEntryAmountHtml(entry) {
 function renderEntryAmountPlainHtml_(entry) {
   const dir = entryFlowDirection_(entry);
   // A withdrawal is stored negative: show its size, the sign comes from the direction.
-  const shown = entry.type === "investment" && Number(entry.amount) < 0
+  const shown = (entry.type === "investment" || entry.type === "income" || entry.type === "expense") && Number(entry.amount) < 0
     ? (() => {
         const abs = (v) => (v == null ? v : Math.abs(Number(v)));
         return Object.assign({}, entry, {
@@ -4815,9 +5661,16 @@ function entryHeadline_(entry) {
   if (entry.type === "transfer" && entry.link && entry.link.friend) {
     const l = entry.link;
     const paidThem = l.direction === "i_owe_them"; // repayment: I paid them; loan: they lent me
+    // A friend's part of a refund is a loan underneath (it nets against what they owed for the purchase), but it reads as what it is
+    // (testers 2.75.0, Lucho: "Loan from Ivo" looked as if Ivo had lent money).
     const text = l.kind === "repayment"
       ? tr(paidThem ? "entry.repaymentTo" : "entry.repaymentFrom", { friend: l.friend })
+      : l.refund_of && paidThem ? tr("entry.refundPart", { friend: l.friend })
       : tr(paidThem ? "entry.loanFrom" : "entry.loanTo", { friend: l.friend });
+    return { title: `<span class="type-dot" data-type="transfer"></span>${escapeHtml(text)}`, meta: entryAccountMeta_(entry) };
+  }
+  if (entry.type === "transfer" && entry.link && entry.link.partner_id) {   // a partner's money (Business 2, piece 7)
+    const text = tr(`partner.row.${entry.link.kind}`, { name: entry.link.partner });
     return { title: `<span class="type-dot" data-type="transfer"></span>${escapeHtml(text)}`, meta: entryAccountMeta_(entry) };
   }
   if (exchangeLegSide_(entry)) {   // grey transfer dot, named for what it is instead of "Between Accounts"
@@ -4828,6 +5681,10 @@ function entryHeadline_(entry) {
     const marker = cat && cat.icon
       ? `<span class="entry-cat-icon" style="background:${safeColor_(cat.color)}">${escapeHtml(cat.icon)}</span>`
       : `<span class="type-dot" data-type="${entry.type}"></span>`;
+    if (entry._parts) {   // a split purchase: every category it holds
+      const names = [...new Set(entry._parts.map((p) => categoryName(p.category_id)))];
+      return { title: `${marker}${escapeHtml(names.join(" + "))}`, meta: entryAccountMeta_(entry) };
+    }
     return { title: `${marker}${escapeHtml(categoryName(entry.category_id))}`, meta: entryAccountMeta_(entry) };
   }
   const withdrawal = Number(entry.amount) < 0;
@@ -4849,6 +5706,9 @@ function entryHeadline_(entry) {
 // Spanish "Repago a Rosa / Repayment to Rosa"). A description the person typed still shows.
 function entryDescShown_(entry) {
   const d = String(entry.description || "");
+  // A partner's money (piece 7): the text the server wrote (Partners.gs, both languages) repeats the title.
+  if (d && entry.type === "transfer" && entry.link && entry.link.partner_id &&
+      /^(Aporte de capital de |Capital contribution from |(Plata|Dinero) de .+ \(por definir\)$|Money from .+ \(to be decided\)$|Distribución de utilidades a |Profit distribution to |Préstamo de |Loan from )/.test(d)) return "";
   if (!d || entry.type !== "transfer" || !entry.link || !entry.link.friend) return d;
   const S = window.STRINGS || {};
   const own = ["desc.repaymentFrom", "desc.repaymentTo", "desc.loanTo", "desc.loanFrom"].some((k) => S[k] && ["en", "es"].some((l) => S[k][l] && S[k][l].replace("{name}", entry.link.friend) === d));
@@ -4885,7 +5745,7 @@ function paidByLabel(entryOrPaidBy) {
 // entry's labels (Tags) as little pills. Labels the app doesn't know (a tag
 // deleted since) are skipped.
 function entryMetaHtml_(entry, headline) {
-  const tripPill = tripPillHtml_(entry) + businessPillHtml_(entry) + sharedPillHtml_(entry);
+  const tripPill = tripPillHtml_(entry) + businessPillHtml_(entry) + unitPillHtml_(entry) + sharedPillHtml_(entry);
   const pills = tripPill + (Array.isArray(entry.tagIds) ? entry.tagIds : [])
     .map((id) => meta.tags.find((t) => t.id === id))
     .filter(Boolean)
@@ -4906,6 +5766,20 @@ let entriesShown = ENTRY_PAGE_SIZE;
 // Entries whose delete has been confirmed and is still being sent. Their rows
 // (Home list, drill-downs, trip screen, search) show "Deleting…" meanwhile.
 const deletingEntryIds_ = new Set();
+
+// A list row that opens something, built as a <div>, made a button for a screen reader and a keyboard (testers 2.89, #25: the Loans
+// rows and the tag rows were never reached by Tab and said nothing): reachable by Tab, opened with Enter or Space, and `name` is
+// what is read aloud.
+function rowAsButton_(row, name) {
+  row.setAttribute("role", "button");
+  row.tabIndex = 0;
+  if (name) row.setAttribute("aria-label", String(name).replace(/\s+/g, " ").trim());
+  row.addEventListener("keydown", (ev) => {
+    if (ev.target !== row || (ev.key !== "Enter" && ev.key !== " ")) return;
+    ev.preventDefault();
+    row.click();
+  });
+}
 
 // Marks the rows already on screen for this entry, without a re-render.
 // "🗑️ Deleting…" on ANY list row while its delete runs behind the screen (owner, 2026-11-02: the status was missing for
@@ -4996,8 +5870,10 @@ function buildEntryRow_(entry) {
   left.innerHTML = `
     <div class="entry-category">${headline.title}</div>
     ${entryDescShown_(entry) ? `<div class="entry-desc">${escapeHtml(entryDescShown_(entry))}</div>` : ""}
+    ${entry._parts ? `<div class="entry-desc entry-parts">${escapeHtml(purchasePartsLine_(entry))}</div>` : purchasePartOfNote_(entry)}
     <div class="entry-meta">${entryMetaHtml_(entry, headline)}</div>
     ${entry.income_waiting === "1" ? `<div class="entry-desc">${escapeHtml(tr("income.waitingBadge"))}</div>` : ""}
+    ${refundRowNote_(entry)}
     ${statusLine}
   `;
 
@@ -5040,8 +5916,72 @@ function exchangeSideOf_(e) {
   if (!!e.payment_method_id === !!e.to_payment_method_id) return "";
   return e.payment_method_id ? "out" : "in";
 }
-const exchangeOnItsWay_ = (date) => getMoneyQueue_().some((i) => i.action === "recordCurrencyExchange" && i.status !== "failed" && i.payload && i.payload.date === date);
+const exchangeOnItsWay_ = (date) => getMoneyQueue_().some((i) => i.action === "recordCurrencyExchange" && i.status !== "failed" && i.payload && (i.payload.date === date || i.payload.in_date === date));
+// Sides linked by exchange_pair on DIFFERENT days (owner, 2026-11-23: the money can arrive later) are joined into one item at the day the
+// money left, the arrived side taken out of its own day. Same-day sides are left to the day's own pairing below.
+function joinExchangeAcrossDays_(entries) {
+  const byPair = new Map();
+  entries.forEach((e) => {
+    const pair = String((e && e.exchange_pair) || "");
+    if (!pair || !exchangeSideOf_(e)) return;
+    if (!byPair.has(pair)) byPair.set(pair, []);
+    byPair.get(pair).push(e);
+  });
+  const joined = new Map(), drop = new Set();
+  byPair.forEach((legs) => {
+    if (legs.length !== 2) return;
+    const [a, b] = legs;
+    if (a.date === b.date || a.currency === b.currency || exchangeSideOf_(a) === exchangeSideOf_(b)) return;
+    const legOut = exchangeSideOf_(a) === "out" ? a : b, legIn = legOut === a ? b : a;
+    joined.set(legOut.id, { _exchangePair: true, id: legOut.id, date: legOut.date, out: legOut, in: legIn });
+    drop.add(legIn.id);
+  });
+  if (!joined.size) return entries;
+  return entries.filter((e) => !drop.has(e.id)).map((e) => joined.get(e.id) || e);
+}
+// Split by category: the parts of one purchase found together in a list become ONE row (owner, 2026-11-27): the whole amount,
+// every category in its title, and a line with each part. Its id is the main entry's, so tapping it opens the whole purchase.
+function joinPurchaseParts_(list) {
+  const groups = new Map();
+  list.forEach((e) => {
+    const pid = String((e && e.purchase_id) || "");
+    if (!pid || e.type !== "expense" || e._exchangePair) return;
+    if (!groups.has(pid)) groups.set(pid, []);
+    groups.get(pid).push(e);
+  });
+  if (![...groups.values()].some((g) => g.length > 1)) return list;
+  const out = [], done = new Set();
+  list.forEach((e) => {
+    const pid = String((e && e.purchase_id) || "");
+    const g = pid ? groups.get(pid) : null;
+    if (!g || g.length < 2) { out.push(e); return; }
+    if (done.has(pid)) return;
+    done.add(pid);
+    const parts = g.slice().sort((a, b) => (a.id === pid ? -1 : 0) - (b.id === pid ? -1 : 0));
+    const sum = (k) => (parts.some((x) => x[k] == null) ? null : Math.round(parts.reduce((t, x) => t + Number(x[k]), 0) * 100) / 100);
+    const queued = parts.find((x) => x._queueStatus);
+    const sum0 = (k) => Math.round(parts.reduce((t, x) => t + Number(x[k] || 0), 0) * 100) / 100;   // refunds on any part (step 3)
+    out.push(Object.assign({}, parts[0], {
+      refunded: sum0("refunded"), refund_folded: sum0("refund_folded"), refund_folded_pen: sum0("refund_folded_pen"), refund_expected: sum0("refund_expected"),
+      amount: sum("amount"), own_share: sum("own_share"), amount_pen: sum("amount_pen"), own_share_pen: sum("own_share_pen"),
+      splits: parts.flatMap((x) => x.splits || []), _parts: parts,
+      _queueStatus: queued ? queued._queueStatus : parts[0]._queueStatus, _queueError: queued ? queued._queueError : parts[0]._queueError
+    }));
+  });
+  return out;
+}
+// Each part's amount stays glued to its category (no-break spaces): the line wraps between parts, never inside a number (owner, 2026-11-28).
+function purchasePartsLine_(entry) {
+  return entry._parts.map((p) => `${categoryName(p.category_id)}\u00a0${moneyFmt(Number(p.amount))}`).join("\u00a0· ");
+}
+// A list that holds only one part of a purchase (a category's list): "PEN 40.00 of 160.00 · split purchase".
+function purchasePartOfNote_(entry) {
+  if (entry._parts || !entry.purchase_id || !(Number(entry.purchase_count) > 1) || entry.purchase_total == null) return "";
+  return `<div class="entry-desc">${escapeHtml(tr("parts.partOf", { part: formatAmount(Number(entry.amount), entry.currency), total: formatAmount(Number(entry.purchase_total), entry.currency) }))}</div>`;
+}
+
 function pairExchangeLegs_(dayEntries) {
+  dayEntries = joinPurchaseParts_(dayEntries);
   const used = new Set();
   const out = [];
   const legs = dayEntries.filter((e) => exchangeSideOf_(e));
@@ -5074,6 +6014,7 @@ function pairExchangeLegs_(dayEntries) {
 }
 // Any list (search results, Overview / drill-down / trip lists): the same pairing, day by day, keeping the list's order.
 function pairExchangeLegsByDay_(entries) {
+  entries = joinExchangeAcrossDays_(entries);
   const byDay = new Map();
   entries.forEach((e) => { if (!byDay.has(e.date)) byDay.set(e.date, []); byDay.get(e.date).push(e); });
   const items = [];
@@ -5112,6 +6053,7 @@ function buildExchangePairRow_(p) {
     <div class="entry-category">💱 ${escapeHtml(tr("transfer.kind.exchange"))}</div>
     ${house ? `<div class="entry-desc">${escapeHtml(house)}</div>` : ""}
     <div class="entry-meta">${escapeHtml(listDate_(p.date))}${accounts ? ` · <span class="entry-acct">${escapeHtml(accounts)}</span>` : ""}</div>
+    ${p.in.date && p.in.date !== p.out.date ? `<div class="entry-meta">${escapeHtml(tr("xch.arrivedDate", { date: listDate_(p.in.date) }))}</div>` : ""}
     ${deleting ? `<div class="entry-queue-status">${tr("entry.deleting")}</div>` : ""}
   `;
   const amount = document.createElement("div");
@@ -5128,15 +6070,22 @@ function buildExchangePairRow_(p) {
   }
   row.appendChild(left);
   row.appendChild(amount);
-  row.addEventListener("click", () => openExchangePairSheet_(p));
+  row.addEventListener("click", () => openExchangePair_(p));
   return row;
+}
+// Tapping an exchange opens the form with both sides at once (owner, 2026-11-23); an older backend keeps the sheet with one edit per side.
+function openExchangePair_(p) {
+  if (!((meta && meta.capabilities) || {}).exchangeEdit) { openExchangePairSheet_(p); return; }
+  if (blockedWhileSavingEdit_(p.out.id) || blockedWhileSavingEdit_(p.in.id)) return;
+  openExchangeModal_({ pair: p });
 }
 let exchangePairOpen_ = null;
 function openExchangePairSheet_(p) {
   exchangePairOpen_ = p;
   const pmName = (id) => { const pm = meta.paymentMethods.find((x) => x.id === id); return pm ? pm.nickname : tr("xch.outside"); };
   document.getElementById("xpair-title").textContent = tr("transfer.kind.exchange");
-  document.getElementById("xpair-summary").textContent = [exchangeHouseOf_(p), listDate_(p.date), exchangeRateText_(p)].filter(Boolean).join(" · ");
+  const arrivedLater = p.in.date && p.in.date !== p.out.date ? tr("xch.arrivedDate", { date: listDate_(p.in.date) }) : "";
+  document.getElementById("xpair-summary").textContent = [exchangeHouseOf_(p), listDate_(p.date), arrivedLater, exchangeRateText_(p)].filter(Boolean).join(" · ");
   const sides = document.getElementById("xpair-sides");
   sides.innerHTML = "";
   [["out", p.out, p.out.payment_method_id, "xch.left"], ["in", p.in, p.in.to_payment_method_id, "xch.arrived"]].forEach(([side, leg, pmId, label]) => {
@@ -5165,13 +6114,14 @@ function openExchangePairSheet_(p) {
 function closeExchangePairSheet_() { document.getElementById("xpair-backdrop").hidden = true; }
 document.getElementById("xpair-close").addEventListener("click", closeExchangePairSheet_);
 document.getElementById("xpair-backdrop").addEventListener("click", (e) => { if (e.target.id === "xpair-backdrop") closeExchangePairSheet_(); });
-document.getElementById("xpair-delete-btn").addEventListener("click", async () => {
-  const p = exchangePairOpen_;
+document.getElementById("xpair-delete-btn").addEventListener("click", () => deleteExchangePair_(exchangePairOpen_, closeExchangePairSheet_));
+// Deletes both sides of an exchange, from its sheet or its edit form (`close` shuts whichever it was).
+async function deleteExchangePair_(p, close) {
   if (!p) return;
   const what = `${formatAmount(p.out.amount, p.out.currency)} → ${formatAmount(p.in.amount, p.in.currency)}`;
   if (!await askConfirmApp_(tr("xch.pairConfirm", { what }), tr("confirmBtn.yes"), { plain: true })) return;
-  // Saving standard: the sheet closes at once and the row says "Deleting…" until both sides are gone.
-  closeExchangePairSheet_();
+  // Saving standard: the window closes at once and the row says "Deleting…" until both sides are gone.
+  close();
   [p.out.id, p.in.id].forEach((id) => deletingEntryIds_.add(id));
   renderEntryListFromCache_();
   if (searchActive) renderSearchResults_();
@@ -5188,7 +6138,7 @@ document.getElementById("xpair-delete-btn").addEventListener("click", async () =
   refreshBalances().catch(() => {});
   if (searchActive) refreshSearchAfterEdit_().catch(() => {});
   if (currentDrilldown && currentDrilldown.refetch) { try { await currentDrilldown.refetch(); } catch (e) { /* the list shows its own error */ } }
-});
+}
 
 // Adds (or replaces) the Load more button at the end of the list.
 function setLoadMoreButton_(list, hasMore) {
@@ -5289,7 +6239,7 @@ function renderEntryListFromCache_() {
     sameDay.forEach((e) => {
       const pen = e.own_share_pen != null ? Number(e.own_share_pen) : (e.amount_pen != null ? Number(e.amount_pen) : null);
       if (pen == null) return;
-      if (e.type === "expense") net -= pen;
+      if (e.type === "expense") net -= pen - Number(e.refund_folded_pen || 0);   // a refund shown in its purchase (choice C)
       else if (e.type === "income") net += pen;
     });
     const total = Math.abs(net) < 0.005 ? "" : `${net < 0 ? "−" : "+"}${formatPen(Math.abs(net))}`;
@@ -5298,7 +6248,7 @@ function renderEntryListFromCache_() {
     pairExchangeLegs_(sameDay).forEach((e) => list.appendChild(e._exchangePair ? buildExchangePairRow_(e) : buildEntryRow_(e)));
     sameDay.length = 0;
   };
-  entries.forEach((entry) => {
+  joinExchangeAcrossDays_(entries).forEach((entry) => {
     if (sameDay.length && sameDay[0].date !== entry.date) flushDay();
     sameDay.push(entry);
   });
@@ -5326,7 +6276,7 @@ function dayHeadLabel_(isoDate) {
 // While searching, the tab shows only the search box and its results.
 const SEARCH_MIN_CHARS = 2;
 const SEARCH_PAGE_SIZE = 50;
-const SEARCH_CACHE_VERSION = 5;          // bump to drop every phone's saved copy
+const SEARCH_CACHE_VERSION = 6;          // bump to drop every phone's saved copy (6: rows carry splits, refunds and the Programmed-item link, 2.89.1)
 const SEARCH_FULL_RELOAD_MS = 24 * 3600 * 1000; // hand edits in the Sheet aren't tracked
 let searchIndex = null;          // array once loaded (from the phone's copy or the server)
 let searchSync = null;           // {structureVersion, entriesVersion, since, fullAt}
@@ -5345,7 +6295,7 @@ function normalizeSearchText_(text) {
 function searchCacheDb_() {
   return new Promise((resolve, reject) => {
     if (!window.indexedDB) return reject(new Error("no indexedDB"));
-    const req = indexedDB.open("expense-tracker", 1);
+    const req = indexedDB.open(companyDemoOn_() ? "expense-tracker-company-demo" : "expense-tracker", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("kv");
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -5404,6 +6354,9 @@ function syncSearchIndex_(opts) {
         searchSync = { structureVersion: r.structureVersion, entriesVersion: r.entriesVersion, since: r.syncedAt, fullAt: Date.now() };
       } else if (r.mode === "delta") {
         const byId = new Map(searchIndex.map((e) => [e.id, e]));
+        // A deleted refund changes what its purchase's row says, and the server cannot tell which purchase that was: start over.
+        const changedIds = new Set(r.changed.map((e) => e.id));
+        if (r.removedIds.some((id) => { const old = byId.get(id); return old && old.refund_of && byId.has(old.refund_of) && !changedIds.has(old.refund_of); })) throw new Error("__resync__");
         r.removedIds.forEach((id) => byId.delete(id));
         r.changed.forEach((e) => byId.set(e.id, e));
         searchIndex = Array.from(byId.values()).sort(compareSearchRows_);
@@ -5763,18 +6716,19 @@ function openReviewTagsSheet_(entry) {
   const body = document.getElementById("entries-bulk-body");
   document.getElementById("entries-bulk-title").textContent = tr("review.tagsTitle");
   const draw = () => {
-    const tags = (meta.tags || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+    const tags = meta.tags || [];
     body.innerHTML = `
       <p class="hint">${escapeHtml(describeForConfirm_(entry.description || tr("review.noDescription"), formatAmount(entry.amount, entry.currency), entry.date))}</p>
       ${tags.length ? "" : `<p class="hint">${escapeHtml(tr("review.tagsNone"))}</p>`}
-      <div class="tags-list review-tags-list">${tags.map((t) => `<div class="tag-chip${picked.has(t.id) ? " selected" : ""}" role="button" tabindex="0" aria-pressed="${picked.has(t.id)}" data-tag="${escapeHtml(t.id)}">${escapeHtml(t.name)}</div>`).join("")}</div>
+      <div class="tags-list review-tags-list" id="review-tags-chips"></div>
       <div class="add-inline" id="review-tags-add" role="button" tabindex="0">${escapeHtml(tr("common.addTag"))}</div>
       <button type="button" class="primary" id="review-tags-save">${escapeHtml(tr("common.save"))}</button>`;
-    body.querySelectorAll(".tag-chip").forEach((chip) => chip.addEventListener("click", () => {
-      const id = chip.dataset.tag;
-      if (picked.has(id)) picked.delete(id); else picked.add(id);
-      draw();
-    }));
+    renderTagChips_(document.getElementById("review-tags-chips"), {
+      selected: picked,
+      onToggle: (id) => { if (picked.has(id)) picked.delete(id); else picked.add(id); draw(); },
+      onPicked: (ids) => { picked.clear(); ids.forEach((id) => picked.add(id)); draw(); },
+      onAdd: () => document.getElementById("review-tags-add").click()
+    });
     document.getElementById("review-tags-add").addEventListener("click", async () => {
       const name = await askName_(tr("prompt.tagName"));
       if (!name || !name.trim()) return;
@@ -5880,7 +6834,9 @@ document.getElementById("entries-delete-selected-btn").addEventListener("click",
     ${kept.length ? `<p class="hint" style="white-space:pre-line;">${escapeHtml(tr("entriesBulk.keptNote", { n: kept.length }) + "\n" + keptText)}</p>` : ""}
     <button type="button" class="primary danger" id="entries-bulk-go">${escapeHtml(tr("friends.deleteN", { n: deletable.length }))}</button>
     <p class="hint">${escapeHtml(tr(meta && meta.capabilities && meta.capabilities.entriesRestore ? "entriesBulk.undoHint" : "entriesBulk.cantUndo"))}</p>`;
-  document.getElementById("entries-bulk-go").addEventListener("click", () => {
+  document.getElementById("entries-bulk-go").addEventListener("click", async () => {
+    const dateOf = (id) => ((lastRenderedEntries_ || []).find((x) => x.id === id) || (searchIndex || []).find((x) => x.id === id) || {}).date;
+    if (!(await closedMonthOk_(deletable.map((i) => i.date || dateOf(i.id))))) return;   // piece 8
     closeEntriesBulkSheet_();
     const sendIds = deletable.map((i) => i.id);
     setEntriesEditing_(false, false);
@@ -5982,14 +6938,33 @@ function searchMatches_() {
   const words = useText ? normalizeSearchText_(term).split(/\s+/).filter(Boolean) : [];
   return searchIndex.filter((e) => words.every((w) => e._s.indexOf(w) !== -1) && (!test || test(e)));
 }
+// The matches as Home's list shows them (testers 2.89.1): a same-month refund whose purchase is among them is folded into it
+// ("before refund", foldSameMonthRefunds_ in Api.gs), and the parts of one split purchase are ONE row. Counted and drawn so.
+function searchShownRows_(matches) {
+  if (!matches) return matches;
+  const byId = new Map(matches.map((e) => [e.id, e]));
+  const folded = new Map();
+  const kept = matches.filter((e) => {
+    const p = e.refund_of && e.type === "expense" && Number(e.amount) < 0 ? byId.get(String(e.refund_of)) : null;
+    if (!p) return true;
+    const f = folded.get(p.id) || { amt: Number(p.refund_folded || 0), pen: Number(p.refund_folded_pen || 0) };
+    f.amt = refundR2_(f.amt - Number(e.amount));
+    if (e.amount_pen != null) f.pen = refundR2_(f.pen - Number(e.amount_pen));
+    folded.set(p.id, f);
+    return false;
+  });
+  const rows = folded.size ? kept.map((e) => (folded.has(e.id) ? Object.assign({}, e, { refund_folded: folded.get(e.id).amt, refund_folded_pen: folded.get(e.id).pen }) : e)) : kept;
+  return joinPurchaseParts_(rows);
+}
 // The matches' total, signed like the rows (owner's rule: money in +, money out −; a move between my own accounts does not count).
 function searchMatchesTotal_(matches) {
   let total = 0, counted = 0, noRate = 0;
   matches.forEach((e) => {
     const dir = entryFlowDirection_(e);
     if (!dir) return;
-    const v = searchRowMain_(e);
+    let v = searchRowMain_(e);
     if (v == null) { noRate++; return; }
+    if (Number(e.refund_folded) > 0) v -= Number(e.currency === homeCur() ? e.refund_folded : e.refund_folded_pen || 0);   // a purchase after its folded refund
     total += dir === "in" ? v : -v;
     counted++;
   });
@@ -6112,7 +7087,7 @@ function searchFiltersChanged_() {
   if (friendScreen_ && friendScreen_.filterKey) document.getElementById("friend-screen-done").textContent = label;
 }
 function searchShowLabel_() {
-  const m = searchMatches_();
+  const m = searchShownRows_(searchMatches_());
   return m ? tr("search.f.show", { n: m.length }) : tr("search.f.showAll");
 }
 
@@ -6159,7 +7134,7 @@ function renderSearchFilterBody_(k) {
       field({ labelKey: "search.f.max", labelVars: { cur: homeCur() }, type: "number", key: "max", decimal: true }));
     return;
   }
-  const values = k.ui === "chips" ? ["expense", "income", "transfer", "investment"] : SEARCH_PERIODS_;
+  const values = k.ui === "chips" ? ["expense", "income", "transfer", "investment"].filter((v) => v !== "investment" || !companyCopyOn_()) : SEARCH_PERIODS_;
   const isOn = (v) => (k.ui === "chips" ? f.types.includes(v) : f.period === v);
   let custom = null;
   const rows = [];
@@ -6258,7 +7233,7 @@ function renderSearchResults_() {
     return;
   }
 
-  const matches = searchMatches_() || [];
+  const matches = searchShownRows_(searchMatches_()) || [];
   const sum = searchMatchesTotal_(matches);
   hint.textContent = matches.length === 0 ? ""
     : sum.counted ? tr("search.matchesTotal", { n: matches.length, total: formatPenSigned_(sum.total) }) + (sum.noRate ? " " + tr("search.noRateNote", { n: sum.noRate }) : "")
@@ -6423,14 +7398,16 @@ function captureEntryDraft_() {
     igvOn: document.getElementById("igv-toggle").checked,
     igvAmount: document.getElementById("igv-amount").value,
     igvTouched: igvTouched_,
-    split: entryDraftSplit_()
+    split: entryDraftSplit_(),
+    // Split into categories (testers 2.89.1: a draft came back without its parts): each part's category, typed amount and friends.
+    parts: partsActive_() ? partsState_.rows.map((r) => ({ category_id: r.category_id || "", amount: r.amount || "", friends: (r.friends || []).slice(), mode: r.mode || "equal", custom: Object.assign({}, r.custom || {}) })) : null
   };
 }
 
 // The split travels with the draft (testers, 2026-11-15: a restored draft came back without it, and saving it made the whole amount
 // the person's own expense). A "By items" bill comes back as the Custom amounts it filled in; the item list itself is not kept.
 function entryDraftSplit_() {
-  if (selectedType !== "expense" || !document.getElementById("split-toggle").checked) return null;
+  if (!splitTypeOn_() || !document.getElementById("split-toggle").checked) return null;
   const due = document.getElementById("split-due");
   const names = {};
   [...splitFriendIds].forEach((id) => { const f = (meta.friends || []).find((x) => x.id === id); if (f) names[id] = f.name; });
@@ -6486,7 +7463,7 @@ function resumeDraftSplit_() {
     togglePaymentMethodVisibility();
   }
   const w = draftSplitWaiting_;
-  if (!w || selectedType !== "expense" || !document.getElementById("split-toggle").checked) { draftSplitWaiting_ = null; return; }
+  if (!w || !splitTypeOn_() || !document.getElementById("split-toggle").checked) { draftSplitWaiting_ = null; return; }
   const known = new Set((meta.friends || []).map((f) => f.id));
   w.missing.filter((id) => known.has(id)).forEach((id) => {
     splitFriendIds.add(id);
@@ -6588,6 +7565,15 @@ function applyEntryDraft_(d) {
   if (d.expectedPick) setExpectedPick_(d.expectedPick);
   setIgvState_(d.igvOn, d.igvAmount, d.igvTouched);
   applyEntryDraftSplit_(d.split);   // after the trip: picking a trip drops the friends it does not allow
+  // A split purchase comes back with its parts (each a fresh id: the draft was never saved). Friends no longer in the list are left out.
+  if (d.type === "expense" && Array.isArray(d.parts) && d.parts.length >= 2 && partsAllowedHere_()) {
+    const known = new Set((meta.friends || []).map((f) => f.id));
+    partsOn_(d.parts.map((p) => Object.assign(newPartRow_(p.category_id || ""), { amount: p.amount || "",
+      friends: (p.friends || []).filter((id) => known.has(id)), mode: p.mode === "custom" ? "custom" : "equal", custom: Object.assign({}, p.custom || {}) })));
+    // The parts' own boxes are drawn from the state; the description and amount stay as the draft had them.
+    document.getElementById("amount").value = d.amount;
+    document.getElementById("description").value = d.description;
+  }
 }
 
 (function setupEntryDraft_() {
@@ -6654,6 +7640,7 @@ function syncCancelNewEntryButton_() {
 // One-time. An entry that already belongs to a Programmed item shows a line saying so instead of the button.
 let repeatFreq_ = null;              // null = closed (does not repeat)
 let editingEntryRecurringId_ = "";
+let editingEntryRecurringMonth_ = "";
 function resetRepeat_() {
   repeatFreq_ = null;
   document.getElementById("repeat-detail").hidden = true;
@@ -6667,7 +7654,45 @@ function setRepeatFreq_(freq, quiet) {
   document.querySelectorAll("#repeat-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.frequency === freq));
   document.getElementById("repeat-custom").hidden = freq !== "custom";
 }
+// An entry that pays a Programmed item says which one, with "Remove link" (owner, 2026-11-28: one linked by mistake could not be
+// taken off anywhere in the app). The name comes from the Programmed list on the phone, or is fetched once.
+let paidLinkNames_ = null;
+const recurringNamesSeen_ = {};   // names of the items "Programmed this month" showed
+function updatePaidLinkField_() {
+  const box = document.getElementById("entry-paid-link");
+  const id = editingEntryId ? editingEntryRecurringId_ : "";
+  box.hidden = !id;
+  if (!id) return;
+  const known = (recurringItems_ || []).find((r) => r.id === id);
+  const name = known ? (known.description || known.category_name) : recurringNamesSeen_[id] || (paidLinkNames_ && paidLinkNames_[id]);
+  document.getElementById("entry-paid-link-text").textContent = name ? tr("paid.linkedTo", { name }) : tr("paid.linkedToAny");
+  if (!name && !paidLinkNames_) {
+    paidLinkNames_ = {};
+    callApi("listRecurringExpenses").then((items) => {
+      (items || []).forEach((r) => { paidLinkNames_[r.id] = r.description || r.category_name; });
+      updatePaidLinkField_();
+    }).catch(() => { paidLinkNames_ = null; });
+  }
+}
+document.getElementById("entry-paid-unlink-btn").addEventListener("click", () => {
+  const entryId = editingEntryId, recurringId = editingEntryRecurringId_, month = editingEntryRecurringMonth_;
+  if (!entryId || !recurringId) return;
+  editingEntryRecurringId_ = "";
+  updateRepeatField_();
+  saveBehindScreen_(async () => {
+    await callApi("linkEntryToRecurring", { entryId, recurringExpenseId: "" });
+    showUndoToast_(tr("paid.unlinked"), async () => {
+      await callApi("linkEntryToRecurring", { entryId, recurringExpenseId: recurringId, month, addTags: false });
+      showToast_(tr("entry.undone"));
+      refreshExpectedRecurring().catch(() => {});
+      refreshEntryList().catch(() => {});
+    }, "paid-unlink");
+  }, async () => { refreshExpectedRecurring().catch(() => {}); await refreshEntryList().catch(() => {}); refreshHomeGlance_(true); });
+});
 function updateRepeatField_() {
+  updateRefundField_();
+  updatePaidLinkField_();
+  updateRefundOfField_();
   const field = document.getElementById("repeat-field");
   const can = !!(meta && meta.capabilities && meta.capabilities.entryRepeat);
   const typeOk = selectedType === "expense" || selectedType === "income";
@@ -6679,7 +7704,7 @@ function updateRepeatField_() {
   const plan = confirmingPendingId ? reviewPlanFor_(confirmingPendingId) : null;
   const linked = !!(editingEntryId && editingEntryRecurringId_) || !!plan;
   const linkedEl = document.getElementById("repeat-linked");
-  linkedEl.hidden = !linked;
+  linkedEl.hidden = !linked || !plan;   // (an entry already linked says so in its "Pays …" line, with Remove link)
   if (linked) linkedEl.textContent = plan ? tr("repeat.planned", { name: plan.description || tr("plan.thePlanned"), month: paceMonthName_(plan.month, true) }) : tr("repeat.linked");
   document.getElementById("repeat-open-btn").hidden = linked || !!repeatFreq_;
   document.getElementById("repeat-detail").hidden = linked || !repeatFreq_;
@@ -6699,6 +7724,571 @@ document.getElementById("repeat-open-btn").addEventListener("click", () => {
 document.getElementById("repeat-remove-btn").addEventListener("click", () => { resetRepeat_(); updateRepeatField_(); });
 document.querySelectorAll("#repeat-tabs .type-tab").forEach((tab) => tab.addEventListener("click", () => setRepeatFreq_(tab.dataset.frequency)));
 
+// ---- Refunds on a purchase (owner's plan 2026-11-24; backend/Refunds.gs) ----
+// A refund is recorded FROM its purchase ("Refund…" under the amount). The server decides what it is by the day the money came back:
+// the purchase's month = a minus expense in its category, a later month = Refunds income. A shared purchase's refund is divided like
+// it; a friend's part only changes what the two owe each other. "Not received yet" is only a note on the purchase.
+function refundsOn_() { return !!(meta && meta.capabilities && meta.capabilities.refunds); }
+const refundR2_ = (n) => Math.round(n * 100) / 100;
+// What each person paid for of the purchase (the server's purchaseShares_).
+function refundShares_(e) {
+  const splits = Array.isArray(e.splits) ? e.splits : [];
+  const total = Number(e.amount), splitTotal = splits.reduce((n, sp) => n + Number(sp.amount), 0);
+  const shares = { me: refundR2_(total - splitTotal) };
+  if (!e.paid_by || e.paid_by === "me") splits.forEach((sp) => { shares[sp.friend_id] = refundR2_((shares[sp.friend_id] || 0) + Number(sp.amount)); });
+  else if (refundR2_(total - shares.me) > 0.004) shares[e.paid_by] = refundR2_(total - shares.me);
+  return shares;
+}
+function refundLeftByPerson_(e) {
+  const shares = refundShares_(e), done = e.refund_parts || {}, left = {};
+  Object.keys(shares).forEach((k) => { left[k] = Math.max(0, refundR2_(shares[k] - (done[k] || 0))); });
+  return left;
+}
+function refundDefaultParts_(amount, left) {
+  const keys = Object.keys(left).filter((k) => left[k] > 0.004);
+  const tot = keys.reduce((n, k) => n + left[k], 0);
+  const parts = {};
+  let given = 0;
+  if (!(tot > 0) || !(amount > 0)) return parts;
+  keys.forEach((k, i) => {
+    const v = i === keys.length - 1 ? refundR2_(amount - given) : refundR2_(amount * left[k] / tot);
+    parts[k] = Math.max(0, Math.min(v, left[k]));
+    given = refundR2_(given + parts[k]);
+  });
+  return parts;
+}
+function refundPersonName_(k) { return k === "me" ? tr("refund.you") : (((meta && meta.friends) || []).find((f) => f.id === k) || {}).name || "?"; }
+function isRefundsCategory_(id) {
+  const c = id && findCategory(id);
+  return !!c && c.type === "income" && (c.key === "refunds" || c.name === "Refunds" || c.name === "Reembolsos");
+}
+const exportMoneyText_ = (n) => (Math.round(n * 100) / 100).toFixed(2);
+function refundPurchaseLabel_(e) {
+  return [e.description || (findCategory(e.category_id) || {}).name || "", listDate_(e.date), formatAmount(Number(e.amount), e.currency)].filter(Boolean).join(" · ");
+}
+const refundAmountOf_ = (id) => { const v = parseFloat(sanitizeAmountInputValue(String(document.getElementById(id).value || "").trim())); return isFinite(v) ? refundR2_(v) : 0; };
+
+// Home rows: a purchase says what came back or is on its way; a refund's own row reads as money in (entryFlowDirection_).
+function refundRowNote_(entry) {
+  if (entry.type !== "expense" || entry.refund_of) return "";
+  const bits = [];
+  const notShownHere = refundR2_(Number(entry.refunded || 0) - Number(entry.refund_folded || 0));   // (what the amount already shows is not said twice)
+  // Part of it already shows in the amount ("before refund"): the line says the WHOLE refund, the same figure as the edit window's
+  // "Refunded … of …" (testers 2.75.0, Lucho: Home said 80 where the window said 120, it left out the person's own part).
+  if (notShownHere > 0.004) bits.push(Number(entry.refund_folded) > 0
+    ? tr("refund.rowRefundedAll", { amount: formatAmount(refundR2_(Number(entry.refunded || 0)), entry.currency) })
+    : tr("refund.rowRefunded", { amount: formatAmount(notShownHere, entry.currency) }));
+  if (Number(entry.refund_expected) > 0) bits.push(tr("refund.rowOnTheWay", { amount: formatAmount(Number(entry.refund_expected), entry.currency) }));
+  return bits.length ? `<div class="entry-desc">${escapeHtml(bits.join(" · "))}</div>` : "";
+}
+
+// The edit window, under the amount: a purchase's "Refunded … of …" / "Refund on the way" line and its Refund… button; a refund's own line.
+function updateRefundField_() {
+  const field = document.getElementById("refund-field");
+  const line = document.getElementById("refund-line"), btn = document.getElementById("refund-open-btn");
+  const e = editingRefundEntry_;
+  if (!refundsOn_() || !e || editingEntryId !== e.id || confirmingPendingId) { field.hidden = true; return; }
+  document.getElementById("refund-list-btn").hidden = true;
+  if (e.refund_of) {
+    field.hidden = false; btn.hidden = true; line.hidden = false;
+    line.textContent = tr("refund.isRefundLine");
+    return;
+  }
+  if (e.type !== "expense" || selectedType !== "expense" || e.status === "pending" || !(Number(e.amount) > 0)) { field.hidden = true; return; }
+  const refunded = Number(e.refunded || 0), left = refundR2_(Number(e.amount) - refunded), expected = Number(e.refund_expected || 0);
+  const bits = [];
+  if (refunded > 0.004) bits.push(tr("refund.refundedOf", { amount: formatAmount(refunded, e.currency), total: formatAmount(Number(e.amount), e.currency) }));
+  if (expected > 0) bits.push(e.refund_expected_by ? tr("refund.onTheWayBy", { amount: formatAmount(expected, e.currency), date: listDate_(String(e.refund_expected_by).slice(0, 10)) }) : tr("refund.onTheWay", { amount: formatAmount(expected, e.currency) }));
+  line.hidden = !bits.length;
+  line.textContent = bits.join(" · ");
+  btn.hidden = left <= 0.004;
+  document.getElementById("refund-list-btn").hidden = !(refunded > 0.004);
+  field.hidden = line.hidden && btn.hidden;
+  // The refund bubble's moment A (owner, 2026-11-28): this purchase has nothing back yet, and money of the same amount came in after it.
+  if (!btn.hidden && !(refunded > 0.004) && !(expected > 0) && refundLooksBack_(e)) watchRefundTip_("A");
+}
+// Money that looks like this purchase coming back: an income (or an incoming item waiting in Needs review) of exactly the same
+// amount and currency, dated after the purchase and within 60 days of it, that is not already a refund.
+function refundLooksBack_(e) {
+  const from = String(e.date || "").slice(0, 10);
+  if (!from) return false;
+  const until = new Date(from + "T12:00:00");
+  until.setDate(until.getDate() + 60);
+  const last = until.toISOString().slice(0, 10);
+  const amt = Math.abs(Number(e.amount));
+  const same = (x) => x && x.id !== e.id && x.type === "income" && !x.refund_of && x.currency === e.currency &&
+    Math.abs(Math.abs(Number(x.amount)) - amt) < 0.005 && String(x.date || "").slice(0, 10) > from && String(x.date || "").slice(0, 10) <= last;
+  // (Home's own list too: the phone's search copy catches up with a fresh save only later.)
+  return (searchIndex || []).some(same) || (lastRenderedEntries_ || []).some(same) || (reviewEntries_ || []).some(same);
+}
+// The refund bubble (owner, 2026-11-28), a medium-level bubble at its moment (never the first time Refund… shows): A at "Refund…" on a
+// purchase whose money seems to have come back; B at "Which purchase?" on an income put in Refunds with no purchase picked.
+function watchRefundTip_(moment) {
+  const formOpen = () => !document.getElementById("entry-form").hidden;
+  // Picking a category puts the cursor in Amount a moment later: shown before that, the bubble blinked away and used up the day's tip
+  // (found testing, 2026-11-28). So it waits for the form to settle; then the usual rule holds it while the keyboard is up.
+  const since = Date.now(), ready = () => Date.now() - since > 800;
+  popTipWatch_(moment === "A" ? {
+    key: "refund", place: "entry", level: "medium", text: tr("pop.refundA"), ready, above: true,
+    target: () => document.getElementById("refund-open-btn"),
+    stillWanted: () => formOpen() && !document.getElementById("refund-field").hidden && !document.getElementById("refund-open-btn").hidden
+  } : {
+    key: "refund", place: "entry", level: "medium", text: tr("pop.refundB"), ready,
+    target: () => document.getElementById("refund-of-btn"),
+    stillWanted: () => formOpen() && !document.getElementById("refund-of-field").hidden && !refundOfPick_
+  });
+}
+// An entry opened from a list that does not carry its friends' shares (Home's search results, testers 2.75.0: the refund was not divided)
+// is fetched first, so a shared purchase's refund is always divided as it was bought.
+const refundNeedsFetch_ = (e) => e && e.type === "expense" && !Array.isArray(e.splits);
+document.getElementById("refund-open-btn").addEventListener("click", async () => {
+  popUsed_("refund");
+  // Split into categories: the refund is for ONE part (it goes in that part's category); asked when there are several.
+  if (partsActive_() && partsOrigin_) {
+    const open = partsOrigin_.filter((p) => refundR2_(Number(p.amount) - Number(p.refunded || 0)) > 0.004);
+    if (!open.length) return;
+    const label = (p) => `${categoryName(p.category_id)} · ${formatAmount(Number(p.amount), document.getElementById("currency").value)}`;
+    let pick = open[0];
+    if (open.length > 1) {
+      const ans = await askConfirmApp_(tr("parts.refundWhich"), label(open[0]), { plain: true, choices: open.slice(1).map((p) => ({ label: label(p), value: p.id })) });
+      if (!ans) return;
+      if (ans !== true) pick = open.find((p) => p.id === ans) || null;
+    }
+    if (pick) openRefundForId_(pick.id);
+    return;
+  }
+  if (!editingRefundEntry_) return;
+  if (refundNeedsFetch_(editingRefundEntry_)) openRefundForId_(editingRefundEntry_.id); else openRefundSheet_(editingRefundEntry_);
+});
+// "See the refunds": a same-month refund has no row of its own on Home (choice C), so it is reached from its purchase. A tap opens it.
+document.getElementById("refund-list-btn").addEventListener("click", async () => {
+  const p = editingRefundEntry_;
+  if (!p) return;
+  const back = document.getElementById("refund-list-backdrop"), list = document.getElementById("refund-list-rows");
+  list.innerHTML = loadingHtml_();
+  bringModalToFront_(back);
+  back.hidden = false;
+  let rows;
+  try { rows = await callApi("listEntries", { refundOf: p.id }); }
+  catch (err) { list.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
+  if (back.hidden) return;
+  list.innerHTML = "";
+  (rows || []).forEach((r) => {
+    const row = buildEntryRow_(r).cloneNode(true);
+    row.setAttribute("role", "button");
+    row.tabIndex = 0;
+    row.addEventListener("click", () => {
+      back.hidden = true;
+      closePurchaseWindow_(p.id);
+      openEditPopup(r);
+    });
+    list.appendChild(row);
+  });
+  if (!list.children.length) list.innerHTML = `<p class="hint">${escapeHtml(tr("refund.listNone"))}</p>`;
+});
+document.getElementById("refund-list-close").addEventListener("click", () => { document.getElementById("refund-list-backdrop").hidden = true; });
+
+// "+" form: an income in Refunds may say which purchase it was (then it is saved as that purchase's refund).
+function updateRefundOfField_() {
+  const field = document.getElementById("refund-of-field");
+  const cat = selectedCategoryId || document.getElementById("category").value;
+  const show = refundsOn_() && !editingEntryId && !confirmingPendingId && !payingRecurringId_ && selectedType === "income" && isRefundsCategory_(cat);
+  field.hidden = !show;
+  if (!show && refundOfPick_) setRefundOfPick_(null);
+  if (show && !refundOfPick_) watchRefundTip_("B");   // the refund bubble's moment B (owner, 2026-11-28)
+  // Picking or leaving Refunds changes whether "Not received yet" and the payer apply.
+  syncIncomeWaitingField_();
+  if (selectedType === "income") document.getElementById("payment-method-field").hidden = incomeWaitingOn_() || editingIncomeWaiting_ === "paid";
+  syncRefundPayer_();
+}
+// An income in the category Refunds (an old one already waiting on a person keeps its person: it is a debt).
+function refundIncomeNow_() {
+  const cat = selectedCategoryId || document.getElementById("category").value;
+  return selectedType === "income" && isRefundsCategory_(cat);
+}
+// A refund has no payer (owner, 2026-11-26): the money comes back from the shop or the bank. "Received from" is hidden on an income in
+// Refunds, and "Paid by" on a saved refund (a same-month one is a minus expense: a friend there would hide its account). Hidden, not
+// cleared: leaving Refunds brings the pick back, and a saved refund keeps whatever it had.
+function refundHidesPayer_() {
+  const e = editingRefundEntry_;
+  if (e && e.refund_of && editingEntryId === e.id && !repaymentActive_()) return selectedType !== "transfer";
+  return refundIncomeNow_() && !editingIncomeWaiting_;
+}
+function syncRefundPayer_() {
+  const select = document.getElementById("paid_by"), label = document.getElementById("paid-by-label");
+  if (refundHidesPayer_()) {
+    select.dataset.refundHidden = "1";
+    label.hidden = true; select.hidden = true;
+    document.getElementById("paid-by-info").hidden = true;
+    document.getElementById("paid-by-friend-hint").hidden = true;
+  } else if (select.dataset.refundHidden) {
+    delete select.dataset.refundHidden;
+    if (selectedType === "transfer" || repaymentActive_()) return;   // their own rules keep it hidden
+    label.hidden = false; select.hidden = false;
+    document.getElementById("paid-by-info").hidden = selectedType === "income";
+  }
+}
+function setRefundOfPick_(e) {
+  refundOfPick_ = e;
+  const line = document.getElementById("refund-of-line");
+  line.hidden = !e;
+  line.textContent = e ? tr("refund.ofLine", { what: refundPurchaseLabel_(e) }) : "";
+  document.getElementById("refund-of-btn").textContent = tr(e ? "refund.pickOther" : "refund.pickPurchase");
+}
+let refundPickRows_ = [];
+document.getElementById("refund-of-btn").addEventListener("click", async () => {
+  popUsed_("refund");
+  const back = document.getElementById("refund-pick-backdrop"), list = document.getElementById("refund-pick-list");
+  document.getElementById("refund-pick-search").value = "";
+  list.innerHTML = loadingHtml_();
+  bringModalToFront_(back);
+  back.hidden = false;
+  const cur = document.getElementById("currency").value;
+  const since = new Date(); since.setDate(since.getDate() - 90);
+  const sinceIso = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, "0")}-${String(since.getDate()).padStart(2, "0")}`;
+  let rows;
+  try { rows = await callApi("listEntries", { type: "expense", startDate: sinceIso, endDate: todayLocalISO() }); }
+  catch (err) { list.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
+  if (back.hidden) return;
+  refundPickRows_ = (rows || []).filter((e) => e.currency === cur && !e.refund_of && Number(e.amount) > 0 && Number(e.amount) - Number(e.refunded || 0) > 0.004);
+  renderRefundPick_();
+});
+function renderRefundPick_() {
+  const list = document.getElementById("refund-pick-list");
+  const q = String(document.getElementById("refund-pick-search").value || "").trim().toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "");
+  const rows = refundPickRows_.filter((e) => !q || refundPurchaseLabel_(e).toLowerCase().normalize("NFD").replace(/[̀-ͯ]/g, "").includes(q));
+  if (!rows.length) { list.innerHTML = `<p class="hint">${escapeHtml(tr(refundPickRows_.length ? "refund.pickNoMatch" : "refund.pickNone"))}</p>`; return; }
+  // Each purchase exactly as Home draws it (share, total, who it was split with, tags, what was refunded); a tap picks it.
+  list.innerHTML = "";
+  rows.slice(0, 100).forEach((e) => {
+    const row = buildEntryRow_(e).cloneNode(true);   // (the copy drops Home's own tap, which opens the entry)
+    row.classList.add("refund-pick-row");
+    row.setAttribute("role", "button");
+    row.tabIndex = 0;
+    row.addEventListener("click", () => {
+      setRefundOfPick_(e);
+      document.getElementById("refund-pick-backdrop").hidden = true;
+    });
+    list.appendChild(row);
+  });
+}
+document.getElementById("refund-pick-search").addEventListener("input", renderRefundPick_);
+document.getElementById("refund-pick-close").addEventListener("click", () => { document.getElementById("refund-pick-backdrop").hidden = true; });
+
+// The "+" form's Save when a purchase was chosen: the typed income becomes that purchase's refund (same rule as the Refund window).
+async function saveRefundFromEntryForm_() {
+  let p = refundOfPick_;
+  if (!p || editingEntryId || selectedType !== "income" || document.getElementById("refund-of-field").hidden) return false;
+  const errorEl = document.getElementById("form-error");
+  errorEl.textContent = "";
+  const amount = refundAmountOf_("amount"), date = document.getElementById("date").value, pm = document.getElementById("payment_method").value;
+  const left = refundR2_(Number(p.amount) - Number(p.refunded || 0));
+  if (!(amount > 0)) { errorEl.textContent = tr("error.validAmount"); return true; }
+  if (amount > left + 0.004) { errorEl.textContent = tr("refund.tooMuchPhone", { max: formatAmount(left, p.currency) }); return true; }
+  if (incomeWaitingOn_()) {
+    // Not received yet: the same note the Refund window's "Not received yet" leaves on the purchase ("Refunds on the way" on Home).
+    const payload = { entry_id: p.id, amount, waiting: true, expected_by: document.getElementById("income-waiting-due").value || "" };
+    setRefundOfPick_(null);
+    resetEntryFormFields_();
+    if (newEntrySheetOpen_) closeNewEntrySheet_();
+    clearEntryDraft_();
+    saveBehindScreen_(() => callApi("recordRefund", payload), refreshAfterRefund_, { done: "refund.savedWaiting" });
+    return true;
+  }
+  if (!date) { errorEl.textContent = tr("refund.dateNeeded"); return true; }
+  if (date < String(p.date).slice(0, 10)) { errorEl.textContent = tr("refund.beforePurchasePhone"); return true; }
+  if (!pm || pm.startsWith("__")) { errorEl.textContent = tr("refund.pickAccount"); return true; }
+  const payload = { entry_id: p.id, amount, date, payment_method_id: pm };
+  setRefundOfPick_(null);
+  resetEntryFormFields_();
+  if (newEntrySheetOpen_) closeNewEntrySheet_();
+  clearEntryDraft_();
+  // A shared purchase: the Refund window opens filled in, so how it is divided is seen before anything is saved. A purchase picked from a
+  // list that does not carry its shares is fetched first (testers 2.75.0), so a shared one is never saved undivided.
+  if (refundNeedsFetch_(p)) {
+    try { const fresh = ((await callApi("listEntries", { entryIds: [p.id] })) || [])[0]; if (fresh) p = fresh; } catch (err) { /* the server divides by what it has */ }
+  }
+  if (Object.keys(refundShares_(p)).length > 1) {
+    openRefundSheet_(p, { amount });
+    const to = document.getElementById("refund-to");
+    if ([...to.options].some((o) => o.value === pm)) to.value = pm;
+    document.getElementById("refund-date").value = date;
+    updateRefundSheet_();
+    return true;
+  }
+  saveBehindScreen_(() => callApi("recordRefund", payload), refreshAfterRefund_, { done: "refund.saved" });
+  return true;
+}
+
+// The Refund window. `opts.received`: opened from Home's "Mark as received" (the amount on its way is filled in).
+let refundCtx_ = null;
+function openRefundSheet_(entry, opts) {
+  opts = opts || {};
+  const left = refundR2_(Number(entry.amount) - Number(entry.refunded || 0));
+  refundCtx_ = { entry, left: refundLeftByPerson_(entry), max: left, when: "received", mode: "like" };
+  document.getElementById("refund-fields").hidden = false;
+  document.getElementById("refund-purchase").textContent = refundPurchaseLabel_(entry);
+  const expected = Number(entry.refund_expected || 0);
+  document.getElementById("refund-amount").value = String(opts.amount || (expected > 0 ? Math.min(expected, left) : left));
+  const curFlag = entry.currency === homeCur() ? "" : (findCurrency(entry.currency) || {}).flag || "";   // a flag as formatAmount shows it
+  document.getElementById("refund-currency").textContent = (curFlag ? curFlag + " " : "") + entry.currency;
+  const to = document.getElementById("refund-to");
+  const accounts = ((meta && meta.paymentMethods) || []).filter((pm) => pm.type !== "investment" && !pmHidden_(pm));
+  to.innerHTML = accounts.map((pm) => `<option value="${escapeHtml(pm.id)}">${escapeHtml(pmPickLabel_(pm))}</option>`).join("") +
+    (entry.paid_by && entry.paid_by !== "me" ? `<option value="friend:${escapeHtml(entry.paid_by)}">${escapeHtml(tr("refund.friendsCard", { name: refundPersonName_(entry.paid_by) }))}</option>` : "");
+  if (entry.payment_method_id && accounts.some((pm) => pm.id === entry.payment_method_id)) to.value = entry.payment_method_id;
+  document.getElementById("refund-date").value = todayLocalISO();
+  document.getElementById("refund-expected-by").value = entry.refund_expected_by ? String(entry.refund_expected_by).slice(0, 10) : "";
+  document.getElementById("refund-wont-come").hidden = !(expected > 0) || !!opts.received;
+  document.getElementById("refund-divided").hidden = Object.keys(refundShares_(entry)).length < 2;
+  document.getElementById("refund-split-rows").innerHTML = "";
+  document.querySelectorAll("#refund-split-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === "like"));
+  document.getElementById("refund-error").textContent = "";
+  // A refund already on its way opens on it, to change or remove it; "Already received" records the money when it comes.
+  setRefundWhen_(expected > 0 && !opts.received ? "waiting" : "received");
+  const back = document.getElementById("refund-backdrop");
+  bringModalToFront_(back);
+  back.hidden = false;
+}
+// From Home: the purchase is fetched first; the window shows Loading… meanwhile (loading standard).
+async function openRefundForId_(id, opts) {
+  const back = document.getElementById("refund-backdrop");
+  document.getElementById("refund-fields").hidden = true;
+  document.getElementById("refund-purchase").innerHTML = loadingHtml_();
+  bringModalToFront_(back);
+  back.hidden = false;
+  let entry;
+  try { entry = ((await callApi("listEntries", { entryIds: [id] })) || [])[0]; }
+  catch (err) { document.getElementById("refund-purchase").textContent = err.message; return; }
+  if (back.hidden) return;
+  if (!entry) { document.getElementById("refund-purchase").textContent = tr("refund.purchaseGone"); return; }
+  openRefundSheet_(entry, opts);
+}
+function setRefundWhen_(when) {
+  if (refundCtx_) refundCtx_.when = when;
+  document.querySelectorAll("#refund-when-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.when === when));
+  document.getElementById("refund-received-fields").hidden = when !== "received";
+  document.getElementById("refund-waiting-fields").hidden = when !== "waiting";
+  updateRefundSheet_();
+}
+// Divided like an expense's split (owner, 2026-11-24): "As bought" (the purchase's proportions), Equal, % and Custom, with the same
+// rows and rules as the "+" form — in % and Custom a box the person typed is fixed and every EMPTY box shares the rest equally, shown
+// live as its grey placeholder. Nothing is capped while typing: a part over someone's limit is said under the rows; Save refuses it.
+function refundSplitKeys_() { return Object.keys(refundCtx_.left).sort((a, b) => (a === "me" ? -1 : b === "me" ? 1 : 0)); }
+function refundBoxValue_(k) { const el = document.getElementById("refund-part-" + k); return el ? String(el.value || "").trim() : ""; }
+function refundEqualParts_(amount, keys) {
+  const cents = Math.round(amount * 100), each = Math.floor(cents / keys.length), parts = {};
+  keys.forEach((k) => { parts[k] = each / 100; });
+  parts[keys[0]] = refundR2_((cents - each * (keys.length - 1)) / 100);   // the leftover cent stays with "me" (listed first)
+  return parts;
+}
+// { parts, error }: what each person gets in the chosen mode.
+function refundSplitNow_(amount) {
+  const c = refundCtx_, keys = refundSplitKeys_();
+  if (c.mode === "equal") return { parts: refundEqualParts_(amount, keys) };
+  if (c.mode === "percent") {
+    const pcts = {};
+    keys.forEach((k) => { pcts[k] = refundBoxValue_(k); });
+    const p = computePercentShares(amount, keys.filter((k) => k !== "me"), pcts);
+    keys.forEach((k) => { const el = document.getElementById("refund-part-" + k); if (el) el.placeholder = p.openKeys.includes(k) && !p.over ? String(Math.round(p.pcts[k] * 100) / 100) : "0"; });
+    return { parts: p.amounts && Object.assign({ me: p.ownerShare }, p.amounts), error: p.over ? "split.errPercentOver" : p.notFull ? "split.errPercentNot100" : "" };
+  }
+  if (c.mode === "custom") {
+    const filled = keys.filter((k) => refundBoxValue_(k) !== "" && !isNaN(parseFloat(refundBoxValue_(k))));
+    const open = keys.filter((k) => !filled.includes(k));
+    const parts = {};
+    let fixed = 0;
+    filled.forEach((k) => { parts[k] = refundAmountOf_("refund-part-" + k); fixed += parts[k]; });
+    const rest = refundR2_(amount - fixed);
+    if (open.length && rest >= 0) Object.assign(parts, refundEqualParts_(rest, open));
+    open.forEach((k) => { const el = document.getElementById("refund-part-" + k); if (el) el.placeholder = rest >= 0 ? moneyFmt(parts[k] || 0) : "0.00"; });
+    filled.forEach((k) => { const el = document.getElementById("refund-part-" + k); if (el) el.placeholder = "0.00"; });
+    return { parts, error: rest < -0.004 ? "split.errorOver" : !open.length && Math.abs(rest) > 0.004 ? "refund.partsDontAdd" : "" };
+  }
+  return { parts: refundDefaultParts_(amount, c.left) };
+}
+function refundPartsNow_(amount) { return refundSplitNow_(amount).parts || {}; }
+function setRefundSplitMode_(mode) {
+  const c = refundCtx_;
+  if (!c) return;
+  c.mode = mode;
+  document.querySelectorAll("#refund-split-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === mode));
+  const rows = document.getElementById("refund-split-rows");
+  rows.innerHTML = "";
+  if (mode === "percent" || mode === "custom") {
+    refundSplitKeys_().forEach((k) => {
+      const row = document.createElement("div");
+      row.className = "split-row";
+      const name = document.createElement("span");
+      name.className = "split-row-name";
+      name.textContent = (k === "me" ? tr("common.me") : refundPersonName_(k)) + (mode === "percent" ? " (%)" : "");
+      const input = document.createElement("input");
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.id = "refund-part-" + k;
+      if (mode === "percent") input.dataset.amountKind = "rate";
+      input.addEventListener("input", updateRefundSheet_);
+      row.appendChild(name);
+      row.appendChild(input);
+      rows.appendChild(row);
+    });
+  }
+  updateRefundSheet_();
+}
+document.querySelectorAll("#refund-split-tabs .type-tab").forEach((t) => t.addEventListener("click", () => setRefundSplitMode_(t.dataset.mode)));
+function updateRefundSheet_() {
+  const c = refundCtx_;
+  if (!c) return;
+  const e = c.entry, cur = e.currency;
+  const amount = refundAmountOf_("refund-amount");
+  // More than can still come back (testers 2.89.1: 500 on a 120 purchase silently became 120 in the sentence): the typed number
+  // stays, the limit is said under the box, nothing below pretends otherwise, and Save refuses it until it fits.
+  const tooMuch = amount > c.max + 0.004;
+  const amtErr = document.getElementById("refund-amount-error");
+  amtErr.hidden = !tooMuch;
+  amtErr.textContent = tooMuch ? tr("refund.tooMuchPhone", { max: formatAmount(c.max, cur) }) : "";
+  // Back to an account kept in another currency: the refund is still recorded in the purchase's currency.
+  const toPm = ((meta && meta.paymentMethods) || []).find((pm) => pm.id === document.getElementById("refund-to").value);
+  const toCurs = accountCurrencyList_(toPm);
+  const curNote = document.getElementById("refund-cur-note");
+  curNote.hidden = !(c.when === "received" && toCurs.length && !toCurs.includes(cur));
+  curNote.textContent = curNote.hidden ? "" : tr("refund.otherCurrency", { account: toCurs.join(" / "), cur });
+  if (tooMuch) {
+    document.getElementById("refund-divided-line").textContent = "";
+    document.getElementById("refund-error").textContent = "";
+    document.getElementById("refund-outcome").textContent = "";
+    return;
+  }
+  const split = refundSplitNow_(amount);
+  const parts = split.parts || {};
+  document.getElementById("refund-divided-line").textContent = split.error ? "" : refundSplitKeys_()
+    .map((k) => tr("refund.partLine", { name: refundPersonName_(k), amount: formatAmount(parts[k] || 0, cur) })).join(" · ");
+  const over = Object.keys(parts).find((k) => parts[k] > c.left[k] + 0.004);
+  document.getElementById("refund-error").textContent = split.error ? tr(split.error, { amount: exportMoneyText_(amount), cur })
+    : over ? tr("refund.partTooMuchPhone", { name: refundPersonName_(over), max: formatAmount(c.left[over], cur) }) : "";
+  const out = document.getElementById("refund-outcome");
+  if (c.when === "waiting") { out.textContent = tr("refund.outcomeWaiting"); return; }
+  const toVal = document.getElementById("refund-to").value || "";
+  const toFriend = toVal.startsWith("friend:") ? toVal.slice(7) : "";
+  const date = document.getElementById("refund-date").value || todayLocalISO();
+  const pMonth = String(e.date).slice(0, 7), rMonth = date.slice(0, 7);
+  const mine = parts.me || 0;
+  const bits = [];
+  if (mine > 0) {
+    bits.push(pMonth === rMonth
+      ? tr("refund.outcomeSame", { amount: formatAmount(mine, cur), month: paceMonthName_(pMonth, true), category: (findCategory(e.category_id) || {}).name || tr("entry.uncategorized") })
+      : tr("refund.outcomeLater", { amount: formatAmount(mine, cur), month: paceMonthName_(rMonth, true), purchaseMonth: paceMonthName_(pMonth) }));
+  }
+  Object.keys(parts).forEach((k) => {
+    if (k === "me" || !(parts[k] > 0) || k === toFriend) return;
+    bits.push(tr("refund.outcomeFriendPart", { name: refundPersonName_(k), amount: formatAmount(parts[k], cur) }));
+  });
+  if (toFriend && mine > 0) bits.push(tr("refund.outcomeFriendHolds", { name: refundPersonName_(toFriend), amount: formatAmount(mine, cur) }));
+  out.textContent = bits.join(" ");
+}
+document.querySelectorAll("#refund-when-tabs .type-tab").forEach((t) => t.addEventListener("click", () => setRefundWhen_(t.dataset.when)));
+["refund-amount", "refund-date", "refund-to"].forEach((id) => document.getElementById(id).addEventListener(id === "refund-to" ? "change" : "input", updateRefundSheet_));
+// The purchase's own window, still open behind the Refund window, closes with the save (owner, 2026-11-24), as after a delete.
+function closePurchaseWindow_(id) {
+  if (!editingRefundEntry_ || editingRefundEntry_.id !== id || editingEntryId !== id) return;
+  const wasPopup = editingViaPopup;
+  exitEditMode();
+  if (wasPopup) { resetEntryFormFields_(); closeEditPopup(); }
+  else resetToFreshEntryScreen_();
+}
+function closeRefundSheet_() { document.getElementById("refund-backdrop").hidden = true; refundCtx_ = null; }
+// The purchase's window still open behind the Refund window after a save (a split purchase whose refunded part is not its first one
+// keeps it open): which opening it is, so only that one is redrawn.
+function refundWindowBehind_() {
+  return editingRefundEntry_ && editingEntryId === editingRefundEntry_.id ? { id: editingRefundEntry_.id, seq: entrySheetSeq_ } : null;
+}
+// Once the refund has landed, that window says what came back (testers 2.89.1: it kept the old figures and no "Refunded X of Y"):
+// the purchase is read again (every part's refunds, for a split purchase, as Home's row adds them up) and its line drawn again.
+async function redrawPurchaseAfterRefund_(behind) {
+  if (!behind) return;
+  const still = () => editingRefundEntry_ && editingRefundEntry_.id === behind.id && editingEntryId === behind.id && entrySheetSeq_ === behind.seq;
+  if (!still()) return;
+  let fresh = null, parts = null;
+  try {
+    [fresh, parts] = await Promise.all([
+      callApi("listEntries", { entryIds: [behind.id] }).then((r) => (r || [])[0] || null),
+      partsOrigin_ ? callApi("getPurchaseParts", { id: behind.id }).then((r) => (r && r.parts) || null) : Promise.resolve(null)
+    ]);
+  } catch (err) { return; }   // the line stays as it was; the next opening shows the new figures
+  if (!fresh || !still()) return;
+  const e = editingRefundEntry_;
+  ['refund_expected', 'refund_expected_by', 'refund_parts'].forEach((k) => { e[k] = fresh[k]; });
+  e.refunded = Number(fresh.refunded || 0);
+  if (parts && partsOrigin_) {
+    parts.forEach((p) => { const o = partsOrigin_.find((x) => x.id === p.id); if (o) o.refunded = Number(p.refunded || 0); });
+    e.refunded = refundR2_(parts.reduce((n, p) => n + Number(p.refunded || 0), 0));
+    e.amount = refundR2_(parts.reduce((n, p) => n + Number(p.amount || 0), 0));   // "of" the whole purchase
+  } else {
+    // A plain purchase: its amount as saved now, unless the person has typed another one meanwhile.
+    const box = document.getElementById("amount");
+    if (Number(box.value) === Number(e.amount) && Number(fresh.amount) !== Number(e.amount)) box.value = fresh.amount;
+    e.amount = fresh.amount;
+  }
+  updateRefundField_();
+}
+document.getElementById("refund-close").addEventListener("click", closeRefundSheet_);
+function refreshAfterRefund_() {
+  return Promise.all([refreshEntryList().catch(() => {}), refreshExpectedRecurring(), refreshLoans().catch(() => {})]).then(() => refreshHomeGlance_(true));
+}
+document.getElementById("refund-save").addEventListener("click", () => {
+  const c = refundCtx_;
+  if (!c) return;
+  const e = c.entry, cur = e.currency, err = document.getElementById("refund-error");
+  err.textContent = "";
+  const amount = refundAmountOf_("refund-amount");
+  if (!(amount > 0)) { err.textContent = tr("error.validAmount"); return; }
+  if (amount > c.max + 0.004) { updateRefundSheet_(); document.getElementById("refund-amount").scrollIntoView({ block: "center" }); return; }   // said under the box
+  const payload = { entry_id: e.id, amount };
+  if (c.when === "waiting") {
+    payload.waiting = true;
+    payload.expected_by = document.getElementById("refund-expected-by").value || "";
+  } else {
+    const date = document.getElementById("refund-date").value;
+    if (!date) { err.textContent = tr("refund.dateNeeded"); return; }
+    if (date < String(e.date).slice(0, 10)) { err.textContent = tr("refund.beforePurchasePhone"); return; }
+    payload.date = date;
+    const toVal = document.getElementById("refund-to").value || "";
+    if (toVal.startsWith("friend:")) payload.back_to = toVal.slice(7);
+    else if (!toVal) { err.textContent = tr("refund.pickAccount"); return; }
+    else payload.payment_method_id = toVal;
+    // Money back to another account than the one that paid: asked once, so a wrong pick is caught (owner, 2026-11-24).
+    if (payload.payment_method_id && e.payment_method_id && payload.payment_method_id !== e.payment_method_id && !c.otherAccountOk) {
+      const pmName = (id) => { const pm = ((meta && meta.paymentMethods) || []).find((x) => x.id === id); return pm ? pmPickLabel_(pm) : "?"; };
+      askConfirmApp_(tr("refund.otherAccountAsk", { paid: pmName(e.payment_method_id), to: pmName(payload.payment_method_id) }), tr("refund.otherAccountYes", { to: pmName(payload.payment_method_id) }), { plain: true })
+        .then((yes) => { if (yes && refundCtx_ === c) { c.otherAccountOk = true; document.getElementById("refund-save").click(); } });
+      return;
+    }
+    if (c.mode !== "like" && !document.getElementById("refund-divided").hidden) {
+      const split = refundSplitNow_(amount);
+      if (split.error) { err.textContent = tr(split.error, { amount: exportMoneyText_(amount), cur }); return; }
+      const parts = split.parts || {};
+      const sum = refundR2_(Object.keys(parts).reduce((n, k) => n + (parts[k] || 0), 0));
+      if (Math.abs(sum - amount) > 0.004) { err.textContent = tr("refund.partsDontAddPhone", { amount: formatAmount(amount, cur) }); return; }
+      const over = Object.keys(parts).find((k) => parts[k] > c.left[k] + 0.004);
+      if (over) { err.textContent = tr("refund.partTooMuchPhone", { name: refundPersonName_(over), max: formatAmount(c.left[over], cur) }); return; }
+      payload.parts = parts;
+    }
+  }
+  closeRefundSheet_();
+  closePurchaseWindow_(e.id);
+  const behind = refundWindowBehind_();
+  saveBehindScreen_(() => callApi("recordRefund", payload), () => refreshAfterRefund_().then(() => redrawPurchaseAfterRefund_(behind)), { done: payload.waiting ? "refund.savedWaiting" : "refund.saved" });
+});
+document.getElementById("refund-wont-come").addEventListener("click", async () => {
+  const c = refundCtx_;
+  if (!c || !await askConfirmApp_(tr("refund.wontComeAsk"), tr("refund.wontComeYes"))) return;
+  const id = c.entry.id;
+  closeRefundSheet_();
+  closePurchaseWindow_(id);
+  const behind = refundWindowBehind_();
+  saveBehindScreen_(() => callApi("cancelExpectedRefund", { entry_id: id }), () => refreshAfterRefund_().then(() => redrawPurchaseAfterRefund_(behind)));
+});
+
 // ---- Editing a previously confirmed entry ----
 
 let editingEntrySummary_ = "";
@@ -6713,23 +8303,35 @@ function setEntryLoading_(state) {
 }
 
 async function startEditEntry(entry) {
+  // Split by category: whichever part was tapped, the form edits the purchase's main entry, with all its parts (they arrive below).
+  let partsLoad = null;
+  if (entry && entry.purchase_id && entry.type === "expense" && purchasePartsOn_()) {
+    partsLoad = purchasePartsFor_(entry);
+    entry = Object.assign({}, entry, { id: String(entry.purchase_id), splits: [] });
+  }
   resetChargeBox_(entry);
   setTimeout(updateChargeBox_, 300);   // (once the form below shows this entry)
   // A plain edit always starts as a plain edit: the "type of transfer" and the person must not carry over from a previous
   // form that was cancelled half-way (it would silently start a loan / repayment conversion).
   document.getElementById("transfer-kind").value = "between";
   repaymentFriendTouched_ = false;
+  repaymentDirTouched_ = false;
+  resetEntryRepayChoose_();   // "Choose which loans this pays" (when it becomes a repayment): today's loans, nothing ticked
   editingEntryId = entry.id;
   editingEntryOriginalDate_ = entry.date || null;
   editingEntrySummary_ = describeForConfirm_(entry.description || entry.merchant || "", formatAmount(entry.amount, entry.currency), entry.date);
-  editingEntryWasSplittable = entry.type === "expense";
+  editingEntryWasSplittable = typeCanSplit_(entry.type);
   editingEntryOriginalType = entry.type;
   editingEntryRecurringId_ = entry.recurring_expense_id || "";
+  editingEntryRecurringMonth_ = entry.recurring_month || "";
+  editingRefundEntry_ = entry;   // its "Refunded … of …" line and Refund… button (Refunds)
   resetRepeat_();
   // A cash loan's own money movement: switching it to Expense / Income converts the loan (convertLoanToEntry).
   editingLoanMovement_ = entry.type === "transfer" && !!entry.link && entry.link.kind === "loan" ? (entry.link.direction || "they_owe_me") : "";
   editingLoanFriendId_ = editingLoanMovement_ ? (entry.link.friend_id || "") : "";
-  editingExchangeLeg_ = exchangeLegSide_(entry);
+  editingExchangeLeg_ = brokenExchangeLegSide_(entry) || exchangeLegSide_(entry);
+  // Said even when nothing tells the side: the hint names the account that will be kept, so a wrong guess is seen before saving.
+  editingXLegBroken_ = editingExchangeLeg_ && entry.payment_method_id && entry.to_payment_method_id ? entry : null;
   editingForgiveness_ = entry.link && entry.link.kind === "forgiveness" ? { amount: Number(entry.amount), currency: entry.currency } : null;
   editingInvestmentLeft_ = entry.type === "investment" ? Number(entry.amount) > 0 : null;
   // A transfer with only a "To" (money that arrived, an exchange side or a waiting bank e-mail) keeps that account when it
@@ -6788,7 +8390,8 @@ async function startEditEntry(entry) {
 
   const entryIsWithdrawal = entry.type === "investment" && Number(entry.amount) < 0;
   setInvestmentDirection(entryIsWithdrawal ? "withdrawal" : "deposit");
-  document.getElementById("amount").value = entryIsWithdrawal ? Math.abs(Number(entry.amount)) : entry.amount;
+  // A refund is typed without a minus: a refund in its purchase's month is stored minus again by the server (Refunds.gs).
+  document.getElementById("amount").value = entryIsWithdrawal || entry.refund_of ? Math.abs(Number(entry.amount)) : entry.amount;
   document.getElementById("date").value = entry.date;
   document.getElementById("description").value = entry.description || "";
   // A loan's / repayment's own entry whose description is still the automatic one stays "automatic" until the person types
@@ -6800,7 +8403,7 @@ async function startEditEntry(entry) {
   }
   selectCurrency(entry.currency, "entry");
 
-  document.getElementById("paid_by").value = entry.paid_by;
+  document.getElementById("paid_by").value = entry.type === "income" && entry.paid_by === "me" ? "" : entry.paid_by;   // an income saved with no payer
   setIncomeWaitingForm_(entry);
   presetDebtKind_(entry);   // a repayment / loan opens as one (its person, its direction), not as "Between my accounts"
   togglePaymentMethodVisibility();
@@ -6824,7 +8427,7 @@ async function startEditEntry(entry) {
   // prefill with the TAGS THAT WERE ACTUALLY QUEUED rather than the
   // server's still-stale ones, so retrying doesn't silently revert them.
   const tagsPromise = Array.isArray(entry.tagIds) ? Promise.resolve(entry.tagIds) : callApi("getEntryTags", { entryId: entry.id });
-  const splitsPromise = entry.type !== "expense"
+  const splitsPromise = !typeCanSplit_(entry.type)
     ? null
     : Array.isArray(entry.splits) ? Promise.resolve(entry.splits) : callApi("getEntrySplits", { entryId: entry.id });
 
@@ -6836,11 +8439,12 @@ async function startEditEntry(entry) {
   // Nothing can be saved until splits and tags are here: Save would send them as empty, as if the person had removed them
   // (a friend's share and the trip link were lost that way). Rows from Home carry them and open at once.
   const loadSeq = ++entryLoadSeq_;
-  setEntryLoading_(!Array.isArray(entry.tagIds) || (entry.type === "expense" && !Array.isArray(entry.splits)) ? "loading" : "");
+  setEntryLoading_(partsLoad || !Array.isArray(entry.tagIds) || (typeCanSplit_(entry.type) && !Array.isArray(entry.splits)) ? "loading" : "");
   let splits = [];
   let entryTagIds = [];
+  let savedParts = null;
   try {
-    [splits, entryTagIds] = await Promise.all([splitsPromise || [], tagsPromise]);
+    [splits, entryTagIds, savedParts] = await Promise.all([splitsPromise || [], tagsPromise, partsLoad]);
   } catch (err) {
     if (loadSeq === entryLoadSeq_) setEntryLoading_("failed");
     return;
@@ -6877,6 +8481,14 @@ async function startEditEntry(entry) {
     }
   }
 
+  // Split by category: the Amount is the whole purchase and each part shows with its own category, amount and friends.
+  if (savedParts && savedParts.length > 1) {
+    const total = Math.round(savedParts.reduce((sum, p) => sum + Number(p.amount), 0) * 100) / 100;
+    document.getElementById("amount").value = total;
+    editingEntrySummary_ = describeForConfirm_(entry.description || entry.merchant || "", formatAmount(total, entry.currency), entry.date);
+    partsOrigin_ = savedParts;   // (set first: the Refund… button reads it while the parts are drawn)
+    partsOn_(partsFromSaved_(savedParts));
+  }
   entryTagIds.forEach((id) => selectedTagIds.add(id));
   populateTags();
   setTripPick_(entry.trip_id);
@@ -6888,11 +8500,16 @@ async function startEditEntry(entry) {
   else setBusinessPick_(businessPickValue_(entry));
   if (entry.expected_payment_id) setExpectedPick_(entry.expected_payment_id);
   setIgvState_(Number(entry.igv_amount) > 0, entry.igv_amount, true);   // the stored figure is kept exactly until the person changes it
+  setDetractionState_(entry);
+  setContractPayState_(entry);
+  setVoucherState_(entry);   // piece 10: how it was paid and its receipt
+  syncUnitField_(entry.unit_id || "");   // its unit (Units.gs)
 
   document.getElementById("edit-mode-banner").hidden = false;
   document.getElementById("submit-btn").textContent = tr("entry.update");
   document.getElementById("cancel-edit-btn-2").hidden = false;
   document.getElementById("delete-entry-btn").hidden = false;
+  document.getElementById("entry-history-btn").hidden = !companyCopyOn_() || !!confirmingPendingId;   // piece 8: its change log
   // A save that failed in the background comes back with the reason (e.g. a loan refusing a lower amount).
   if (entry._queueStatus === "failed" && entry._queueError) document.getElementById("form-error").textContent = entry._queueError;
 
@@ -6908,11 +8525,14 @@ function exitEditMode() {
   editingEntryOriginalDate_ = null;
   editingEntryWasSplittable = false;
   editingEntryOriginalType = null;
-  editingEntryRecurringId_ = "";
+  editingEntryRecurringId_ = ""; editingEntryRecurringMonth_ = "";
+  editingRefundEntry_ = null;
+  updateRefundField_();   // a new entry never shows Refund…
   resetRepeat_();
   editingLoanMovement_ = "";
   editingLoanFriendId_ = "";
   editingExchangeLeg_ = "";
+  editingXLegBroken_ = null;
   editingForgiveness_ = null;
   editingInvestmentLeft_ = null;
   editingRepayment_ = null;
@@ -6924,6 +8544,7 @@ function exitEditMode() {
   document.getElementById("submit-btn").textContent = tr("entry.save");
   document.getElementById("cancel-edit-btn-2").hidden = true;
   document.getElementById("delete-entry-btn").hidden = true;
+  document.getElementById("entry-history-btn").hidden = true;
   selectedTagIds.clear();
   populateTags();
   document.getElementById("entry-trip").value = "";
@@ -6944,9 +8565,15 @@ function exitEditMode() {
 // account as they were (the currency goes back to the main one, 2026-11-04), to make logging several in a row from
 // the same account the same day faster — see resetToFreshEntryScreen_
 // below for the "finishing an edit" case, which also resets these.
+// The Banco de la Nación account of a company copy's detracciones (backend/Detractions.gs) only pays taxes: it is never an account
+// the app starts a form on, nor one that climbs the list because the app moved money into it by itself (testers 2.80.0, Diego).
+function isDetractionAccount_(id) {
+  const bn = String((meta && meta.settings && meta.settings.detraction_account_id) || "");
+  return !!bn && String(id || "") === bn;
+}
 function pickDefaultAccount_() {
   const select = document.getElementById("payment_method");
-  const first = Array.from(select.options).find((o) => o.value && o.value !== "__add__");
+  const first = Array.from(select.options).find((o) => o.value && o.value !== "__add__" && !o.value.startsWith("__") && !isDetractionAccount_(o.value));
   select.value = first ? first.value : "";
 }
 
@@ -6964,6 +8591,8 @@ function resetEntryFormFields_() {
   beforeAppReset_(document.getElementById("entry-opening"));
   // Back to the first real account, as on a fresh open. An entry with no account, opened and cancelled, must not make "No account" the next default.
   pickDefaultAccount_();
+  // The next repayment in a row starts off a card too. (The reset can run while the app is still starting: nothing to do then.)
+  try { entryCardSwap_ = null; syncDebtAccountDefault_(); } catch (e) { /* not set up yet */ }
   setInvestmentDirection("deposit");
 }
 
@@ -7015,6 +8644,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
   let confirmText = tr("confirm.deleteEntry", { what: summary || tr("confirm.thisEntry") });
   let repaymentsChoice;   // set when the expense's loans were repaid: the choice sheet then replaces the OK / Cancel box
   let exchangePartner = null;   // the other side of a currency exchange, when this entry is one side
+  let refundsChoice = "";   // a purchase with refunds: "delete" (with it) or "keep" (as Refunds income)
   if (["transfer", "expense", "income"].includes(originalType)) {
     const pre = entryLinksPrefetch_;
     const links = (pre && pre.id === id && Date.now() - pre.at < 120000 && await pre.p) || await callApi("getEntryRepaymentLinks", { id });
@@ -7031,6 +8661,13 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
     if (links.refunds && links.refunds.length) {
       repaymentsChoice = await askRepaymentChoice_("repayChoice.expenseTitle", links.refunds);
       if (!repaymentsChoice) return false;
+    }
+    // A purchase with refunds (Refunds.gs): delete them too, or keep them as Refunds income. This question replaces the plain one.
+    if (links.purchaseRefunds) {
+      const ans = await askConfirmApp_(tr("refund.deleteAsk", { what: summary || tr("confirm.thisEntry"), amount: formatAmount(links.purchaseRefunds.amount, links.purchaseRefunds.currency) }),
+        tr("confirmBtn.deleteBoth"), { choices: [{ label: tr("refund.keepRefund"), value: "keep" }] });
+      if (!ans) return false;
+      refundsChoice = ans === "keep" ? "keep" : "delete";
     }
     // A repayment is ONE total (money movement + extra entry), so neither entry is deleted on its own here: the person is
     // taken to the repayment's own screen (as for a change of amount), where "Delete this repayment" removes both together.
@@ -7054,7 +8691,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
       confirmText = tr(r.direction === "they_owe_me" ? "delete.repaymentFrom" : "delete.repaymentTo", { friend: r.friend, cur: r.currency, total: moneyFmt(r.total) });
     }
   }
-  if (!repaymentsChoice && !await askConfirmApp_(confirmText, tr("confirmBtn.delete"))) return false;
+  if (!repaymentsChoice && !refundsChoice && !await askConfirmApp_(confirmText, tr("confirmBtn.delete"))) return false;
   // One side of a currency exchange: the other side is a separate entry. Offer to delete it too, so half an exchange
   // (and a balance that is off) is never left behind (owner, 2026-11-02). OK = both, Cancel = only this one.
   let partner = null;
@@ -7062,7 +8699,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
     if (await askConfirmApp_(tr("delete.exchangeBoth", { amount: formatAmount(exchangePartner.amount, exchangePartner.currency), date: listDate_(exchangePartner.date) }), tr("confirmBtn.deleteBoth"), { cancel: tr("confirmBtn.onlyThisOne") })) partner = exchangePartner;
   }
   if (onConfirmed) onConfirmed();
-  await callApi("discardEntry", { id, repayments: repaymentsChoice });
+  await callApi("discardEntry", refundsChoice === "delete" ? { id, repayments: repaymentsChoice, refunds: "delete" } : { id, repayments: repaymentsChoice });
   if (partner) {
     try { await callApi("discardEntry", { id: partner.id }); }
     catch (err) { showAppMessage_(tr("delete.exchangeBothFailed", { error: err.message })); }
@@ -7075,6 +8712,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
 document.getElementById("delete-entry-btn").addEventListener("click", async () => {
   if (!editingEntryId) return;
   const id = editingEntryId;
+  if (!(await closedMonthOk_([editingEntryOriginalDate_]))) return;   // piece 8: a closed month asks first
   const wasPopup = editingViaPopup;
   let ok;
   const delBtn = document.getElementById("delete-entry-btn"), delLabel = delBtn.textContent;
@@ -7098,7 +8736,7 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
     // The delete failed after the form closed: the entry is still there.
     deletingEntryIds_.delete(id);
     renderEntryListFromCache_();
-    await refreshAfterPopupEdit();
+    if (wasPopup) await refreshUnderPopup_();   // the window closed when the person confirmed: it may now hold a new entry
     showAppMessage_(err.message);
     return;
   } finally {
@@ -7109,7 +8747,7 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
   deletingEntryIds_.delete(id);
   renderEntryListFromCache_();
   refreshExpectedRecurring();
-  if (wasPopup) await refreshAfterPopupEdit();
+  if (wasPopup) await refreshUnderPopup_();   // the same: never close the window again
 });
 
 // ---- Editing as a pop-up (from an Overview drill-down) ----
@@ -7119,6 +8757,11 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
 // event listeners, so everything above keeps working unchanged.
 
 function openEditPopup(entry) {
+  if (entrySheetBusyBehind_()) return;
+  // A profit distribution opens its own window (partner, net, withholding), not the plain transfer form (testers 2.69.2).
+  if (companyCopyOn_() && entry.status === "confirmed" && entry.link && entry.link.kind === "distribution" && entry.link.id) { openDistributionEdit_(entry); return; }
+  if (companyCopyOn_() && entry.status === "confirmed" && entry.link && (entry.link.kind === "contribution" || entry.link.kind === "pending") && entry.link.id) { openContributionEdit_(entry); return; }   // owner, 2026-11-26
+  entrySheetSeq_++;
   document.getElementById("edit-entry-modal-body").appendChild(document.getElementById("entry-card"));
   document.getElementById("edit-entry-modal-title").textContent = tr("entry.editTitle");
   const backdrop = document.getElementById("edit-entry-modal-backdrop");
@@ -7129,6 +8772,9 @@ function openEditPopup(entry) {
 }
 
 function closeEditPopup() {
+  // The "+" sheet uses the same window: a late close (a delete or save finishing behind the screen) must not shut a new entry
+  // the person opened meanwhile, or the app would think it is still open and "+" would stop working (owner, 2026-11-23).
+  if (newEntrySheetOpen_ && !editingViaPopup) return;
   entryLoadSeq_++;
   setEntryLoading_("");
   document.getElementById("edit-entry-modal-backdrop").hidden = true;
@@ -7151,6 +8797,8 @@ function reviewPlanFor_(id) {
   return e && e.plan_match && !reviewPlanOff_.has(id) ? e.plan_match : null;
 }
 async function openConfirmPendingPopup(entry) {
+  if (entrySheetBusyBehind_()) return;
+  entrySheetSeq_++;
   lastConfirmPendingEntry_ = entry;
   document.getElementById("edit-entry-modal-body").appendChild(document.getElementById("entry-card"));
   const backdrop = document.getElementById("edit-entry-modal-backdrop");
@@ -7182,8 +8830,14 @@ function closeConfirmPendingPopup() {
 // After a save/delete from the pop-up: close it and re-run the same
 // drill-down query so the sheet underneath reflects the change, without
 // closing the drill-down itself or leaving Overview.
-async function refreshAfterPopupEdit() {
-  closeEditPopup();
+// `seq` (entrySheetSeq_ when the save started): a save that finished behind the screen closes the window only if it still
+// holds what was saved, never an entry the person opened meanwhile.
+async function refreshAfterPopupEdit(seq) {
+  if (seq === undefined || seq === entrySheetSeq_) closeEditPopup();
+  await refreshUnderPopup_();
+}
+// What sits under the edit window (a drill-down, a repayment history, a trip or project screen) shows the change.
+async function refreshUnderPopup_() {
   if (currentDrilldown) {
     await currentDrilldown.refetch();
   }
@@ -7273,12 +8927,25 @@ function setQueuedReviewActions_(actions) {
   }
 }
 
+// Items confirmed / discarded on this phone in the last 2 minutes (testers 2.89, #9): a list fetched while their save was still on
+// its way can still name them as waiting; they are not drawn again. Undo and a refused save take an item off this list.
+const reviewGoneAt_ = new Map();
+const REVIEW_GONE_MS_ = 120000;
+function reviewRecentlyGone_(id) {
+  const at = reviewGoneAt_.get(id);
+  if (at && Date.now() - at < REVIEW_GONE_MS_) return true;
+  if (at) reviewGoneAt_.delete(id);
+  return false;
+}
+
 // extra: { splits, tagIds } for a confirmation made through the full form (null/absent = nothing to send for them).
 function queueReviewAction_(id, action, fields, extra) {
   const actions = getQueuedReviewActions_().filter((a) => a.id !== id);
   actions.push({ id, action, fields: fields || null, splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, repeat: extra && extra.repeat ? extra.repeat : null,
-    split: extra && extra.split ? extra.split : null });   // split: a project split's percentages (Business 2, piece 6)
+    split: extra && extra.split ? extra.split : null,   // split: a project split's percentages (Business 2, piece 6)
+    parts: extra && extra.parts ? extra.parts : null });   // split by category: the other parts of the purchase
   setQueuedReviewActions_(actions);
+  reviewGoneAt_.set(id, Date.now());
   syncReviewTwins_(id, action === "discard" ? null : "confirmed");
   // The item has left Needs review for the person: Overview / Budgets / Projections' "N wait" line drops it at once, not only after
   // Home's list is fetched again (journeys run, 2026-11-17: the old count stayed for 6 people). A failed save refetches the list.
@@ -7300,7 +8967,7 @@ function syncReviewTwins_(id, newStatus) {
     if (!warn) return;
     if (!e.twins.length) { warn.remove(); return; }
     const btn = warn.querySelector(".review-dup-discard");
-    warn.innerHTML = tr("review.dupWarning", { list: e.twins.map((t) => tr("review.dupItem", { name: escapeHtml(t.description || tr("review.dupAnEntry")), status: escapeHtml(statusLabel_(t.status)) })).join(", ") });
+    warn.innerHTML = tr(dupWarningKey_(e.twins), { list: e.twins.map((t) => tr("review.dupItem", { name: escapeHtml(t.description || tr("review.dupAnEntry")), status: escapeHtml(statusLabel_(t.status)) })).join(", ") });
     if (btn) warn.appendChild(btn);
   });
 }
@@ -7313,7 +8980,7 @@ async function applyReviewAction_(a) {
   if (a.action === "confirm" && entrySaveOne_()) {
     // One trip: the row's changes, the confirm, its split and tags (backend saveEntryAll, kind "confirm").
     const res = await callApi("saveEntryAll", withThen_({ kind: "confirm", id: a.id, fields: a.fields, splits: a.splits || undefined, tag_ids: a.tagIds || undefined, link_recurring_id: a.planId || undefined, repeat: a.repeat || undefined,
-      project_split: a.split || undefined },
+      project_split: a.split || undefined, parts: a.parts || undefined },
       [["listEntries", { limit: entriesShown + 1 }]]));
     unqueueReviewAction_(a.id);
     if (res && res.split_failed) appMessage_(tr("psplit.failedOnConfirm", { why: res.split_failed }));
@@ -7337,12 +9004,13 @@ async function applyReviewAction_(a) {
 // action already applied server-side just no-ops the second time.
 // Undo of a Needs review Confirm (owner, 2026-11-12): "Confirmed: −PEN 12.00 · Restaurants [Undo]" sends it back to waiting.
 // Only a plain expense or income (the server refuses a split one) and only where the backend has unconfirmEntry.
-function offerUnconfirmUndo_(entry, fields) {
+function offerUnconfirmUndo_(entry, fields, whatText) {
   if (!((meta && meta.capabilities) || {}).unconfirmEntry || (entry.type !== "expense" && entry.type !== "income") || isPracticeReviewEntry_(entry)) return;
-  const what = [formatAmount(Number(fields.amount) || 0, entry.currency, entry.type === "income" ? "+" : "−"), fields.category_id ? categoryName(fields.category_id) : ""].filter(Boolean).join(" · ");
+  const what = whatText || [formatAmount(Number(fields.amount) || 0, entry.currency, entry.type === "income" ? "+" : "−"), fields.category_id ? categoryName(fields.category_id) : ""].filter(Boolean).join(" · ");
   showUndoToast_(tr("review.confirmedWhat", { what }), async () => {
     try {
       await callApi("unconfirmEntry", { id: entry.id });
+      reviewGoneAt_.delete(entry.id);   // waiting again: drawn again
       showToast_(tr("review.unconfirmed"));
       refreshReviewQueue().catch(() => {});
       refreshEntryList().catch(() => {});
@@ -7363,6 +9031,7 @@ async function flushQueuedReviewActions_() {
       // retry and would keep the entry hidden: drop it, so the entry shows in the review list again, and say why.
       if (!isUnreachable_(err)) {
         unqueueReviewAction_(a.id);
+        reviewGoneAt_.delete(a.id);
         showToast_(err.message);
       }
     }
@@ -7439,6 +9108,7 @@ function queueEntryEdit_(id, fields, splits, tagIds, bill, extra) {
     repeat: (extra && extra.repeat) || (previous && previous.repeat) || null,
     loan: !!(extra && extra.loan) || !!(previous && previous.loan),
     groupSize: (extra && extra.groupSize) || (previous && previous.groupSize) || null,
+    parts: extra && extra.parts !== undefined ? extra.parts : (previous ? previous.parts : undefined),   // split by category: the other parts
     status: "saving", lastError: null, queuedAt: Date.now()
   });
   setQueuedEdits_(edits);
@@ -7545,7 +9215,7 @@ function applyQueuedEditOverlay_(entries) {
     });
   }
   const movedIds = new Set();
-  return reseatMovedEntries_(entries.map((entry) => {
+  return overlayPurchaseParts_(reseatMovedEntries_(entries.map((entry) => {
     const q = byId[entry.id];
     if (!q) return entry;
     const merged = Object.assign({}, entry, q.fields);
@@ -7561,7 +9231,37 @@ function applyQueuedEditOverlay_(entries) {
     merged._queueStatus = q.status;
     merged._queueError = q.lastError;
     return merged;
-  }), movedIds);
+  }), movedIds), queued);
+}
+
+// Split by category: a purchase being saved shows with the parts that were typed (its other parts are not on the server yet, or
+// still have their old amounts), right after its main entry; the old parts make way. Their main-currency figures follow the main
+// entry's rate (the real ones arrive with the next refresh).
+function overlayPurchaseParts_(entries, queued) {
+  const withParts = queued.filter((q) => Array.isArray(q.parts));
+  if (!withParts.length) return entries;
+  let out = entries;
+  withParts.forEach((q) => {
+    if (!out.some((e) => e.id === q.id)) return;
+    out = out.filter((e) => e.id === q.id || String(e.purchase_id || "") !== q.id);
+    const at = out.findIndex((e) => e.id === q.id);
+    const main = Object.assign({}, out[at], { purchase_id: q.parts.length ? q.id : "" });
+    const rate = Number(main.amount) ? Number(main.amount_pen) / Number(main.amount) : NaN;
+    const synth = q.parts.map((p) => {
+      const e = Object.assign({}, main, { id: p.id, category_id: p.category_id, amount: p.amount, splits: p.splits || [], purchase_id: q.id });
+      applyDerivedOverlayFields_(e, p.splits || []);
+      if (e.currency !== homeCur()) {
+        e.amount_pen = isNaN(rate) ? null : Number(p.amount) * rate;
+        e.own_share_pen = isNaN(rate) ? null : e.own_share * rate;
+      }
+      if (q.status) { e._queueStatus = q.status; e._queueError = q.lastError; } else { delete e._queueStatus; delete e._queueError; }
+      return e;
+    });
+    const total = Math.round((Number(main.amount) + q.parts.reduce((sum, p) => sum + Number(p.amount), 0)) * 100) / 100;
+    [main].concat(synth).forEach((e) => { e.purchase_total = total; e.purchase_count = q.parts.length + 1; });
+    out = out.slice(0, at).concat([main], synth, out.slice(at + 1));
+  });
+  return out;
 }
 
 // Permanently folds a successfully-saved edit into lastRenderedEntries_
@@ -7653,12 +9353,14 @@ async function flushEntryEdit_(id) {
           // One trip to Google for the entry and everything that goes with it (backend saveEntryAll; was 2-4 trips in a row).
           const isCreate = edit.kind === "create";
           const withSplits = isCreate
-            ? edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))
+            ? (edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && !!(edit.splits && edit.splits.length))
             : edit.splits !== null;
           const out = await callApi("saveEntryAll", withThen_(isCreate
             ? { kind: "create", fields: Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }), link_recurring_id: edit.linkRecurringId || "",
-                splits: withSplits ? (edit.splits || []) : undefined, bill: withSplits && edit.bill ? edit.bill : undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined }
-            : { kind: "update", id: edit.id, fields: edit.fields, splits: withSplits ? edit.splits : undefined, tag_ids: edit.tagIds || [], bill: edit.bill || undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined },
+                splits: withSplits ? (edit.splits || []) : undefined, bill: withSplits && edit.bill ? edit.bill : undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined,
+                parts: edit.parts }
+            : { kind: "update", id: edit.id, fields: edit.fields, splits: withSplits ? edit.splits : undefined, tag_ids: edit.tagIds || [], bill: edit.bill || undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined,
+                parts: edit.parts },
           entryThenReads_(edit, withSplits)));
           if (isCreate) { created = out; linkFailed = !!(out && out.link_failed); }
           else if (out && out.follow) followed = out.follow;
@@ -7671,7 +9373,7 @@ async function flushEntryEdit_(id) {
           if (edit.linkRecurringId) {
             try { await callApi("linkEntryToRecurring", { entryId: edit.id, recurringExpenseId: edit.linkRecurringId }); } catch (linkErr) { linkFailed = true; }
           }
-          if (edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) {
+          if ((edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && edit.splits && edit.splits.length)) {
             await callApi("saveEntrySplits", { entryId: edit.id, splits: edit.splits || [] });
             if (edit.bill) await callApi("saveEntryBill", { entryId: edit.id, bill: edit.bill });
           }
@@ -7704,6 +9406,11 @@ async function flushEntryEdit_(id) {
           commitCreateToLastRendered_(edit, created);
         } else {
           commitEditToLastRendered_(edit);
+        }
+        // Split by category: the parts stay drawn as saved until the fresh list (with their real ids and figures) arrives.
+        if (Array.isArray(edit.parts)) {
+          lastRenderedEntries_ = overlayPurchaseParts_(lastRenderedEntries_, [Object.assign({}, edit, { status: null, lastError: null })]);
+          if (edit.kind !== "create") refreshEntryList().catch(() => {});
         }
         unqueueEntryEdit_(id);
         redrawEntriesSafely_();
@@ -7894,13 +9601,21 @@ async function afterMoneySaved_(item) {
     if (waitingIncomeShown_) refreshExpectedRecurring().catch(() => {});   // a repayment may have covered an income waiting
     await refreshLoans();
     const detailOpen = !document.getElementById("loan-detail-modal-backdrop").hidden;
-    if (detailOpen && ctx.friendId && loanDetailScope_.friendId === ctx.friendId) await openLoanDetail(ctx.friendId, ctx.friendName);
+    if (detailOpen && ctx.friendId && loanDetailScope_.friendId === ctx.friendId) {
+      await openLoanDetail(ctx.friendId, ctx.friendName);
+      if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid);
+    }
     if (ctx.convert) await refreshEntryList();
     if (item.action === "recordRepayment") refreshReviewQueue().catch(() => {});
   } else {
     await refreshEntryList();
     refreshReviewQueue().catch(() => {});
     refreshBalances().catch(() => {});
+    if (ctx.partner) {   // a partner's money from the "+": the Partners card, a loan's Loans tab, a new partner in the lists
+      refreshOverview().catch(() => {});
+      if (ctx.loan) refreshLoans().catch(() => {});
+      if (ctx.newPartner) loadMeta().catch(() => {});
+    }
   }
 }
 
@@ -7934,12 +9649,19 @@ async function flushMoneyQueue_() {
       }
       removeMoneyItem_(item.id);
       if (guided_ && guided_.moneyId === item.id) guided_.moneyLanded = { overpaid: (result && result.overpaid) || 0 };
-      if (item.action === "recordRepayment" && result && result.overpaid > 0.004) {
-        showToast_(tr("money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
+      if (item.action === "recordRepayment") item.overpaid = (result && result.overpaid) || 0;   // the closing toast mentions the extra
+      // "Saving…" stays until the refresh after the save is done too (CLAUDE.md § Saving standard; testers 2.68.2: "Saved" came
+      // ~4 s before the friend's screen caught up). A friend's screen that closes because all is settled says its own toast.
+      const settledBefore = loanDetailAutoClosed_;
+      try { await afterMoneySaved_(item); } catch (e) { /* the screen shows its own load error */ }
+      if (loanDetailAutoClosed_ !== settledBefore && loanDetailAutoClosed_) { /* its "All settled" toast stands */ }
+      else if (item.action === "recordRepayment" && result && result.overpaid > 0.004) {
+        showToast_(tr(item.payload && item.payload.limit ? "money.repaidLimited" : "money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
+      } else if (item.action === "recordRepayment" && result && result.forgiven && result.forgiven.length) {
+        showToast_(tr("repay.forgivenRest", { cur: result.currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       } else {
         showToast_(tr("common.savedToast"));
       }
-      try { await afterMoneySaved_(item); } catch (e) { /* the screen shows its own load error */ }
     }
   } finally {
     moneyFlushing_ = false;
@@ -7973,7 +9695,8 @@ function reopenMoneyItem_(item) {
     document.getElementById("loan-due-date").value = p.due_date || "";
     document.getElementById("loan-payment-method").value = p.payment_method_id || "";
     document.getElementById("loan-description").value = p.description || "";
-    if (businessOn() && p.project_id !== undefined) document.getElementById("loan-project").value = p.project_id || "";
+    if (companyCopyOn_()) document.getElementById("loan-project").value = loanBusinessValue_(p.project_id, p.company_id);
+    else if (businessOn() && p.project_id !== undefined) document.getElementById("loan-project").value = p.project_id || "";
     document.getElementById("loan-form-error").textContent = reason;
     moneyReopen_ = { id: item.id, kind: "loan" };
   } else if (item.action === "forgiveLoan" && ctx.loan) {
@@ -7986,6 +9709,7 @@ function reopenMoneyItem_(item) {
   } else if (item.action === "recordCurrencyExchange") {
     openExchangeModal_({});
     document.getElementById("exchange-date").value = p.date;
+    setExchangeInDate_(p.in_date || "");
     document.getElementById("exchange-out-account").value = p.out.payment_method_id || "";
     document.getElementById("exchange-in-account").value = p.in.payment_method_id || "";
     document.getElementById("exchange-out-currency").value = p.out.currency;
@@ -8105,7 +9829,7 @@ function reviewAccountLine_(entry) {
   if (!entry.payment_method_id) return "";
   if (!(entry.type === "expense" || entry.type === "income" || (entry.type === "investment" && Number(entry.amount) > 0))) return "";
   const pm = meta.paymentMethods.find((m) => m.id === entry.payment_method_id);
-  return pm ? pm.nickname + (pm.last_4 ? ` (${pm.last_4})` : "") : "";
+  return pm ? pm.nickname + pmDigitsSuffix_(pm) : "";
 }
 
 // A transfer's side on a Needs review card: "Pick the account…" (not answered yet), "Outside my accounts" (on purpose), then the accounts.
@@ -8115,7 +9839,7 @@ function reviewTransferSideOptions_(selectedId) {
 }
 function transferAccountOptions_(selectedId, blankLabel) {
   const opts = meta.paymentMethods.filter((pm) => !pmHidden_(pm) || pm.id === selectedId).map((pm) =>
-    `<option value="${pm.id}"${ACCT_OPT_} ${pm.id === selectedId ? "selected" : ""}>${escapeHtml(pm.nickname + (pm.last_4 ? ` (${pm.last_4})` : ""))}</option>`
+    `<option value="${pm.id}"${ACCT_OPT_} ${pm.id === selectedId ? "selected" : ""}>${escapeHtml(pm.nickname + pmDigitsSuffix_(pm))}</option>`
   );
   return `<option value="">${blankLabel}</option>` + opts.join("");
 }
@@ -8182,6 +9906,17 @@ function reviewChargeMatchHtml_(entry) {
 }
 
 // "Looks like a loan to Ana again": what the backend's loan_hint says, in words (or "" when there is none / the friend is gone).
+// A repayment a bot kept waiting for its loans to be chosen (owner, 2026-11-23; backend RepayIntent.gs): "Repayment to Ana · choose
+// which loans it pays". Its Confirm opens Mark as repayment on that friend with the loans to choose.
+function reviewRepayIntentOn_(entry) {
+  return !!(entry && entry.repay_intent && entry.repay_intent.friend_id && ((meta && meta.capabilities) || {}).repayIntent);
+}
+function reviewRepayIntentText_(entry) {
+  if (!reviewRepayIntentOn_(entry)) return "";
+  const it = entry.repay_intent;
+  const friend = (meta.friends.find((f) => f.id === it.friend_id) || {}).name || it.friend_name || "";
+  return tr(it.direction === "they_owe_me" ? "review.repayIntentFrom" : "review.repayIntentTo", { friend });
+}
 function reviewLoanHintText_(entry) {
   const h = entry.loan_hint;
   const friend = h && meta.friends.find((f) => f.id === h.friend_id);
@@ -8205,6 +9940,9 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   if (entry.type === "investment" && !entry.to_payment_method_id) return "needsPlatform";
   if (!(Math.abs(Number(entry.amount)) > 0)) return "badAmount";
   if ((entry.twins || []).length) return "duplicate";
+  // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review, 2026-11-28).
+  // Its own card asks "Is this the payment you were waiting for?"; the server keeps it too (confirmEntries, reason "waiting").
+  if (entry.waiting_match || entry.waiting_hold) return "waiting";
   return "";
 }
 const reviewIsRepaymentPart_ = (entry) => !!(entry.link && (entry.link.kind === "repaymentExtra" || entry.link.kind === "repayment"));
@@ -8227,7 +9965,7 @@ function compactReviewRow_(entry) {
   row.dataset.entryId = entry.id;
   const category = meta.categories.find((c) => c.id === entry.category_id);
   const issue = reviewIssue_(entry);
-  const chip = issue === "duplicate" ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.duplicate"))}</span>`
+  const chip = issue === "duplicate" || issue === "waiting" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "waiting" ? "reviewBulk.chip.waiting" : "reviewBulk.why.duplicate"))}</span>`
     : issue ? `<span class="review-compact-chip">${escapeHtml(tr(`reviewBulk.why.${issue}`))}</span>`
     : category ? `<span class="review-compact-chip ok">${escapeHtml(category.icon ? `${category.icon} ${category.name}` : category.name)}</span>` : "";
   const part = reviewIsRepaymentPart_(entry) ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.repayment"))}</span>` : "";
@@ -8311,23 +10049,48 @@ const reviewIssueText_ = (entry, reason) => `${reviewShortName_(entry)} (${tr(`r
 document.getElementById("review-confirm-selected-btn").addEventListener("click", () => confirmReviewBulk_(reviewEntries_.filter((e) => reviewSelected_.has(e.id))));
 // "Confirm the suggested ones" at the top of the open list (journeys run, 2026-11-17: piles of 100-500 items, and the Edit → Select all
 // way was never found): every waiting item that already has its category and its account, in one question.
-const reviewReadyForAll_ = (e) => !isPracticeReviewEntry_(e) && !reviewIssue_(e) && !reviewIsRepaymentPart_(e)
+const reviewReadyForAll_ = (e) => !isPracticeReviewEntry_(e) && !reviewIssue_(e) && !reviewIsRepaymentPart_(e) && !reviewRepayIntentOn_(e)
   && (e.type === "transfer" || e.type === "investment" || !!e.payment_method_id);
+// A currency exchange's two halves are confirmed together or not at all (security re-check, 2026-11-28; the server and the bots keep a
+// lone half too): a half whose other half is waiting but not in the list stays.
+function reviewLoneHalves_(list) {
+  const ids = new Set(list.map((e) => e.id));
+  return new Set(list.filter((e) => {
+    const pair = String(e.exchange_pair || "");
+    if (e.type !== "transfer" || !pair) return false;
+    const other = reviewEntries_.find((x) => x.id !== e.id && x.type === "transfer" && String(x.exchange_pair || "") === pair);
+    return !!other && !ids.has(other.id);
+  }).map((e) => e.id));
+}
+function reviewReadyList_() {
+  const list = reviewEntries_.filter(reviewReadyForAll_);
+  const lone = reviewLoneHalves_(list);
+  return list.filter((e) => !lone.has(e.id));
+}
 function syncReviewReadyBtn_() {
   const btn = document.getElementById("review-confirm-ready-btn");
   if (!btn) return;
-  const n = reviewEntries_.filter(reviewReadyForAll_).length;
+  const n = reviewReadyList_().length;
   btn.hidden = n < 2 || reviewEditing_ || Spotlight.isRunning();
   btn.textContent = tr("review.confirmReady", { n });
 }
-document.getElementById("review-confirm-ready-btn").addEventListener("click", () => confirmReviewBulk_(reviewEntries_.filter(reviewReadyForAll_)));
+document.getElementById("review-confirm-ready-btn").addEventListener("click", () => confirmReviewBulk_(reviewReadyList_()));
 async function confirmReviewBulk_(chosen) {
   if (!chosen.length) return;
-  const ready = chosen.filter((e) => !reviewIssue_(e));
+  // Repayments a bot kept waiting for their loans (backend RepayIntent.gs): recorded, not confirmed. One with nothing owed any more stays;
+  // those with a real choice are asked about once, below (owner, 2026-11-23).
+  const marked = chosen.filter(reviewRepayIntentOn_);
+  chosen = chosen.filter((e) => !reviewRepayIntentOn_(e));
+  const markedOk = marked.filter((e) => e.repay_intent.owed);
+  const markedNone = marked.filter((e) => !e.repay_intent.owed);
+  const readyAll = chosen.filter((e) => !reviewIssue_(e));
+  const lone = reviewLoneHalves_(readyAll);
+  const ready = readyAll.filter((e) => !lone.has(e.id));
   const notReady = chosen.filter((e) => reviewIssue_(e));
-  const notReadyText = notReady.map((e) => reviewIssueText_(e, reviewIssue_(e))).join(", ");
-  if (!ready.length) { showAppMessage_(tr("reviewBulk.noneReady", { items: notReadyText })); return; }
-  const left = notReady.length ? tr("reviewBulk.leftNote", { items: notReadyText }) : "";
+  const notReadyText = notReady.map((e) => reviewIssueText_(e, reviewIssue_(e))).concat(readyAll.filter((e) => lone.has(e.id)).map((e) => reviewIssueText_(e, "exchangeHalf")))
+    .concat(markedNone.map((e) => reviewIssueText_(e, "repayNothingOwed"))).join(", ");
+  if (!ready.length && !markedOk.length) { showAppMessage_(tr("reviewBulk.noneReady", { items: notReadyText })); return; }
+  const left = notReady.length || lone.size || markedNone.length ? tr("reviewBulk.leftNote", { items: notReadyText }) : "";
   // Items that look like a Programmed item's month and were not unticked: linked by the same confirm, one per item and month (the server
   // checks again). Only where the server can (`bulkPlanLink`), so an older one is never promised a link.
   const canLink = !!(meta && meta.capabilities && meta.capabilities.bulkPlanLink);
@@ -8341,7 +10104,20 @@ async function confirmReviewBulk_(chosen) {
   }) : [];
   const linkNames = toLink.map((e) => e.plan_match.description || tr("plan.thePlanned"));
   const linkText = toLink.length ? "\n\n" + tr(ready.length === 1 ? "reviewBulk.willLinkThis" : "reviewBulk.willLink", { n: toLink.length, names: linkNames.length > 3 ? linkNames.slice(0, 3).join(", ") + " " + tr("entriesBulk.andMore", { n: linkNames.length - 3 }) : linkNames.join(", ") }) : "";
-  if (!await askConfirmApp_(tr("reviewBulk.confirmAsk", { n: ready.length, list: reviewListText_(ready), left }) + linkText, tr("reviewBulk.confirmN", { n: ready.length }), { plain: true })) return;
+  const askN = ready.length + markedOk.length;
+  if (!await askConfirmApp_(tr("reviewBulk.confirmAsk", { n: askN, list: reviewListText_(ready.concat(markedOk)), left }) + linkText, tr("reviewBulk.confirmN", { n: askN }), { plain: true })) return;
+  // The marked repayments with a real choice of loans: oldest first for all of them, or they stay for later. ✕ stops the whole confirm.
+  let repayGo = markedOk.filter((e) => !e.repay_intent.matters);
+  const repayAsk = markedOk.filter((e) => e.repay_intent.matters);
+  if (repayAsk.length) {
+    // In the order they are recorded: oldest first (testers 2.68.2: listed newest first).
+    const list = repayAsk.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      .map((e) => `${e.repay_intent.friend_name} ${formatAmount(e.amount, e.currency)}`).join(", ");
+    const answer = await askConfirmApp_(tr("reviewBulk.repayAsk", { n: repayAsk.length, list }), tr("repayAsk.oldest"), { plain: true, cancel: tr("reviewBulk.repayLeave"), closeValue: null });
+    if (answer === null) return;
+    if (answer) repayGo = repayGo.concat(repayAsk);
+  }
+  if (!ready.length && !repayGo.length) return;   // only repayments, all left for later
   // Trips are asked, never put in silently (owner, 2026-11-18; Valeria: a trip's total jumped with nothing said). One question per trip the
   // app suggests, before anything is saved: "Add them" / "Leave them out"; the ✕ stops the whole confirm. A trip the item already carries stays.
   const tripOf = new Map();
@@ -8385,15 +10161,16 @@ async function confirmReviewBulk_(chosen) {
     if (tripId) list.forEach((e) => { tripOf.set(e.id, tripId); tripsSet.add(e.id); });
   }
   const linkFor = new Map(toLink.map((e) => [e.id, e.plan_match.recurring_id]));
-  const items = ready.map((e) => ({ id: e.id, trip_id: e.type === "expense" ? (tripOf.get(e.id) || "") : undefined, link_recurring_id: linkFor.get(e.id) || undefined }));
+  const items = ready.map((e) => ({ id: e.id, trip_id: e.type === "expense" ? (tripOf.get(e.id) || "") : undefined, link_recurring_id: linkFor.get(e.id) || undefined }))
+    .concat(repayGo.map((e) => ({ id: e.id, repay: true })));
   ready.forEach((e) => {   // the optional "help me improve" sharing sees a confirm exactly as the card's own Confirm reports it
     if (isPracticeReviewEntry_(e)) return;
     const amount = Math.abs(Number(e.amount));
     betaRecordEvents_(PerfShare.queueEvents(e, { description: e.description || "", amount: e.type === "investment" && Number(e.amount) < 0 ? -amount : amount, category_id: e.category_id }, betaEntryPlace_(e)));
   });
-  const byId = new Map(ready.map((e) => [e.id, e]));
+  const byId = new Map(ready.concat(repayGo).map((e) => [e.id, e]));
   setReviewEditing_(false, false);
-  reviewAfterBulk_(new Set(ready.map((e) => e.id)));
+  reviewAfterBulk_(new Set(ready.concat(repayGo).map((e) => e.id)));
   let result = null;
   saveBehindScreen_(async () => {
     result = await callApi("confirmEntries", { items });
@@ -8411,13 +10188,16 @@ async function confirmReviewBulk_(chosen) {
     // A reply lost and the save sent again (Nico, 2026-11-18): what the first one confirmed comes back "not pending". If it is no longer
     // waiting, it WAS confirmed, so it is said as confirmed, never "Left in Needs review".
     const waitingNow = new Set((reviewEntries_ || []).map((e) => e.id));
-    const already = result.kept.filter((k) => k.reason === "notPending" && !waitingNow.has(k.id)).map((k) => k.id);
+    const repaidNow = new Set(repayGo.map((e) => e.id));
+    const already = result.kept.filter((k) => (k.reason === "notPending" || (k.reason === "missing" && repaidNow.has(k.id))) && !waitingNow.has(k.id)).map((k) => k.id);
     const kept = result.kept.filter((k) => !already.includes(k.id));
-    const done = result.confirmed.concat(already);
+    const repaid = new Map((result.repaid || []).map((r) => [r.id, r]));
+    const done = result.confirmed.concat(already, [...repaid.keys()]);
+    if (repaid.size) refreshLoans().catch(() => {});
     const canUndo = !!(meta && meta.capabilities && meta.capabilities.bulkUndo);
     if (done.length && !kept.length) {
       const text = tr("reviewBulk.doneConfirmed", { n: done.length, names: reviewNames_(done.map((id) => byId.get(id)).filter(Boolean)) });
-      if (canUndo) showUndoToast_(text, () => undoReviewBulk_(done.map((id) => ({ id, trip: tripsSet.has(id), link: linkFor.has(id) }))), "review");
+      if (canUndo) showUndoToast_(text, () => undoReviewBulk_(done.map((id) => (repaid.has(id) ? { id, repaid: repaid.get(id).before } : { id, trip: tripsSet.has(id), link: linkFor.has(id) }))), "review");
       else showToast_(text);
     }
     if (!kept.length) return;
@@ -8435,6 +10215,7 @@ function undoReviewBulk_(items) {
     refreshEntryList().catch(() => {});
     refreshExpectedRecurring().catch(() => {});
     refreshHomeGlance_(true);
+    if (items.some((it) => it.repaid)) refreshLoans().catch(() => {});   // the repayments it took back
     await refreshReviewQueue(undefined, true).catch(() => {});
     if (res && res.kept.length) showAppMessage_(tr("reviewBulk.undoKept", { n: res.kept.length }));
   }, { busy: "reviewBulk.undoing", done: () => (res && res.undone.length ? tr("reviewBulk.undone", { n: res.undone.length }) : "") });
@@ -8481,6 +10262,14 @@ function reviewXSide_(e) {
   const ext = String(e.external_id || "");
   return /^cm-in-/.test(ext) ? "in" : (/^cm-out-/.test(ext) ? "out" : "");
 }
+// One side of a waiting exchange whose partner is not here (owner, 2026-11-23): its side, or "" when it is not an exchange side or no
+// sign tells which side it is. Such a card shows ONLY its own account box: a From AND a To box on a dollars side read as "the whole
+// exchange" and saved one USD entry leaving the soles account into the dollars account (owner's Cambio Mundial exchange).
+const reviewIsXLeg_ = (e) => !!e && e.type === "transfer" && !(e.link && e.link.friend)
+  && (String(e.exchange || "") === "1" || /^(Currency exchange|Cambio de moneda)/i.test(String(e.description || "")));
+function reviewLoneXSide_(e) {
+  return reviewIsXLeg_(e) ? reviewXSide_(e) : "";
+}
 function reviewExchangePairs_(entries) {
   const byOut = new Map(), skip = new Set();
   entries.forEach((e) => {
@@ -8498,6 +10287,66 @@ function reviewExchangePairs_(entries) {
   });
   return { byOut, skip };
 }
+// Needs review: a card's Confirm / Discard is held per CARD, not for the whole screen (testers 2.89, #9: the screen-wide 0.8 s hold
+// after any save let only the first of four quick Confirms through, silently). A confirmed or discarded card stays where it is, faded
+// and deaf to taps (so a double tap's second tap lands on it, never on the next card moved up under the finger), and the cards that
+// left go away together once the list has had no tap for 0.8 s; other cards stay tappable all along. During a walkthrough the card
+// leaves at once, as before (its steps wait for it to go).
+const REVIEW_LEAVE_MS_ = 800;
+let reviewLeaveTimer_ = null;
+function reviewCardOnce_(item, fn) {
+  let busy = false;   // this button's own work (a question it asks, a check) is still running
+  return async (ev) => {
+    if (busy || item.classList.contains("review-leaving")) return;
+    busy = true;
+    try { await fn(ev); } finally { busy = false; }
+  };
+}
+function reviewCountShown_(list) {
+  const n = [...list.children].filter((el) => !el.classList.contains("review-leaving")).length;
+  document.getElementById("review-count").textContent = n;
+  return n;
+}
+function reviewLeftGo_(list) {
+  clearTimeout(reviewLeaveTimer_);
+  reviewLeaveTimer_ = null;
+  const gone = list.querySelectorAll(":scope > .review-leaving");
+  if (!gone.length) return;
+  gone.forEach((el) => el.remove());
+  if (reviewCountShown_(list) === 0) document.getElementById("review-queue-card").hidden = true;
+}
+function reviewLeaveLater_(list) {
+  clearTimeout(reviewLeaveTimer_);
+  reviewLeaveTimer_ = setTimeout(() => reviewLeftGo_(list), REVIEW_LEAVE_MS_);
+}
+function reviewItemLeaves_(item, list) {
+  if (Spotlight.isRunning()) {
+    holdTaps_();
+    item.remove();
+    if (reviewCountShown_(list) === 0) document.getElementById("review-queue-card").hidden = true;
+    return;
+  }
+  item.classList.add("review-leaving");
+  item.setAttribute("aria-hidden", "true");
+  // Confirmed from its short row: back to that short form, so the cards under it do not move down while it waits.
+  if (item.dataset.quick === "1") item.classList.add("review-collapsed");
+  // Out of the keyboard's way at once. Not `inert`: an inert card lets a tap fall through to what is behind it (the list's own
+  // header closed the list in the test); a tap on it is swallowed by the list's guard below instead.
+  item.querySelectorAll("button, input, select, textarea, [tabindex]").forEach((el) => { el.tabIndex = -1; });
+  if (!list.dataset.leaveWatch) {
+    list.dataset.leaveWatch = "1";
+    // Every touch on the list puts the clean-up off, so nothing moves while the person is still tapping cards.
+    list.addEventListener("pointerdown", () => { if (reviewLeaveTimer_) reviewLeaveLater_(list); }, true);
+    // A tap on a card that already left does nothing (it never reaches what is under it).
+    list.addEventListener("click", (e) => {
+      if (e.target.closest && e.target.closest(".review-leaving")) { e.preventDefault(); e.stopImmediatePropagation(); }
+    }, true);
+  }
+  // The last card: nothing is under the finger any more, the card closes at once.
+  if (reviewCountShown_(list) === 0) { reviewLeftGo_(list); return; }
+  reviewLeaveLater_(list);
+}
+
 function exchangeReviewItem_(x, list) {
   const item = document.createElement("div");
   item.className = "review-item review-exchange";
@@ -8517,17 +10366,12 @@ function exchangeReviewItem_(x, list) {
       <select class="review-x-in">${reviewTransferSideOptions_(x.in.to_payment_method_id || "")}</select>
     </div>
     <div class="review-item-actions">
-      <button type="button" class="review-confirm-btn">${tr("review.confirm")}</button>
       <button type="button" class="review-discard-btn">${tr("review.discard")}</button>
+      <button type="button" class="review-confirm-btn">${tr("review.confirm")}</button>
     </div>`;
   const outside = (v) => (v === REVIEW_OUTSIDE_ ? "" : v);
-  const done = () => {
-    holdTaps_();
-    item.remove();
-    document.getElementById("review-count").textContent = list.children.length;
-    if (list.children.length === 0) document.getElementById("review-queue-card").hidden = true;
-  };
-  item.querySelector(".review-confirm-btn").addEventListener("click", async () => {
+  const done = () => reviewItemLeaves_(item, list);
+  item.querySelector(".review-confirm-btn").addEventListener("click", reviewCardOnce_(item, async () => {
     const outPm = outside(item.querySelector(".review-x-out").value), inPm = outside(item.querySelector(".review-x-in").value);
     if (!outPm && !inPm) { showAppMessage_(tr("error.pickAccount")); return; }
     const legFields = (e, from, to) => ({ category_id: e.category_id, description: e.description || "", amount: Math.abs(Number(e.amount)), payment_method_id: from, to_payment_method_id: to });
@@ -8540,7 +10384,7 @@ function exchangeReviewItem_(x, list) {
       refreshHomeGlance_(true);
       showToast_(tr("review.exchangeConfirmed"));
     } catch (err) { /* stays queued: the next refresh retries it */ }
-  });
+  }));
   item.querySelector(".review-discard-btn").addEventListener("click", async () => {
     const what = `${formatAmount(x.out.amount, x.out.currency)} → ${formatAmount(x.in.amount, x.in.currency)}`;
     if (!await askConfirmApp_(tr("review.exchangeDiscardAsk", { what }), tr("confirmBtn.discard"))) return;
@@ -8555,9 +10399,11 @@ function exchangeReviewItem_(x, list) {
 let reviewExpanded_ = new Set(), reviewMoreOpen_ = new Set();   // Needs review items the person opened / whose extra actions are showing
 async function refreshReviewQueue(prefetchedPending, skipFlush) {
   if (!skipFlush) await flushQueuedReviewActions_();
-  const queuedIds = new Set(getQueuedReviewActions_().map((a) => a.id));
   const source = prefetchedPending || await callApi("listPendingEntries", {});
-  const entries = source.filter((e) => !queuedIds.has(e.id));
+  // Read the queue only once the list is here (a Confirm tapped while it was on its way is in it by then), and leave out what this
+  // phone just confirmed or discarded: a list fetched before that save landed still names it (two confirms in flight, testers 2.89 #9).
+  const queuedIds = new Set(getQueuedReviewActions_().map((a) => a.id));
+  const entries = source.filter((e) => !queuedIds.has(e.id) && !reviewRecentlyGone_(e.id));
   const card = document.getElementById("review-queue-card");
   const list = document.getElementById("review-list");
   document.getElementById("review-count").textContent = entries.length;
@@ -8596,13 +10442,14 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
     // Short rows (owner, 2026-11-12): an item starts closed (its top, warnings, category and a ✓ that confirms it as it is);
     // a tap opens the full form; the extra actions sit behind "More actions" (open by themselves when the app suspects one).
     const open = reviewExpanded_.has(entry.id) || Spotlight.isRunning();   // a list redrawn during a walkthrough keeps its items open
-    const moreOpen = reviewMoreOpen_.has(entry.id) || !!entry.loan_hint;
+    const moreOpen = reviewMoreOpen_.has(entry.id) || !!entry.loan_hint || reviewRepayIntentOn_(entry);
     item.className = "review-item" + (open ? "" : " review-collapsed") + (moreOpen ? "" : " review-more-closed");
     item.dataset.entryId = entry.id;
 
     const categoryOptions = sortedCategories_(pickableCategories_(meta.categories.filter((c) => c.type === entry.type), entry.category_id))
       .map((c) => `<option value="${c.id}" ${c.id === entry.category_id ? "selected" : ""}>${escapeHtml(catOptionText_(c))}</option>`)
       .join("");
+    const loneX = reviewLoneXSide_(entry);
 
     item.innerHTML = `
       <div class="review-item-top">
@@ -8612,14 +10459,15 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           ${reviewAccountLine_(entry) ? `<div class="review-item-meta review-account-line">${escapeHtml(reviewAccountLine_(entry))}</div>` : ""}
           ${entry.maybe_own ? `<div class="review-maybe-own">${escapeHtml(tr("review.maybeYours"))}</div>` : ""}
           ${reviewForwardedBy_(entry) ? `<div class="review-item-meta review-forwarded">${escapeHtml(reviewForwardedBy_(entry))}</div>` : ""}
-          ${reviewLoanHintText_(entry) ? `<div class="review-loan-hint">${escapeHtml(reviewLoanHintText_(entry))}</div>` : ""}
+          ${reviewRepayIntentText_(entry) ? `<div class="review-loan-hint review-repay-intent">${escapeHtml(reviewRepayIntentText_(entry))}</div>` : reviewLoanHintText_(entry) ? `<div class="review-loan-hint">${escapeHtml(reviewLoanHintText_(entry))}</div>` : ""}
         </div>
         <div class="review-item-amount${entryFlowDirection_(entry) === "in" ? " review-amt-in" : ""}">${formatAmount(entry.type === "investment" ? Math.abs(entry.amount) : entry.amount, entry.currency, { in: "+", out: "−", "": "" }[entryFlowDirection_(entry)])}</div>
       </div>
       ${entry.charge_match ? reviewChargeMatchHtml_(entry) : ""}
+      ${entry.refund_match ? `<div class="review-charge-match"><div>${escapeHtml(tr("refund.matchAsk", { what: entry.refund_match.description || entry.refund_match.category_name, amount: formatAmount(entry.refund_match.amount, entry.refund_match.currency) }))}</div><button type="button" class="stmt-choice review-refund-btn">${escapeHtml(tr("refund.matchYes"))}</button></div>` : ""}
       ${entry.waiting_match ? `<div class="review-charge-match"><div>${escapeHtml(tr("income.matchAsk", { name: entry.waiting_match.friend_name, amount: formatAmount(entry.waiting_match.remaining, entry.waiting_match.currency) }))}</div><button type="button" class="stmt-choice review-waiting-btn">${escapeHtml(tr("income.matchYes"))}</button></div>` : ""}
       ${/^(Overpayment (from|to) |Pago de más (de|a) )/.test(entry.description || "") ? `<p class="hint review-overpay-note">${escapeHtml(tr("review.overpayNote"))}</p>` : ""}
-      ${(entry.twins || []).length ? `<div class="review-dup-warning">${tr("review.dupWarning", { list: (entry.twins || []).map((t) => tr("review.dupItem", { name: escapeHtml(t.description || tr("review.dupAnEntry")), status: escapeHtml(statusLabel_(t.status)) })).join(", ") })}<button type="button" class="review-dup-discard">${escapeHtml(tr("review.discardCopy"))}</button></div>` : ""}
+      ${(entry.twins || []).length ? `<div class="review-dup-warning">${tr(dupWarningKey_(entry.twins || []), { list: (entry.twins || []).map((t) => tr("review.dupItem", { name: escapeHtml(t.description || tr("review.dupAnEntry")), status: escapeHtml(statusLabel_(t.status)) })).join(", ") })}<button type="button" class="review-dup-discard">${escapeHtml(tr("review.discardCopy"))}</button></div>` : ""}
       <div class="review-quick">
         <button type="button" class="review-quick-cat${entry.type !== "investment" && !entry.category_id ? " review-quick-cat-missing" : ""}">${escapeHtml(entry.type === "investment" ? (TYPE_LABELS.investment || "") : (entry.category_id ? categoryName(entry.category_id) : tr("review.pickCategory")))}</button>
         <button type="button" class="review-quick-discard" aria-label="${escapeHtml(tr("review.discard"))}" title="${escapeHtml(tr("review.discard"))}">${lineIcon_("trash")}</button>
@@ -8646,8 +10494,16 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         <select class="review-trip">${reviewTripOptions_(entry.trip_id || entry.suggested_trip_id || "")}</select>` : ""}
         ${reviewBusinessFits_(entry) ? `
         <label class="review-transfer-label">${escapeHtml(tr("field.business"))}</label>
-        <select class="review-business"></select>` : ""}
-        ${entry.type === "transfer" ? `
+        <select class="review-business"></select>
+        ${unitsOwnOn_() ? `<label class="review-transfer-label review-unit-label" hidden>${escapeHtml(tr("field.unit"))}</label>
+        <select class="review-unit" hidden></select>` : ""}` : ""}
+        ${entry.type === "transfer" && loneX === "out" ? `
+        <label class="review-transfer-label">${escapeHtml(tr("xleg.leftFrom"))}</label>
+        <select class="review-from">${reviewTransferSideOptions_(entry.payment_method_id)}</select>` : ""}
+        ${entry.type === "transfer" && loneX === "in" ? `
+        <label class="review-transfer-label">${escapeHtml(tr("xleg.arrivedIn"))}</label>
+        <select class="review-to">${reviewTransferSideOptions_(entry.to_payment_method_id)}</select>` : ""}
+        ${entry.type === "transfer" && !loneX ? `
         <label class="review-transfer-label">${tr("review.fromLabel")}</label>
         <select class="review-from">${reviewTransferSideOptions_(entry.payment_method_id)}</select>
         <label class="review-transfer-label">${tr("review.toLabel")}</label>
@@ -8662,18 +10518,21 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       ${entry.split_match && companyCopyOn_() ? `<label class="review-plan-match review-split-match"><input type="checkbox" class="review-split-check"${reviewSplitOff_.has(entry.id) ? "" : " checked"}> ${escapeHtml(tr("psplit.line", { parts: entry.split_match.parts.map((p) => `${p.name} ${moneyFmt(p.pct).replace(/[.,]00$/, "")} %`).join(", ") }))}</label>` : ""}
       ${entry.plan_match ? `<label class="review-plan-match"><input type="checkbox" class="review-plan-check"${reviewPlanOff_.has(entry.id) ? "" : " checked"}> ${escapeHtml(tr("plan.line", { name: entry.plan_match.description || tr("plan.thePlanned"), month: paceMonthName_(entry.plan_match.month, true) }))}</label>` : ""}
       <div class="review-item-actions">
-        <button type="button" class="review-confirm-btn">${tr("review.confirm")}</button>
         <button type="button" class="review-discard-btn">${tr("review.discard")}</button>
+        <button type="button" class="review-confirm-btn">${tr("review.confirm")}</button>
       </div>
       ${entry.type === "expense" || entry.type === "income" || entry.type === "transfer" || entry.type === "investment" ? `
       <button type="button" class="add-inline review-more-actions" aria-expanded="${moreOpen}">${tr("review.moreActions")}</button>
       <div class="review-item-secondary-actions">
         <button type="button" class="add-inline review-full-btn">${tr("review.editFull")}</button>
+        ${entry.type === "expense" && purchasePartsOn_() && !companyCopyOn_() && !entry.repay_intent && !entry.charge_pending && !(Number(entry.paid_amount) > 0) ? `<button type="button" class="add-inline review-parts-btn">${tr("parts.open")}</button>` : ""}
         ${reviewTagsOn_() ? `<button type="button" class="add-inline review-tags-btn">${escapeHtml(reviewTagsLabel_(entry))}</button>` : ""}
-        ${entry.type !== "transfer" ? `<button type="button" class="add-inline review-repay-btn${entry.loan_hint && entry.loan_hint.kind === "repayment" ? " review-hint-btn" : ""}">${tr("review.markRepayment")}</button>
+        ${entry.type !== "transfer" ? `<button type="button" class="add-inline review-repay-btn${(entry.loan_hint && entry.loan_hint.kind === "repayment") || reviewRepayIntentOn_(entry) ? " review-hint-btn" : ""}">${tr("review.markRepayment")}</button>
         <button type="button" class="add-inline review-loan-btn${entry.loan_hint && entry.loan_hint.kind === "loan" ? " review-hint-btn" : ""}">${tr("review.convertLoan")}</button>` : ""}
         ${entry.type === "expense" || entry.type === "income" ? `<button type="button" class="add-inline review-transfer-btn">${tr("review.makeTransfer")}</button>` : ""}
         ${entry.type !== "investment" ? `<button type="button" class="add-inline review-exchange-btn">${tr("review.exchange")}</button>` : ""}
+        ${companyCopyOn_() && entry.type === "income" ? `<button type="button" class="add-inline review-partner-btn">${escapeHtml(tr("partner.reviewIn"))}</button>` : ""}
+        ${companyCopyOn_() && entry.type === "expense" ? `<button type="button" class="add-inline review-distrib-btn">${escapeHtml(tr("partner.reviewOut"))}</button>` : ""}
       </div>` : ""}
     `;
 
@@ -8728,12 +10587,24 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       if (!box) return;
       try { if (box.showPicker) box.showPicker(); } catch (e) { /* not every phone lets a page open the list itself */ }
     });
-    item.querySelector(".review-quick-confirm").addEventListener("click", () => {
+    item.querySelector(".review-quick-confirm").addEventListener("click", reviewCardOnce_(item, async () => {
+      // A trip the app only SUGGESTS is asked, never added silently (owner, 2026-11-18, as on "Confirm the N that are ready"; testers
+      // 2.89, #13: the closed card's one-tap Confirm put the expense on the trip with nothing said). One the entry carries stays.
+      const tripEl = item.querySelector(".review-trip");
+      const suggested = entry.type === "expense" && !entry.trip_id && entry.suggested_trip_id && tripEl && tripEl.value === entry.suggested_trip_id
+        ? (meta.trips || []).find((t) => t.id === entry.suggested_trip_id) : null;
+      if (suggested && !Spotlight.isRunning() && !isPracticeReviewEntry_(entry)) {
+        const answer = await askConfirmApp_(tr("reviewBulk.tripAsk", { n: 1, trip: tripLabel_(suggested), list: reviewListText_([entry]) }),
+          tr("reviewBulk.tripAdd"), { plain: true, cancel: tr("reviewBulk.tripLeave"), closeValue: null });
+        if (answer === null) return;   // the X: nothing confirmed
+        if (!answer) tripEl.value = "";
+      }
       // One tap: the same Confirm, with what the item already holds. Anything missing opens the item with the message.
       item.classList.remove("review-collapsed");
       reviewExpanded_.add(entry.id);
+      item.dataset.quick = "1";   // confirmed from its short row: it waits to go in that short form (reviewItemLeaves_)
       confirmBtn.click();
-    });
+    }));
     // Discard without opening the card (owner, 2026-11-21): the short row's trash button, and the duplicate warning's own
     // "Discard this copy". Both press the card's Discard, so its question and its repayment guard still apply.
     item.querySelector(".review-quick-discard").addEventListener("click", () => discardBtn.click());
@@ -8752,6 +10623,13 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); });
     });
 
+    const refundBtn = item.querySelector(".review-refund-btn");
+    if (refundBtn) refundBtn.addEventListener("click", () => {
+      item.remove();
+      saveBehindScreen_(() => callApi("applyRefundMatch", { pending_id: entry.id, entry_id: entry.refund_match.entry_id }),
+        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); });
+    });
+
     const waitingBtn = item.querySelector(".review-waiting-btn");
     if (waitingBtn) waitingBtn.addEventListener("click", () => {
       const m = entry.waiting_match;
@@ -8761,7 +10639,13 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); });
     });
 
-    confirmBtn.addEventListener("click", async () => {
+    confirmBtn.addEventListener("click", reviewCardOnce_(item, async () => {
+      // Marked as a repayment waiting for its loans: the person chooses them (or oldest first) in Mark as repayment, or, for a
+      // transfer (that window is for expenses and incomes), in the full form's Transfer → Repayment.
+      if (reviewRepayIntentOn_(entry)) {
+        const go = item.querySelector(".review-repay-btn") || item.querySelector(".review-full-btn");
+        if (go) { go.click(); return; }
+      }
       const categoryEl = item.querySelector(".review-category");
       const categoryId = categoryEl ? categoryEl.value : "";
       const description = item.querySelector(".review-description").value.trim();
@@ -8776,6 +10660,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         showAppMessage_(tr("error.validAmount"));
         return;
       }
+      if (!(await closedMonthOk_([entry.date]))) return;   // piece 8: confirming changes a closed month
 
       // Applies immediately and locally — see the note above the queue
       // helpers. The row is gone the instant you tap, whether or not the
@@ -8784,14 +10669,16 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const fields = { description, amount: entry.type === "investment" && Number(entry.amount) < 0 ? -amount : amount };
       if (entry.type !== "investment") fields.category_id = categoryId;
       if (entry.type === "transfer") {
-        const fromVal = item.querySelector(".review-from").value, toVal = item.querySelector(".review-to").value;
+        const fromEl = item.querySelector(".review-from"), toEl = item.querySelector(".review-to");
+        const fromVal = fromEl ? fromEl.value : "", toVal = toEl ? toEl.value : "";
         // Each side is an account or, said on purpose, "Outside my accounts": a box left on "Pick the account…" used to be saved
         // quietly as someone else's account (1.76.1).
         // One side of a currency exchange (its partner never arrived): its blank side is the exchange house, never asked (owner, 2026-11-20).
-        const xLeg = !!exchangeSideOf_(entry);
+        const xLeg = reviewIsXLeg_(entry);
         if ((!fromVal || !toVal) && !xLeg) { showAppMessage_(tr("review.pickBothSides")); return; }
         const fromId = !fromVal || fromVal === REVIEW_OUTSIDE_ ? "" : fromVal, toId = !toVal || toVal === REVIEW_OUTSIDE_ ? "" : toVal;
         if (!fromId && !toId) { showAppMessage_(tr("error.pickAccount")); return; }
+        if (xLeg && fromId && toId) { showAppMessage_(tr("xleg.oneAccountOnly")); return; }
         if (fromId && toId && fromId === toId) {
           showAppMessage_(tr("error.sameAccount"));
           return;
@@ -8815,7 +10702,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       if (tripEl) fields.trip_id = tripEl.value;
       // A company copy's company / project picked on the card (piece 2): sent only when the card has the box.
       const bizEl = item.querySelector(".review-business");
-      if (bizEl) Object.assign(fields, reviewBusinessFields_(bizEl.value));
+      if (bizEl) Object.assign(fields, reviewBusinessFields_(bizEl.value), reviewUnitFields_(item));
       // The account the money left (expense) or arrived in (income): changed here when the e-mail did not name it, or named the wrong one.
       const accountEl = item.querySelector(".review-account");
       // No account picked while there are accounts to pick: ask once (journeys run, 2026-11-17: items confirmed with no account count in
@@ -8837,10 +10724,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const extra = Object.assign({}, planCheck && planCheck.checked && entry.plan_match ? { planId: entry.plan_match.recurring_id } : {}, split ? { split } : {});
       queueReviewAction_(entry.id, "confirm", fields, Object.keys(extra).length ? extra : null);
       if (navigator.onLine === false) noteSaveWaiting_();   // said at once, and retried by itself when the connection is back
-      holdTaps_();
-      item.remove();
-      document.getElementById("review-count").textContent = list.children.length;
-      if (list.children.length === 0) document.getElementById("review-queue-card").hidden = true;
+      reviewItemLeaves_(item, list);
 
       try {
         // The SAME action that was queued (owner, 2026-11-22: a copy without `planId` left "This is my Salary for August" unlinked since
@@ -8858,9 +10742,9 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         if (navigator.onLine === false || /fetch|network|load failed|timed? ?out/i.test(String((err && err.message) || ""))) noteSaveWaiting_();
         practiceNActionFailed_(entry.id, err);   // (a practice entry that could not be confirmed stops the practice)
       }
-    });
+    }));
 
-    discardBtn.addEventListener("click", async () => {
+    discardBtn.addEventListener("click", reviewCardOnce_(item, async () => {
       // A repayment's extra (waiting for a category) is part of that repayment: never discarded on its own. Offer the
       // repayment's screen, where the whole repayment can be deleted.
       const partOf = entry.link && (entry.link.kind === "repaymentExtra" || entry.link.kind === "repayment") ? entry.link : null;
@@ -8877,16 +10761,13 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
 
       if (!isPracticeReviewEntry_(entry)) betaRecordEvents_(PerfShare.queueEvents(entry, null, betaEntryPlace_(entry)));
       queueReviewAction_(entry.id, "discard", null);
-      holdTaps_();
-      item.remove();
-      document.getElementById("review-count").textContent = list.children.length;
-      if (list.children.length === 0) document.getElementById("review-queue-card").hidden = true;
+      reviewItemLeaves_(item, list);
 
       applyReviewAction_({ id: entry.id, action: "discard", fields: null }).catch((err) => {
         // Stays queued, same as above.
         practiceNActionFailed_(entry.id, err);
       });
-    });
+    }));
 
     // Phase 5.7's three deferred review-queue actions — only ever shown
     // for a pending expense (Split too) or a pending income (the two friend
@@ -8928,9 +10809,11 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         const rowAccountEl = item.querySelector(".review-account");
         const rowAccount = rowAccountEl && !String(rowAccountEl.value || "").startsWith("__") ? rowAccountEl.value : "";
         return Object.assign({}, fresh, {
+          repay_intent: entry.repay_intent,   // the list's reading of the mark (friend, whether the choice matters), not the stored text
           payment_method_id: rowAccount && rowAccount !== (entry.payment_method_id || "") ? rowAccount : (fresh.payment_method_id || ""),
           trip_id: rowTripEl ? rowTripEl.value : (fresh.trip_id || ""),
           ...(item.querySelector(".review-business") ? reviewBusinessFields_(item.querySelector(".review-business").value) : {}),
+          ...reviewUnitFields_(item),
           category_id: rowCategory && rowCategory !== (entry.category_id || "") ? rowCategory : (fresh.category_id || rowCategory),
           description: rowDescription !== (entry.description || "") ? rowDescription : (fresh.description || ""),
           amount: amountEdited ? amt : fresh.amount,
@@ -8946,6 +10829,9 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       // "Edit in full form" (owner, 2026-11-19; it replaces "Change type" and "Split", which opened the same form): every field of the
       // "+" form, Repeat and the transfer kinds included; saving there confirms it.
       item.querySelector(".review-full-btn").addEventListener("click", withRowEdits((e) => openConfirmPendingPopup(e)));
+      // Split by category (plan step 2): the same full form, opened with the parts already on; saving there confirms it.
+      const partsBtn = item.querySelector(".review-parts-btn");
+      if (partsBtn) partsBtn.addEventListener("click", withRowEdits(async (e) => { await openConfirmPendingPopup(e); openPartsWhenReady_(); }));
       const tagsBtn = item.querySelector(".review-tags-btn");
       if (tagsBtn) tagsBtn.addEventListener("click", () => openReviewTagsSheet_(entry));
       const repayBtn = item.querySelector(".review-repay-btn"); // not on a pending transfer
@@ -8972,6 +10858,10 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       });
       const loanBtn = item.querySelector(".review-loan-btn");
       if (loanBtn) loanBtn.addEventListener("click", withRowEdits((e) => openReviewTransferModal(e, "loan")));
+      const partnerBtn = item.querySelector(".review-partner-btn");
+      if (partnerBtn) partnerBtn.addEventListener("click", withRowEdits((e) => openPartnerModal_(e, "in")));
+      const distribBtn = item.querySelector(".review-distrib-btn");
+      if (distribBtn) distribBtn.addEventListener("click", withRowEdits((e) => openPartnerModal_(e, "out")));
       // Money that arrived (an income, or a transfer with only a "To") is the "arrived" side; anything else left.
       const exchangeBtn = item.querySelector(".review-exchange-btn");
       if (exchangeBtn) exchangeBtn.addEventListener("click", withRowEdits((e) =>
@@ -8984,7 +10874,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
 }
 
 // What the person changed on a Needs review card and has not confirmed yet survives a redraw of the list (see refreshReviewQueue).
-const REVIEW_ROW_BOXES_ = [".review-category", ".review-description", ".review-amount", ".review-account", ".review-trip", ".review-business", ".review-from", ".review-to", ".review-platform", ".review-land", ".review-x-out", ".review-x-in"];
+const REVIEW_ROW_BOXES_ = [".review-category", ".review-description", ".review-amount", ".review-account", ".review-trip", ".review-business", ".review-unit", ".review-from", ".review-to", ".review-platform", ".review-land", ".review-x-out", ".review-x-in"];
 function reviewBoxInUse_(list) {
   const a = document.activeElement;
   return !!(a && list.contains(a) && a.matches("input[type=text], input:not([type]), select, textarea") && a.closest(".review-item"));
@@ -9027,6 +10917,7 @@ function reviewPutBackRowEdits_(item, changed) {
     if (box.tagName === "SELECT" && ![...box.options].some((o) => o.value === changed[sel])) return;   // that choice is gone (an account deleted)
     box.value = changed[sel];
     mark();
+    if (sel === ".review-business") fillReviewUnit_(item);   // the unit box follows the project put back
   });
   if (changed && item.classList.contains("review-collapsed")) { item.classList.remove("review-collapsed"); reviewExpanded_.add(item.dataset.entryId); }
 }
@@ -9035,12 +10926,14 @@ function reviewPutBackRowEdits_(item, changed) {
 // Two one-sided transfers saved together, in either direction. Opened from the Transfer tab, or from a review card
 // (`entry`, `leg`: that pending entry becomes the leg that left ("out") or arrived ("in") and keeps its e-mail reference).
 var exchangeContext_;
+// The exchange being edited as a whole (both sides in this one form, owner 2026-11-23): { out, in, house }, else null.
+var exchangeEditing_ = null;
 
-function exchangeAccountOptions_(selectedId) {
+function exchangeAccountOptions_(selectedId, noOutside) {
   const own = meta.paymentMethods.filter((pm) => pm.type !== "investment" && (!pmHidden_(pm) || pm.id === selectedId));
   return `<option value="__pick__">${escapeHtml(tr("xch.pickAccount"))}</option>` +
-    own.map((pm) => `<option value="${pm.id}"${ACCT_OPT_} ${pm.id === selectedId ? "selected" : ""}>${escapeHtml(pm.nickname + (pm.last_4 ? ` (${pm.last_4})` : ""))}</option>`).join("") +
-    `<option value="">${escapeHtml(tr("xch.outside"))}</option>`;
+    own.map((pm) => `<option value="${pm.id}"${ACCT_OPT_} ${pm.id === selectedId ? "selected" : ""}>${escapeHtml(pm.nickname + pmDigitsSuffix_(pm))}</option>`).join("") +
+    (noOutside ? "" : `<option value="">${escapeHtml(tr("xch.outside"))}</option>`);
 }
 
 function exchangeCurrencyOptions_(selected) {
@@ -9074,14 +10967,38 @@ function updateExchangeChecks_() {
   const errorEl = document.getElementById("exchange-form-error");
   if (same) errorEl.textContent = tr("xch.sameCurrency");
   else if (errorEl.textContent === tr("xch.sameCurrency")) errorEl.textContent = "";
-  const notes = Spotlight.isRunning() ? [] : ["out", "in"].map((side) => {
-    const { pm, list } = exchangeAccountCurrency_(side);
-    const shown = document.getElementById(`exchange-${side}-currency`).value;
-    return list.length && !list.includes(shown) ? tr("xch.accountMismatch", { account: pm.nickname, accountCur: list.join(" / "), cur: shown }) : "";
-  }).filter(Boolean);
+  const misses = exchangeMismatches_();
   const note = document.getElementById("exchange-account-note");
-  note.textContent = notes.join(" ");
-  note.hidden = !notes.length;
+  note.innerHTML = "";
+  // Testers 2.68.2 (Rosa, Mark): the warning used to let a USD amount be saved on a soles-only account. Save now refuses it, and
+  // each warning carries the way out: add that currency to the account (it can hold several) and go on.
+  misses.forEach((m) => {
+    const p = document.createElement("p");
+    p.textContent = tr("xch.accountMismatch", { account: m.pm.nickname, accountCur: m.list.join(" / "), cur: m.cur });
+    const add = document.createElement("button");
+    add.type = "button";
+    add.className = "add-inline";
+    add.textContent = tr("xch.addCurrency", { cur: m.cur });
+    add.addEventListener("click", () => {
+      m.pm.currencies = m.list.concat([m.cur]).join(",");   // the form reads it at once; the server keeps it
+      updateExchangeChecks_();
+      const err = document.getElementById("exchange-form-error");
+      if (err.textContent === tr("xch.mismatchSave")) err.textContent = "";
+      saveBehindScreen_(() => callApi("addAccountCurrency", { id: m.pm.id, currency: m.cur }), async () => { await loadMeta(); });
+    });
+    if (((meta && meta.capabilities) || {}).accountAddCurrency) { p.appendChild(document.createTextNode(" ")); p.appendChild(add); }
+    note.appendChild(p);
+  });
+  note.hidden = !misses.length;
+}
+// The sides whose account is known to hold other currencies than the one typed (none during a practice).
+function exchangeMismatches_() {
+  if (Spotlight.isRunning()) return [];
+  return ["out", "in"].map((side) => {
+    const { pm, list } = exchangeAccountCurrency_(side);
+    const cur = document.getElementById(`exchange-${side}-currency`).value;
+    return list.length && !list.includes(cur) ? { side, pm, list, cur } : null;
+  }).filter(Boolean);
 }
 // Picking on one side the currency the other side has swaps them, for any pair (owner, 2026-11-06): PEN → USD, first side set to USD, reads USD → PEN.
 let exchangeCurPrev_ = { out: "", in: "" };
@@ -9162,16 +11079,75 @@ function syncExchangeLegKindOptions_(kindSelect) {
     kindSelect.value = "xleg";
   }
 }
+// Linking a side to its other side by hand (owner, 2026-11-23): the sheet opens at once with "Loading…", lists the candidates the server
+// finds, and a tap links the two behind the screen (the edit window closes: the link is the change the person asked for).
+document.getElementById("exchange-link-btn").addEventListener("click", () => openExchangeLink_(editingEntryId, editingExchangeLeg_));
+document.getElementById("xlink-close").addEventListener("click", () => { document.getElementById("xlink-backdrop").hidden = true; });
+async function openExchangeLink_(id, side) {
+  if (!id) return;
+  const backdrop = document.getElementById("xlink-backdrop");
+  const body = document.getElementById("xlink-body");
+  body.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+  let list;
+  try { list = await callApi("listExchangeLinkCandidates", { id }); }
+  catch (err) { body.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
+  if (backdrop.hidden) return;
+  const pmName = (pid) => { const pm = meta.paymentMethods.find((p) => p.id === pid); return pm ? pm.nickname : ""; };
+  body.innerHTML = `<p class="hint">${escapeHtml(tr(side === "in" ? "xlink.hintIn" : "xlink.hintOut"))}</p>`;
+  if (!list.length) { body.insertAdjacentHTML("beforeend", `<p class="hint">${escapeHtml(tr("xlink.none"))}</p>`); return; }
+  list.forEach((c) => {
+    const row = document.createElement("div");
+    row.className = "link-candidate-row";
+    row.setAttribute("role", "button");
+    row.tabIndex = 0;
+    row.style.display = "block";
+    row.style.cursor = "pointer";
+    row.addEventListener("keydown", (ev) => { if (ev.key === "Enter" || ev.key === " ") { ev.preventDefault(); row.click(); } });   // a keyboard or switch user (testers 2.68.2)
+    row.innerHTML = `<div class="hint" style="margin:0 0 4px;font-weight:600;">${escapeHtml(tr(c.side === "in" ? "xch.arrived" : "xch.left"))} · ${escapeHtml(listDate_(c.date))}</div>
+      <div><b>${formatAmount(c.amount, c.currency)}</b>${pmName(c.account) ? ` · ${escapeHtml(pmName(c.account))}` : ""}</div>
+      ${c.taken ? `<div class="hint" style="margin:4px 0 0;">${escapeHtml(tr("xlink.taken"))}</div>` : ""}`;
+    row.addEventListener("click", async () => {
+      // A rate far from the table's asks first, as "Exchanges to link" would not even suggest it (testers 2.68.2).
+      if (c.far && c.rate && c.table_rate && !await askConfirmApp_(tr("xlink.farAsk", { from: c.from, to: c.to, rate: c.rate.toFixed(c.rate >= 100 ? 2 : 4), table: c.table_rate.toFixed(c.table_rate >= 100 ? 2 : 4) }), tr("xlink.farOk"), { plain: true })) return;
+      backdrop.hidden = true;
+      if (!document.getElementById("edit-entry-modal-backdrop").hidden && editingEntryId === id) closeEditPopup();
+      saveBehindScreen_(async () => {
+        await callApi("linkExchangeSides", { id, partner_id: c.id });
+      }, async () => {
+        await refreshEntryList().catch(() => {});
+        if (searchActive) refreshSearchAfterEdit_().catch(() => {});
+        if (currentDrilldown && currentDrilldown.refetch) { try { await currentDrilldown.refetch(); } catch (e) { /* the list shows its own error */ } }
+      });
+    });
+    body.appendChild(row);
+  });
+}
+
 // Only the side's own account while it stays an exchange; both accounts once it is "my own transfer".
 function applyExchangeLegLayout_(kind) {
   const hint = document.getElementById("exchange-leg-hint");
   const on = !!editingExchangeLeg_ && selectedType === "transfer" && (kind === "xleg" || kind === "unexchange");
   hint.hidden = !on;
+  // "Link to the other side": a saved side (not a Needs review item, not a side holding both accounts) while it stays an exchange.
+  document.getElementById("exchange-link-btn").hidden = !(on && kind === "xleg" && editingEntryId && !confirmingPendingId && !editingXLegBroken_
+    && ((meta && meta.capabilities) || {}).exchangeLink);
   if (!on) return;
   const arrived = editingExchangeLeg_ === "in";
   document.getElementById("to-payment-method-hint").hidden = true;   // "Optional…" is about a plain transfer's To: not this side's account, nor a required one
   if (kind === "xleg") {
     hint.textContent = tr(arrived ? "xleg.hintIn" : "xleg.hintOut");
+    if (editingXLegBroken_) {
+      const name = (id) => { const pm = meta.paymentMethods.find((p) => p.id === id); return pm ? pm.nickname : ""; };
+      const b = editingXLegBroken_;
+      hint.textContent = tr("xleg.brokenFix", {
+        both: `${name(b.payment_method_id)} → ${name(b.to_payment_method_id)}`,
+        keep: name(arrived ? b.to_payment_method_id : b.payment_method_id),
+        other: name(arrived ? b.payment_method_id : b.to_payment_method_id),
+        side: tr(arrived ? "xleg.sideIn" : "xleg.sideOut", { currency: b.currency }),
+      });
+    }
     document.getElementById(arrived ? "payment-method-field" : "to-payment-method-field").hidden = true;
     if (arrived) document.getElementById("to-payment-method-label").textContent = tr("xleg.arrivedIn");
     else document.getElementById("payment-method-label").textContent = tr("xleg.leftFrom");
@@ -9227,6 +11203,9 @@ function openExchangeModal_(opts) {
 
 function fillExchangeForm_(opts) {
   opts = opts || {};
+  exchangeEditing_ = null;
+  setExchangeEditLook_(false);
+  if (opts.pair) { fillExchangeEditForm_(opts.pair); return; }
   const entry = opts.entry || null;
   const leg = opts.leg === "in" ? "in" : "out";
   exchangeContext_ = entry ? { entry, leg } : null;
@@ -9238,6 +11217,7 @@ function fillExchangeForm_(opts) {
   const inCur = leg === "in" ? entryCur : otherCur(entryCur);
 
   document.getElementById("exchange-date").value = entry ? entry.date : todayLocalISO();
+  setExchangeInDate_("");
   document.getElementById("exchange-out-account").innerHTML = exchangeAccountOptions_(leg === "out" ? entryAccount : "");
   document.getElementById("exchange-in-account").innerHTML = exchangeAccountOptions_(leg === "in" ? entryAccount : "");
   document.getElementById("exchange-out-currency").innerHTML = exchangeCurrencyOptions_(outCur);
@@ -9251,15 +11231,111 @@ function fillExchangeForm_(opts) {
   ctx.hidden = !entry;
   if (entry) ctx.textContent = tr(leg === "out" ? "xch.context" : "xch.contextIn", { what: `${entry.description || tr("review.transactionFallback")} · ${entry.currency} ${moneyFmt(entry.amount)}` });
   document.getElementById("exchange-form-error").textContent = "";
+  fillExchangeOtherPending_(entry, leg);
   exchangeCurTouched_ = { out: leg === "out" && !!entry, in: leg === "in" && !!entry };   // (a waiting entry's own side keeps its currency)
   exchangeRememberCur_();
   updateExchangeRateLine_();
   updateExchangeChecks_();
 }
 
+// Made from a waiting item: the other side may be waiting too (the bank's e-mail of the money that arrived). Picking it fills that
+// side and, on Save, turns it in place instead of leaving it in Needs review as a possible duplicate (testers 2.68.2, Valeria).
+let exchangeOtherPendingId_ = "";
+async function fillExchangeOtherPending_(entry, leg) {
+  const box = document.getElementById("exchange-other-pending");
+  const sel = document.getElementById("exchange-other-pending-sel");
+  exchangeOtherPendingId_ = "";
+  box.hidden = true;
+  if (!entry || !((meta && meta.capabilities) || {}).exchangeOtherPending) return;
+  let list = [];
+  try { list = await callApi("listExchangeOtherPending", { id: entry.id }); } catch (e) { return; }
+  if (!exchangeContext_ || exchangeContext_.entry.id !== entry.id || !list.length) return;
+  sel.innerHTML = `<option value="">${escapeHtml(tr("xch.otherPendingNone"))}</option>` + list.map((x) =>
+    `<option value="${escapeHtml(x.id)}">${escapeHtml(`${listDate_(x.date)} · ${x.description || tr("review.transactionFallback")} · ${formatAmount(x.amount, x.currency)}`)}</option>`).join("");
+  box.hidden = false;
+  sel.onchange = () => {
+    const x = list.find((y) => y.id === sel.value);
+    exchangeOtherPendingId_ = x ? x.id : "";
+    if (!x) return;
+    const other = leg === "out" ? "in" : "out";
+    document.getElementById(`exchange-${other}-amount`).value = x.amount;
+    const cur = document.getElementById(`exchange-${other}-currency`);
+    if (![...cur.options].some((o) => o.value === x.currency)) cur.innerHTML = exchangeCurrencyOptions_(x.currency);
+    cur.value = x.currency;
+    exchangeCurTouched_[other] = true;
+    if (x.account) { const acc = document.getElementById(`exchange-${other}-account`); if ([...acc.options].some((o) => o.value === x.account)) acc.value = x.account; }
+    // The money left first: the "out" side's day is the exchange's date, the "in" side's day its arrival.
+    const outDay = other === "out" ? x.date : entry.date, inDay = other === "in" ? x.date : entry.date;
+    document.getElementById("exchange-date").value = outDay <= inDay ? outDay : inDay;
+    setExchangeInDate_(inDay > outDay ? inDay : "");
+    exchangeRememberCur_();
+    updateExchangeRateLine_();
+    updateExchangeChecks_();
+  };
+}
+
+// Editing a whole exchange (owner, 2026-11-23): the same form, filled with both sides; Save changes both at once (updateCurrencyExchange).
+// Both sides keep an account of the person's ("Outside my accounts" is not offered: that would drop a side).
+function fillExchangeEditForm_(p) {
+  const house = exchangeHouseOf_(p);
+  exchangeEditing_ = { pair: p, out: p.out, in: p.in, house };
+  exchangeContext_ = null;
+  setExchangeEditLook_(true);
+  document.getElementById("exchange-date").value = p.out.date;
+  setExchangeInDate_(p.in.date && p.in.date !== p.out.date ? p.in.date : "");
+  document.getElementById("exchange-out-account").innerHTML = exchangeAccountOptions_(p.out.payment_method_id, true);
+  document.getElementById("exchange-in-account").innerHTML = exchangeAccountOptions_(p.in.to_payment_method_id, true);
+  document.getElementById("exchange-out-currency").innerHTML = exchangeCurrencyOptions_(p.out.currency);
+  document.getElementById("exchange-in-currency").innerHTML = exchangeCurrencyOptions_(p.in.currency);
+  document.getElementById("exchange-out-amount").value = Math.abs(Number(p.out.amount));
+  document.getElementById("exchange-in-amount").value = Math.abs(Number(p.in.amount));
+  document.getElementById("exchange-house").value = house;
+  document.getElementById("exchange-form-error").textContent = "";
+  exchangeCurTouched_ = { out: true, in: true };   // (an account picked now never changes a saved currency by itself)
+  exchangeRememberCur_();
+  updateExchangeRateLine_();
+  updateExchangeChecks_();
+}
+document.getElementById("exchange-delete-btn").addEventListener("click", () => {
+  const p = exchangeEditing_ && exchangeEditing_.pair;
+  deleteExchangePair_(p, closeExchangeModal_);
+});
+// "Edit each side on its own": the sheet with one edit per side (to change what a side is, or undo a wrong link).
+document.getElementById("exchange-sides-btn").addEventListener("click", () => {
+  const p = exchangeEditing_ && exchangeEditing_.pair;
+  if (!p) return;
+  closeExchangeModal_();
+  openExchangePairSheet_(p);
+});
+function setExchangeEditLook_(on) {
+  const ctx = document.getElementById("exchange-context");
+  if (on) { ctx.hidden = false; ctx.textContent = tr("xch.editIntro"); }
+  document.querySelector('#exchange-form [data-i18n="xch.intro"]').hidden = on;
+  document.getElementById("exchange-edit-extras").hidden = !on;
+  const btn = document.getElementById("exchange-save-btn");
+  btn.setAttribute("data-i18n", on ? "xch.saveEdit" : "xch.save");
+  btn.textContent = tr(on ? "xch.saveEdit" : "xch.save");
+}
+
+// "The money arrived another day" (owner, 2026-11-23): a button, not a field; tapped, it shows the arrival date, which "Same day" folds
+// back. Only where the backend takes `in_date` (capability exchangeInDate).
+const exchangeInDateOn_ = () => !!((meta && meta.capabilities) || {}).exchangeInDate;
+function setExchangeInDate_(value) {
+  const open = !!value;
+  document.getElementById("exchange-in-date").value = value || "";
+  document.getElementById("exchange-in-date-field").hidden = !open;
+  document.getElementById("exchange-in-date-btn").hidden = open || !exchangeInDateOn_();
+}
+document.getElementById("exchange-in-date-btn").addEventListener("click", () => {
+  setExchangeInDate_(document.getElementById("exchange-date").value || todayLocalISO());
+  document.getElementById("exchange-in-date").focus();
+});
+document.getElementById("exchange-in-date-same").addEventListener("click", () => setExchangeInDate_(""));
+
 function closeExchangeModal_() {
   document.getElementById("exchange-modal-backdrop").hidden = true;
   exchangeContext_ = null;
+  exchangeEditing_ = null;
   moneyReopen_ = null;
 }
 
@@ -9287,12 +11363,35 @@ document.getElementById("exchange-save-btn").addEventListener("click", async () 
   });
   const out = side("out"), inn = side("in");
   if (!date) { errorEl.textContent = tr("error.dateRequired"); return; }
+  const inDateRaw = document.getElementById("exchange-in-date-field").hidden ? "" : document.getElementById("exchange-in-date").value;
+  if (inDateRaw && inDateRaw < date) { errorEl.textContent = tr("xch.arrivedBeforeLeft"); return; }
+  const inDate = inDateRaw && inDateRaw !== date ? inDateRaw : undefined;
   if (out.payment_method_id === "__pick__" || inn.payment_method_id === "__pick__") { errorEl.textContent = tr("xch.needAccount"); return; }
   if (!(out.amount > 0) || !(inn.amount > 0)) { errorEl.textContent = tr("error.validAmount"); return; }
   if (out.currency === inn.currency) { errorEl.textContent = tr("xch.sameCurrency"); return; }
   if (!out.payment_method_id && !inn.payment_method_id) { errorEl.textContent = tr("xch.needAccount"); return; }
+  if (exchangeMismatches_().length && ((meta && meta.capabilities) || {}).accountAddCurrency) { errorEl.textContent = tr("xch.mismatchSave"); return; }
   const ctx = exchangeContext_;
   if (ctx && !(ctx.leg === "out" ? out : inn).payment_method_id) { errorEl.textContent = tr("xch.needOwnSide"); return; }
+  const editing = exchangeEditing_;
+  if (editing) {   // the whole exchange edited at once: both sides change together, saved behind the screen
+    if (!out.payment_method_id || !inn.payment_method_id) { errorEl.textContent = tr("xch.editBothAccounts"); return; }
+    const house = document.getElementById("exchange-house").value.trim();
+    const body = {
+      out_id: editing.out.id, in_id: editing.in.id, date, in_date: inDate, out, in: inn,
+      house: house !== editing.house ? house : undefined   // unchanged: each side keeps its own wording
+    };
+    closeExchangeModal_();
+    saveBehindScreen_(async () => {
+      await callApi("updateCurrencyExchange", body);
+    }, async () => {
+      await refreshEntryList().catch(() => {});
+      refreshBalances().catch(() => {});
+      if (searchActive) refreshSearchAfterEdit_().catch(() => {});
+      if (currentDrilldown && currentDrilldown.refetch) { try { await currentDrilldown.refetch(); } catch (e) { /* the list shows its own error */ } }
+    });
+    return;
+  }
 
   const wasInline = exchangeFormIsInline_();
   // A plain new exchange saves behind the screen; turning a waiting (pending) entry into one leg stays foreground — it
@@ -9308,16 +11407,18 @@ document.getElementById("exchange-save-btn").addEventListener("click", async () 
       closeExchangeModal_();
     }
     queueMoneyAction_("recordCurrencyExchange", {
-      date, out, in: inn, house: document.getElementById("exchange-house").value.trim()
+      date, in_date: inDate, out, in: inn, house: document.getElementById("exchange-house").value.trim()
     }, `${tr("money.labelExchange")} · ${out.currency} ${moneyFmt(out.amount)} → ${inn.currency} ${moneyFmt(inn.amount)}`, {}, replaces);
     return;
   }
   // Turning a waiting (pending) entry into one leg, or an older backend: no queue (it changes an existing row), but it still
   // closes at once and saves behind the screen; a refusal comes back as an alert and the waiting entry stays as it was.
   const body = {
-    date, out, in: inn, house: document.getElementById("exchange-house").value.trim(),
-    pending_entry_id: ctx ? ctx.entry.id : undefined, pending_leg: ctx ? ctx.leg : undefined
+    date, in_date: inDate, out, in: inn, house: document.getElementById("exchange-house").value.trim(),
+    pending_entry_id: ctx ? ctx.entry.id : undefined, pending_leg: ctx ? ctx.leg : undefined,
+    other_pending_id: ctx && exchangeOtherPendingId_ ? exchangeOtherPendingId_ : undefined
   };
+  const otherPendingId = body.other_pending_id;
   if (wasInline) {
     document.getElementById("transfer-kind").value = "between";   // the form goes back to its pop-up, the sheet closes
     updateRepaymentUi_();
@@ -9326,6 +11427,7 @@ document.getElementById("exchange-save-btn").addEventListener("click", async () 
   } else {
     closeExchangeModal_();
   }
+  if (otherPendingId) dropReviewCard_(otherPendingId);
   saveBehindScreen_(async () => {
     await callApi("recordCurrencyExchange", body);
     showToast_(tr("xch.saved"));
@@ -9343,6 +11445,16 @@ document.getElementById("exchange-save-btn").addEventListener("click", async () 
 // and the rest behave exactly as before. specs/home-tab.md.
 
 let newEntrySheetOpen_ = false;
+// The new-entry sheet, the edit window and the Needs review form are ONE window: each opening gets a number, so a save or a delete
+// finishing behind the screen only ever closes its own opening (owner, 2026-11-23: a delete closed a new exchange being typed).
+let entrySheetSeq_ = 0;
+// A save from the edit window that closed it early (a conversion) still uses the form: nothing else opens in it until it is done.
+let entrySheetSavingBehind_ = false;
+function entrySheetBusyBehind_() {
+  if (!entrySheetSavingBehind_) return false;
+  showToast_(tr("entry.waitSavingBehind"));
+  return true;
+}
 
 let entryFormLeftOpen_ = false;
 // ---- "More details": the optional fields folded on a new expense or income (owner, 2026-11-12) ----
@@ -9358,7 +11470,7 @@ function moreDetailsSummary_() {
   const shown = (id) => { const e = el(id); return !!e && !e.hidden && !(e.closest("[hidden]") && e.closest("[hidden]") !== el("more-details-body")); };
   const opt = (id) => { const sel = el(id); return sel && sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.trim() : ""; };
   const parts = [];
-  if (shown("paid_by") && opt("paid_by")) parts.push(opt("paid_by"));
+  if (shown("paid_by") && el("paid_by").value && opt("paid_by")) parts.push(opt("paid_by"));   // "Pick a payer…" (no payer) says nothing
   if (shown("split-field") && el("split-toggle").checked) parts.push(splitFriendIds.size ? tr("entry.moreSplit", { n: splitFriendIds.size }) : tr("entry.moreSplitNone"));   // never "split with 0" (Diego)
   if (shown("trip-field") && el("entry-trip").value) parts.push(opt("entry-trip"));
   if (selectedTagIds.size) parts.push(tr("entry.moreTags", { n: selectedTagIds.size }));
@@ -9373,9 +11485,13 @@ function syncMoreDetails_() {
   if (body.hidden !== closed) body.hidden = closed;
   const expanded = String(!closed);
   if (toggle.getAttribute("aria-expanded") !== expanded) toggle.setAttribute("aria-expanded", expanded);
-  const sum = (moreDetailsSummary_() || "") + (closed ? " ›" : "");
+  // With nothing to sum up, the "›" sits right after the title (testers 2.80.0, Wilmer: alone on its own line it read as a broken row).
+  const summary = moreDetailsSummary_() || "";
+  const sum = summary ? summary + (closed ? " ›" : "") : "";
   const sumEl = document.getElementById("more-details-sum");
   if (sumEl.textContent !== sum) sumEl.textContent = sum;
+  if (sumEl.hidden !== !sum) sumEl.hidden = !sum;
+  toggle.classList.toggle("more-details-arrow", closed && !summary);
 }
 function setMoreDetailsOpen_(open) { moreDetailsOpen_ = open; syncMoreDetails_(); }
 document.getElementById("more-details-toggle").addEventListener("click", () => setMoreDetailsOpen_(!moreDetailsOpen_));
@@ -9388,7 +11504,9 @@ document.getElementById("more-details-toggle").addEventListener("click", () => s
 })();
 
 function openNewEntrySheet_() {
+  if (entrySheetBusyBehind_()) return;
   if (newEntrySheetOpen_ || editingViaPopup || editingEntryId || confirmingPendingId) return;
+  entrySheetSeq_++;
   moreDetailsOpen_ = false;   // each new entry starts with its details folded
   const backdrop = document.getElementById("edit-entry-modal-backdrop");
   document.getElementById("edit-entry-modal-body").appendChild(document.getElementById("entry-card"));
@@ -9519,10 +11637,11 @@ function hideToast_(text) {
 // screen, a refusal comes back as a message, and `after` (the refresh) runs
 // either way so the screen always ends up showing what the server has.
 // A save button inside a sheet that has already closed does nothing: a second tap (or click) arriving while the first save is
-// already on its way must not save the same thing twice.
+// already on its way must not save the same thing twice. The "+" form's Save (#submit-btn) too: once its window closes the form
+// sits in the hidden #entry-card-home, and a late click there saved a second, half-formed copy (testers 2.89.1).
 document.addEventListener("click", (e) => {
   const b = e.target && e.target.closest ? e.target.closest("button") : null;
-  if (b && (/(-save(-btn)?|-record(-btn)?|-apply(-btn)?)$/.test(b.id) || /^entries-bulk-(cat-go|trip-go|tag-add|tag-remove)$/.test(b.id)) && b.closest("[hidden]")) {
+  if (b && (/(-save(-btn)?|-record(-btn)?|-apply(-btn)?)$/.test(b.id) || b.id === "submit-btn" || /^entries-bulk-(cat-go|trip-go|tag-add|tag-remove)$/.test(b.id)) && b.closest("[hidden]")) {
     e.stopImmediatePropagation();
     e.preventDefault();
   }
@@ -9693,6 +11812,7 @@ function refreshHomeGlance_(force) {
   setTimeout(practiceDLeftover_, 22000);
   setTimeout(() => { if (typeof window.statementsPracticeLeftover_ === "function") window.statementsPracticeLeftover_(); }, 24000);
   setTimeout(retryWaitingSaves_, 500);   // saves waiting for a connection
+  setTimeout(() => whatsNewMaybe_(0), 1500);   // after an update: the "What's new" window, once
   // One already on its way may have left before the change this refresh is for: when it lands, ask once more.
   // (only if something was saved since it left: a second call for the same figures cost prepaid data on every save, Wilmer 2026-11-09)
   if (homeGlanceBusy_) { if (force && apiWriteGen_ !== homeGlanceGen_) homeGlanceAgain_ = true; return homeGlanceBusy_; }
@@ -9763,13 +11883,14 @@ function homeMainCard_(g) {
   const label = isCurrent
     ? tr("home.leftThisMonth")
     : tr("home.leftIn", { month: I18n.fmtMonthYear(new Date(y, mo - 1, 1), true) });
-  const net = m.net;
+  // A company copy: income minus expenses, as Overview's Result (owner, 2026-11-24; testers 2.80.0, Elena and Lucho: Home counted loans).
+  const net = companyCopyOn_() ? (m.income || 0) - (m.expense || 0) : m.net;
   const signed = (v) => `${roundHalfAway_(v) > 0 ? "+" : roundHalfAway_(v) < 0 ? "−" : ""}${homeShort_(v)}`;
   const four = `
     <div class="home-four">
       <div class="home-four-box"><span><i class="home-key" style="background:var(--income)"></i>${escapeHtml(tr("summary.income"))}</span><b class="income">${signed(m.income)}</b></div>
       <div class="home-four-box"><span><i class="home-key" style="background:var(--expense)"></i>${escapeHtml(tr("summary.expenses"))}</span><b class="expense">${signed(-m.expense)}</b></div>
-      <div class="home-four-box"><span>${escapeHtml(tr("summary.investments"))}</span><b>${signed(-m.investment)}</b></div>
+      <div class="home-four-box home-four-invest"><span>${escapeHtml(tr("summary.investments"))}</span><b>${signed(-m.investment)}</b></div>
       <div class="home-four-box"><span>${escapeHtml(tr("summary.loans"))}</span><b class="${(m.loans || 0) > 0.5 ? "income" : ""}">${signed(m.loans || 0)}</b></div>
     </div>`;
 
@@ -9925,9 +12046,94 @@ function renderHomeCharges_() {
   box.hidden = false;
 }
 
+// "Exchanges to link (n)" (owner, 2026-11-23): old exchange sides saved apart on different days, for the person to link or refuse.
+// An older backend sends no count: no card.
+function renderHomeXLinks_() {
+  const box = document.getElementById("home-xlinks");
+  const n = Number((homeGlance_ && homeGlance_.exchangeLinks) || 0);
+  if (!n) { box.hidden = true; return; }
+  box.innerHTML = `<span><div class="home-charges-title">${escapeHtml(tr("xsugg.title", { n }))}</div><p class="hint">${escapeHtml(tr("xsugg.sub"))}</p></span><span class="home-charges-chevron">›</span>`;
+  box.hidden = false;
+}
+document.getElementById("home-xlinks").addEventListener("click", () => openExchangeSuggest_());
+document.getElementById("xsugg-close").addEventListener("click", () => { document.getElementById("xsugg-backdrop").hidden = true; });
+// One row's Link / Not these: the row goes at once and the request runs behind it. Not saveBehindScreen_: its 0.8 s tap guard is
+// for a window that just closed, and this list stays open (quick taps through it were silently dropped).
+const xsuggSend_ = (action, payload, after) => callApi(action, payload).then(after)
+  .catch((err) => { appMessage_(tr("common.notSaved", { error: err.message })); refreshHomeGlance_(true); });   // (the pair is offered again)
+const xsuggAfter_ = async () => {
+  await refreshEntryList().catch(() => {});
+  refreshHomeGlance_(true);
+  if (searchActive) refreshSearchAfterEdit_().catch(() => {});
+};
+async function openExchangeSuggest_() {
+  const backdrop = document.getElementById("xsugg-backdrop");
+  const body = document.getElementById("xsugg-body");
+  body.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+  let pairs;
+  try { pairs = await callApi("listExchangeLinkSuggestions", {}); }
+  catch (err) { body.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
+  if (backdrop.hidden) return;
+  const pmName = (pid) => { const pm = meta.paymentMethods.find((p) => p.id === pid); return pm ? pm.nickname : ""; };
+  const sideLine = (label, s) => `<div class="hint" style="margin:0 0 2px;font-weight:600;">${escapeHtml(tr(label))} · ${escapeHtml(listDate_(s.date))}</div>
+    <div><b>${formatAmount(s.amount, s.currency)}</b>${pmName(s.account) ? ` · ${escapeHtml(pmName(s.account))}` : ""}</div>`;
+  let left = pairs.slice();
+  const draw = () => {
+    body.innerHTML = `<p class="hint">${escapeHtml(tr("xsugg.hint"))}</p>`;
+    if (!left.length) { body.insertAdjacentHTML("beforeend", `<p class="hint">${escapeHtml(tr("xsugg.none"))}</p>`); return; }
+    if (left.length > 1) {
+      const all = document.createElement("button");
+      all.type = "button";
+      all.className = "primary";
+      all.textContent = tr("xsugg.linkAll", { n: left.length });
+      all.addEventListener("click", () => {
+        const these = left.map((p) => ({ id: p.out.id, partner_id: p.in.id }));
+        backdrop.hidden = true;
+        saveBehindScreen_(() => callApi("linkExchangePairs", { pairs: these }), xsuggAfter_);
+      });
+      body.appendChild(all);
+    }
+    left.forEach((p) => {
+      const row = document.createElement("div");
+      row.className = "link-candidate-row";
+      row.style.display = "block";
+      row.innerHTML = sideLine("xch.left", p.out) + `<div style="height:6px"></div>` + sideLine("xch.arrived", p.in)
+        // Each button names its pair for a screen reader (testers 2.68.2: "Link", "Not these" heard N times with nothing to tell them apart).
+        + `<div class="xsugg-actions"><button type="button" class="add-inline" data-act="link" aria-label="${escapeHtml(tr("xsugg.linkAria", { out: formatAmount(p.out.amount, p.out.currency), in: formatAmount(p.in.amount, p.in.currency) }))}">${escapeHtml(tr("xsugg.link"))}</button>`
+        + `<button type="button" class="add-inline" data-act="no" aria-label="${escapeHtml(tr("xsugg.notTheseAria", { out: formatAmount(p.out.amount, p.out.currency), in: formatAmount(p.in.amount, p.in.currency) }))}">${escapeHtml(tr("xsugg.notThese"))}</button></div>`;
+      row.querySelector('[data-act="link"]').addEventListener("click", () => {
+        left = left.filter((x) => x !== p);
+        draw();
+        xsuggSend_("linkExchangePairs", { pairs: [{ id: p.out.id, partner_id: p.in.id }] }, xsuggAfter_);
+      });
+      row.querySelector('[data-act="no"]').addEventListener("click", () => {
+        left = left.filter((x) => x !== p);
+        draw();
+        xsuggSend_("refuseExchangeLinkSuggestion", { out_id: p.out.id, in_id: p.in.id }, () => refreshHomeGlance_(true));
+      });
+      body.appendChild(row);
+    });
+    const stop = document.createElement("button");
+    stop.type = "button";
+    stop.className = "add-inline";
+    stop.textContent = tr("xsugg.stop");
+    stop.addEventListener("click", async () => {
+      if (!await askConfirmApp_(tr("xsugg.stopAsk"), tr("confirmBtn.stopSuggesting"), { plain: true })) return;
+      backdrop.hidden = true;
+      document.getElementById("home-xlinks").hidden = true;
+      saveBehindScreen_(() => callApi("stopExchangeLinkSuggestions", {}), () => refreshHomeGlance_(true));
+    });
+    body.appendChild(stop);
+  };
+  draw();
+}
+
 function renderHomeGlance_() {
   renderHomeUnreadable_();
   renderHomeCharges_();
+  renderHomeXLinks_();
   const box = document.getElementById("home-glance");
   const track = document.getElementById("home-glance-track");
   const dots = document.getElementById("home-glance-dots");
@@ -10021,14 +12227,12 @@ function openBudgetSuggestion_(categoryId) {
 }
 function openRepeatSuggestion_(r) {
   showRecurringScreen();
-  // The "+" as the person would tap it: a first Programmed item gets its real tutorial, which asks each field. When no tutorial
-  // started, the form is filled in with what was recorded (the list may still be loading, so this is decided after the tap).
+  // The "+" as the person would tap it, with the form filled in with what was recorded: a first Programmed item still gets its real
+  // tutorial, which skips the name it was given (owner, 2026-11-27: it asked "What is it? For example, Rent." over the suggested name).
   setTimeout(() => {
+    recurringNextPrefill_ = { description: r.description, category_id: r.category_id, amount: r.amount, currency: r.currency, frequency: "monthly" };
     document.getElementById("add-recurring-btn").click();
-    setTimeout(() => {
-      if (Spotlight.isRunning()) return;
-      openRecurringModal(null, { description: r.description, category_id: r.category_id, amount: r.amount, currency: r.currency, frequency: "monthly" });
-    }, 900);
+    recurringNextPrefill_ = null;
   }, 600);
 }
 function renderHomeSuggest_() {
@@ -10086,6 +12290,7 @@ let peopleEditing_ = false;
 let peopleSelected_ = new Set();
 let categoriesEditing_ = false;
 let categoriesSelected_ = new Set();
+let tagsSelected_ = new Set();   // Edit mode also ticks tags (owner, 2026-11-27): the same bar deletes them
 let tripsEditing_ = false;
 let tripsSelected_ = new Set();
 let accountsEditing_ = false;
@@ -10139,6 +12344,7 @@ function holdScroll_(name, whereY) {
   TOUCHES.forEach((t) => window.addEventListener(t, endTabScrollHold_, { capture: true, passive: true }));
 }
 function showScreen(name) {
+  try { if (appUndoStack_.length && appUndoStack_[0].kind === "move") dropUndoKind_("move"); } catch (e) { /* before start-up has set the stack */ }   // an account move's Undo stays on its own screen (testers 2.68.2)
   teachVisit_++;   // the daily teaching budget allows one unasked thing per screen visit
   rememberTabScroll_(name);
   if (name !== "budgets" && budgetsEditing_) setBudgetsEditing_(false, false);
@@ -10283,7 +12489,7 @@ function refreshCurrentPeriodScreen() {
 // scroll position. Restoring just un-hides the screen, with no refresh, so
 // anything half-done on it (a statement being reviewed, an unsent export
 // choice) is still there.
-const MORE_SUBSCREENS = ["feedback-privacy", "recurring", "accounts", "categories", "friends", "trips", "trip-detail", "business", "business-detail", "business-igv", "business-statement", "business-features", "business-people", "exchange-rates", "perf", "export", "statements", "bank-emails", "tidy", "my-data", "my-profile", "deleted-entries"];
+const MORE_SUBSCREENS = ["change-log", "feedback-privacy", "recurring", "accounts", "categories", "friends", "trips", "trip-detail", "business", "business-detail", "business-igv", "business-statement", "business-people", "exchange-rates", "perf", "export", "statements", "bank-emails", "tidy", "my-data", "my-profile", "deleted-entries"];
 // ---- The tab bar: the person chooses its tabs (owner, 2026-11-15; More → My profile → My tabs, specs/home-tab.md § My tabs) ----
 // Home is always there (its place can change); More is always there and always last; up to 6 tabs in all. A main screen taken out of the bar
 // is a row at the top of More; Trips, Programmed items and My data, put in the bar, leave More and their screens lose the Back to More.
@@ -11249,7 +13455,10 @@ function paintOverviewSummary_(data) {
   const loansEl = document.getElementById("summary-loans");
   loansEl.textContent = formatPenSigned_(data.totals.loans || 0);
   loansEl.classList.toggle("pos-green", (data.totals.loans || 0) > 0.004);
-  document.getElementById("summary-net").textContent = formatPenSigned_(data.totals.net);
+  // A company copy's Result is income minus expenses: borrowed money is not a result (owner, 2026-11-24, after the testers: +2,000
+  // showed with no income at all). Loans keep their own line above.
+  const coResult = companyCopyOn_();
+  document.getElementById("summary-net").textContent = formatPenSigned_(coResult ? data.totals.income - data.totals.expense : data.totals.net);
   // The gray line under What's left spells the sum with the SIGNS the blocks actually show: "− Loans" when loans took money out,
   // "+ Investments" when more was taken out of investments than put in. Zero or more reads "+"; Expenses always read "−" (owner, 2026-11-11).
   const sgn = (shown) => (shown < -0.004 ? "−" : "+");
@@ -11260,7 +13469,7 @@ function paintOverviewSummary_(data) {
     [sgn(-data.totals.investment), tr("summary.investments")],
     [sgn(data.totals.loans || 0), tr("summary.loans")]
   ];
-  document.getElementById("summary-net-eq").textContent = eqParts.map(([s, label], i) => (i === 0 ? label : `${s} ${label}`)).join(" ");
+  document.getElementById("summary-net-eq").textContent = (coResult ? eqParts.slice(0, 2) : eqParts).map(([s, label], i) => (i === 0 ? label : `${s} ${label}`)).join(" ");
   markSummaryTappable_();
   if (flowsState_) renderFlowChips_();
   // Investments always read purple and What's left in the normal text colour (owner, 2026-10-27).
@@ -11305,9 +13514,9 @@ function applyCompanyOverview_() {
   screen.classList.toggle("company-ov", on);
   const balances = document.getElementById("balances-card");
   if (!balancesHome_) { balancesHome_ = document.createComment("balances-card home"); balances.parentNode.insertBefore(balancesHome_, balances); }
-  if (on) document.getElementById("co-funding-card").after(balances);
+  if (on) document.getElementById("co-close-card").after(balances);
   else balancesHome_.after(balances);
-  if (!on) ["co-owed-card", "co-funding-card"].forEach((id) => { document.getElementById(id).hidden = true; });
+  if (!on) ["co-owed-card", "co-funding-card", "co-partners-card", "co-sales-card", "co-next-card", "co-share-card", "co-close-card"].forEach((id) => { document.getElementById(id).hidden = true; });
 }
 let balancesHome_ = null;   // where the Balances card sits on every other copy
 
@@ -11335,6 +13544,681 @@ function renderCompanyOverview_(company) {
     fundBox.appendChild(row);
   });
   document.getElementById("co-funding-empty").hidden = company.funding.length > 0;
+  renderCompanyPartners_(company);
+  renderCompanySales_(company.sales);
+  renderCompanyClose_(company.close);
+  document.getElementById("co-share-card").hidden = false;   // piece 12
+  shareSectionsNow_ = company.share_sections || shareSectionsNow_;
+}
+
+// ---- Change log and month close (Business 2, piece 8) ----
+// A change in a closed month asks first ("November is closed. Change it anyway?"); the server never refuses (reopening is allowed).
+async function closedMonthOk_(dates) {
+  const closed = (meta && meta.closedMonths) || [];
+  if (!closed.length || !companyCopyOn_()) return true;
+  const months = [...new Set((dates || []).filter(Boolean).map((d) => String(d).slice(0, 7)))].filter((m) => closed.includes(m));
+  if (!months.length) return true;
+  return askConfirmApp_(tr("close.askEdit", { month: months.map((m) => paceMonthName_(m)).join(", ") }), tr("close.editAnyway"), { plain: true });
+}
+
+let closeState_ = null;
+function renderCompanyClose_(state) {
+  const card = document.getElementById("co-close-card");
+  closeState_ = state || null;
+  card.hidden = !state || !state.ended;
+  if (card.hidden) return;
+  const month = paceMonthName_(state.month);
+  document.getElementById("co-close-title").textContent = tr("close.cardTitle", { month: paceMonthName_(state.month, true) });
+  const body = document.getElementById("co-close-body");
+  const c = state.close;
+  const parts = [];
+  if (state.closed) {
+    parts.push(`<p>${escapeHtml(tr("close.closedOn", { date: listDate_(c.closed_at.slice(0, 10)) }))}</p>`);
+    const diffs = (c.bank_check || []).filter((b) => b.difference !== null && Math.abs(b.difference) > 0.004);
+    const checked = (c.bank_check || []).filter((b) => b.difference !== null);
+    if (checked.length) parts.push(`<p class="hint">${escapeHtml(diffs.length ? tr("close.bankDiffs", { list: diffs.map((b) => `${b.nickname} ${formatAmount(Math.abs(b.difference), b.currency, b.difference > 0 ? "+" : "−")}`).join(" · ") }) : tr("close.bankOk"))}</p>`);
+    if (c.note) parts.push(`<p class="hint">${escapeHtml(tr("close.noteShown", { note: c.note }))}</p>`);
+    if (state.changed) {
+      // A hand edit is said even when the app also changed things (testers 2.68.2: one app edit used to hide it).
+      const said = [state.changes.length ? tr("close.changedN", { n: state.changes.length }) : "", state.hand_edited ? tr("close.handEdited") : ""].filter(Boolean).join(" ");
+      parts.push(`<p class="close-changed">${escapeHtml(tr("close.changed"))} ${escapeHtml(said)}</p>`);
+      // Which rows were changed by hand (testers 2.69.2, Ingrid and Carlos): one line each, at most 20.
+      const hand = state.hand_rows || [];
+      if (hand.length) {
+        const line = (r) => r.label ? tr("close.handRow." + r.what, { row: r.label }) : tr("close.handRowGone", { table: r.table });
+        parts.push(`<ul class="hint close-hand-rows">${hand.map((r) => `<li>${escapeHtml(line(r))}</li>`).join("")}</ul>`);
+      }
+      if (state.changes.length) parts.push(`<button type="button" class="add-inline" id="co-close-see">${escapeHtml(tr("close.seeChanges"))}</button>`);
+    }
+    parts.push(`<button type="button" class="add-inline" id="co-close-reopen">${escapeHtml(tr("close.reopen"))}</button>`);
+  } else {
+    parts.push(`<p>${escapeHtml(tr("close.notClosed", { month }))}</p>`);
+    if (c && c.reopened_at) parts.push(`<p class="hint">${escapeHtml(tr("close.reopenedOn", { date: listDate_(c.reopened_at.slice(0, 10)) }))}</p>`);
+    if (state.pending_count) parts.push(`<p class="hint">${escapeHtml(tr("close.pendingN", { n: state.pending_count }))}</p>`);
+    parts.push(`<button type="button" class="primary" id="co-close-open">${escapeHtml(tr("close.openBtn"))}</button>`);
+  }
+  // December: the year's months still open, each one tap away (owner, 2026-11-24, after Andrés's year-end).
+  const yearOpen = (state.year_open || []).filter((m) => m !== state.month || !state.closed);
+  if (yearOpen.length) {
+    parts.push(`<p class="hint">${escapeHtml(tr("close.yearOpen", { year: state.month.slice(0, 4) }))}</p>`);
+    parts.push(`<div class="close-year-open">${yearOpen.map((m) => `<button type="button" class="add-inline" data-month="${escapeHtml(m)}">${escapeHtml(paceMonthName_(m, true))}</button>`).join("")}</div>`);
+  }
+  // Piece 10: the accountant's package of this month.
+  const p = state.package || {};
+  if (p.sent_at) parts.push(`<p class="hint">${escapeHtml(tr("pkg.sentOn", { to: p.sent_to, date: listDate_(changeLogLocal_(p.sent_at).day) }))}</p>`);
+  if (p.sent_at && p.changed_since) parts.push(`<p class="close-changed">${escapeHtml(tr("pkg.changedSince"))}</p>`);
+  parts.push(`<button type="button" class="add-inline" id="co-pkg-open">${escapeHtml(tr(p.sent_at && p.changed_since ? "pkg.openCorrected" : "pkg.open"))}</button>`);
+  body.innerHTML = parts.join("");
+  const on = (id, fn) => { const b = document.getElementById(id); if (b) b.addEventListener("click", fn); };
+  body.querySelectorAll(".close-year-open [data-month]").forEach((b) => b.addEventListener("click", () => {
+    const [y, mo] = b.dataset.month.split("-").map(Number);
+    periodType = "month";
+    periodAnchor = new Date(y, mo - 1, 1);
+    refreshCurrentPeriodScreen();
+  }));
+  on("co-pkg-open", () => openPackageModal_(state));
+  on("co-close-open", () => openCloseModal_(state));
+  on("co-close-see", () => showChangeLog_(state.month));
+  on("co-close-reopen", async () => {
+    if (!(await askConfirmApp_(tr("close.askReopen", { month: paceMonthName_(state.month, true) }), tr("close.reopen"), { plain: true }))) return;
+    saveBehindScreen_(() => callApi("reopenMonth", { month: state.month }), () => { refreshOverview().catch(() => {}); loadMeta().catch(() => {}); });
+  });
+}
+
+// The accountant's package (piece 10): e-mail it from the person's own account, or save the four files on the phone.
+let pkgCtx_ = null;
+function openPackageModal_(state) {
+  pkgCtx_ = state;
+  const p = state.package || {};
+  document.getElementById("pkg-title").textContent = tr("pkg.title", { month: paceMonthName_(state.month, true) });
+  document.getElementById("pkg-corrected").hidden = !(p.sent_at && p.changed_since);
+  document.getElementById("pkg-email").value = p.email || "";
+  document.getElementById("pkg-cc").checked = true;
+  document.getElementById("pkg-error").textContent = "";
+  document.getElementById("pkg-file-list").innerHTML = "";
+  document.getElementById("pkg-send").textContent = tr(p.sent_at && p.changed_since ? "pkg.sendCorrected" : "pkg.send");
+  const backdrop = document.getElementById("pkg-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+document.getElementById("pkg-close").addEventListener("click", () => { document.getElementById("pkg-modal-backdrop").hidden = true; });
+document.getElementById("pkg-email").addEventListener("input", () => { document.getElementById("pkg-error").textContent = ""; });
+document.getElementById("pkg-send").addEventListener("click", () => {
+  const state = pkgCtx_;
+  if (!state) return;
+  const to = document.getElementById("pkg-email").value.trim();
+  if (!/^[^\s@,;]+@[^\s@,;]+\.[^\s@,;]+$/.test(to)) { document.getElementById("pkg-error").textContent = tr("pkg.badEmail"); return; }
+  document.getElementById("pkg-modal-backdrop").hidden = true;
+  let res = null;
+  saveBehindScreen_(async () => { res = await callApi("sendAccountantPackage", { month: state.month, to, cc_me: document.getElementById("pkg-cc").checked }); },
+    () => { refreshOverview().catch(() => {}); if (res) showToast_(tr(res.corrected ? "pkg.sentCorrected" : "pkg.sent", { to: res.to })); }, { busy: "pkg.sending" });
+});
+document.getElementById("pkg-files").addEventListener("click", async () => {
+  const state = pkgCtx_;
+  if (!state) return;
+  const box = document.getElementById("pkg-file-list");
+  box.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  let res;
+  try { res = await callApi("getAccountantPackage", { month: state.month }); }
+  catch (e) { box.innerHTML = `<p class="hint error-text">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; return; }
+  box.innerHTML = "";
+  res.files.forEach((f) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "add-inline pkg-file-btn";
+    b.textContent = tr("pkg.saveOne", { name: f.name, n: f.rows });
+    b.addEventListener("click", () => saveExportFile_(f));
+    box.appendChild(b);
+  });
+});
+
+function openCloseModal_(state) {
+  document.getElementById("close-title").textContent = tr("close.cardTitle", { month: paceMonthName_(state.month, true) });
+  document.getElementById("close-bank-hint").textContent = tr("close.bankHint", { date: listDate_(monthLastDay_(state.month)) });
+  const box = document.getElementById("close-accounts");
+  box.innerHTML = "";
+  (state.accounts || []).forEach((a, i) => {
+    const row = document.createElement("div");
+    row.className = "close-account";
+    row.innerHTML = `<div class="loans-ov-owed-row"><span>${escapeHtml(a.nickname)} · ${escapeHtml(a.currency)}</span><b>${escapeHtml(formatAmount(a.amount, a.currency))}</b></div>
+      <label for="close-bank-${i}">${escapeHtml(tr("close.bankSays"))}</label>
+      <input type="text" inputmode="decimal" id="close-bank-${i}" data-pm="${escapeHtml(a.payment_method_id)}" data-cur="${escapeHtml(a.currency)}" data-app="${a.amount}" placeholder="${escapeHtml(tr("close.notChecked"))}">
+      <p class="hint close-diff" id="close-diff-${i}"></p>`;
+    const input = row.querySelector("input");
+    input.addEventListener("input", () => {
+      const clean = sanitizeAmountInputValue(input.value.replace(/^-/, "")) ;
+      const neg = input.value.trim().startsWith("-");
+      if ((neg ? "-" : "") + clean !== input.value) input.value = (neg ? "-" : "") + clean;
+      const v = parseFloat(input.value.replace(/,/g, ""));
+      const diff = row.querySelector(".close-diff");
+      if (!Number.isFinite(v)) { diff.textContent = ""; return; }
+      const d = Math.round((v - a.amount) * 100) / 100;
+      diff.textContent = Math.abs(d) < 0.005 ? tr("close.matches") : tr("close.diffIs", { amount: formatAmount(Math.abs(d), a.currency, d > 0 ? "+" : "−") });
+      diff.classList.toggle("close-diff-off", Math.abs(d) >= 0.005);
+    });
+    box.appendChild(row);
+  });
+  document.getElementById("close-no-accounts").hidden = (state.accounts || []).length > 0;
+  const pend = document.getElementById("close-pending");
+  pend.hidden = !state.pending_count;
+  pend.textContent = state.pending_count ? tr("close.pendingWarn", { n: state.pending_count }) : "";
+  document.getElementById("close-note").value = "";
+  document.getElementById("close-error").textContent = "";
+  const backdrop = document.getElementById("close-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+function monthLastDay_(month) {
+  const [y, m] = month.split("-").map(Number);
+  return `${month}-${String(new Date(y, m, 0).getDate()).padStart(2, "0")}`;
+}
+document.getElementById("close-close").addEventListener("click", () => { document.getElementById("close-modal-backdrop").hidden = true; });
+document.getElementById("close-save").addEventListener("click", () => {
+  const state = closeState_;
+  if (!state) return;
+  const bank = [...document.querySelectorAll("#close-accounts input")].map((el) => {
+    const raw = el.value.trim();
+    return { payment_method_id: el.dataset.pm, currency: el.dataset.cur, bank_amount: raw === "" ? "" : parseFloat(raw.replace(/,/g, "")) };
+  });
+  if (bank.some((b) => b.bank_amount !== "" && !Number.isFinite(b.bank_amount))) { document.getElementById("close-error").textContent = tr("error.validAmount"); return; }
+  document.getElementById("close-modal-backdrop").hidden = true;
+  saveBehindScreen_(() => callApi("closeMonth", { month: state.month, bank, note: document.getElementById("close-note").value.trim() }),
+    () => { refreshOverview().catch(() => {}); loadMeta().catch(() => {}); });
+});
+
+// The change log screen (More → Change log): one month at a time, newest first, grouped by day.
+let changeLogMonth_ = null;
+const trOr_ = (key, fallback) => ((window.STRINGS || {})[key] ? tr(key) : fallback);   // a text that may have no translation (a raw field name)
+function changeLogValue_(field, v) {
+  if (v === "" || v == null) return tr("changelog.empty_value");
+  if (field === "category_id") return categoryName(v);
+  if (field === "payment_method_id" || field === "to_payment_method_id") { const pm = (meta.paymentMethods || []).find((p) => p.id === v); return pm ? pm.nickname : v; }
+  if (field === "company_id") { const c = (meta.companies || []).find((x) => x.id === v); return c ? c.name : v; }
+  if (field === "project_id") { const p = (meta.projects || []).find((x) => x.id === v); return p ? p.name : v; }
+  if (field === "paid_by" || field === "friend_id" || field === "partner_id") { if (v === "me") return tr("common.me"); const f = (meta.friends || []).find((x) => x.id === v); return f ? f.name : v; }
+  if (field === "type") return TYPE_LABELS[v] || v;
+  if (field === "status") return trOr_(`changelog.status.${v}`, v);
+  return String(v);
+}
+// The log keeps UTC moments; the person reads their own clock.
+const changeLogLocal_ = (at) => { const d = new Date(at); return isNaN(d) ? { day: String(at).slice(0, 10), time: String(at).slice(11, 16) } : { day: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, time: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}` }; };
+function changeLogLineHtml_(l) {
+  const time = changeLogLocal_(l.at).time;
+  const src = trOr_(`changelog.src.${l.source}`, l.source);
+  const tableName = trOr_(`changelog.table.${String(l.table).replace(/ /g, "")}`, l.table);
+  let what;
+  if (l.table === "Month Closes") what = tr(l.action === "reopen" ? "changelog.reopened" : l.action === "package" ? "changelog.packageSent" : "changelog.closed", { month: paceMonthName_(l.month, true) });
+  else if (l.what && l.table === "Entries" && l.action === "update") what = `${l.what.description || categoryName("")} · ${formatAmount(l.what.amount, l.what.currency)}`;
+  else if (l.what && l.action === "update") what = `${tableName} · ${l.what.description || ""}`;
+  else {
+    let d = {};
+    try { d = JSON.parse(l.before || l.after || "{}"); } catch (e) { d = {}; }
+    what = l.table === "Entries" && d.amount ? [d.description || categoryName(""), d.currency ? formatAmount(Number(d.amount), d.currency) : ""].filter(Boolean).join(" · ")
+      : [tableName, d.description, d.amount && d.currency ? formatAmount(Number(d.amount), d.currency) : ""].filter(Boolean).join(" · ");
+  }
+  let change;
+  if (l.action === "update") {
+    const label = trOr_(`changelog.field.${l.field}`, l.field);
+    change = tr("changelog.changed", { field: label, before: changeLogValue_(l.field, l.before), after: changeLogValue_(l.field, l.after) });
+  } else if (l.action === "create") change = tr("changelog.created");
+  else if (l.action === "delete") change = tr("changelog.deleted");
+  else change = "";
+  return `<div class="changelog-line"><div class="changelog-what">${escapeHtml(what)}</div>${change ? `<div>${escapeHtml(change)}</div>` : ""}<div class="hint">${escapeHtml(time)} · ${escapeHtml(src)}</div></div>`;
+}
+function renderChangeLogLines_(lines) {
+  let html = "", day = "";
+  lines.forEach((l) => {
+    const d = changeLogLocal_(l.at).day;
+    if (d !== day) { day = d; html += `<h3 class="changelog-day">${escapeHtml(listDate_(d))}</h3>`; }
+    html += changeLogLineHtml_(l);
+  });
+  return html;
+}
+async function showChangeLog_(month) {
+  showMoreSub_("change-log");
+  changeLogMonth_ = month || todayLocalISO().slice(0, 7);
+  await refreshChangeLog_();
+}
+async function refreshChangeLog_() {
+  const month = changeLogMonth_;
+  document.getElementById("changelog-month-label").textContent = paceMonthName_(month);
+  document.getElementById("changelog-next").disabled = month >= todayLocalISO().slice(0, 7);
+  const list = document.getElementById("changelog-list");
+  const err = document.getElementById("changelog-error");
+  err.textContent = "";
+  document.getElementById("changelog-empty").hidden = true;
+  list.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  let res;
+  try { res = await callApi("listChangeLog", { month }); }
+  catch (e) { list.innerHTML = ""; err.textContent = tr("business.loadFailed", { error: e.message }); return; }
+  if (month !== changeLogMonth_) return;   // the person moved on meanwhile
+  list.innerHTML = renderChangeLogLines_(res.lines);
+  document.getElementById("changelog-empty").hidden = res.lines.length > 0;
+}
+const shiftMonth_ = (m, n) => { const [y, mo] = m.split("-").map(Number); const d = new Date(y, mo - 1 + n, 1); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`; };
+document.getElementById("more-changelog-btn").addEventListener("click", () => showChangeLog_(changeLogMonth_ || null));
+document.getElementById("changelog-back-btn").addEventListener("click", () => showScreen("more"));
+document.getElementById("changelog-prev").addEventListener("click", () => { changeLogMonth_ = shiftMonth_(changeLogMonth_, -1); refreshChangeLog_(); });
+document.getElementById("changelog-next").addEventListener("click", () => { changeLogMonth_ = shiftMonth_(changeLogMonth_, 1); refreshChangeLog_(); });
+// One entry's history, from its form (opens at once with "Loading…", loading standard).
+document.getElementById("entry-history-btn").addEventListener("click", async () => {
+  const id = editingEntryId;
+  if (!id) return;
+  const list = document.getElementById("entry-log-list");
+  list.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  const backdrop = document.getElementById("entry-log-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+  try {
+    const res = await callApi("listChangeLog", { entry_id: id });
+    list.innerHTML = res.lines.length ? renderChangeLogLines_(res.lines) : `<p class="hint">${escapeHtml(tr("changelog.entryEmpty"))}</p>`;
+  } catch (e) { list.innerHTML = `<p class="hint error-text">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; }
+});
+document.getElementById("entry-log-close").addEventListener("click", () => { document.getElementById("entry-log-backdrop").hidden = true; });
+
+// ---- Partners (Business 2, piece 7) ----
+// The Overview card: per partner and currency (never converted) what they put in as capital, what is still to be decided, what the
+// company owes them on loans, and what was distributed to them in the period (net, with gross and withholding). Then the money still
+// "to be decided", each with "It's a contribution" / "It's a loan".
+function renderCompanyPartners_(company) {
+  const card = document.getElementById("co-partners-card");
+  const people = company.partners || [];
+  const pending = company.partnersPending || [];
+  card.hidden = false;
+  const fmt = (n, c) => escapeHtml(formatAmount(n, c));
+  document.getElementById("co-partners-list").innerHTML = people.map((p) => {
+    const rows = [];
+    p.lines.forEach((l) => {
+      if (l.contributed) rows.push([tr("coOv.pContributed"), fmt(l.contributed, l.currency)]);
+      if (l.pending) rows.push([tr("coOv.pPending"), fmt(l.pending, l.currency)]);
+      if (l.owed) rows.push([tr("coOv.pOwed"), fmt(l.owed, l.currency)]);
+      if (l.owed_bills) rows.push([tr("coOv.pOwedBills"), fmt(l.owed_bills, l.currency)]);
+      if (l.distributed) rows.push([tr("coOv.pDistributed"), fmt(l.distributed, l.currency), tr("coOv.pGross", { gross: formatAmount(l.gross, l.currency), withholding: formatAmount(l.withholding, l.currency) })]);
+    });
+    if (p.repaid) rows.push([`<span class="hint">${escapeHtml(tr("coOv.pRepaid"))}</span>`, ""]);
+    if (!rows.length) rows.push([`<span class="hint">${escapeHtml(tr("coOv.pNothing"))}</span>`, ""]);
+    return `<div class="co-partner"><div class="co-partner-name">${escapeHtml(p.name)}</div>` +
+      rows.map(([k, v, sub]) => `<div class="loans-ov-owed-row"><span>${k.startsWith("<") ? k : escapeHtml(k)}</span><b>${v}</b></div>` +
+        (sub ? `<p class="co-partner-sub">${escapeHtml(sub)}</p>` : "")).join("") + `</div>`;
+  }).join("");
+  document.getElementById("co-partners-empty").hidden = people.length > 0;
+  const box = document.getElementById("co-partners-pending");
+  box.innerHTML = pending.length ? `<h3>${escapeHtml(tr("coOv.pPendingTitle"))}</h3>` : "";
+  pending.forEach((x) => {
+    const row = document.createElement("div");
+    row.className = "co-partner-pending";
+    row.innerHTML = `<div class="loans-ov-owed-row"><span>${escapeHtml(x.partner)} · ${escapeHtml(listDate_(x.date))}</span><b>${fmt(x.amount, x.currency)}</b></div>
+      <div class="co-partner-pending-btns"><button type="button" class="add-inline co-pend-contrib">${escapeHtml(tr("coOv.pIsContribution"))}</button><button type="button" class="add-inline co-pend-loan">${escapeHtml(tr("coOv.pIsLoan"))}</button></div>`;
+    const decide = async (kind) => {
+      const ok = await askConfirmApp_(tr(kind === "loan" ? "coOv.pAskLoan" : "coOv.pAskContribution", { name: x.partner, amount: formatAmount(x.amount, x.currency) }),
+        tr(kind === "loan" ? "coOv.pIsLoan" : "coOv.pIsContribution"), { plain: true });
+      if (!ok) return;
+      row.remove();
+      saveBehindScreen_(() => callApi("changePartnerMoney", { id: x.id, kind }), () => { refreshOverview().catch(() => {}); refreshEntryList(); if (kind === "loan") refreshLoans().catch(() => {}); });
+    };
+    row.querySelector(".co-pend-contrib").addEventListener("click", () => decide("contribution"));
+    row.querySelector(".co-pend-loan").addEventListener("click", () => decide("loan"));
+    box.appendChild(row);
+  });
+}
+
+// "It's a partner's money" (mode "in", an income) / "Profit distribution" (mode "out", an expense) on a Needs review item. Saves behind
+// the screen; the item leaves Needs review at once.
+let partnerCtx_ = null;
+function partnerPeople_() {
+  const locale = I18n.getLang() === "es" ? "es" : "en";
+  return (meta.friends || []).filter((f) => f.role === "partner" && !isGroupFriend_(f) && !isHiddenFriend_(f))
+    .sort((a, b) => a.name.localeCompare(b.name, locale, { sensitivity: "base" }));
+}
+// Editing a distribution already recorded (opened from Home): the same window, with its partner, net and withholding filled in.
+function openDistributionEdit_(entry) {
+  openPartnerModal_(entry, "out");
+  const link = entry.link;
+  partnerCtx_.edit = link;
+  document.getElementById("partner-title").textContent = tr("partner.editOut");
+  const sel = document.getElementById("partner-pick");
+  if (![...sel.options].some((o) => o.value === link.partner_id)) {   // a partner no longer in the list (renamed role): still shown
+    const o = document.createElement("option"); o.value = link.partner_id; o.textContent = link.partner || tr("partner.unknownPerson");
+    sel.insertBefore(o, sel.querySelector('option[value="__new__"]'));
+  }
+  sel.value = link.partner_id;
+  document.getElementById("partner-new-name").hidden = true;
+  document.getElementById("partner-net-box").hidden = false;
+  document.getElementById("partner-net").value = Math.abs(Number(entry.amount)).toFixed(2);
+  document.getElementById("partner-withholding").value = Number(link.withholding) ? Number(link.withholding).toFixed(2) : "";
+  partnerEditBusiness_(link);
+  showPartnerEditBox_(entry);
+  updatePartnerGross_();
+}
+// The row's own company / project (the entry carries none: a partner's money keeps them on its row).
+function partnerEditBusiness_(link) {
+  const want = link.project_id ? "p:" + link.project_id : link.company_id ? "c:" + link.company_id : "";
+  const sel = document.getElementById("partner-business");
+  if (want && [...sel.options].some((o) => o.value === want)) sel.value = want;
+}
+// A contribution or a "to be decided" one tapped on Home (owner, 2026-11-26: it opened the plain transfer form, where neither the
+// partner nor what it is could change): the same window, with its partner, amount, kind and company filled in. changePartnerMoney.
+function openContributionEdit_(entry) {
+  openPartnerModal_(entry, "in");
+  const link = entry.link;
+  partnerCtx_.edit = link;
+  document.getElementById("partner-title").textContent = tr("partner.editIn");
+  const sel = document.getElementById("partner-pick");
+  if (![...sel.options].some((o) => o.value === link.partner_id)) {
+    const o = document.createElement("option"); o.value = link.partner_id; o.textContent = link.partner || tr("partner.unknownPerson");
+    sel.insertBefore(o, sel.querySelector('option[value="__new__"]'));
+  }
+  sel.value = link.partner_id;
+  document.getElementById("partner-new-name").hidden = true;
+  document.getElementById("partner-out-box").hidden = false;   // only for its amount box
+  document.getElementById("partner-net-box").hidden = false;
+  document.getElementById("partner-out-rest").hidden = true;
+  document.getElementById("partner-net-label").textContent = tr("field.amount");
+  document.getElementById("partner-net").value = Math.abs(Number(entry.amount)).toFixed(2);
+  const radio = document.querySelector(`input[name="partner-kind"][value="${link.kind === "pending" ? "pending" : "contribution"}"]`);
+  if (radio) radio.checked = true;
+  partnerEditBusiness_(link);
+  showPartnerEditBox_(entry);
+}
+// Editing one already recorded: its account, date and description too (owner, 2026-11-27; testers 2.80.0, Wilmer). The description box
+// shows what the person typed; the app's own words ("Contribution from Ana") leave it empty, and empty keeps the app's words.
+function showPartnerEditBox_(entry) {
+  document.getElementById("partner-edit-box").hidden = false;
+  const acct = document.getElementById("partner-account");
+  acct.innerHTML = transferAccountOptions_(entry.payment_method_id || "", escapeHtml(tr("review.pickAccount")));
+  acct.value = entry.payment_method_id || "";
+  document.getElementById("partner-date").value = String(entry.date || "").slice(0, 10);
+  document.getElementById("partner-description").value = entryDescShown_(entry);
+}
+function partnerEditFields_() {
+  const account = document.getElementById("partner-account").value;
+  const date = document.getElementById("partner-date").value;
+  if (!account) return { error: tr("partner.errAccount") };
+  if (!date) return { error: tr("error.dateRequired") };
+  return { payment_method_id: account, date, description: document.getElementById("partner-description").value.trim() };
+}
+function openPartnerModal_(entry, mode) {
+  partnerCtx_ = { entry, mode };
+  document.getElementById("partner-edit-box").hidden = true;
+  document.getElementById("partner-net-box").hidden = true;
+  document.getElementById("partner-out-rest").hidden = false;
+  document.getElementById("partner-net-label").textContent = tr("partner.netPaid");
+  document.getElementById("partner-title").textContent = tr(mode === "in" ? "partner.reviewIn" : "partner.reviewOut");
+  const acct = (meta.paymentMethods || []).find((p) => p.id === entry.payment_method_id);
+  document.getElementById("partner-context").textContent = [formatAmount(Math.abs(Number(entry.amount)), entry.currency), listDate_(entry.date), acct ? acct.nickname : ""].filter(Boolean).join(" · ");
+  const sel = document.getElementById("partner-pick");
+  sel.innerHTML = "";
+  const people = partnerPeople_();
+  // Two or more partners: nobody is chosen for the person (testers 2.68.2: the first partner was picked, so money could go to the
+  // wrong one). One partner: that one; none: a new one.
+  if (people.length !== 1) { const o = document.createElement("option"); o.value = ""; o.textContent = tr("partner.pickWho"); sel.appendChild(o); }
+  people.forEach((f) => { const o = document.createElement("option"); o.value = f.id; o.textContent = f.name; sel.appendChild(o); });
+  const add = document.createElement("option");
+  add.value = "__new__";
+  add.textContent = tr("partner.newOption");
+  sel.appendChild(add);
+  sel.value = people.length === 1 ? people[0].id : people.length ? "" : "__new__";
+  const nameBox = document.getElementById("partner-new-name");
+  nameBox.value = "";
+  nameBox.hidden = sel.value !== "__new__";
+  document.getElementById("partner-kind-box").hidden = mode !== "in";
+  document.getElementById("partner-out-box").hidden = mode !== "out";
+  document.querySelectorAll('input[name="partner-kind"]').forEach((r) => { r.checked = false; });
+  document.getElementById("partner-withholding").value = "";
+  updatePartnerGross_();
+  fillBusinessOptions_(document.getElementById("partner-business"), businessPickValue_(entry) || companyDefaultPick_());
+  [...document.getElementById("partner-business").options].forEach((o) => { if (!o.value) o.remove(); });   // never "Personal": it is the company's money
+  document.getElementById("partner-error").textContent = "";
+  const backdrop = document.getElementById("partner-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+function updatePartnerGross_() {
+  if (!partnerCtx_ || partnerCtx_.mode !== "out") return;
+  const e = partnerCtx_.entry;
+  const typedNet = partnerCtx_.edit ? parseFloat(String(document.getElementById("partner-net").value).replace(/,/g, "")) : NaN;
+  const net = typedNet >= 0 ? typedNet : Math.abs(Number(e.amount));
+  const w = parseFloat(String(document.getElementById("partner-withholding").value).replace(/,/g, "")) || 0;
+  document.getElementById("partner-gross-line").textContent = tr("partner.grossLine", { gross: formatAmount(net + Math.max(0, w), e.currency), net: formatAmount(net, e.currency) });
+}
+document.getElementById("partner-net").addEventListener("input", (ev) => {
+  const clean = sanitizeAmountInputValue(ev.target.value);
+  if (clean !== ev.target.value) ev.target.value = clean;
+  updatePartnerGross_();
+});
+document.getElementById("partner-withholding").addEventListener("input", (ev) => {
+  const clean = sanitizeAmountInputValue(ev.target.value);
+  if (clean !== ev.target.value) ev.target.value = clean;
+  updatePartnerGross_();
+});
+document.getElementById("partner-pick").addEventListener("change", (ev) => {
+  const box = document.getElementById("partner-new-name");
+  box.hidden = ev.target.value !== "__new__";
+  if (!box.hidden) box.focus();
+});
+document.getElementById("partner-close").addEventListener("click", () => { document.getElementById("partner-modal-backdrop").hidden = true; });
+document.getElementById("partner-save").addEventListener("click", () => {
+  const { entry, mode, edit } = partnerCtx_ || {};
+  if (!entry) return;
+  const err = document.getElementById("partner-error");
+  const pick = document.getElementById("partner-pick").value;
+  const newName = document.getElementById("partner-new-name").value.trim();
+  if (!pick || (pick === "__new__" && !newName)) { err.textContent = tr("partner.pickPartner"); return; }
+  const who = pick === "__new__" ? { partner_name: newName } : { partner_id: pick };
+  const bizVal = document.getElementById("partner-business").value;
+  const biz = bizVal ? reviewBusinessFields_(bizVal) : {};
+  let action, body;
+  if (mode === "in") {
+    const kindEl = document.querySelector('input[name="partner-kind"]:checked');
+    if (!kindEl) { err.textContent = tr("partner.pickKind"); return; }
+    action = "convertEntryToPartnerMoney";
+    body = Object.assign({ entry_id: entry.id, kind: kindEl.value }, who, biz);
+    if (edit) {
+      const amount = parseFloat(String(document.getElementById("partner-net").value).replace(/,/g, ""));
+      if (!(amount > 0)) { err.textContent = tr("error.validAmount"); return; }
+      const more = partnerEditFields_();
+      if (more.error) { err.textContent = more.error; return; }
+      action = "changePartnerMoney";
+      body = Object.assign({ id: edit.id, kind: kindEl.value, amount }, who, biz, more);
+    }
+  } else {
+    const raw = document.getElementById("partner-withholding").value.trim();
+    const w = raw === "" ? 0 : parseFloat(raw.replace(/,/g, ""));
+    if (!(w >= 0)) { err.textContent = tr("partner.badWithholding"); return; }
+    action = "recordDistribution";
+    body = Object.assign({ entry_id: entry.id, withholding: w }, who, biz);
+    if (edit) {
+      const net = parseFloat(String(document.getElementById("partner-net").value).replace(/,/g, ""));
+      if (!(net > 0)) { err.textContent = tr("error.validAmount"); return; }
+      const more = partnerEditFields_();
+      if (more.error) { err.textContent = more.error; return; }
+      action = "changeDistribution";
+      body = Object.assign({ id: edit.id, net, withholding: w }, who, biz, more);
+    }
+  }
+  document.getElementById("partner-modal-backdrop").hidden = true;
+  if (!edit) dropReviewCard_(entry.id);
+  saveBehindScreen_(() => callApi(action, body), () => {
+    refreshReviewQueue().catch(() => {});
+    refreshHomeGlance_(true);
+    refreshEntryList();
+    refreshOverview().catch(() => {});
+    if (body.partner_name) loadMeta().catch(() => {});   // a new partner joins the people list
+    if (body.kind === "loan") refreshLoans().catch(() => {});
+  });
+});
+
+// ---- A partner's money from the "+" (owner, 2026-11-26; company copies, new entries only) ----
+// Transfer → "Money from a partner" (a contribution, a loan from the partner, or to be decided) and "Profit distribution": the same
+// choices as Needs review's window, for money that never reached Needs review (cash, or typed by hand). One server call
+// (addPartnerMoney) through the money queue, so a lost reply never makes a second one.
+const PARTNER_ENTRY_KINDS_ = ["partner_in", "distribution"];
+function partnerEntryKind_() {
+  const k = transferKind_();
+  return PARTNER_ENTRY_KINDS_.includes(k) ? k : "";
+}
+let partnerEntryOptions_ = null;
+function syncPartnerKindOptions_(kindSelect) {
+  const want = companyCopyOn_() && !!((meta && meta.capabilities) || {}).partnerFromEntry && entryFormIsNewEntry_() && moneyBackground_();
+  if (!partnerEntryOptions_) {
+    partnerEntryOptions_ = [["partner_in", "transfer.kind.partnerIn"], ["distribution", "transfer.kind.distribution"]].map(([value, key]) => {
+      const o = document.createElement("option");
+      o.value = value;
+      o.setAttribute("data-i18n", key);
+      o.textContent = tr(key);
+      return o;
+    });
+  }
+  const has = !!kindSelect.querySelector('option[value="partner_in"]');
+  if (want && !has) {
+    const after = kindSelect.querySelector('option[value="loan"]');
+    partnerEntryOptions_.slice().reverse().forEach((o) => kindSelect.insertBefore(o, after ? after.nextSibling : null));
+  } else if (!want && has) {
+    if (PARTNER_ENTRY_KINDS_.includes(kindSelect.value)) kindSelect.value = "between";
+    partnerEntryOptions_.forEach((o) => o.remove());
+  }
+  syncLenderLoanOption_(kindSelect, want);
+}
+// A company's loans say how they differ (owner, 2026-11-26): "Loan without installments" (the plain loan, to or from a contact) and
+// "Loan with installments (bank or lender)", which closes the "+" and opens the lender's form (Loans tab) with what was typed.
+let lenderLoanOption_ = null;
+function syncLenderLoanOption_(kindSelect, want) {
+  const loanOpt = kindSelect.querySelector('option[value="loan"]');
+  if (loanOpt) {
+    const key = companyCopyOn_() ? "transfer.kind.loanNoSchedule" : "transfer.kind.loan";
+    if (loanOpt.getAttribute("data-i18n") !== key) { loanOpt.setAttribute("data-i18n", key); loanOpt.textContent = tr(key); }
+  }
+  if (!lenderLoanOption_) {
+    lenderLoanOption_ = document.createElement("option");
+    lenderLoanOption_.value = "lender_loan";
+    lenderLoanOption_.setAttribute("data-i18n", "transfer.kind.lenderLoan");
+    lenderLoanOption_.textContent = tr("transfer.kind.lenderLoan");
+  }
+  const has = !!kindSelect.querySelector('option[value="lender_loan"]');
+  if (want && !has && loanOpt) kindSelect.insertBefore(lenderLoanOption_, loanOpt.nextSibling);
+  else if (!want && has) { if (kindSelect.value === "lender_loan") kindSelect.value = "between"; lenderLoanOption_.remove(); }
+}
+// Chosen in the "+": what was typed goes over to the lender's form, the "+" closes (nothing of it is kept as a draft).
+function openLenderLoanFromEntry_() {
+  const amount = document.getElementById("amount").value.trim();
+  const currency = document.getElementById("currency").value.toUpperCase();
+  const date = document.getElementById("date").value;
+  const account = document.getElementById("payment_method").value;
+  // Only what the person typed: the transfer's own description ("… from Cash") is not the loan's (testers 2.80.0, Wilmer).
+  const typed = document.getElementById("description").value.trim();
+  const description = typed && typed !== String(lastAutoDescription || "").trim() ? typed : "";
+  document.getElementById("transfer-kind").value = "between";
+  resetEntryFormFields_();
+  updateRepaymentUi_();
+  if (newEntrySheetOpen_) closeNewEntrySheet_();
+  openBankLoanForm_();
+  if (amount) document.getElementById("bank-amount").value = amount;
+  if (description) document.getElementById("bank-description").value = description;
+  if (date) document.getElementById("bank-date").value = date;
+  const curSel = document.getElementById("bank-currency");
+  if (currency && ![...curSel.options].some((o) => o.value === currency)) { const o = document.createElement("option"); o.value = currency; o.textContent = `${findCurrency(currency).flag} ${currency}`; curSel.appendChild(o); }
+  if (currency) curSel.value = currency;
+  const accSel = document.getElementById("bank-account");
+  if (account && [...accSel.options].some((o) => o.value === account)) accSel.value = account;
+}
+// The partner list: those already partners, then "+ New partner…". Two or more: nobody is chosen for the person (as in Needs review).
+function fillEntryPartnerOptions_() {
+  const sel = document.getElementById("entry-partner");
+  const keep = sel.value;
+  sel.innerHTML = "";
+  const people = partnerPeople_();
+  if (people.length !== 1) { const o = document.createElement("option"); o.value = ""; o.textContent = tr("partner.pickWho"); sel.appendChild(o); }
+  people.forEach((f) => { const o = document.createElement("option"); o.value = f.id; o.textContent = f.name; sel.appendChild(o); });
+  const add = document.createElement("option");
+  add.value = "__new__";
+  add.textContent = tr("partner.newOption");
+  sel.appendChild(add);
+  sel.value = keep && [...sel.options].some((o) => o.value === keep) ? keep : people.length === 1 ? people[0].id : people.length ? "" : "__new__";
+  document.getElementById("entry-partner-new").hidden = sel.value !== "__new__";
+}
+function syncPartnerEntryBlock_() {
+  const kind = partnerEntryKind_();
+  const block = document.getElementById("entry-partner-block");
+  const wasHidden = block.hidden;
+  block.hidden = !kind;
+  document.getElementById("tags-field").hidden = !!kind;   // a partner's money keeps no tags (the server would not save them)
+  if (!kind) return;
+  // A fresh start each time the block appears or its kind changes: with two or more partners nobody is chosen (testers 2.80.0, Lucho
+  // and Diego: "Profit distribution" opened on the partner of the previous save).
+  const kindChanged = block.dataset.kind !== kind;
+  block.dataset.kind = kind;
+  if (wasHidden || kindChanged) {
+    document.getElementById("entry-partner").value = "";
+    fillEntryPartnerOptions_();
+    document.querySelectorAll('input[name="entry-partner-kind"]').forEach((r) => { r.checked = false; });
+    document.getElementById("entry-partner-withholding").value = "";
+  }
+  document.getElementById("entry-partner-kind-box").hidden = kind !== "partner_in";
+  document.getElementById("entry-partner-out-box").hidden = kind !== "distribution";
+  // One account: where the money arrived, or where it left from. No "Paid by", no "To".
+  document.getElementById("paid-by-label").hidden = true;
+  document.getElementById("paid_by").hidden = true;
+  document.getElementById("to-payment-method-field").hidden = true;
+  document.getElementById("payment-method-field").hidden = false;
+  document.getElementById("payment-method-label").textContent = tr(kind === "distribution" ? "field.paidFromAccount" : "field.receivedIntoAccount");
+  updateEntryPartnerGross_();
+}
+function updateEntryPartnerGross_() {
+  if (partnerEntryKind_() !== "distribution") return;
+  const net = parseFloat(String(document.getElementById("amount").value).replace(/,/g, "")) || 0;
+  const w = parseFloat(String(document.getElementById("entry-partner-withholding").value).replace(/,/g, "")) || 0;
+  const cur = document.getElementById("currency").value.toUpperCase();
+  document.getElementById("entry-partner-gross-line").textContent = tr("partner.grossLine", { gross: formatAmount(net + Math.max(0, w), cur), net: formatAmount(net, cur) });
+}
+document.getElementById("entry-partner-withholding").addEventListener("input", (ev) => {
+  const clean = sanitizeAmountInputValue(ev.target.value);
+  if (clean !== ev.target.value) ev.target.value = clean;
+  updateEntryPartnerGross_();
+});
+document.getElementById("amount").addEventListener("input", updateEntryPartnerGross_);
+document.getElementById("entry-partner").addEventListener("change", (ev) => {
+  const box = document.getElementById("entry-partner-new");
+  box.hidden = ev.target.value !== "__new__";
+  if (!box.hidden) box.focus();
+});
+// Checked on the phone first (the sheet stays open with the reason), then the sheet closes and the money queue saves it.
+function savePartnerFromEntryForm_() {
+  const errorEl = document.getElementById("form-error");
+  errorEl.textContent = "";
+  const kind = partnerEntryKind_();
+  const amount = parseFloat(String(document.getElementById("amount").value).replace(/,/g, ""));
+  const currency = document.getElementById("currency").value.toUpperCase();
+  const date = document.getElementById("date").value;
+  const account = document.getElementById("payment_method").value;
+  const pick = document.getElementById("entry-partner").value;
+  const newName = document.getElementById("entry-partner-new").value.trim();
+  const fail = (key) => { errorEl.textContent = tr(key); };
+  if (!date) return fail("error.dateRequired");
+  if (!(amount > 0)) return fail("error.validAmount");
+  if (!account || account === "__add__") return fail("error.pickAccount");
+  if (!pick || (pick === "__new__" && !newName)) return fail("partner.pickPartner");
+  const bizVal = document.getElementById("entry-business").value;
+  const body = Object.assign({ direction: kind === "distribution" ? "out" : "in", amount, currency, date, payment_method_id: account,
+    description: document.getElementById("description").value.trim() },
+  pick === "__new__" ? { partner_name: newName } : { partner_id: pick }, bizVal ? reviewBusinessFields_(bizVal) : {});
+  if (kind === "partner_in") {
+    const kindEl = document.querySelector('input[name="entry-partner-kind"]:checked');
+    if (!kindEl) return fail("partner.pickKind");
+    body.kind = kindEl.value;
+  } else {
+    const raw = document.getElementById("entry-partner-withholding").value.trim();
+    const w = raw === "" ? 0 : parseFloat(raw.replace(/,/g, ""));
+    if (!(w >= 0)) return fail("partner.badWithholding");
+    body.withholding = w;
+  }
+  transferNoteSaved_();   // ends the tutorial offer for this kind (a guided save counts as taught)
+  const who = pick === "__new__" ? newName : ((meta.friends || []).find((f) => f.id === pick) || {}).name || "";
+  const label = `${tr(kind === "distribution" ? "transfer.kind.distribution" : "transfer.kind.partnerIn")} · ${who} ${currency} ${moneyFmt(amount)}`;
+  resetEntryFormFields_();
+  document.getElementById("transfer-kind").value = "between";
+  updateRepaymentUi_();
+  if (newEntrySheetOpen_) closeNewEntrySheet_();
+  queueMoneyAction_("addPartnerMoney", body, label, { partner: true, newPartner: !!body.partner_name, loan: body.kind === "loan" });
 }
 
 // "Still to finance" for one project: amount, currency and the day it is true (today by default). Saves behind the screen.
@@ -11955,7 +14839,7 @@ function renderFlowChips_() {
   const box = document.getElementById("drilldown-chips");
   if (!flowsState_) { box.hidden = true; return; }
   box.hidden = false;
-  box.innerHTML = FLOW_FILTERS_.map((f) => `<button type="button" class="flow-chip flow-${f}${f === flowsState_.filter ? " active" : ""}" data-flow="${f}" aria-pressed="${f === flowsState_.filter}">` +
+  box.innerHTML = FLOW_FILTERS_.filter((f) => f !== "investment" || !companyCopyOn_()).map((f) => `<button type="button" class="flow-chip flow-${f}${f === flowsState_.filter ? " active" : ""}" data-flow="${f}" aria-pressed="${f === flowsState_.filter}">` +
     `<span class="flow-chip-label">${escapeHtml(f === "all" ? tr("flows.all") : flowLabel_(f))}</span><span class="flow-chip-amt">${escapeHtml(flowChipAmount_(f))}</span></button>`).join("");
   document.getElementById("drilldown-title").textContent = flowLabel_(flowsState_.filter);
 }
@@ -11972,7 +14856,7 @@ document.getElementById("drilldown-chips").addEventListener("click", (e) => {
 function flowLoanLabel_(m) {
   if (m.kind === "forgiven") return tr(m.direction === "i_owe_them" ? "flows.theyForgave" : "flows.youForgave");
   if (m.kind === "canceledOut") return tr("flows.canceledOut");
-  if (m.kind === "borrowed") return tr(m.origin === "entry" ? "flows.paidForMe" : "loans.ov.borrowed");
+  if (m.kind === "borrowed") return tr(m.origin !== "entry" ? "loans.ov.borrowed" : m.entry_type === "income" ? "flows.theirIncomeShare" : "flows.paidForMe");
   if (m.kind === "lent") return tr(m.origin !== "entry" ? "loans.ov.lent" : m.entry_type === "income" ? "flows.notReceived" : "flows.theirShare");
   return tr(m.kind === "paidBack" ? "loans.ov.paidBack" : "loans.ov.receivedBack");
 }
@@ -12415,7 +15299,8 @@ function slicePartEntry_(entry) {
 }
 
 function renderDrilldownEntries(entries) {
-  renderEntriesInto_(document.getElementById("drilldown-list"), entries);
+  // A tag's list covers all dates: "no entries in this period" under "All dates" contradicted itself (testers 2.89, #27).
+  renderEntriesInto_(document.getElementById("drilldown-list"), entries, drilldownTag_ ? "tagsScreen.noEntries" : undefined);
 }
 
 // A plain list of entry rows (tap one to edit it in a pop-up), shared by the
@@ -12477,6 +15362,8 @@ function closeDrilldown() {
   document.getElementById("drilldown-menu").hidden = true;
   collapseDrilldownExpand_();
   drilldownBudget = null;
+  drilldownTag_ = null;
+  document.getElementById("drilldown-menu-btn").setAttribute("aria-label", tr("drill.budgetOptions"));
   drilldownProjection = null;
   drilldownProjectionDetail = null;
 }
@@ -12602,18 +15489,27 @@ let tapShieldUntil_ = 0;
   new MutationObserver(syncSheetScrollLock_).observe(document.body, {
     subtree: true, childList: true, attributes: true, attributeFilter: ["hidden"]
   });
-  let lastY = 0;
-  document.addEventListener("touchstart", (e) => { lastY = e.touches[0].clientY; }, { passive: true });
+  let lastX = 0, lastY = 0;
+  document.addEventListener("touchstart", (e) => { lastX = e.touches[0].clientX; lastY = e.touches[0].clientY; }, { passive: true });
   document.addEventListener("touchmove", (e) => {
     if (!document.body.classList.contains("sheet-open")) return;
-    const dy = e.touches[0].clientY - lastY;
+    const dx = e.touches[0].clientX - lastX, dy = e.touches[0].clientY - lastY;
+    lastX = e.touches[0].clientX;
     lastY = e.touches[0].clientY;
     for (let el = e.target; el && el !== document.body; el = el.parentElement) {
       if (el.closest && !el.closest(".currency-modal")) break;
-      if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(getComputedStyle(el).overflowY)) {
+      const st = getComputedStyle(el);
+      if (el.scrollHeight > el.clientHeight + 1 && /(auto|scroll)/.test(st.overflowY)) {
         const atTop = el.scrollTop <= 0;
         const atBottom = el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
         if ((dy > 0 && !atTop) || (dy < 0 && !atBottom)) return;
+      }
+      // Something built to swipe sideways inside a sheet (a zoomed statement) keeps its sideways swipe (owner, 2026-11-23);
+      // the up-and-down boxes are locked sideways in style.css, so they never pass here.
+      if (el.scrollWidth > el.clientWidth + 1 && /(auto|scroll)/.test(st.overflowX)) {
+        const atLeft = el.scrollLeft <= 0;
+        const atRight = el.scrollLeft + el.clientWidth >= el.scrollWidth - 1;
+        if ((dx > 0 && !atLeft) || (dx < 0 && !atRight)) return;
       }
     }
     if (e.cancelable) e.preventDefault();
@@ -12689,9 +15585,11 @@ document.getElementById("drilldown-menu-btn").addEventListener("click", (e) => {
   const del = document.getElementById("drilldown-menu-delete");
   const hist = budgetHistoryOn_();
   // A line icon, never an emoji, in a menu (owner, 2026-11-14): a stop sign to end, a trash can to delete.
-  document.getElementById("drilldown-menu-delete-label").textContent = tr(hist ? "drill.endBudget" : "drill.deleteBudget");
-  document.getElementById("drilldown-menu-delete-ico").innerHTML = lineIcon_(hist ? "stop" : "trash");
-  del.hidden = !!(hist && drilldownBudget && drilldownBudget.ended);
+  const tag = !drilldownBudget && drilldownTag_;
+  document.querySelector("#drilldown-menu-edit [data-i18n]").textContent = tr(tag ? "tagsScreen.rename" : "drill.modifyBudget");
+  document.getElementById("drilldown-menu-delete-label").textContent = tr(tag ? "tagsScreen.delete" : hist ? "drill.endBudget" : "drill.deleteBudget");
+  document.getElementById("drilldown-menu-delete-ico").innerHTML = lineIcon_(!tag && hist ? "stop" : "trash");
+  del.hidden = !tag && !!(hist && drilldownBudget && drilldownBudget.ended);
   menu.hidden = !menu.hidden;
 });
 document.addEventListener("click", (e) => {
@@ -12704,11 +15602,13 @@ document.addEventListener("click", (e) => {
 document.getElementById("drilldown-menu-edit").addEventListener("click", () => {
   document.getElementById("drilldown-menu").hidden = true;
   if (drilldownBudget) openBudgetModal(drilldownBudget);
+  else if (drilldownTag_) openTagModal_(drilldownTag_);
 });
 
 document.getElementById("drilldown-menu-delete").addEventListener("click", () => {
   document.getElementById("drilldown-menu").hidden = true;
   if (drilldownBudget) removeBudget_(drilldownBudget, false, drilldownBudget.name);
+  else if (drilldownTag_) askDeleteTag_(drilldownTag_);
 });
 
 // ---- Budgets ----
@@ -13599,8 +16499,30 @@ async function checkEmailsNow_(force) {
     emailCheckBusy_ = false;
   }
 }
-document.addEventListener("visibilitychange", () => {
-  if (document.visibilityState === "visible" && !document.getElementById("app").hidden) { checkEmailsNow_(false); loadNotices_(true); }
+// Coming back to an app that stayed open (owner, 2026-11-28: "it shows stale Needs review items"): nothing re-read Needs review, so an
+// item handled in Telegram / WhatsApp or one caught by the 15-minute timer or Apple Pay stayed wrong until a restart. After 30 s away the
+// list is asked for again, with the same "Checking…" line as at opening, and only then the e-mail and alert checks run, so they never
+// queue in front of it on the server.
+const REVIEW_RESUME_MS_ = 30 * 1000;
+let reviewHiddenAt_ = 0, reviewResumeBusy_ = false;
+document.addEventListener("visibilitychange", async () => {
+  if (document.visibilityState === "hidden") { reviewHiddenAt_ = Date.now(); return; }
+  if (document.visibilityState !== "visible" || document.getElementById("app").hidden) return;
+  const away = reviewHiddenAt_ && Date.now() - reviewHiddenAt_ >= REVIEW_RESUME_MS_;
+  if (away && meta && meta.categories && !reviewResumeBusy_ && !Spotlight.isRunning()) {
+    reviewResumeBusy_ = true;
+    setReviewCheckStatus_("checking");
+    try {
+      await refreshReviewQueue();
+      setReviewCheckStatus_("hidden");
+    } catch (err) {
+      setReviewCheckStatus_("failed");   // keeps what is shown, says it may be old, pull down to retry
+    } finally {
+      reviewResumeBusy_ = false;
+    }
+  }
+  checkEmailsNow_(false);
+  loadNotices_(true);
 });
 
 // ---- Is the e-mail check working? (backend/EmailHealth.gs decides; this only shows what it is told) ----
@@ -14051,6 +16973,8 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
   async function refreshNow() {
     if (refreshing) return;
     refreshing = true;
+    pullFreshNow_ = true;   // every answer asked for during this refresh is worked out fresh (READY_ACTIONS_)
+    refreshHomeGlance_(true);   // the Home cards too (they can be kept ready on the server now); asked at once, so it carries `fresh`
     indicator.classList.add("refreshing");
     indicator.style.transform = "translateY(0)";
     try {
@@ -14075,6 +16999,7 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
     } catch (err) {
       // Data just doesn't refresh this time — the user can pull again.
     }
+    pullFreshNow_ = false;
     indicator.classList.remove("refreshing", "ready");
     reset();
     refreshing = false;
@@ -14402,6 +17327,7 @@ function renderBackendUpdateBanner_() {
   stackTopBanners_();
 }
 function setUpdateAvailable_(on) {
+  if (companyDemoOn_()) on = false;   // the company test copy always runs the newest backend: there is nothing to update
   document.getElementById("more-update-btn").hidden = !on;
   document.body.classList.toggle("update-ready", !!on);
   // The red dot on More is only drawn: its spoken name says it too (Paola, 2026-11-18).
@@ -14420,6 +17346,7 @@ document.getElementById("backend-update-close").addEventListener("click", () => 
 async function checkBackendUpdate_() {
   const caps = (meta && meta.capabilities) || {};
   if (updateChecked_ || updateChecking_ || caps.perfLog !== false) return;   // false (not just missing) = a copy made by the installer
+  if (companyDemoOn_()) return;   // the company test copy always runs the newest backend
   // Known without asking anyone: this server lacks something the app needs.
   backendUrgent_ = REQUIRED_BACKEND_CAPS_.some((c) => !caps[c]);
   if (backendUrgent_) setUpdateAvailable_(true);
@@ -14466,6 +17393,200 @@ function promptBackendUpdateOnce_(latest) {
   try { localStorage.setItem("etUpdatePrompted", latest); } catch (e) { /* ignore */ }
   openUpdateModal_();
 }
+// ---- What's new (owner, 2026-11-28) ----
+// After an update, Home shows ONE window in front of it with at most 3 new features (lowest rank first), once: every unseen note is
+// marked seen when it shows, so a phone that skipped several updates sees the 3 most important of all of them and no second window.
+// A phone that first opened the app today has nothing "new": its notes are marked seen silently. Never during a tutorial, over the
+// welcome or another window, in Edit mode or off Home (it tries again at Home's next refresh); a visit that showed it teaches nothing
+// else. Notes: docs/whats-new.js (drafts, `ok: false`, show only on the owner's copy).
+const WHATS_NEW_SEEN_KEY_ = "whatsNewSeen", WHATS_NEW_MAX_ = 3;
+let whatsNewRetry_ = null;
+function whatsNewMaybe_(tries) {
+  clearTimeout(whatsNewRetry_);
+  if (!meta) return;
+  // A note whose server capability is missing (a friend's screens newer than their server, before "Update my app") is left out
+  // here, so it is neither shown nor marked seen: it comes once the server has it.
+  const notes = (window.WHATS_NEW || []).filter((n) => n && n.id && whatsNewServerHas_(n));
+  if (!notes.length) return;
+  const seen = popGet_(WHATS_NEW_SEEN_KEY_, null);
+  if (!seen && popFirstUse_() === todayLocalISO()) { popSet_(WHATS_NEW_SEEN_KEY_, notes.map((n) => n.id)); return; }
+  const own = perfIsOwnerCopy_();
+  const fresh = notes.filter((n) => (n.ok || own) && !(seen || []).includes(n.id));
+  if (!fresh.length) return;
+  const welcome = document.getElementById("welcome-overlay");
+  if (document.getElementById("screen-entries").hidden || (welcome && !welcome.hidden) || Spotlight.isRunning() || editModeOn_()
+    || document.querySelector(".currency-modal-backdrop:not([hidden])") || document.hidden) {
+    // something else is on screen: look again every 5 s for 2 minutes (a question answered, a window closed), then at Home's next refresh
+    if ((tries || 0) < 24) whatsNewRetry_ = setTimeout(() => whatsNewMaybe_((tries || 0) + 1), 5000);
+    return;
+  }
+  popSet_(WHATS_NEW_SEEN_KEY_, [...new Set([...(seen || []), ...fresh.map((n) => n.id)])]);
+  fresh.sort((a, b) => (a.rank || 99) - (b.rank || 99) || String(b.added || "").localeCompare(String(a.added || "")));
+  showWhatsNew_(fresh.slice(0, WHATS_NEW_MAX_));
+  teachSpotVisit_ = teachVisit_;   // no bubble or yellow card on top of it
+}
+// One feature at a time, as slides (owner, 2026-11-28): the title on top, its animation (tour-scenes.js, scene "new.<id>"), the
+// sentence and "Show me". No Next button: the slide follows the finger sideways and glides to the next one; a tap on a dot jumps
+// there. ✕ and a tap outside close it. A tap on the animation replays it.
+function showWhatsNew_(list) {
+  const backdrop = document.getElementById("whats-new-backdrop");
+  const el = (k) => document.getElementById("whats-new-" + k);
+  const slide = el("slide");
+  const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let at = 0, busy = false;
+  const fill = (i) => {
+    at = i;
+    const n = list[i];
+    el("name").innerHTML = escapeHtml(tr("whatsNew." + n.id + ".title")) + (n.ok ? "" : ` <span class="whats-new-draft">${escapeHtml(tr("whatsNew.draft"))}</span>`);
+    el("body").textContent = tr("whatsNew." + n.id + ".body");
+    const go = n.go && whatsNewGoReady_(n);
+    el("go").style.visibility = go ? "" : "hidden";   // keeps its place, so the window does not jump between features
+    el("go").textContent = tr("whatsNew.showMe") + " ›";
+    el("go").onclick = () => { close(); whatsNewGo_(n); };
+    el("dots").hidden = list.length < 2;
+    el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
+    el("dots").innerHTML = list.map((x, j) => `<button type="button" class="whats-new-dot${j === i ? " on" : ""}" data-i="${j}"${j === i ? ' aria-current="step"' : ""} aria-label="${escapeHtml(tr("whatsNew.step", { n: j + 1, total: list.length }))}"></button>`).join("");
+    if (typeof TourScenes !== "undefined") TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_());
+  };
+  // Moves the slide to x px (and fades it), gliding unless `instant`; `done` runs once it is there.
+  const place = (x, instant, done) => {
+    slide.classList.toggle("is-moving", !instant && !still);
+    slide.style.transform = x ? `translateX(${x}px)` : "";
+    slide.style.opacity = x ? String(Math.max(0.4, 1 - Math.abs(x) / slide.offsetWidth)) : "";
+    if (!done) return;
+    if (instant || still) { done(); return; }
+    let ended = false;
+    const end = () => { if (ended) return; ended = true; slide.removeEventListener("transitionend", end); done(); };
+    slide.addEventListener("transitionend", end);
+    setTimeout(end, 400);
+  };
+  // To feature i: the current one glides out to one side, the new one comes in from the other.
+  const goTo = (i) => {
+    if (busy || i === at || i < 0 || i >= list.length) { place(0); return; }
+    busy = true;
+    const dir = i > at ? -1 : 1, w = slide.offsetWidth;
+    place(dir * w, false, () => {
+      fill(i);
+      place(-dir * w, true);
+      void slide.offsetWidth;   // the browser takes the new start before gliding in
+      place(0, false, () => { busy = false; slide.classList.remove("is-moving"); });
+    });
+  };
+  const close = () => { backdrop.hidden = true; if (typeof TourScenes !== "undefined") TourScenes.stop(); };
+  el("close").onclick = close;
+  el("dots").onclick = (e) => { const d = e.target.closest(".whats-new-dot"); if (d) goTo(Number(d.dataset.i)); };
+  // The slide follows a sideways finger (held back at the first and last), then glides on or back.
+  let x0 = null, y0 = null, dx = 0, sideways = null;
+  let touched = false;
+  slide.ontouchstart = (e) => { touched = true; if (busy) return; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY; dx = 0; sideways = null; };
+  slide.ontouchmove = (e) => {
+    if (x0 == null) return;
+    dx = e.touches[0].clientX - x0;
+    const dy = e.touches[0].clientY - y0;
+    if (sideways == null && (Math.abs(dx) > 8 || Math.abs(dy) > 8)) sideways = Math.abs(dx) > Math.abs(dy);
+    if (!sideways) return;
+    const edge = (dx > 0 && at === 0) || (dx < 0 && at === list.length - 1);
+    place(edge ? dx / 3 : dx, true);
+  };
+  slide.ontouchend = slide.ontouchcancel = () => {
+    if (x0 == null) return;
+    x0 = null;
+    if (!sideways) return;
+    const far = Math.abs(dx) > Math.min(80, slide.offsetWidth / 4);
+    if (far && dx < 0 && at < list.length - 1) goTo(at + 1);
+    else if (far && dx > 0 && at > 0) goTo(at - 1);
+    else place(0, false, () => slide.classList.remove("is-moving"));
+  };
+  // The first slide is in place before the window shows: no glide left over from an earlier opening (closed mid-glide).
+  slide.classList.remove("is-moving");
+  place(0, true);
+  void slide.offsetWidth;
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+  fill(0);   // after it is on screen: the animation is sized to the window's width
+  // With more than one feature, the first slide nudges left once, so the person sees there is more to swipe.
+  // (owner, 2026-11-28: at 1.4 s it came while the window still looked like it was arriving, and read as a first slide out of place;
+  // now it waits until the window has clearly settled, and only if nobody has touched it.)
+  if (list.length > 1 && !still) setTimeout(() => { if (!backdrop.hidden && at === 0 && !busy && x0 == null && !touched) place(-36, false, () => place(0, false, () => slide.classList.remove("is-moving"))); }, 2600);
+}
+// "Show me" takes the person straight to the button the feature is about (owner, 2026-11-28): it opens the screen or window, opens
+// the tab or fold on the way, scrolls the button into view, makes it pulse and points at it with a small bubble ("Got it" or any tap
+// closes it). A note's `go` names one of these; `ready()` false hides "Show me" (e.g. no purchase to refund yet), and so does a
+// note whose server capability (`needs`) is missing.
+const WHATS_NEW_GO_ = {
+  // The + form: "Split into categories".
+  parts: { ready: () => !companyCopyOn_(), open: () => whatsNewNewEntry_("expense"), target: "#parts-open-btn" },   // a company copy splits between projects instead
+  // The newest purchase's edit window: "Refund…".
+  refund: {
+    ready: () => refundsOn_() && !!whatsNewPurchase_(),
+    open: () => { const e = whatsNewPurchase_(); if (e) openEditPopup(e); },
+    target: "#refund-open-btn",
+    above: true   // under it sit "See the refunds" and the window's own buttons (testers 2.89.1: the bubble covered them)
+  },
+  // The + form on Income, More details open: "Split this…".
+  "split-income": { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("income"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
+  // The + form on Transfer → Repayments: the friend, whose loans then list with their ticks.
+  repay: {
+    open: () => {
+      whatsNewNewEntry_("transfer");
+      const kind = document.getElementById("transfer-kind");
+      if (kind && kind.value !== "repayment") { kind.value = "repayment"; kind.dispatchEvent(new Event("change", { bubbles: true })); }
+    },
+    target: "#repayment-friend"
+  }
+};
+function whatsNewNewEntry_(type) {
+  const fab = document.getElementById("fab-new-entry");
+  if (fab && !fab.hidden) fab.click();
+  const tab = document.querySelector(`#entry-card .type-tab[data-type="${type}"]`) || document.querySelector(`.type-tab[data-type="${type}"]`);
+  if (tab && !tab.classList.contains("active")) tab.click();
+}
+function whatsNewPurchase_() {
+  return (lastRenderedEntries_ || []).find((e) => e && e.type === "expense" && e.status !== "pending" && !e.refund_of && Number(e.amount) > 0 && !e._queueStatus);
+}
+function whatsNewServerHas_(n) { return !n.needs || !!(meta && meta.capabilities && meta.capabilities[n.needs]); }
+function whatsNewGoReady_(n) { const g = WHATS_NEW_GO_[n.go]; return !!g && whatsNewServerHas_(n) && (!g.ready || g.ready()); }
+let whatsNewPointing_ = false;
+async function whatsNewGo_(n) {
+  const g = WHATS_NEW_GO_[n.go];
+  if (!g) return;
+  whatsNewPointing_ = true;
+  try { await whatsNewPoint_(g, n); } finally { whatsNewPointing_ = false; }
+}
+async function whatsNewPoint_(g, n) {
+  if (document.getElementById("screen-entries").hidden) showScreen("entries");
+  g.open();
+  const shown = (el) => el && el.getClientRects().length ? el : null;
+  const find = () => shown(typeof g.target === "function" ? g.target() : document.querySelector(g.target));
+  const sheetOpen = () => !document.getElementById("edit-entry-modal-backdrop").hidden;
+  // The + form opens on the category grid; its buttons appear once a category is picked. The bubble points at the grid first
+  // ("Pick a category first"), then at the button when it appears. Closing the window or two minutes without a pick stops it.
+  let el = null, pointedAtGrid = false;
+  for (let i = 0; i < 1200 && !(el = find()); i++) {
+    if (i > 5 && !sheetOpen()) return;
+    const grid = shown(document.getElementById("category-picker"));
+    if (grid && !pointedAtGrid && i > 2) {
+      pointedAtGrid = true;
+      popTipClose_();
+      popTipShow_({ key: "whatsNew.grid", cont: true, target: "#category-picker", text: tr("whatsNew.pickFirst") }, grid);
+    }
+    await sleep(100);
+  }
+  if (!el) return;
+  popTipClose_();
+  // Picking a category puts the cursor in the amount, so the keyboard opens just as the bubble would be placed; an iPhone's keyboard
+  // moves the page in ways a web page cannot measure (the bubble landed on the heading, over the amount). The bubble points at a
+  // button, not a box to type in: close the keyboard first and let the screen settle.
+  if (popTyping_()) { document.activeElement.blur(); await sleep(500); }
+  if (!el.isConnected) el = find();
+  if (!el) return;
+  el.scrollIntoView({ block: "center", behavior: "smooth" });
+  el.classList.add("whats-new-pulse");
+  setTimeout(() => el.classList.remove("whats-new-pulse"), 2600);
+  await sleep(450);   // the scroll settles before the bubble measures where the button is
+  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, above: !!g.above, text: tr("whatsNew." + n.id + ".here") }, el);
+}
+
 // Paired screens: remember which backend this phone is on (the channel script at the top of index.html reads it to pick the matching screens), and a frozen
 // older copy (stable-<version>/) whose backend has since been updated moves on to the current stable/ copy, which sends it to the right pair.
 function syncPairWithBackend_() {
@@ -14707,6 +17828,7 @@ async function perfShareFirstDone_() {
 function maybeAskPerfShare_() {
   const caps = (meta && meta.capabilities) || {};
   if (appErased_) return;   // everything was just deleted: no questions for a person who is leaving
+  if (companyDemoOn_()) return;   // the company test copy sends nothing to anyone: nothing to ask
   if (!meta || caps.onboarding || !PerfShare.needsAsk(perfShareState_(), perfIsOwnerCopy_())) return;
   if (!document.getElementById("welcome-overlay").hidden || !document.getElementById("perf-share-modal-backdrop").hidden) return;
   openPerfShareModal_(null);
@@ -15124,6 +18246,7 @@ function maybeShowWelcome_() {
   const caps = (meta && meta.capabilities) || {};
   let done = false;
   try { done = localStorage.getItem(WELCOME_FLAG_KEY) === "1"; } catch (e) { /* storage blocked: ask again next time */ }
+  if (meta && meta.capabilities && !caps.onboarding && welcomeSavedProgress_()) welcomeForgetProgress_();   // answered already (saved before the app closed)
   if (!caps.onboarding || done || !welcomeEl_("welcome-overlay").hidden) return;
   startWelcome_(false);
 }
@@ -15148,6 +18271,15 @@ function startWelcome_(preview) {
   welcomeEl_("welcome-accounts").hidden = true;
   welcomeEl_("welcome-platforms").hidden = true;
   welcomeEl_("welcome-tour").hidden = true;
+  // Reopened after the app was closed midway: back on the same step with the answers given so far (#11).
+  const saved = preview ? null : welcomeSavedProgress_();
+  if (saved) {
+    Object.assign(welcome_, saved.state, { preview: false, appLang: lang, bankOpen: null, form: null, done: false });
+    if (welcome_.lang && welcome_.lang !== I18n.getLang()) I18n.setLang(welcome_.lang);
+    showWelcomeStep_(saved.step);
+    return;
+  }
+  welcome_.step = 1;
   renderWelcomeQuestions_();
 }
 function renderWelcomeQuestions_() {
@@ -15342,13 +18474,50 @@ function waDisplayNames_() {
 }
 const waBanksOfList_ = (list) => list.slice().sort((x, y) => x.name.localeCompare(y.name, I18n.getLang()));
 
+// A quick double tap on Next skipped a whole step (testers 2.89, #11: the accounts step never showed): for 0.4 s after a step
+// appears, a tap on a button that moves between steps (Next, Back, Skip) is ignored.
+const WELCOME_STEP_TAP_MS_ = 400;
+let welcomeStepAt_ = 0;
+document.getElementById("welcome-overlay").addEventListener("click", (e) => {
+  if (!e.isTrusted || Date.now() - welcomeStepAt_ >= WELCOME_STEP_TAP_MS_) return;
+  if (!e.target.closest || !e.target.closest(".welcome-tour-buttons button, .welcome-skip-top, #wf-skip-btn, #welcome-continue-btn")) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+}, true);
+
+// The welcome survives closing the app (testers 2.89, #11: closed midway, or during "Setting up your app…", it started again at
+// step 1 with every pick lost): the step and the answers so far are kept on this phone and the welcome reopens there. The batch ids
+// are kept too, so a save that was cut off and is sent again never makes a second copy. Cleared once the welcome is saved.
+const WELCOME_PROGRESS_KEY_ = "welcomeProgress";
+function welcomeSaveProgress_() {
+  if (!welcome_ || welcome_.preview || welcome_.done) return;
+  try {
+    const state = Object.assign({}, welcome_, { bankOpen: null, form: null });
+    delete state.preview; delete state.appLang;
+    localStorage.setItem(WELCOME_PROGRESS_KEY_, JSON.stringify({ v: 1, step: welcome_.step || 1, state }));
+  } catch (e) { /* no storage: the welcome starts over, as before */ }
+}
+function welcomeSavedProgress_() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(WELCOME_PROGRESS_KEY_) || "null");
+    return saved && saved.v === 1 && saved.state && saved.step >= 1 && saved.step <= 4 ? saved : null;
+  } catch (e) { return null; }
+}
+function welcomeForgetProgress_() { try { localStorage.removeItem(WELCOME_PROGRESS_KEY_); } catch (e) { /* nothing kept */ } }
+["click", "change", "input"].forEach((type) => document.getElementById("welcome-overlay").addEventListener(type, () => {
+  if (welcome_ && !welcome_.preview && !document.getElementById("welcome-overlay").hidden) setTimeout(welcomeSaveProgress_, 0);
+}));
+
 function showWelcomeStep_(step) {
+  welcomeStepAt_ = Date.now();
+  if (welcome_) { welcome_.step = step; welcomeSaveProgress_(); }
   const company = companyWelcome_();
   welcomeEl_("welcome-questions").hidden = step !== 1;
   welcomeEl_("welcome-fits").hidden = step !== 2 || company;
   welcomeEl_("welcome-company").hidden = step !== 2 || !company;
   welcomeEl_("welcome-accounts").hidden = step !== 3;
   welcomeEl_("welcome-platforms").hidden = step !== 4;
+  welcomeEl_("welcome-saving").hidden = true;
   welcomeEl_("welcome-overlay").scrollTop = 0;
   if (step === 3) { welcome_.bankOpen = null; welcome_.form = null; renderWelcomeAccounts_(); }
   else if (step === 4) renderWelcomePlatforms_();
@@ -15554,7 +18723,7 @@ function renderWelcomeAccounts_() {
   fillBankNote_(waEl_("wa-note"), welcome_.accounts.map((a) => a.bank), true);
   renderWaWalletQuestion_();
   waEl_("wa-skip-btn").hidden = welcome_.accounts.length > 0;
-  waEl_("wa-error").textContent = "";
+  waEl_("wa-welcome-error").textContent = "";
 }
 
 // "Do you use Yape or Plin?" at the top of the accounts step (owner, 2026-11-04: Yape / Plin users could not find themselves in a
@@ -15611,9 +18780,19 @@ function renderWaWalletQuestion_() {
     box.appendChild(lab);
     box.appendChild(sel);
   }
-  const names = waDisplayNames_();
-  const lines = [["yape_pen", "Yape"], ["plin_pen", "Plin"]].filter(([k]) => welcome_.links[k]).map(([k, w]) => tr("wa.walletOn", { wallet: w, account: names[welcome_.links[k]] || "" }));
-  if (lines.length) { const p = document.createElement("p"); p.className = "hint"; p.textContent = lines.join(" "); box.appendChild(p); }
+  // Says what the tap did, in words (testers 2.89, #33: "Yape → BCP soles." alone read as a code): "Yape added to your BCP account in
+  // soles." Only Plin adds "Not your bank? Pick yours.": Yape is always BCP, so there is nothing to pick.
+  const lines = [["yape_pen", "Yape"], ["plin_pen", "Plin"]].filter(([k]) => welcome_.links[k]).map(([k, w]) => {
+    const acct = welcome_.accounts.find((a) => a.cid === welcome_.links[k]);
+    return acct ? tr("wa.walletOn", { wallet: w, bank: waShort_(acct.bank) }) : "";
+  }).filter(Boolean);
+  if (lines.length) {
+    const p = document.createElement("p");
+    p.className = "hint";
+    p.setAttribute("role", "status");
+    p.textContent = lines.join(" ") + (welcome_.links.plin_pen ? " " + tr("wa.walletNotYours") : "");
+    box.appendChild(p);
+  }
 }
 
 // Yape works only with BCP accounts; Plin works with other banks, never BCP. Soles accounts for the _pen links, dollar accounts for _usd.
@@ -15801,13 +18980,22 @@ welcomeEl_("welcome-continue-btn").addEventListener("click", () => showWelcomeSt
 // The end of step 3 (accounts): check the Yape / Plin links, then on to step 4 (nothing is saved yet).
 async function waNext_() {
   const typed = waEl_("wa-name").value.trim().replace(/\s+/g, " ");
-  if (typed && !ownerNameLooksReal_(typed)) { waEl_("wa-error").textContent = tr("ownerNames.badName", { name: typed }); return; }
+  if (typed && !ownerNameLooksReal_(typed)) { waEl_("wa-welcome-error").textContent = tr("ownerNames.badName", { name: typed }); return; }
   welcome_.ownName = typed;
   // When an account could carry Yape or Plin but none has been ticked: ASK whether the person uses them (journeys run, 2026-11-17: 9
   // people who never used either were told they had not linked them); "I don't use them" goes on, the other answer goes back.
   const canLink = welcome_.accounts.some((a) => waSlots_(a.bank, a.kind).length);
   const linked = WA_RAILS.some((k) => welcome_.accounts.some((a) => a.cid === welcome_.links[k]));
   if (canLink && !linked && !await askConfirmApp_(tr("wallets.confirm"), tr("confirmBtn.dontUseWallets"), { plain: true, cancel: tr("confirmBtn.goBackCheck") })) return;
+  // A company copy has no investment platforms step (owner, 2026-11-24, after the testers): the welcome saves from here. The step's
+  // own box only shows a refusal, with Back / Next to try again.
+  if (companyWelcome_()) {
+    waEl_("welcome-platforms").dataset.company = "1";
+    showWelcomeStep_(4);
+    finishWelcome_();
+    return;
+  }
+  delete waEl_("welcome-platforms").dataset.company;
   showWelcomeStep_(4);
 }
 
@@ -15870,18 +19058,19 @@ waEl_("wp-back-btn").addEventListener("click", () => showWelcomeStep_(3));
 // The end of step 4: save the accounts, the platforms, the Business answer, the category picks, then the answers of step 1 (marked "answered" last, so an interrupted save asks again).
 // The welcome counts every screen it shows (design review 2026-11-12: "Step 1 of 4", then an uncounted 5th, the sharing
 // question): 5 while that question is still to come, else 4.
-function welcomeSteps_() { return perfShareState_().asked && !perfIsOwnerCopy_() ? 4 : 5; }
+function welcomeSteps_() { return (perfShareState_().asked && !perfIsOwnerCopy_() ? 4 : 5) - (companyWelcome_() ? 1 : 0); }   // a company copy skips platforms
 // The tour is offered, not started (owner, 2026-11-12): "Want a 1-minute tour?" Show me / Skip. Skipping ends the welcome the
 // way the tour's own end does (a reload when the answers changed the app).
 async function offerTour_(reloadAfter) {
   const yes = await askConfirmApp_(tr("welcome.tourAsk"), tr("welcome.tourYes"), { plain: true, cancel: tr("welcome.tourSkip") });
   if (yes) { openTour_(reloadAfter); return; }
+  welcomeEl_("welcome-saving").hidden = true;
   welcomeEl_("welcome-overlay").hidden = true;
   if (reloadAfter) window.location.reload();
 }
 function openWelcomeShare_(then) {
   const step = document.getElementById("perf-share-step");
-  step.textContent = tr("welcome.step", { n: 5, total: 5 });
+  step.textContent = tr("welcome.step", { n: welcomeSteps_(), total: welcomeSteps_() });   // the last step (4 of 4 on a company copy: no platforms)
   step.hidden = false;
   openPerfShareModal_(() => { step.hidden = true; then(); });
 }
@@ -15902,6 +19091,11 @@ async function finishWelcome_() {
     toTourPreview();   // the Bank emails sheet is a "Getting started" step on Home now, not a sheet after the welcome
     return;
   }
+  // While the answers are saved, the screen shows only "Setting up your app…" with a spinner, no buttons (owner, 2026-11-25: a
+  // blank page with Back and a pale "Saving…" looked broken). A failure brings the step back with its error and buttons.
+  ["welcome-questions", "welcome-fits", "welcome-company", "welcome-accounts", "welcome-platforms"].forEach((id) => { welcomeEl_(id).hidden = true; });
+  welcomeEl_("welcome-saving").hidden = false;
+  welcomeEl_("welcome-overlay").scrollTop = 0;
   try {
     if (welcome_.accounts.length) {
       await callApi("saveOnboardingAccounts", { batch: welcome_.batch, lang: welcome_.lang, links: welcome_.links,
@@ -15920,11 +19114,14 @@ async function finishWelcome_() {
     }
     await callApi("saveOnboarding", { language: welcome_.lang, dateOrder: welcome_.order, homeCurrency: welcome_.home, currencies: welcome_.currencies });
   } catch (err) {
+    showWelcomeStep_(4);
     errEl.textContent = tr("wa.error");
     btn.disabled = false; btn.textContent = tr("welcome.next");
     return;
   }
   btn.disabled = false; btn.textContent = tr("welcome.next");
+  welcome_.done = true;   // saved: nothing more to resume (#11)
+  welcomeForgetProgress_();
   try {
     localStorage.setItem("recentCurrencies", JSON.stringify([welcome_.home].concat(welcome_.currencies)));
     localStorage.setItem(WELCOME_FLAG_KEY, "1");
@@ -15943,9 +19140,12 @@ async function finishWelcome_() {
     else openWelcomeShare_(() => offerTour_(reloadAfter));   // the last welcome question (step 5 of 5): share app speed with the owner
   };
   // Which inbox is read, and how other banks' e-mails get there, is a "Getting started" step on Home (renderFirstSteps_), not a sheet here.
+  // The save is done: the spinner goes before the last question and the tour offer, so they never sit over "Setting up your app…"
+  // (testers 2.75.0: it looked as if the app were still loading while it asked).
+  welcomeEl_("welcome-saving").hidden = true;
   toTour();
 }
-waEl_("wa-name").addEventListener("input", () => { welcome_.ownName = waEl_("wa-name").value; waEl_("wa-error").textContent = ""; });   // survives a redraw of the screen
+waEl_("wa-name").addEventListener("input", () => { welcome_.ownName = waEl_("wa-name").value; waEl_("wa-welcome-error").textContent = ""; });   // survives a redraw of the screen
 waEl_("wa-next-btn").addEventListener("click", waNext_);
 waEl_("wa-skip-btn").addEventListener("click", waNext_);
 document.querySelectorAll("[data-welcome-business]").forEach((b) => b.addEventListener("click", () => {
@@ -15963,7 +19163,7 @@ let tour_ = null;
 function tourCards_(part) {
   if (part === "pro") {
     const caps = (meta && meta.capabilities) || {};
-    const cards = ["invest", "friends", "bill", "programmed", "trips", "projections"];
+    const cards = ["invest", "friends", "bill", "programmed", "trips", "projections"].filter((c) => c !== "invest" || !companyCopyOn_());
     if (caps.bankEmails) cards.push("bank");
     cards.push("mydata");   // one card for the whole My data hub (bank statements included)
     return cards;
@@ -15974,11 +19174,15 @@ function tourCards_(part) {
 // the dots stay fixed at the bottom (tap one to jump; press and hold them and slide your finger along them to scrub through the cards),
 // the last card has the Done button, and only the card on screen plays its animation.
 function openTour_(reloadAfter, part) {
+  // The tour's pictures copy the app's own screens. A language changed in the welcome is applied by the reload after the tour, so
+  // the screens still speak the old one: re-word them first (owner, 2026-11-25: a Spanish tour showed the More rows in English).
+  if (welcome_ && welcome_.lang !== welcome_.appLang) { I18n.applyStatic(); try { applyBusinessVisibility_(); } catch (e) { /* the More rows keep their words */ } }
   tour_ = { i: 0, part: part === "pro" ? "pro" : "basic", cards: tourCards_(part), reloadAfter: !!reloadAfter, slides: [], holding: false };
   welcomeEl_("welcome-overlay").hidden = false;
   welcomeEl_("welcome-overlay").classList.add("tour-mode");
   welcomeEl_("welcome-questions").hidden = true;
   welcomeEl_("welcome-tour").hidden = false;
+  welcomeEl_("welcome-saving").hidden = true;
   renderTour_();
 }
 function buildTourSlide_(key, n, total) {
@@ -15993,11 +19197,18 @@ function buildTourSlide_(key, n, total) {
   const stage = add("div", "ts-stage");
   stage.hidden = true; stage.setAttribute("role", "img"); stage.setAttribute("aria-hidden", "true");
   if (n === total - 1) {
-    const done = add("button", "primary tour-done-btn", tr(tour_.part === "pro" ? "tour.doneShort" : "tour.done"));
+    // The last card's buttons stay pinned to the bottom of the screen, so "Start using the app" shows as soon as the card opens
+    // (owner, 2026-11-25: it sat below the picture, cut off at the bottom).
+    const end = add("div", "tour-end");
+    const done = document.createElement("button");
+    done.className = "primary tour-done-btn"; done.textContent = tr(tour_.part === "pro" ? "tour.doneShort" : "tour.done");
+    end.appendChild(done);
     done.type = "button";
     done.addEventListener("click", closeTour_);
     if (tour_.part !== "pro") {   // the basics end with a way into the advanced features
-      const pro = add("button", "tour-pro-btn", tr("tour.openPro"));
+      const pro = document.createElement("button");
+      pro.className = "tour-pro-btn"; pro.textContent = tr("tour.openPro");
+      end.appendChild(pro);
       pro.type = "button";
       pro.addEventListener("click", () => openTourPart_("pro"));
     }
@@ -16075,6 +19286,19 @@ function showTourCard_(i, scroll) {
     });
   }
   if (typeof TourScenes !== "undefined") TourScenes.play(tour_.slides[i].key, tour_.slides[i].stage, ctx);
+  fitTourEnd_(tour_.slides[i]);
+}
+// The last card's buttons stay pinned at the bottom; its picture is made smaller so it ends above them instead of under them (testers
+// 2.75.0, Sol: on a 375 × 667 phone the buttons covered 206 px of it). Never under 45% (a very short screen scrolls the rest).
+function fitTourEnd_(sl) {
+  const end = sl && sl.el.querySelector(".tour-end");
+  if (!end || sl.stage.hidden) return;
+  requestAnimationFrame(() => {
+    sl.stage.style.zoom = "";
+    const top = sl.stage.getBoundingClientRect().top, h = sl.stage.getBoundingClientRect().height;
+    const avail = sl.el.getBoundingClientRect().bottom - end.getBoundingClientRect().height - 12 - top;
+    if (h > avail && avail > 0) sl.stage.style.zoom = String(Math.max(0.45, Math.floor((avail / h) * 100) / 100));
+  });
 }
 // "Swipe to go on" (owner, 2026-11-03; 2026-11-06: no limit, and not only after the animation's last step): while the person stays on the first card
 // the card slides a little to the left, the next one peeks in, the "Swipe to continue" line moves along, and it springs back. No button, because
@@ -16368,6 +19592,8 @@ async function showMyProfileScreen() {
   ownerNamesEl_("owner-names-input").value = "";
   fitsSel_ = String((meta && meta.settings && meta.settings.profile) || "").split(",").filter((a) => FITS_ANSWERS_.includes(a));
   fitsEl_("fits-msg").textContent = "";
+  document.getElementById("bf-error").textContent = "";
+  document.getElementById("bf-toggle").checked = businessOn();
   ownerNamesOpenRow_(false);
   fitsOpen_(false);   // closed every time the screen opens: it is for a one-off choice, and it is long
   datesOpenRow_(false);   // closed too, like the two rows above it (owner, 2026-11-12)
@@ -16402,7 +19628,8 @@ async function showMyProfileScreen() {
     drawProfileDates_();
     loading.innerHTML = "";
     body.hidden = false;
-    watchProfileTip_();
+    // My tabs (owner, 2026-11-28): its own bubble, on a visit AFTER the cards' series (only one watch at a time, and one tip a visit).
+    if (popGet_(POP_SEEN_KEY_, []).includes("profile")) watchMyTabsTip_(); else watchProfileTip_();
   } catch (e) {
     loading.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(e.message)}</p>`;
   }
@@ -16766,7 +19993,11 @@ function syncNavFromMeta_() {
   const list = saved ? navClean_(saved.split(",")) : NAV_DEFAULT_.slice();
   if (list.join(",") !== navTabs_.join(",")) { setNavTabs_(list); drawTabsCard_(); }
 }
-document.getElementById("tabs-toggle").addEventListener("click", () => tabsOpenRow_(document.getElementById("tabs-body").hidden));
+document.getElementById("tabs-toggle").addEventListener("click", () => {
+  const opening = document.getElementById("tabs-body").hidden;
+  if (opening) popUsed_("myTabs");
+  tabsOpenRow_(opening);
+});
 document.getElementById("tabs-list").addEventListener("change", (e) => {
   const box = e.target.closest("[data-tab-show]");
   if (!box) return;
@@ -16904,7 +20135,8 @@ ownerNamesEl_("owner-names-list").addEventListener("click", (e) => {
 // language change (see the picker below), so sorting once here, right after
 // i18n.js has filled in the text, is enough. See CHANGELOG.md § More tab:
 // statements group split out.
-(function sortMoreGroupsAz_() {
+// Sorted again when a company copy's own words come in (syncTextVariant_: "Friends" becomes "Contacts"; testers 2.80.0, Inés).
+function sortMoreGroupsAz_() {
   const labelOf = (btn) => {
     const span = btn.querySelector("span[data-i18n]");
     // Only a leading emoji/symbol is skipped (labels lost their emoji for line icons;
@@ -16918,7 +20150,8 @@ ownerNamesEl_("owner-names-list").addEventListener("click", (e) => {
       .sort((a, b) => labelOf(a).localeCompare(labelOf(b), I18n.getLang()))
       .forEach((btn) => group.appendChild(btn));
   });
-})();
+}
+sortMoreGroupsAz_();
 
 // Language picker (More tab). The choice is remembered on this phone; the app
 // reloads so every screen is rebuilt in the new language.
@@ -17463,7 +20696,11 @@ function showSavedWithUndo_(edit) {
   const plain = (f.type === "expense" || f.type === "income") && (!f.paid_by || f.paid_by === "me") && !(edit.splits && edit.splits.length)
     && !edit.linkRecurringId && !edit.repeat && !edit.bill;
   const sign = f.type === "income" ? "+" : "−";
-  const what = [formatAmount(Number(f.amount) || 0, f.currency || homeCur(), sign), f.category_id ? categoryName(f.category_id) : (f.description || "")].filter(Boolean).join(" · ");
+  // Split by category: the whole purchase (every part's amount) and how many categories, never only the first part (testers 2.89.1).
+  const parts = Array.isArray(edit.parts) && edit.parts.length ? edit.parts : null;
+  const total = parts ? Math.round((Number(f.amount) || 0) * 100 + parts.reduce((n, p) => n + Math.round((Number(p.amount) || 0) * 100), 0)) / 100 : Number(f.amount) || 0;
+  const what = [formatAmount(total, f.currency || homeCur(), sign),
+    parts ? tr("entry.savedCategories", { n: parts.length + 1 }) : f.category_id ? categoryName(f.category_id) : (f.description || "")].filter(Boolean).join(" · ");
   const text = tr("entry.savedWhat", { what });
   if (!plain) { showToast_(text); return; }
   showUndoToast_(text, async () => {
@@ -17539,13 +20776,18 @@ async function refreshDeletedScreen_() {
   const errorEl = document.getElementById("deleted-error");
   errorEl.textContent = "";
   const list = document.getElementById("deleted-list");
-  let res;
-  try { res = await callApi("listDeletedEntries", {}); }
+  let res, moves = [];
+  try {
+    // Loading standard: both lists arrive before anything shows. Account moves (AccountMove.gs) only where the backend keeps them.
+    [res, moves] = await Promise.all([callApi("listDeletedEntries", {}),
+      accountMoveOn_() ? callApi("listAccountMoves", {}).then((r) => r.moves || []) : Promise.resolve([])]);
+  }
   catch (err) { list.innerHTML = ""; errorEl.textContent = tr("business.loadFailed", { error: err.message }); return; }
   list.innerHTML = "";
-  document.getElementById("deleted-empty").hidden = res.batches.length > 0;
+  document.getElementById("deleted-empty").hidden = res.batches.length + moves.length > 0;
   document.getElementById("deleted-empty").textContent = tr("deleted.empty", { days: res.days });
   const when = (iso) => new Date(iso).toLocaleString(I18n.getLang() === "es" ? "es" : "en", { dateStyle: "medium", timeStyle: "short" });
+  moves.forEach((m) => list.appendChild(deletedMoveBox_(m, when)));
   res.batches.forEach((b) => {
     const box = document.createElement("div");
     box.className = "deleted-batch";
@@ -17595,6 +20837,34 @@ async function refreshDeletedScreen_() {
     box.appendChild(actions);
     list.appendChild(box);
   });
+}
+// One account move in Recently deleted (owner, 2026-11-23): what moved where, Restore, Delete for good.
+function deletedMoveBox_(m, when) {
+  const box = document.createElement("div");
+  box.className = "deleted-batch";
+  const n = Number((m.counts || {}).entries) || 0, split = !!(m.counts || {}).split;   // a separation (splitAccount) waits here too
+  box.innerHTML = `<div class="deleted-batch-title">${escapeHtml(tr(split ? "split.recordTitle" : "move.recordTitle", { when: when(m.moved_at) }))}</div>
+    <div class="hint deleted-batch-sub">${escapeHtml(split ? tr("split.recordSub", { from: m.from_name, to: m.to_name, currency: m.counts.currency || "" }) : tr("move.recordSub", { from: m.from_name, to: m.to_name, n }))}</div>
+    <div class="deleted-batch-actions"><button type="button" class="primary deleted-all">${escapeHtml(tr("move.restore"))}</button><button type="button" class="add-inline deleted-forget">${escapeHtml(tr("deleted.forget"))}</button></div>`;
+  const after = async () => {
+    try { await loadMeta(); } catch (e) { /* the lists below still refresh */ }
+    refreshAccountPickers_();
+    renderAccountsList_();
+    refreshEntryList().catch(() => {});
+    refreshHomeGlance_(true);
+    refreshTabsAhead_();
+    refreshDeletedScreen_().catch(() => {});
+  };
+  box.querySelector(".deleted-all").addEventListener("click", () => {
+    box.remove();
+    saveBehindScreen_(() => callApi("restoreAccountMove", { move_id: m.id }), after, { busy: "deleted.restoring", done: () => tr(split ? "split.restored" : "move.restored", { name: m.from_name }) });
+  });
+  box.querySelector(".deleted-forget").addEventListener("click", async () => {
+    if (!await askConfirmApp_(tr(split ? "split.confirmForget" : "move.confirmForget", { from: m.from_name, to: m.to_name }), tr("confirmBtn.delete"))) return;
+    box.remove();
+    saveBehindScreen_(() => callApi("forgetAccountMove", { move_id: m.id }), () => refreshDeletedScreen_().catch(() => {}), { busy: "common.deletingToast" });
+  });
+  return box;
 }
 document.getElementById("more-deleted-btn").addEventListener("click", showDeletedScreen_);
 document.getElementById("deleted-back-btn").addEventListener("click", () => showMyDataScreen());   // it lives in the My data hub, under "Then tidy"
@@ -18887,7 +22157,8 @@ function perfSummaryRows_() {
       name: key, total, server,
       cold: es.filter((e) => e.cold).length,
       retried: es.filter((e) => e.attempts > 1).length,
-      failed: es.filter((e) => e.ok === false).length
+      failed: es.filter((e) => e.ok === false).length,
+      entries: es
     };
   });
 }
@@ -18900,6 +22171,8 @@ function perfReportText_() {
   rows.forEach((r) => {
     lines.push([r.name, r.total.n, r.total.median, r.total.p90, r.total.max,
       r.server ? r.server.median : "-", r.cold, r.retried, r.failed].join(" | "));
+    const parts = perfPartsText_(r.entries, (ms) => `${ms}ms`);
+    if (parts) lines.push(`  server parts (last): ${parts}`);
   });
   return lines.join("\n");
 }
@@ -18936,6 +22209,7 @@ function renderPerfScreen() {
       <div class="hint">${[tr("perf.median", { v: fmt(r.total.median) }), tr("perf.p90", { v: fmt(r.total.p90) }), tr("perf.max", { v: fmt(r.total.max) }),
         r.server ? tr("perf.server", { v: fmt(r.server.median) }) : "",
         r.cold ? tr("perf.cold", { n: r.cold }) : "", r.retried ? tr("perf.retried", { n: r.retried }) : "", r.failed ? tr("perf.failed", { n: r.failed }) : ""].filter(Boolean).join(" · ")}</div>
+      ${(() => { const parts = perfPartsText_(r.entries, fmt); return parts ? `<div class="hint">${escapeHtml(tr("perf.parts", { list: parts }))}</div>` : ""; })()}
     </div>`).join("");
 }
 
@@ -19208,7 +22482,7 @@ async function refreshAccountSuggestions_() {
     // Bank and last digits under the name (owner, 2026-11-18): a name alone ("Main debit") does not say which account it is.
     const pm = (meta.paymentMethods || []).find((x) => String(x.id) === String(a.id)) || {};
     const bank = (meta.banks || []).find((b) => b.id === pm.bank_id);
-    const which = [bank ? bank.name : "", pm.last_4 ? tr("accounts.digits", { last4: pm.last_4 }) : ""].filter(Boolean).join(" · ");
+    const which = [bank ? bank.name : "", ...pmLast4All_(pm).map((d) => tr("accounts.digits", { last4: d }))].filter(Boolean).join(" · ");
     row.innerHTML = `<div class="acur-name">${escapeHtml(a.nickname)}</div>${which ? `<div class="acur-bank">${escapeHtml(which)}</div>` : ""}<div class="hint">${escapeHtml(why)}</div><div class="acur-ticks"></div>`;
     const codes = [...new Set([...a.proposed, ...Object.keys(a.counts), homeCur(), "USD"])];
     codes.forEach((c) => {
@@ -19269,7 +22543,7 @@ function renderAccountsList_() {
     row.className = "recurring-row" + (pmHidden_(pm) ? " inactive" : "") + (accountsEditing_ ? " friends-check-row" : "");
     delKey_(row, "pm:" + pm.id);
     const typeName = pmTypeLabel_(pm.type);
-    const sub = [typeName === pm.nickname ? "" : typeName, bankName(pm.bank_id)].filter(Boolean).join(" · ");
+    const sub = [typeName === pm.nickname ? "" : typeName, bankName(pm.bank_id), ...pmWallets_(pm)].filter(Boolean).join(" · ");   // (Yape / Plin too, owner 2026-11-23)
     const lead = !accountsEditing_ ? ""
       : isCash ? `<span class="friends-check-spacer"></span>`
       : `<input type="checkbox" class="friends-check" tabindex="-1" aria-hidden="true"${accountsSelected_.has(pm.id) ? " checked" : ""}>`;
@@ -19279,7 +22553,7 @@ function renderAccountsList_() {
         <div class="recurring-row-name">${escapeHtml(pm.nickname || tr("common.noName"))}</div>
         <div class="recurring-row-sub">${escapeHtml(sub)}</div>
       </div>
-      <div class="recurring-row-amount">${pm.last_4 ? escapeHtml(tr("accounts.digits", { last4: pm.last_4 })) : ""}</div>
+      <div class="recurring-row-amount">${escapeHtml(pmLast4All_(pm).map((d) => tr("accounts.digits", { last4: d })).join(" · "))}</div>
     `;
     row.addEventListener("click", () => {
       if (!accountsEditing_) { openPmModal_(pm); return; }   // Edit mode: a tap ticks instead of opening
@@ -19345,12 +22619,13 @@ function fillPmBankOptions_(selectedId) {
 // Under a card in Balances, both kinds alike (owner, 2026-11-18): "Owed at last statement: PEN 640.00 (Nov 10, 2026)", then the pay-by line
 // ("Pay by …" / "Paid ✓" / "… left", amber once the date passed and something is still to pay). `s` = a statement row or a live card's
 // card_statement.
-function cardStmtLines_(s) {
+// `withInfo`: the ⓘ explaining these lines, after the first line, on the first card of the list only (owner, 2026-11-28).
+function cardStmtLines_(s, withInfo) {
   const owed = s.balances.filter((b) => b.amount < -0.004).map((b) => formatAmount(-b.amount, b.currency)).join(" · ");
   const date = I18n.fmtDateMedium(new Date(s.statement_closed + "T12:00:00"));
   const dueT = cardDueText_(s);
   const late = !!s.due && s.due < todayLocalISO() && !/✓/.test(dueT);
-  return `<div class="balance-row-meta">${escapeHtml(owed ? tr("balances.stmtOwed", { amounts: owed, date }) : tr("balances.stmtNothingOwed", { date }))}</div>` +
+  return `<div class="balance-row-meta">${escapeHtml(owed ? tr("balances.stmtOwed", { amounts: owed, date }) : tr("balances.stmtNothingOwed", { date }))}${withInfo ? infoBtnHtml_("cardStmt") : ""}</div>` +
     (dueT ? `<div class="balance-row-meta${late ? " balance-due-late" : ""}">${escapeHtml(dueT)}</div>` : "");
 }
 function cardDueText_(r) {
@@ -19451,7 +22726,7 @@ function openPmModal_(pm) {
   const typeSel = document.getElementById("pm-type");
   typeSel.innerHTML = "";
   // "Investment platform" is offered to everyone (a copy that skipped the welcome step has no other way to add a platform).
-  const types = [...PM_TYPES_, ...(pm && pm.type === "transfer" ? ["transfer"] : []), "investment"];
+  const types = [...PM_TYPES_, ...(pm && pm.type === "transfer" ? ["transfer"] : []), ...(!companyCopyOn_() || (pm && pm.type === "investment") ? ["investment"] : [])];   // none on a company copy
   types.forEach((t) => {
     const o = document.createElement("option");
     o.value = t;
@@ -19465,13 +22740,17 @@ function openPmModal_(pm) {
   const basicCash = isBasicCashPm_(pm);
   typeSel.disabled = basicCash;
   document.getElementById("pm-cash-hint").hidden = !basicCash;
+  document.getElementById("pm-bank-digits").hidden = basicCash;   // Cash has no bank and no digits (testers 2.68.2)
   // A wallet tied to a bank account must not be added as a wallet: the bank account behind it is the account (owner's rule, 2026-10-18).
   const walletWarn = () => { document.getElementById("pm-wallet-warning").hidden = typeSel.value !== "wallet"; };
-  typeSel.onchange = () => { if (!pmModalState.id) pmModalState.currencies = null; walletWarn(); renderPmCurrency_(); renderPmWallets_(); };
+  typeSel.onchange = () => { if (!pmModalState.id) pmModalState.currencies = null; walletWarn(); renderPmCurrency_(); renderPmWallets_(); renderPmMoreDigits_(); };
   walletWarn();
   renderPmCurrency_();
   document.getElementById("pm-nickname").value = pm ? pm.nickname : "";
   document.getElementById("pm-last4").value = pm ? pm.last_4 || "" : "";
+  pmModalState.more = {};   // the other currencies' digits, by currency (kept while the currency list changes)
+  pmMoreLast4_(pm).forEach((it) => { pmModalState.more[it.currency] = it.digits; });
+  renderPmMoreDigits_();
   fillPmBankOptions_(pmModalState.lastBank);
   renderPmWallets_();
   document.getElementById("pm-form-error").textContent = "";
@@ -19484,6 +22763,8 @@ function openPmModal_(pm) {
     hideBtn.hidden = one && !pmHidden_(pm);
     hideBtn.textContent = tr(pmHidden_(pm) ? "accounts.show" : "accounts.hide");
     document.getElementById("pm-manage-hint").textContent = tr(one ? "accounts.deleteHint" : "accounts.hideHint");
+    document.getElementById("pm-move-box").hidden = !accountMoveOn_() || !moveTargets_(pm.id).length || pm.type === "investment";
+    document.getElementById("pm-split-box").hidden = !splitCurrencies_(pm).length;
   }
   const backdrop = document.getElementById("pm-modal-backdrop");
   bringModalToFront_(backdrop);
@@ -19508,7 +22789,7 @@ function renderPmCurrency_() {
     label.removeAttribute("for");
     if (!pmModalState.currencies) pmModalState.currencies = type === "credit" ? cardDefaultCurrencies_(homeCur()) : [homeCur()];
     const codes = [...new Set([homeCur(), ...getRecentCurrencies(), ...CURRENCIES.map((c) => c.code)])];
-    renderCurrencyChecks_(document.getElementById("pm-cur-checks"), codes, pmModalState.currencies, (list) => { pmModalState.currencies = list; renderPmWallets_(); });
+    renderCurrencyChecks_(document.getElementById("pm-cur-checks"), codes, pmModalState.currencies, (list) => { pmModalState.currencies = list; renderPmWallets_(); renderPmMoreDigits_(); });
     return;
   }
   sel.innerHTML = "";
@@ -19518,6 +22799,33 @@ function renderPmCurrency_() {
   const was = pmModalState.cur || "";
   sel.value = type === "credit" ? (/^credit_/.test(pmModalState.kind || "") ? was : "") : (was || homeCur());
 }
+// A bank account in several currencies has one number per currency (owner, 2026-11-26: a BCP account called "Yape", in soles and
+// dollars): the main box holds the main currency's digits (pmMainDigitsCur_), one more box per other currency. Only where the backend
+// stores them (capability accountNumbers). Answers the currencies that get a box of their own ([] = one plain box).
+function pmMoreDigitsCurrencies_() {
+  if (!pmModalState || !((meta && meta.capabilities) || {}).accountNumbers || !accountListOn_()) return [];
+  if (document.getElementById("pm-type").value !== "debit" || document.getElementById("pm-cur-box").hidden) return [];
+  const list = pmModalState.currencies || [];
+  if (list.length < 2) return [];
+  const main = pmMainDigitsCur_(list);
+  return list.filter((c) => c !== main);
+}
+function renderPmMoreDigits_() {
+  if (!pmModalState) return;
+  const box = document.getElementById("pm-more-last4"), label = document.getElementById("pm-last4-label");
+  const others = pmMoreDigitsCurrencies_();
+  box.hidden = !others.length;
+  label.textContent = others.length ? tr("accounts.last4Cur", { currency: pmMainDigitsCur_(pmModalState.currencies) }) : tr("accounts.last4");
+  box.innerHTML = others.map((c) => `<label for="pm-last4-${c}">${escapeHtml(tr("accounts.last4Cur", { currency: c }))}</label>
+    <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="pm-last4-${c}" data-cur="${c}" class="pm-last4-more" placeholder="${escapeHtml(tr("common.optional"))}" value="${escapeHtml(pmModalState.more[c] || "")}">`).join("")
+    + (others.length ? `<p class="hint">${escapeHtml(tr("accounts.last4MoreHint"))}</p>` : "");
+}
+document.getElementById("pm-more-last4").addEventListener("input", (e) => {
+  if (!pmModalState || !e.target.classList.contains("pm-last4-more")) return;
+  const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
+  if (digits !== e.target.value) e.target.value = digits;
+  pmModalState.more[e.target.dataset.cur] = digits;
+});
 function pmKindNow_() {
   const type = document.getElementById("pm-type").value;
   if (accountListOn_()) {   // (only chooses the wallet boxes now: several or none offer what the account's type allows)
@@ -19593,6 +22901,11 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   const last4 = document.getElementById("pm-last4").value.trim();
   if (!nickname) { errorEl.textContent = tr("accounts.errName"); return; }
   if (last4 && !/^\d{4}$/.test(last4)) { errorEl.textContent = tr("accounts.errLast4"); return; }
+  // The other currencies' numbers (sent only where the backend keeps them; [] clears them, e.g. an account back to one currency).
+  const moreCurs = pmMoreDigitsCurrencies_();
+  const moreLast4 = moreCurs.map((c) => ({ currency: c, digits: String(pmModalState.more[c] || "").trim() })).filter((it) => it.digits);
+  if (moreLast4.some((it) => !/^\d{4}$/.test(it.digits))) { errorEl.textContent = tr("accounts.errLast4"); return; }
+  const moreField = ((meta && meta.capabilities) || {}).accountNumbers ? { last_4_more: moreLast4 } : {};
   const dueTyped = dueBlockValue_("pm");   // the last statement's pay-by date, typed at the end of the form (owner, 2026-11-18)
   if (dueTyped === null) { errorEl.textContent = tr("accounts.dueTooEarly"); return; }
   const dueNow = dueTyped && dueTyped !== document.getElementById("pm-due-input").dataset.saved ? dueTyped : "";   // only a changed one is saved
@@ -19601,12 +22914,18 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   const before = pmModalState.id && meta.paymentMethods.find((p) => p.id === pmModalState.id);
   const renamed = !before || plain(before.nickname) !== plain(nickname);
   if (renamed && plain(nickname) === "plin") { errorEl.textContent = tr("wallets.plinNotAccount"); return; }
-  if (renamed && plain(nickname) === "yape" && !await askConfirmApp_(tr("wallets.yapeAlone"), tr("confirmBtn.yes"), { plain: true })) return;
+  // A BCP debit account CALLED Yape is the usual way to say it (owner, 2026-11-26): no question, and its free Yape boxes are ticked.
+  const yapeOnBcp = plain(nickname) === "yape" && document.getElementById("pm-type").value === "debit" && isBcp_(pmBankName_());
+  if (renamed && plain(nickname) === "yape" && !yapeOnBcp && !await askConfirmApp_(tr("wallets.yapeAlone"), tr("confirmBtn.yes"), { plain: true })) return;
   // Closes at once and saves behind the screen (a refusal, such as a repeated name, comes back as an alert).
   const state = { id: pmModalState.id, wallets: pmModalState.wallets, selectIn: pmModalState.selectIn || "" };
   const type = document.getElementById("pm-type").value;
   const bankId = document.getElementById("pm-bank").value === "__add__" ? "" : document.getElementById("pm-bank").value;
   const slotsNow = pmWalletSlots_();
+  if (renamed && yapeOnBcp) {
+    const linksNow = (meta && meta.settings) || {};
+    slotsNow.filter((k) => k.indexOf("yape") === 0 && !state.wallets.includes(k) && !String(linksNow[k] || "")).forEach((k) => state.wallets.push(k));
+  }
   const curField = document.getElementById("pm-cur-box").hidden ? {} : accountListOn_() ? { currencies: pmModalState.currencies || [] } : { currency: document.getElementById("pm-currency").value };
   closePmModal_();
   if (dueNow) markBalanceSaving_(state.id);   // its Balances row says "Saving…" until the new pay-by line arrives
@@ -19617,7 +22936,8 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
       type,
       bank_id: bankId,
       last_4: last4,
-      ...curField
+      ...curField,
+      ...moreField
     });
     const i = meta.paymentMethods.findIndex((p) => p.id === saved.id);
     if (i >= 0) meta.paymentMethods[i] = { ...meta.paymentMethods[i], ...saved };
@@ -19637,6 +22957,7 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
       if (slots.includes(k) && state.wallets.includes(k)) { if (String(settings[k] || "") !== String(saved.id)) links[k] = saved.id; }
       else if (String(settings[k] || "") === String(saved.id)) links[k] = "";
     });
+    if (String(settings.plin_usd || "") === id) links.plin_usd = "";   // the old Plin-in-dollars link: never offered, cleared on save
     if (Object.keys(links).length) { await callApi("saveRailLinks", links); Object.assign(settings, links); }
     if (dueNow) await callApi("setCardStatementDue", { id: saved.id, due: dueNow });
     // Rebuild the entry form's pickers without losing what's already chosen there (once their list is closed: see whenPickersClosed_).
@@ -19644,7 +22965,7 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
       rebuildAccountPickers_();
       if (state.selectIn) { const sel = document.getElementById(state.selectIn); sel.value = saved.id; sel.dispatchEvent(new Event("change")); }
     });
-  }, { nickname, type }), nickname), () => { renderAccountsList_(); if (dueNow) balanceSavedAfter_(state.id)(); });
+  }, { nickname, type }), nickname), () => { renderAccountsList_(); if (typeof stmtDigitsNudgeRefresh_ === "function") stmtDigitsNudgeRefresh_(); if (dueNow) balanceSavedAfter_(state.id)(); });
 });
 
 // After a hide / show / delete the pickers are rebuilt the same way a save does it.
@@ -19726,6 +23047,318 @@ document.getElementById("pm-delete-btn").addEventListener("click", async () => {
     unmarkDeleting_("pm:" + pm.id);
     showAppMessage_(err.message);   // in use: the message says so and points to Hide
   }
+});
+
+// ---- Move an account's history to another account (owner, 2026-11-23: a credit card upgrade) ----
+// From the account window: pick the account that takes everything, see what moves (previewAccountMove: the loading standard, nothing
+// shows half-drawn), one red button. The window closes at once and the move runs behind the screen; then an Undo toast. The new account
+// also recognizes the old digits (backend/AccountMove.gs).
+let moveFromId_ = null, moveReq_ = 0;
+let moveKeep_ = new Set();   // currencies where the person said "already included" (the default adds the two balances together)
+let movePreview_ = null;
+// "How much should <new> owe after the move?" (owner, 2026-11-23, option A): one choice per currency where both accounts have a
+// starting balance; the two results come from the server (accountMoveBalanceChoices_), "both added together" preselected.
+function moveBalanceHtml_(p) {
+  const card = (meta.paymentMethods.find((x) => x.id === p.to.id) || {}).type === "credit";
+  return (p.balanceChoices || []).map((ch) => {
+    const amt = (n) => card ? formatAmount(Math.abs(n), ch.currency) : formatAmount(Math.abs(n), ch.currency, n < 0 ? "−" : "");
+    const keep = moveKeep_.has(ch.currency);
+    // A choice of two: a screen reader hears which one is picked (role radio + aria-checked); the ✓ is only for the eye (testers 2.68.2).
+    const btn = (k, on, label) => `<button type="button" role="radio" aria-checked="${on ? "true" : "false"}" class="stmt-choice ${on ? "on" : ""}" data-movebal="${escapeHtml(ch.currency)}" data-keep="${k}" style="text-align:left;white-space:normal">${on ? `<span aria-hidden="true">✓ </span>` : ""}${escapeHtml(label)}</button>`;
+    const titleId = "move-bal-title-" + escapeHtml(ch.currency);
+    return `<div class="move-bal" style="margin:12px 0 4px"><p id="${titleId}" style="margin:0 0 6px;font-weight:600">${escapeHtml(tr(card ? "move.bal.titleOwe" : "move.bal.titleHave", { name: p.to.nickname }))}</p>
+      <div class="stmt-choices" role="radiogroup" aria-labelledby="${titleId}" style="padding-left:0;flex-direction:column;align-items:stretch">
+        ${btn(0, !keep, tr(card ? "move.bal.addCard" : "move.bal.addBank", { amount: amt(ch.add) }))}
+        ${btn(1, keep, tr(card ? "move.bal.keepCard" : "move.bal.keepBank", { amount: amt(ch.keep), name: p.to.nickname, old: p.from.nickname }))}
+      </div>
+      <p class="hint" style="margin:4px 0 0">${escapeHtml(tr(card ? "move.bal.hintOwe" : "move.bal.hintHave", { name: p.to.nickname }))}</p></div>`;
+  }).join("");
+}
+function accountMoveOn_() { return !!(meta && meta.capabilities && meta.capabilities.accountMove); }
+// Same kind only (owner, 2026-11-23): a card's history goes to a card, a bank account's to a bank account (backend accountMoveKind_).
+const moveKind_ = (pm) => pm.type === "credit" ? "card" : (pm.type === "debit" || pm.type === "transfer") ? "bank" : pm.type;
+function moveTargets_(fromId) {
+  const from = ((meta && meta.paymentMethods) || []).find((p) => p.id === fromId);
+  if (!from) return [];
+  return ((meta && meta.paymentMethods) || []).filter((pm) => pm.id !== fromId && pm.type !== "investment" && !pmHidden_(pm) && !isPracticeAccountName_(pm.nickname) && moveKind_(pm) === moveKind_(from));
+}
+function openMoveModal_(fromId) {
+  const from = meta.paymentMethods.find((p) => p.id === fromId);
+  if (!from) return;
+  moveFromId_ = fromId;
+  document.getElementById("move-from-line").textContent = tr("move.from", { name: from.nickname });
+  const sel = document.getElementById("move-to");
+  sel.innerHTML = `<option value="">${escapeHtml(tr("move.pick"))}</option>` + moveTargets_(fromId).map((pm) => `<option value="${escapeHtml(pm.id)}">${escapeHtml(pmPickLabel_(pm))}</option>`).join("");
+  sel.value = "";
+  accountShortList_(sel);
+  document.getElementById("move-summary").innerHTML = "";
+  document.getElementById("move-form-error").textContent = "";
+  document.getElementById("move-save-btn").hidden = true;
+  const backdrop = document.getElementById("move-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+function closeMoveModal_() { document.getElementById("move-modal-backdrop").hidden = true; moveFromId_ = null; moveReq_++; }
+document.getElementById("move-modal-close").addEventListener("click", closeMoveModal_);
+// The account's window stays under the Move sheet, so its ✕ goes back to the account (testers 2.75.0, Tomás); a move that goes
+// ahead closes both (the account is deleted).
+document.getElementById("pm-move-btn").addEventListener("click", () => {
+  if (!pmModalState || !pmModalState.id) return;
+  openMoveModal_(pmModalState.id);
+});
+document.getElementById("move-to").addEventListener("change", async (e) => {
+  const toId = e.target.value, box = document.getElementById("move-summary"), btn = document.getElementById("move-save-btn");
+  btn.hidden = true;
+  if (!toId || toId.indexOf("__") === 0 || !moveFromId_) { box.innerHTML = ""; return; }
+  const req = ++moveReq_;
+  box.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  try {
+    const p = await callApi("previewAccountMove", { from: moveFromId_, to: toId });
+    if (req !== moveReq_) return;
+    movePreview_ = p;
+    moveKeep_ = new Set();
+    const c = p.counts, lines = [];
+    const add = (n, key) => { if (n) lines.push(tr(key, { n })); };
+    add(c.entries, "move.n.entries"); add(c.loans, "move.n.loans"); add(c.repayments, "move.n.repayments"); add(c.statements, "move.n.statements");
+    add(c.balances, "move.n.balances");
+    // The wallet this account really carries (owner, 2026-11-24): "Its Plin link" / "Its Yape link"; nothing when it has none.
+    const wallets = p.movedLinks || [];
+    if (wallets.length) lines.push(tr("move.n.link", { wallet: wallets.join(" / ") }));
+    const from = meta.paymentMethods.find((x) => x.id === moveFromId_) || {}, to = meta.paymentMethods.find((x) => x.id === toId) || {};
+    // Company copies: a move that would change a closed month is refused (reopen it first): said here, and no button.
+    if ((p.closedMonths || []).length) {
+      box.innerHTML = `<p class="stmt-note warn">${escapeHtml(tr("move.closed", { months: p.closedMonths.join(", ") }))}</p>`;
+      return;
+    }
+    const digits = /^\d{4}$/.test(String(from.last_4 || "").trim()) ? String(from.last_4).trim() : "";
+    const bank = ((meta && meta.banks) || []).find((b) => String(b.id) === String(from.bank_id || ""));
+    // A currency the old account holds that the new one does not: one warning line.
+    const toCur = accountCurrencyList_(to), extra = accountCurrencyList_(from).filter((cur) => toCur.length && !toCur.includes(cur));
+    // An old account with no bank: its bank is asked here; left empty, its digits are not remembered (owner, 2026-11-23).
+    const bankAsk = p.needsBank && digits ? `<label for="move-old-bank" style="margin-top:10px">${escapeHtml(tr("move.oldBank", { name: p.from.nickname }))}</label>
+      <select id="move-old-bank"><option value="">${escapeHtml(tr("move.oldBankNone"))}</option>${((meta && meta.banks) || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name))).map((b) => `<option value="${escapeHtml(b.id)}">${escapeHtml(b.name)}</option>`).join("")}</select>
+      <p class="hint" id="move-old-bank-hint">${escapeHtml(tr("move.oldBankHint", { digits }))}</p>` : "";
+    box.innerHTML = `<p style="margin:10px 0 4px">${escapeHtml(tr(lines.length ? "move.willMove" : "move.nothing", { name: p.to.nickname }))}</p>`
+      + (lines.length ? `<ul style="list-style:disc;margin:4px 0;padding-left:20px">${lines.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : "")
+      + ((p.balanceChoices || []).length ? `<div id="move-bal-box">${moveBalanceHtml_(p)}</div>` : c.balancesDropped ? `<p class="hint">${escapeHtml(tr("move.balancesKept", { n: c.balancesDropped, name: p.to.nickname }))}</p>` : "")
+      + (c.selfTransfers ? `<p class="hint">${escapeHtml(tr("move.selfTransfers", { n: c.selfTransfers }))}</p>` : "")
+      + ((p.droppedLinks || []).length ? `<p class="stmt-note warn">${escapeHtml(tr("move.linksDropped", { wallets: p.droppedLinks.join(" / "), name: p.to.nickname }))}</p>` : "")
+      + moveMergeHtml_(p)
+      + `<div id="move-nomerge"${p.merge ? " hidden" : ""}>`
+      + (extra.length ? `<p class="stmt-note warn">${escapeHtml(tr("move.currencyWarn", { currencies: extra.join(", "), name: p.to.nickname }))}</p>` : "")
+      // Two bank accounts in different currencies that can't be joined only because a bank is missing: said, with where to set it (testers 2.75.0, Carlos).
+      + (!p.merge && extra.length && from.type === "debit" && to.type === "debit" && (!from.bank_id || !to.bank_id)
+        ? `<p class="hint">${escapeHtml(tr("move.joinNeedsBank"))}</p>` : "")
+      + (digits && bank ? `<p class="hint">${escapeHtml(tr("move.digits", { name: p.to.nickname, digits, bank: bank.name }))}</p>` : "")
+      + `</div>`
+      + bankAsk
+      + `<p class="hint">${escapeHtml(tr("move.deleted", { name: p.from.nickname }))}</p>`;
+    btn.textContent = tr(p.merge ? "move.goMerge" : "move.go", { name: p.from.nickname });
+    btn.hidden = false;
+  } catch (err) {
+    if (req !== moveReq_) return;
+    box.innerHTML = `<p class="hint error-text">${escapeHtml(err.message || String(err))}</p>`;
+  }
+});
+document.getElementById("move-summary").addEventListener("click", (e) => {
+  const b = e.target.closest("[data-movebal]");
+  if (!b || !movePreview_) return;
+  if (b.dataset.keep === "1") moveKeep_.add(b.dataset.movebal); else moveKeep_.delete(b.dataset.movebal);
+  document.getElementById("move-bal-box").innerHTML = moveBalanceHtml_(movePreview_);
+});
+// Joining two accounts (owner, 2026-11-26: "BCP soles" + "BCP dólares" → one "Yape" with both numbers): offered by the server only for two
+// bank accounts of the same bank in different currencies (backend/AccountNumbers.gs); ticked by default, with a name box.
+function moveMergeHtml_(p) {
+  if (!p.merge) return "";
+  const list = p.merge.numbers || [];
+  const numbers = list.map((n) => `${tr("accounts.digits", { last4: n.digits })} (${n.currency})`).join(" · ");
+  // "Both numbers" only when there are two (testers 2.75.0, Sol: one account had no number yet).
+  const two = list.length >= 2;
+  return `<label class="checkbox-row" style="margin-top:10px"><input type="checkbox" id="move-merge" checked><span>${escapeHtml(tr(two ? "move.merge" : "move.mergeOne"))}</span></label>
+    <div id="move-merge-box">
+      <p class="hint">${escapeHtml(two ? tr("move.mergeHint", { name: p.to.nickname, currencies: p.merge.currencies.join(" + "), numbers })
+        : tr(list.length ? "move.mergeHintOne" : "move.mergeHintNone", { name: p.to.nickname, currencies: p.merge.currencies.join(" + "), numbers }))}</p>
+      <label for="move-merge-name">${escapeHtml(tr("move.mergeName"))}</label>
+      <input type="text" id="move-merge-name" maxlength="60" value="${escapeHtml(p.to.nickname)}">
+    </div>`;
+}
+document.getElementById("move-summary").addEventListener("change", (e) => {
+  if (e.target.id === "move-merge") {
+    const on = e.target.checked;
+    document.getElementById("move-merge-box").hidden = !on;
+    document.getElementById("move-nomerge").hidden = on;
+    document.getElementById("move-save-btn").textContent = tr(on ? "move.goMerge" : "move.go", { name: movePreview_ ? movePreview_.from.nickname : "" });
+    return;
+  }
+  if (e.target.id !== "move-old-bank") return;
+  const digits = String(((meta.paymentMethods.find((x) => x.id === moveFromId_) || {}).last_4) || "").trim();
+  const bank = (meta.banks || []).find((b) => String(b.id) === e.target.value);
+  document.getElementById("move-old-bank-hint").textContent = tr(bank ? "move.oldBankYes" : "move.oldBankHint", { digits, bank: bank ? bank.name : "" });
+});
+// The move or join has landed (testers 2026-11-28, #15: the old account stayed in More → Accounts and every account list for 18 s
+// and more, until the refresh of the whole app came back): the phone drops it and points its copy of the entries to the new account
+// at once; the refresh that follows brings the server's own figures.
+function dropMovedAccountLocally_(fromId, toId, toName) {
+  if (!meta || !Array.isArray(meta.paymentMethods)) return;
+  meta.paymentMethods = meta.paymentMethods.filter((p) => p.id !== fromId);
+  const to = meta.paymentMethods.find((p) => p.id === toId);
+  if (to && toName) to.nickname = toName;
+  const repoint = (e) => {
+    if (!e) return;
+    if (e.payment_method_id === fromId) e.payment_method_id = toId;
+    if (e.to_payment_method_id === fromId) e.to_payment_method_id = toId;
+  };
+  (lastRenderedEntries_ || []).forEach(repoint);
+  (searchIndex || []).forEach(repoint);
+  try { refreshAccountPickers_(); } catch (e) { /* redrawn by the refresh */ }
+  try { renderAccountsList_(); } catch (e) { /* redrawn by the refresh */ }
+  redrawEntriesSafely_();
+}
+document.getElementById("move-save-btn").addEventListener("click", () => {
+  const fromId = moveFromId_, toId = document.getElementById("move-to").value;
+  if (!fromId || !toId) return;
+  const oldBankSel = document.getElementById("move-old-bank"), oldBankId = oldBankSel ? oldBankSel.value : "";
+  const mergeBox = document.getElementById("move-merge"), merge = !!(mergeBox && mergeBox.checked);
+  const mergeName = merge ? document.getElementById("move-merge-name").value.trim() : "";
+  if (merge && !mergeName) { document.getElementById("move-form-error").textContent = tr("accounts.errName"); return; }
+  if (merge && meta.paymentMethods.some((pm) => pm.id !== fromId && pm.id !== toId && String(pm.nickname).trim().toLowerCase() === mergeName.toLowerCase())) {
+    document.getElementById("move-form-error").textContent = tr("move.mergeNameTaken"); return;
+  }
+  const keepBalances = [...moveKeep_];
+  const from = meta.paymentMethods.find((p) => p.id === fromId), to = meta.paymentMethods.find((p) => p.id === toId);
+  closeMoveModal_();
+  closePmModal_();
+  markDeleting_("pm:" + fromId);
+  const refresh = async () => {
+    try { await loadMeta(); } catch (e) { /* the lists below still refresh */ }
+    refreshAccountPickers_();
+    renderAccountsList_();
+    refreshEntryList().catch(() => {});
+    refreshHomeGlance_(true);
+    refreshTabsAhead_();
+  };
+  let res = null;
+  saveBehindScreen_(async () => {
+    try { res = await callApi("moveAccountHistory", { from: fromId, to: toId, old_bank_id: oldBankId || undefined, keep_balances: keepBalances, ...(merge ? { merge: true, merge_name: mergeName } : {}) }); }
+    catch (err) { unmarkDeleting_("pm:" + fromId); throw err; }
+    dropMovedAccountLocally_(fromId, toId, res && res.to && res.to.nickname);   // gone at once, not when the full refresh lands
+    unmarkDeleting_("pm:" + fromId);
+  }, async () => {
+    await refresh();
+    if (!res) return;
+    // The same Restore as More → My data → Recently deleted, where the move waits 30 days. Shown once the refresh is done (testers
+    // 2.68.2: it sat inside the "Saving…" toast), and gone when the person changes tab (kind "move", see showScreen).
+    showUndoToast_(tr(res.merged ? "move.doneMerge" : "move.done", { from: from ? from.nickname : "", to: res.to && res.to.nickname ? res.to.nickname : (to ? to.nickname : "") }), async () => {
+      await callApi("undoAccountMove", { move_id: res.move_id });
+      showToast_(tr("move.undone"));
+      await refresh();
+    }, "move");
+  });
+});
+
+// ---- Separate one account into two (owner, 2026-11-26; the reverse of a join; backend/AccountNumbers.gs splitAccount) ----
+// A bank account in two or more currencies: the currency picked leaves for a new account of the same bank, with its number and everything
+// recorded in it. Opens at once with "Loading…" for the summary (loading standard); closes at once and saves behind the screen, then Undo.
+// Offered too when the account lists one currency but its entries are in several (testers 2026-11-28, #16): the server adds the
+// missing ones first, in the same save (capability accountSplitAdd), and the window says so in one line.
+const splitAddOn_ = () => !!((meta && meta.capabilities) || {}).accountSplitAdd;
+function splitCurrencies_(pm) {
+  if (!pm || pm.type !== "debit" || !((meta && meta.capabilities) || {}).accountSplit) return [];
+  const list = accountCurrencyList_(pm).slice();
+  if (splitAddOn_()) {
+    const n = new Map();
+    const seen = new Set();
+    [...(searchIndex || []), ...(lastRenderedEntries_ || [])].forEach((e) => {
+      if (!e || seen.has(e.id) || (e.payment_method_id !== pm.id && e.to_payment_method_id !== pm.id)) return;
+      seen.add(e.id);
+      const c = String(e.currency || homeCur()).toUpperCase();
+      n.set(c, (n.get(c) || 0) + 1);
+    });
+    [...n.keys()].sort((a, b) => n.get(b) - n.get(a)).forEach((c) => { if (!list.includes(c)) list.push(c); });
+  }
+  return list.length >= 2 ? list : [];
+}
+let splitFromId_ = null, splitReq_ = 0;
+function openSplitModal_(id) {
+  const pm = meta.paymentMethods.find((p) => p.id === id);
+  const list = splitCurrencies_(pm);
+  if (!list.length) return;
+  splitFromId_ = id;
+  document.getElementById("pmsplit-from-line").textContent = tr("split.from", { name: pm.nickname });
+  const sel = document.getElementById("pmsplit-cur");
+  sel.innerHTML = list.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(`${findCurrency(c).flag} ${c} — ${tr("currency." + c)}`)}</option>`).join("");
+  sel.value = list.find((c) => c !== pmMainDigitsCur_(list)) || list[0];   // the other currency, not the main one, by default
+  document.getElementById("pmsplit-form-error").textContent = "";
+  const backdrop = document.getElementById("pmsplit-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+  splitCurChanged_();
+}
+function closeSplitModal_() { document.getElementById("pmsplit-modal-backdrop").hidden = true; splitFromId_ = null; splitReq_++; }
+document.getElementById("pmsplit-modal-close").addEventListener("click", closeSplitModal_);
+document.getElementById("pm-split-btn").addEventListener("click", () => {
+  if (!pmModalState || !pmModalState.id) return;
+  const id = pmModalState.id;
+  closePmModal_();
+  openSplitModal_(id);
+});
+async function splitCurChanged_() {
+  const id = splitFromId_, cur = document.getElementById("pmsplit-cur").value;
+  const pm = meta.paymentMethods.find((p) => p.id === id);
+  if (!pm) return;
+  document.getElementById("pmsplit-name").value = `${pm.nickname} ${cur}`;
+  const box = document.getElementById("pmsplit-summary"), btn = document.getElementById("pmsplit-save-btn");
+  btn.hidden = true;
+  const req = ++splitReq_;
+  box.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  try {
+    const p = await callApi("previewAccountSplit", { id, currency: cur, ...(splitAddOn_() ? { add_currencies: true } : {}) });
+    if (req !== splitReq_) return;
+    if ((p.closedMonths || []).length) { box.innerHTML = `<p class="stmt-note warn">${escapeHtml(tr("move.closed", { months: p.closedMonths.join(", ") }))}</p>`; return; }
+    const c = p.counts, lines = [];
+    const add = (n, key) => { if (n) lines.push(tr(key, { n })); };
+    add(c.entries, "move.n.entries"); add(c.loans, "move.n.loans"); add(c.repayments, "move.n.repayments"); add(c.statements, "move.n.statements"); add(c.balances, "move.n.balances");
+    if ((p.links || []).length) lines.push(tr("move.n.link", { wallet: p.links.join(" / ") }));
+    // Currencies its entries use that the account did not list: added first, in the same save (one line, #16).
+    box.innerHTML = ((p.added || []).length ? `<p class="hint">${escapeHtml(tr("split.addsFirst", { currencies: p.added.join(", ") }))}</p>` : "")
+      + `<p style="margin:10px 0 4px">${escapeHtml(tr(lines.length ? "split.willMove" : "split.nothing"))}</p>`
+      + (lines.length ? `<ul style="list-style:disc;margin:4px 0;padding-left:20px">${lines.map((t) => `<li>${escapeHtml(t)}</li>`).join("")}</ul>` : "")
+      + (p.digits ? `<p class="hint">${escapeHtml(tr("split.digits", { digits: p.digits }))}</p>` : "")
+      + `<p class="hint">${escapeHtml(tr("split.keeps", { name: p.nickname, currencies: p.rest.join(" + ") }))}</p>`;
+    btn.hidden = false;
+  } catch (err) {
+    if (req !== splitReq_) return;
+    box.innerHTML = `<p class="hint error-text">${escapeHtml(err.message || String(err))}</p>`;
+  }
+}
+document.getElementById("pmsplit-cur").addEventListener("change", splitCurChanged_);
+document.getElementById("pmsplit-save-btn").addEventListener("click", () => {
+  const id = splitFromId_, cur = document.getElementById("pmsplit-cur").value, name = document.getElementById("pmsplit-name").value.trim();
+  const errorEl = document.getElementById("pmsplit-form-error");
+  if (!id) return;
+  if (!name) { errorEl.textContent = tr("accounts.errName"); return; }
+  if (meta.paymentMethods.some((pm) => String(pm.nickname).trim().toLowerCase() === name.toLowerCase())) { errorEl.textContent = tr("move.mergeNameTaken"); return; }
+  if (name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase() === "plin") { errorEl.textContent = tr("wallets.plinNotAccount"); return; }
+  const from = meta.paymentMethods.find((p) => p.id === id);
+  closeSplitModal_();
+  const refresh = async () => {
+    try { await loadMeta(); } catch (e) { /* the lists below still refresh */ }
+    refreshAccountPickers_();
+    renderAccountsList_();
+    refreshEntryList().catch(() => {});
+    refreshHomeGlance_(true);
+    refreshTabsAhead_();
+  };
+  let res = null;
+  saveBehindScreen_(async () => { res = await callApi("splitAccount", { id, currency: cur, name, ...(splitAddOn_() ? { add_currencies: true } : {}) }); }, async () => {
+    await refresh();
+    if (!res) return;
+    showUndoToast_(tr("split.done", { from: from ? from.nickname : "", to: res.to.nickname }), async () => {
+      await callApi("restoreAccountMove", { move_id: res.move_id });
+      showToast_(tr("split.undone"));
+      await refresh();
+    }, "move");
+  });
 });
 
 // ---- Accounts: Edit mode (tick several accounts, delete them at once; owner's request, 2026-11-03) ----
@@ -19878,6 +23511,7 @@ function catFoldOpen_(part, open) {
   document.getElementById(`${part}-fold-body`).hidden = !open;
   document.getElementById(`${part}-fold-toggle`).setAttribute("aria-expanded", open ? "true" : "false");
   document.getElementById(`${part}-fold-chevron`).textContent = open ? "⌄" : "›";
+  if (typeof categoriesEditing_ !== "undefined" && categoriesEditing_) syncCategoriesEditBar_();   // "Select all" counts the parts that are open
 }
 ["cats", "tags"].forEach((part) => document.getElementById(`${part}-fold-toggle`).addEventListener("click", () =>
   catFoldOpen_(part, document.getElementById(`${part}-fold-body`).hidden)));
@@ -19888,6 +23522,9 @@ let tagCounts_ = null;   // tag id -> entries carrying it; null until the server
 let tagItemCounts_ = {};   // tag id -> Programmed items carrying it (2026-11-16)
 let tagModalTag_ = null;
 const tagsManageOn_ = () => !!(meta && meta.capabilities && meta.capabilities.tagsManage);
+const tagEntriesOn_ = () => !!(meta && meta.capabilities && meta.capabilities.tagEntries);
+const tagsBulkOn_ = () => !!(meta && meta.capabilities && meta.capabilities.tagsBulkDelete);
+const tagsDeletable_ = () => ((meta && meta.tags) || []).filter((t) => t.id !== "system-annual");
 const tagsSorted_ = () => ((meta && meta.tags) || []).slice().sort((a, b) =>
   (a.id === "system-annual" ? -1 : b.id === "system-annual" ? 1 : String(a.name).localeCompare(String(b.name))));
 const tagCountText_ = (id) => (tagCounts_ ? tr("categories.entryCount", { n: tagCounts_[id] || 0 }) : "");
@@ -19897,17 +23534,39 @@ function renderTagsList_() {
   const tags = tagsSorted_();
   const manage = tagsManageOn_();
   document.getElementById("tags-fold-count").textContent = tags.length ? tr("tagsScreen.count", { n: tags.length }) : tr("tagsScreen.none");
-  document.querySelector("#tags-fold-body > .hint").textContent = tr(manage ? "tagsScreen.hint" : "tagsScreen.hintOld");
+  document.querySelector("#tags-fold-body > .hint").textContent = tr(tagEntriesOn_() ? "tagsScreen.hintList" : manage ? "tagsScreen.hint" : "tagsScreen.hintOld");
   list.innerHTML = "";
+  const ticking = categoriesEditing_ && tagsBulkOn_();
+  const stillThere = new Set(tags.map((t) => t.id));
+  tagsSelected_ = new Set([...tagsSelected_].filter((id) => stillThere.has(id)));
   tags.forEach((t) => {
     const builtIn = t.id === "system-annual";
     const row = document.createElement("div");
-    row.className = "recurring-row";
+    row.className = "recurring-row" + (ticking ? " friends-check-row" : "");
     delKey_(row, "tag:" + t.id);
     const sub = [tagCountText_(t.id), builtIn ? tr("tagsScreen.builtIn") : ""].filter(Boolean).join(" · ");
-    row.innerHTML = `<div><div class="recurring-row-name">${escapeHtml(t.name)}</div><div class="recurring-row-sub">${escapeHtml(sub)}</div></div>`;
-    if (manage && !builtIn) row.addEventListener("click", () => openTagModal_(t));
+    const lead = !ticking ? "" : builtIn ? `<span class="friends-check-spacer"></span>`
+      : `<input type="checkbox" class="friends-check" tabindex="-1" aria-hidden="true"${tagsSelected_.has(t.id) ? " checked" : ""}>`;
+    row.innerHTML = `${lead}<div><div class="recurring-row-name">${escapeHtml(t.name)}</div><div class="recurring-row-sub">${escapeHtml(sub)}</div></div>`;
+    // Edit mode: a tap ticks the tag (the built-in Annual cannot be deleted) instead of opening it.
+    if (ticking) {
+      row.addEventListener("click", () => {
+        if (builtIn) return;
+        if ([...categoriesSelected_].some(categoryTickHidden_)) { categoriesSelected_ = new Set(); renderCategoriesList_(); }   // "show again" and delete are not mixed
+        if (tagsSelected_.has(t.id)) tagsSelected_.delete(t.id); else tagsSelected_.add(t.id);
+        row.querySelector(".friends-check").checked = tagsSelected_.has(t.id);
+        syncCategoriesEditBar_();
+      });
+      list.appendChild(row);
+      return;
+    }
+    // Tapping a tag lists its entries; renaming and deleting are in that list's ⋯ menu (owner, 2026-11-27). An older backend cannot
+    // list one tag's entries: there the tap opens the rename window as before.
+    const opens = tagEntriesOn_() || (manage && !builtIn);
+    if (tagEntriesOn_()) row.addEventListener("click", () => openTagDrilldown_(t));
+    else if (manage && !builtIn) row.addEventListener("click", () => openTagModal_(t));
     else row.style.cursor = "default";
+    if (opens) rowAsButton_(row, [t.name, sub].filter(Boolean).join(", "));
     list.appendChild(row);
   });
   if (manage && !tagCounts_) loadTagCounts_();
@@ -19924,6 +23583,7 @@ async function refreshTagsAfterChange_() {
   tagCounts_ = null;
   await loadMeta();
   renderTagsList_();
+  if (drilldownTag_ && currentDrilldown) currentDrilldown.refetch();   // its list: the new name, or closed once the tag is gone
 }
 function openTagModal_(t) {
   tagModalTag_ = t;
@@ -19932,7 +23592,22 @@ function openTagModal_(t) {
   document.getElementById("tag-modal-name").value = t.name;
   document.getElementById("tag-modal-error").textContent = "";
   document.getElementById("tag-modal-count").textContent = tagCountText_(t.id);
+  bringModalToFront_(backdrop);   // above the tag's list when opened from its ⋯ menu
   backdrop.hidden = false;
+}
+// A tag's entries, all dates, newest first, in the shared drill-down; its ⋯ menu renames or deletes the tag (not the built-in Annual).
+let drilldownTag_ = null;
+function openTagDrilldown_(t) {
+  currentDrilldown = { refetch: () => { const fresh = ((meta && meta.tags) || []).find((x) => x.id === t.id); if (fresh) openTagDrilldown_(fresh); else closeDrilldown(); } };
+  drilldownTag_ = t;
+  drilldownBudget = null;
+  drilldownProjection = null;
+  drilldownProjectionDetail = null;
+  ["drilldown-period-prev", "drilldown-period-next", "drilldown-menu", "drilldown-categories", "drilldown-chart", "drilldown-projection-row",
+    "drilldown-projection-actual-row", "drilldown-projection-annual-note", "drilldown-projection-total-row"].forEach((id) => { document.getElementById(id).hidden = true; });
+  document.getElementById("drilldown-menu-btn").hidden = !(tagsManageOn_() && t.id !== "system-annual");
+  document.getElementById("drilldown-menu-btn").setAttribute("aria-label", tr("tagsScreen.options"));
+  openDrilldownWithPayload_({ tagId: t.id }, t.name, tr("tagsScreen.allDates"));
 }
 function closeTagModal_() { document.getElementById("tag-modal-backdrop").hidden = true; tagModalTag_ = null; }
 document.getElementById("tag-modal-close").addEventListener("click", closeTagModal_);
@@ -19953,9 +23628,8 @@ document.getElementById("tag-modal-save").addEventListener("click", () => {
   closeTagModal_();
   saveBehindScreen_(() => callApi("renameTag", { id: t.id, name }), refreshTagsAfterChange_);
 });
-document.getElementById("tag-modal-delete").addEventListener("click", async () => {
-  const t = tagModalTag_;
-  if (!t) return;
+document.getElementById("tag-modal-delete").addEventListener("click", () => { if (tagModalTag_) askDeleteTag_(tagModalTag_); });
+async function askDeleteTag_(t) {
   const n = tagCounts_ ? tagCounts_[t.id] || 0 : null;
   const items = tagItemCounts_[t.id] || 0;
   const ask = (n === 0 ? tr("tagsScreen.deleteAskUnused", { name: t.name }) : tr("tagsScreen.deleteAsk", { name: t.name, n: n == null ? "?" : n }))
@@ -19967,7 +23641,7 @@ document.getElementById("tag-modal-delete").addEventListener("click", async () =
     unmarkDeleting_("tag:" + t.id);
     await refreshTagsAfterChange_();
   });
-});
+}
 document.getElementById("tags-add-btn").addEventListener("click", async () => {
   const name = await askName_(tr("prompt.tagName"));
   if (!name) return;
@@ -19999,14 +23673,19 @@ function unitsRefresh_() {
   document.getElementById("units-seq-box").hidden = mode !== "seq";
   document.getElementById("units-list-box").hidden = mode !== "list";
   const names = unitsNames_();
-  const taken = new Set((meta.tags || []).map((t) => String(t.name).trim().toLowerCase()));
+  // Names the project already has are left out (another project's "Depa 101" is no clash: Units.gs).
+  const taken = new Set(unitsOfProject_(unitsForProject_).map((u) => String(u.name).trim().toLowerCase()));
   const fresh = names.filter((x, i) => names.indexOf(x) === i && !taken.has(x.toLowerCase()));
   // The whole list, before anything is created (owner's plan: check it first).
   document.getElementById("units-preview").textContent = !names.length ? "" : names.length > 300 ? tr("units.tooMany")
     : tr("units.preview", { n: fresh.length, list: fresh.join(", ") }) + (fresh.length < names.length ? " " + tr("units.already", { n: names.length - fresh.length }) : "");
   return fresh;
 }
-function openUnits_() {
+// Opened from a project's "Add units" (testers 2.68.2, Lucía: units could only be made in More → Categories & tags): the units made
+// are added to that project at once.
+let unitsForProject_ = "";
+function openUnits_(e, projectId) {
+  unitsForProject_ = typeof projectId === "string" ? projectId : "";
   document.querySelector('input[name="units-mode"][value="floors"]').checked = true;
   ["units-floor-to", "units-per-floor", "units-seq-count", "units-list"].forEach((id) => { document.getElementById(id).value = ""; });
   document.getElementById("units-floor-from").value = "1";
@@ -20033,8 +23712,11 @@ document.getElementById("units-save").addEventListener("click", () => {
   const err = document.getElementById("units-error");
   if (names.length > 300) { err.textContent = tr("units.tooMany"); return; }
   if (!fresh.length) { err.textContent = tr(names.length ? "units.nothingNew" : "units.nothing"); return; }
+  if (!unitsForProject_) return;
   document.getElementById("units-modal-backdrop").hidden = true;
-  saveBehindScreen_(() => callApi("addTagsBulk", { names: fresh }), refreshTagsAfterChange_);
+  const projectId = unitsForProject_;
+  unitsForProject_ = "";
+  saveBehindScreen_(() => callApi("addProjectUnits", { project_id: projectId, names: fresh }), async () => { await loadMeta(); await refreshUnits_(); });
 });
 
 function catCountText_(id) {
@@ -20072,8 +23754,10 @@ function renderCategoriesList_() {
   list.innerHTML = "";
   const bothTypes = categoryNamesInBothTypes_();
   const selectable = meta.categories.filter((c) => categoryListed_(c) && !isOtherCategory_(c));
-  document.getElementById("categories-edit-btn").hidden = !(meta && meta.capabilities && meta.capabilities.categoriesBulkDelete && selectable.length);
-  if (categoriesEditing_ && !selectable.length) setCategoriesEditing_(false, false);
+  const canTickCats = !!(meta && meta.capabilities && meta.capabilities.categoriesBulkDelete && selectable.length);
+  const canTickTags = tagsBulkOn_() && tagsDeletable_().length > 0;
+  document.getElementById("categories-edit-btn").hidden = !(canTickCats || canTickTags);
+  if (categoriesEditing_ && !canTickCats && !canTickTags) setCategoriesEditing_(false, false);
   const stillThere = new Set(selectable.map((c) => c.id));
   categoriesSelected_ = new Set([...categoriesSelected_].filter((id) => stillThere.has(id)));
   ["expense", "income"].forEach((type) => {
@@ -20123,13 +23807,14 @@ function setCategoriesEditing_(on, redraw = true) {
   if (on === categoriesEditing_ && redraw) return;
   categoriesEditing_ = on;
   categoriesSelected_ = new Set();
+  tagsSelected_ = new Set();
   setEditIcon_(document.getElementById("categories-edit-btn"), on);
   document.getElementById("categories-add-btn").hidden = on;
   document.getElementById("categories-suggest-btn").hidden = on || !(meta && meta.capabilities && meta.capabilities.profile);
   document.getElementById("categories-editbar").hidden = !on;
   document.getElementById("screen-categories").classList.toggle("categories-editing", on);
   placeCategoriesEditBar_();
-  if (redraw) renderCategoriesList_();
+  if (redraw) { renderCategoriesList_(); renderTagsList_(); }
 }
 function placeCategoriesEditBar_() {
   const nav = document.getElementById("bottom-nav");
@@ -20141,11 +23826,17 @@ const categoryTickHidden_ = (id) => { const c = ((meta && meta.categories) || []
 const categoryListed_ = (c) => c.type === "expense" || c.type === "income";
 const categoriesSelectable_ = () => ((meta && meta.categories) || []).filter((c) => categoryListed_(c) && !isOtherCategory_(c));
 function syncCategoriesEditBar_() {
-  const n = categoriesSelected_.size;
-  const hiddenKind = n > 0 && [...categoriesSelected_].some(categoryTickHidden_);
+  const hiddenKind = categoriesSelected_.size > 0 && [...categoriesSelected_].some(categoryTickHidden_);
+  if (hiddenKind && tagsSelected_.size) { tagsSelected_ = new Set(); renderTagsList_(); }   // "show again" is for categories only
+  const n = categoriesSelected_.size + tagsSelected_.size;
+  // "Select all" counts what it would tick: the categories (when their part is open or the tags' is closed) and the tags (when theirs is open).
+  const catsTotal = hiddenKind ? categoriesSelectable_().filter((c) => categoryTickHidden_(c.id)).length : bulkShowAgain_() ? categoriesSelectable_().filter((c) => !catHidden_(c)).length : categoriesSelectable_().length;
+  const tagsTotal = hiddenKind || !tagsBulkOn_() || !catFoldIsOpen_("tags") ? 0 : tagsDeletable_().length;
   syncOneKindBar_(document.getElementById("categories-delete-selected-btn"), document.getElementById("categories-selectall-btn"), n, hiddenKind,
-    hiddenKind ? categoriesSelectable_().filter((c) => categoryTickHidden_(c.id)).length : bulkShowAgain_() ? categoriesSelectable_().filter((c) => !catHidden_(c)).length : categoriesSelectable_().length);
+    (selectAllTakesCats_() ? catsTotal : 0) + tagsTotal);
 }
+const catFoldIsOpen_ = (part) => !document.getElementById(`${part}-fold-body`).hidden;
+const selectAllTakesCats_ = () => catFoldIsOpen_("cats") || !catFoldIsOpen_("tags");
 document.getElementById("categories-edit-btn").addEventListener("click", () => {
   if (!categoriesEditing_) catFoldOpen_("cats", true);   // the pencil is for categories: show them when it is turned on
   setCategoriesEditing_(!categoriesEditing_);
@@ -20154,8 +23845,18 @@ document.getElementById("categories-done-btn").addEventListener("click", () => s
 document.getElementById("categories-back-btn").addEventListener("click", () => setCategoriesEditing_(false));
 document.getElementById("categories-selectall-btn").addEventListener("click", () => {
   const sel = categoriesSelectable_();
-  categoriesSelected_ = selectAllOneKind_(categoriesSelected_, sel.filter((c) => !categoryTickHidden_(c.id)).map((c) => c.id), sel.filter((c) => categoryTickHidden_(c.id)).map((c) => c.id), categoryTickHidden_);
+  // Everything already ticked: "Select none" clears both parts.
+  const tagIds = tagsBulkOn_() && catFoldIsOpen_("tags") ? tagsDeletable_().map((t) => t.id) : [];
+  const catsAll = !selectAllTakesCats_() || (categoriesSelected_.size > 0 && sel.filter((c) => !categoryTickHidden_(c.id)).every((c) => categoriesSelected_.has(c.id)));
+  const tagsAll = tagIds.every((id) => tagsSelected_.has(id));
+  if ((categoriesSelected_.size || tagsSelected_.size) && catsAll && tagsAll) {
+    categoriesSelected_ = new Set(); tagsSelected_ = new Set();
+  } else {
+    if (selectAllTakesCats_()) categoriesSelected_ = selectAllOneKind_(categoriesSelected_, sel.filter((c) => !categoryTickHidden_(c.id)).map((c) => c.id), sel.filter((c) => categoryTickHidden_(c.id)).map((c) => c.id), categoryTickHidden_);
+    if (![...categoriesSelected_].some(categoryTickHidden_)) tagIds.forEach((id) => tagsSelected_.add(id));
+  }
   renderCategoriesList_();
+  renderTagsList_();
 });
 function showCategoriesAgainFlow_(chosen) {
   const ids = chosen.map((c) => c.id);
@@ -20169,11 +23870,34 @@ function showCategoriesAgainFlow_(chosen) {
 function closeCatBulkSheet_() { document.getElementById("cat-bulk-backdrop").hidden = true; }
 document.getElementById("cat-bulk-close").addEventListener("click", closeCatBulkSheet_);
 
-document.getElementById("categories-delete-selected-btn").addEventListener("click", () => {
+document.getElementById("categories-delete-selected-btn").addEventListener("click", async () => {
   const picked = meta.categories.filter((c) => categoriesSelected_.has(c.id));
   if (picked.length && picked.every((c) => categoryTickHidden_(c.id))) { setCategoriesEditing_(false); showCategoriesAgainFlow_(picked); return; }
+  // Tags first (one question, one call), then the categories' own flow if some are ticked too.
+  const tags = tagsDeletable_().filter((t) => tagsSelected_.has(t.id));
+  if (tags.length && !(await deleteTagsAsk_(tags))) return;
   if (picked.length) startCategoriesBulkDelete_(picked);
+  else setCategoriesEditing_(false);
 });
+// Deletes the ticked tags after one question that says how many entries carry them (they stay, only losing the labels).
+async function deleteTagsAsk_(tags) {
+  const n = tagCounts_ ? tags.reduce((sum, t) => sum + (tagCounts_[t.id] || 0), 0) : null;
+  const items = tags.reduce((sum, t) => sum + (tagItemCounts_[t.id] || 0), 0);
+  const names = shortNames_(tags.map((t) => t.name));
+  const ask = (tags.length === 1
+    ? (n === 0 ? tr("tagsScreen.deleteAskUnused", { name: tags[0].name }) : tr("tagsScreen.deleteAsk", { name: tags[0].name, n: n == null ? "?" : n }))
+    : (n === 0 ? tr("tagsScreen.deleteManyUnused", { k: tags.length, names }) : tr("tagsScreen.deleteMany", { k: tags.length, names, n: n == null ? "?" : n })))
+    + (items ? " " + tr("tagsScreen.deleteAskItems", { n: items }) : "");
+  if (!await askConfirmApp_(ask, tr("confirmBtn.delete"))) return false;
+  const ids = tags.map((t) => t.id);
+  ids.forEach((id) => markDeleting_("tag:" + id));
+  tagsSelected_ = new Set();
+  saveBehindScreen_(() => callApi("deleteTags", { ids }), async () => {
+    ids.forEach((id) => unmarkDeleting_("tag:" + id));
+    await refreshTagsAfterChange_();
+  });
+  return true;
+}
 
 async function startCategoriesBulkDelete_(chosen) {
   const backdrop = document.getElementById("cat-bulk-backdrop");
@@ -20565,7 +24289,7 @@ function tripLabel_(trip) {
 // the group balance only made sense once each expense said whether it went to the group or to one friend). On every entry
 // row, Home included (owner, 2026-11-16: it showed only on the trip screen).
 function sharedPillHtml_(entry) {
-  if (entry.type !== "expense" || !Array.isArray(entry.splits) || !entry.splits.length) return "";
+  if (!typeCanSplit_(entry.type) || !Array.isArray(entry.splits) || !entry.splits.length) return "";
   const names = [];
   entry.splits.forEach((s) => {
     const f = (meta.friends || []).find((fr) => fr.id === s.friend_id);
@@ -21021,7 +24745,7 @@ function renderTripGroupForm_(form, d) {
     <label>${escapeHtml(tr("trips.groupDate"))}</label>
     <input type="date" id="trip-group-date" value="${escapeHtml(todayLocalISO())}">
     <label>${escapeHtml(tr("trips.groupAccount"))}</label>
-    <select id="trip-group-account">${methods.map((pm) => `<option value="${escapeHtml(pm.id)}"${ACCT_OPT_}>${escapeHtml(pm.nickname + (pm.last_4 ? ` (${pm.last_4})` : ""))}</option>`).join("")}</select>
+    <select id="trip-group-account">${methods.map((pm) => `<option value="${escapeHtml(pm.id)}"${ACCT_OPT_}>${escapeHtml(pm.nickname + pmDigitsSuffix_(pm))}</option>`).join("")}</select>
     <div id="trip-group-cat-block">
       <label>${escapeHtml(tr("trips.groupCategory"))}</label>
       <select id="trip-group-category"></select>
@@ -21148,7 +24872,7 @@ function renderTripEstimates_(d) {
     row.className = "recurring-row";
     row.innerHTML = `
       <div>
-        <div class="recurring-row-name">${e.category_icon ? escapeHtml(e.category_icon) + " " : ""}${escapeHtml(e.description || e.category_name)}</div>
+        <div class="recurring-row-name">${catEmojiHtml_(e.category_icon)}${escapeHtml(e.description || e.category_name)}</div>
         <div class="recurring-row-sub">${escapeHtml(listDate_(e.date))}${e.overdue ? " · " + escapeHtml(tr("trips.estimateOverdue")) : ""}</div>
       </div>
       <div class="recurring-row-amount">≈ ${escapeHtml(formatAmount(e.amount, e.currency))}<button type="button" class="add-inline trip-covered-btn">${escapeHtml(tr("trips.covered"))}</button></div>`;
@@ -21416,7 +25140,7 @@ async function loadTripFinder_(lookBack, preFound) {
       row.innerHTML = `
         <input type="checkbox"${e.date < tripStart ? "" : " checked"}>
         <div class="trip-find-text">
-          <div class="recurring-row-name">${e.category_icon ? escapeHtml(e.category_icon) + " " : ""}${escapeHtml(e.description || e.category_name)}</div>
+          <div class="recurring-row-name">${catEmojiHtml_(e.category_icon)}${escapeHtml(e.description || e.category_name)}</div>
           <div class="recurring-row-sub">${escapeHtml(listDate_(e.date))}${e.category_name && e.description ? " · " + escapeHtml(e.category_name) : ""}</div>
         </div>
         <div class="recurring-row-amount">${escapeHtml(formatAmount(e.own_share, e.currency))}</div>`;
@@ -21618,16 +25342,19 @@ function applyBusinessVisibility_(opts) {
     el.textContent = tr(bankWordKey_(key));
   });
   applyCompanyOverview_();   // a company copy's Overview: its own cards and order (Business 2, piece 4)
-  document.getElementById("units-add-btn").hidden = !companyCopyOn_();   // "Add units" (Business 2, piece 5)
+  document.getElementById("units-add-btn").hidden = true;   // units are made in their project since 2026-11-27 (Units.gs), not among the tags
   const peopleHint = document.getElementById("people-hint");
   peopleHint.setAttribute("data-i18n", companyCopyOn_() ? "people.hintCo" : "people.hint");
   peopleHint.textContent = tr(peopleHint.getAttribute("data-i18n"));
   document.getElementById("bank-lender").setAttribute("data-i18n-placeholder", bankWordKey_("bank.lenderPlaceholder"));
   document.getElementById("bank-lender").placeholder = tr(bankWordKey_("bank.lenderPlaceholder"));
   const on = businessOn();
-  document.getElementById("more-business-features-btn").hidden = !businessOffered();
+  // The switch lives in My profile → What fits me (owner, 2026-11-25); a company copy has the pack always on, so no switch there.
+  document.getElementById("bf-block").hidden = !businessOffered() || !!(meta && meta.capabilities && meta.capabilities.companyCopy);
+  document.getElementById("bf-toggle").checked = on;
   document.getElementById("more-business-btn").hidden = !on;
-  document.getElementById("more-business-features-state").textContent = tr(on ? "business.state.on" : "business.state.off");
+  document.getElementById("more-changelog-btn").hidden = !companyCopyOn_();   // piece 8: the change log
+  document.getElementById("business-constancias-btn").hidden = !companyCopyOn_();   // piece 9: every yearly statement
   if (!(opts && opts.noCard)) refreshBusinessHomeCard_();
 }
 
@@ -21638,13 +25365,7 @@ function showMoreSub_(name) {
   window.scrollTo(0, 0);
 }
 
-// ---- The switch (More → Business features) ----
-
-function showBusinessFeaturesScreen_() {
-  showMoreSub_("business-features");
-  document.getElementById("bf-toggle").checked = businessOn();
-  document.getElementById("bf-error").textContent = "";
-}
+// ---- The switch (More → My profile → What fits me) ----
 
 document.getElementById("bf-toggle").addEventListener("change", async (e) => {
   const box = e.target;
@@ -21668,8 +25389,6 @@ document.getElementById("bf-toggle").addEventListener("change", async (e) => {
     box.disabled = false;
   }
 });
-document.getElementById("more-business-features-btn").addEventListener("click", showBusinessFeaturesScreen_);
-document.getElementById("bf-back-btn").addEventListener("click", () => showScreen("more"));
 
 // ---- Period (shared by the list and the detail screen; in memory only) ----
 
@@ -21742,7 +25461,7 @@ function businessAmount_(cur, n) { return `${escapeHtml(cur)} ${moneyFmt(n)}`; }
 
 // Keeps the app's lists in step with what the server just said (the entry form's picker reads them).
 function rememberBusinessLists_(companies) {
-  meta.companies = companies.map((c) => ({ id: c.id, name: c.name, emoji: c.emoji, igv_enabled: c.igv_enabled || "", tax_id: c.tax_id || "" }));
+  meta.companies = companies.map((c) => ({ id: c.id, name: c.name, emoji: c.emoji, igv_enabled: c.igv_enabled || "", tax_id: c.tax_id || "", detraction_rate: c.detraction_rate || "" }));
   meta.projects = [];
   companies.forEach((c) => c.projects.forEach((p) => meta.projects.push({ id: p.id, company_id: c.id, name: p.name, emoji: p.emoji, status: p.status })));
   populateBusinessOptions_();
@@ -21797,11 +25516,19 @@ function businessMarginLinesHtml_(currencies) {
 // ---- More → Companies & projects ----
 
 let businessList_ = [];
+let businessListLoaded_ = false;
 
 async function showBusinessScreen() {
   showMoreSub_("business");
   fillBusinessPeriodSelects_();
   document.getElementById("business-invite").hidden = !perfIsOwnerCopy_();   // the owner's copy only
+  document.getElementById("business-demo").hidden = !perfIsOwnerCopy_() || companyDemoOn_();
+  // Loading standard: the first time, "Loading…" until the list arrives, never an empty screen (testers 2.80.0, Diego). A list
+  // already shown stays until the new one replaces it.
+  if (!businessListLoaded_) {
+    document.getElementById("business-list").innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+    ["business-empty-note", "business-first-btn", "business-period", "business-edit-btn"].forEach((id) => { document.getElementById(id).hidden = true; });
+  }
   await refreshBusinessList_();
 }
 
@@ -21828,6 +25555,121 @@ document.getElementById("business-invite-copy").addEventListener("click", async 
   catch (err) { msg.textContent = tr("coInv.copyByHand"); box.focus(); box.select(); }
 });
 
+// ---- Company test copy (owner's copy; plan "Empresa de prueba en el teléfono", 2026-11-27) ----
+// A company copy that runs inside this phone: the real backend on the test server's fake Google layer, in a worker
+// (docs/company-demo/), with made-up data. The phone's saved settings are swapped: the real copy's are kept aside in IndexedDB
+// ("et-company-demo-swap") while the test copy runs, and put back on Exit, so nothing of the test copy can reach the real one.
+// No request leaves the phone (companyDemoNetGuard_ above); the backend code comes from GitHub (the newest main), kept on the phone.
+const COMPANY_DEMO_API_ = "demo:company";
+function companyDemoOn_() { try { return localStorage.getItem("etCompanyDemo") === "on"; } catch (e) { return false; } }
+function companyDemoSwapDb_() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open("et-company-demo-swap", 1);
+    req.onupgradeneeded = () => req.result.createObjectStore("kv");
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+async function companyDemoSwap_(key, value) {
+  const db = await companyDemoSwapDb_();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("kv", value === undefined ? "readonly" : "readwrite");
+    const store = tx.objectStore("kv");
+    let out;
+    if (value === undefined) { const r = store.get(key); r.onsuccess = () => { out = r.result; }; }
+    else if (value === null) store.delete(key);
+    else store.put(value, key);
+    tx.oncomplete = () => resolve(out);
+    tx.onerror = () => reject(tx.error);
+  });
+}
+const companyDemoDump_ = () => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o; };
+function companyDemoLoad_(o) { localStorage.clear(); Object.keys(o || {}).forEach((k) => localStorage.setItem(k, o[k])); }
+// What a new test copy starts with on the phone: signed in to the engine, the live screens, Spanish (the language picker still works).
+const companyDemoStart_ = () => ({ etCompanyDemo: "on", apiUrl: COMPANY_DEMO_API_, accessCode: "company-test-copy", etChannel: "live", lang: "es" });
+const companyDemoReload_ = () => location.replace(location.pathname + "?cb=" + Date.now());
+
+async function companyDemoEnter_() {
+  if (pendingSaveCount_()) { await showAppMessage_(tr("demo.waitSaves")); return; }
+  const msg = document.getElementById("business-demo-msg");
+  try {
+    const real = companyDemoDump_();
+    await companyDemoSwap_("real", real);
+    const kept = await companyDemoSwap_("real");
+    if (!kept || Object.keys(kept).length !== Object.keys(real).length) throw new Error("not kept");
+    const demo = await companyDemoSwap_("demo");
+    companyDemoLoad_(demo || companyDemoStart_());
+    localStorage.setItem("etCompanyDemo", "on");
+  } catch (e) { msg.textContent = tr("demo.cannotOpen"); return; }
+  companyDemoReload_();
+}
+async function companyDemoExit_() {
+  const real = await companyDemoSwap_("real").catch(() => null);
+  if (!real) { await showAppMessage_(tr("demo.noRealCopy")); return; }
+  const demo = companyDemoDump_();
+  await companyDemoSwap_("demo", demo).catch(() => {});
+  companyDemoLoad_(real);
+  await companyDemoSwap_("real", null).catch(() => {});
+  companyDemoReload_();
+}
+async function companyDemoReset_() {
+  const start = await askConfirmApp_(tr("demo.resetAsk"), tr("demo.resetData"), { plain: true, choices: [{ label: tr("demo.resetEmpty"), value: "empty" }] });
+  if (!start) return;
+  showToast_(tr("demo.resetting"), true);
+  try { await companyDemoAsk_("reset", { start: start === true ? "data" : "empty" }); }
+  catch (e) { await showAppMessage_(tr("demo.bootFailed", { error: e.message })); return; }
+  const keepLang = localStorage.getItem("lang");
+  companyDemoLoad_(Object.assign(companyDemoStart_(), keepLang ? { lang: keepLang } : {}));
+  try { indexedDB.deleteDatabase("expense-tracker-company-demo"); } catch (e) { /* only a search copy */ }
+  companyDemoReload_();
+}
+
+// The worker: started on the first request, one message per request, answered in order.
+let companyDemoWorker_ = null, companyDemoSeq_ = 0, companyDemoBoot_ = null;
+const companyDemoWaiting_ = new Map();
+function companyDemoAsk_(type, extra) {
+  if (!companyDemoWorker_) {
+    const v = (/[?&]v=([^&]+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src || "") || [])[1] || "";
+    companyDemoWorker_ = new Worker("company-demo/worker.js?v=" + v);
+    companyDemoWorker_.onmessage = (ev) => {
+      const w = companyDemoWaiting_.get(ev.data.id);
+      if (!w) return;
+      companyDemoWaiting_.delete(ev.data.id);
+      if (ev.data.ok) w.resolve(ev.data.data); else w.reject(new Error(ev.data.error));
+    };
+  }
+  const id = ++companyDemoSeq_;
+  return new Promise((resolve, reject) => {
+    companyDemoWaiting_.set(id, { resolve, reject });
+    companyDemoWorker_.postMessage(Object.assign({ id, type }, extra || {}));
+  });
+}
+// Stands in for fetch(apiUrl, …) in callApiOnce_: the same request text, the engine's reply.
+async function companyDemoFetch_(url, opts) {
+  if (!companyDemoBoot_) {
+    // The test server serves its own backend files (tests/harness/server.js); the real site takes them from GitHub.
+    companyDemoBoot_ = companyDemoAsk_("boot", { sourcesUrl: /\.github\.io$/.test(location.hostname) ? "" : "/company-demo-sources.json" });
+    companyDemoBoot_.catch(() => { companyDemoBoot_ = null; });
+  }
+  let text;
+  try {
+    await companyDemoBoot_;
+    text = (await companyDemoAsk_("call", { body: opts.body, action: opts.action })).text;
+  } catch (e) {
+    text = JSON.stringify({ ok: false, error: tr("demo.bootFailed", { error: e.message }) });
+  }
+  return { json: async () => JSON.parse(text) };
+}
+
+(function companyDemoInit_() {
+  const on = companyDemoOn_();
+  document.body.classList.toggle("company-demo", on);
+  document.getElementById("more-demo-card").hidden = !on;
+  document.getElementById("business-demo-open").addEventListener("click", companyDemoEnter_);
+  document.getElementById("more-demo-exit").addEventListener("click", companyDemoExit_);
+  document.getElementById("more-demo-reset").addEventListener("click", companyDemoReset_);
+})();
+
 async function refreshBusinessList_() {
   const errorEl = document.getElementById("business-error");
   errorEl.textContent = "";
@@ -21835,9 +25677,11 @@ async function refreshBusinessList_() {
     const b = businessBounds_();
     const list = await callApi("listCompaniesAndProjects", { startDate: b.startDate, endDate: b.endDate });
     businessList_ = list;
+    businessListLoaded_ = true;
     rememberBusinessLists_(list);
     renderBusinessList_(list);
   } catch (err) {
+    if (!businessListLoaded_) document.getElementById("business-list").innerHTML = "";
     errorEl.textContent = tr("business.loadFailed", { error: err.message });
   }
 }
@@ -22017,6 +25861,360 @@ document.getElementById("business-back-btn").addEventListener("click", () => sho
 document.getElementById("business-add-company-btn").addEventListener("click", () => openCompanyModal_(null));
 document.getElementById("business-first-btn").addEventListener("click", () => openCompanyModal_(null));
 
+// ---- Sales by stage (Business 2, piece 11; company copies) ----
+// A project's units are tags it takes (piece 5 makes them). Each unit: buyer, price, currency, a free status (the app only suggests
+// four), its expected collections by stage (ordinary expected payments with a unit and a stage) and the payments received (incomes
+// with the unit's tag), which pay the stages in due-date order. "Return" on a payment records a returned deposit: a negative income on
+// the day the money goes back (owner's option A). The payments list can be shared for the notary as text or CSV.
+let unitsData_ = null;     // { project_id, units, unassigned_tags }
+let unitOpenId_ = null;    // the unit whose card is open
+const UNIT_STATUS_KEYS_ = ["sales.st.available", "sales.st.reserved", "sales.st.sold", "sales.st.delivered"];
+const UNIT_STAGE_KEYS_ = ["reservation", "down_payment", "balance", "bank_loan", "other"];
+function renderProjectUnits_(projectId, data) {
+  const card = document.getElementById("business-units-card");
+  unitsData_ = data ? Object.assign({ project_id: projectId }, data) : null;
+  card.hidden = !data;
+  if (!data) return;
+  const list = document.getElementById("business-units-list");
+  list.innerHTML = "";
+  data.units.forEach((u) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "loans-ov-owed-row unit-row";
+    const sub = [u.status, u.buyer].filter(Boolean).join(" · ");
+    row.innerHTML = `<span><span class="unit-name">${escapeHtml(u.name)}</span>${sub ? `<small>${escapeHtml(sub)}</small>` : ""}</span>
+      <b>${u.price ? `${escapeHtml(formatAmount(u.collected, u.currency))}<small>${escapeHtml(tr("sales.ofPrice", { price: formatAmount(u.price, u.currency) }))}</small>` : `<small>${escapeHtml(tr("sales.noPrice"))}</small>`}</b>`;
+    row.addEventListener("click", () => openUnit_(u.id));
+    list.appendChild(row);
+  });
+  document.getElementById("business-units-empty").hidden = data.units.length > 0;
+  if (unitOpenId_ && !document.getElementById("unit-modal-backdrop").hidden) {
+    if (data.units.some((u) => u.id === unitOpenId_)) renderUnitDetail_(); else document.getElementById("unit-modal-backdrop").hidden = true;
+  }
+}
+const refreshUnits_ = () => refreshBusinessDetail_().catch(() => {});
+document.getElementById("business-units-add").addEventListener("click", () => {
+  if (!unitsData_) return;
+  // Units are made right in their project (Units.gs): the numbering sheet, no list of tags to pick from.
+  if (unitsOwnOn_()) { openUnits_(null, unitsData_.project_id || ""); return; }
+  const box = document.getElementById("units-add-list");
+  box.innerHTML = unitsData_.unassigned_tags.map((t) => `<label class="checkbox-row"><input type="checkbox" value="${escapeHtml(t.id)}"> <span>${escapeHtml(t.name)}</span></label>`).join("");
+  document.getElementById("units-add-none").hidden = unitsData_.unassigned_tags.length > 0;
+  document.getElementById("units-add-all").hidden = unitsData_.unassigned_tags.length < 2;
+  document.getElementById("units-add-save").hidden = !unitsData_.unassigned_tags.length;
+  const backdrop = document.getElementById("units-add-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+});
+document.getElementById("units-add-close").addEventListener("click", () => { document.getElementById("units-add-modal-backdrop").hidden = true; });
+document.getElementById("units-add-create").addEventListener("click", () => {
+  const projectId = unitsData_ && unitsData_.project_id;
+  document.getElementById("units-add-modal-backdrop").hidden = true;
+  openUnits_(null, projectId || "");
+});
+document.getElementById("units-add-all").addEventListener("click", () => { document.querySelectorAll("#units-add-list input").forEach((c) => { c.checked = true; }); });
+document.getElementById("units-add-save").addEventListener("click", () => {
+  const ids = [...document.querySelectorAll("#units-add-list input:checked")].map((c) => c.value);
+  if (!ids.length) return;
+  document.getElementById("units-add-modal-backdrop").hidden = true;
+  const projectId = unitsData_.project_id;
+  saveBehindScreen_(() => callApi("addProjectUnits", { project_id: projectId, tag_ids: ids }), refreshUnits_);
+});
+
+function openUnit_(id) {
+  unitOpenId_ = id;
+  const u = unitsData_.units.find((x) => x.id === id);
+  if (!u) return;
+  const buyer = document.getElementById("unit-buyer");
+  const people = (meta.friends || []).filter((f) => f.role === "client" && !isHiddenFriend_(f)).sort((a, b) => a.name.localeCompare(b.name));
+  buyer.innerHTML = `<option value="">—</option>` + people.map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join("") +
+    (u.buyer_id && !people.some((f) => f.id === u.buyer_id) ? `<option value="${escapeHtml(u.buyer_id)}">${escapeHtml(u.buyer)}</option>` : "") +
+    `<option value="__new__">${escapeHtml(tr("sales.newBuyer"))}</option>`;
+  buyer.value = u.buyer_id || "";
+  document.getElementById("unit-buyer-new").hidden = true;
+  document.getElementById("unit-buyer-new").value = "";
+  document.getElementById("unit-price").value = u.price ? String(u.price) : "";
+  const cur = document.getElementById("unit-currency");
+  cur.innerHTML = [...new Set([u.currency || homeCur(), homeCur(), ...getRecentCurrencies()])].slice(0, 5).map((c) => `<option value="${c}">${findCurrency(c).flag} ${c}</option>`).join("");
+  cur.value = u.currency || homeCur();
+  document.getElementById("unit-status").value = u.status || "";
+  document.getElementById("unit-status-list").innerHTML = UNIT_STATUS_KEYS_.map((k) => `<option value="${escapeHtml(tr(k))}">`).join("");
+  document.getElementById("unit-note").value = u.note || "";
+  document.getElementById("unit-name").value = u.name || "";
+  document.getElementById("unit-name").closest(".budget-modal-body").querySelector('label[for="unit-name"]').hidden = document.getElementById("unit-name").hidden = !unitsOwnOn_();
+  document.getElementById("unit-error").textContent = "";
+  document.getElementById("unit-stage-kind").innerHTML = UNIT_STAGE_KEYS_.map((k) => `<option value="${k}">${escapeHtml(tr("sales.stage." + k))}</option>`).join("");
+  document.getElementById("unit-stage-amount").value = "";
+  document.getElementById("unit-stage-date").value = todayLocalISO();
+  renderUnitDetail_();
+  const backdrop = document.getElementById("unit-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+function renderUnitDetail_() {
+  const u = unitsData_ && unitsData_.units.find((x) => x.id === unitOpenId_);
+  if (!u) return;
+  document.getElementById("unit-title").textContent = u.name;
+  document.getElementById("unit-sum").textContent = u.price
+    ? tr("sales.sum", { collected: formatAmount(u.collected, u.currency), price: formatAmount(u.price, u.currency), remaining: formatAmount(u.remaining, u.currency) })
+    : tr("sales.sumNoPrice", { collected: formatAmount(u.collected, u.currency) });
+  const stageLabel = (x) => tr("sales.stage." + (x.stage || "other"));
+  document.getElementById("unit-stages").innerHTML = u.stages.length ? u.stages.map((x) => `<div class="loans-ov-owed-row"><span>${escapeHtml(stageLabel(x))}<small>${escapeHtml(listDate_(x.due_date))}${x.overdue ? " · " + escapeHtml(tr("sales.overdue")) : ""}</small></span>
+      <b>${escapeHtml(formatAmount(x.amount, x.currency))}<small>${escapeHtml(x.state === "open" ? tr("sales.stillDue", { amount: formatAmount(x.remaining, x.currency) }) : tr("sales.paid"))}</small></b></div>`).join("")
+    : `<p class="hint">${escapeHtml(tr("sales.noStages"))}</p>`;
+  const pay = document.getElementById("unit-payments");
+  pay.innerHTML = "";
+  if (!u.payments.length) pay.innerHTML = `<p class="hint">${escapeHtml(tr("sales.noPayments"))}</p>`;
+  u.payments.slice().reverse().forEach((p) => {
+    const row = document.createElement("div");
+    row.className = "unit-payment";
+    const back = p.amount < 0;
+    const left = p.amount + u.payments.filter((r) => r.refund_of === p.id).reduce((n, r) => n + r.amount, 0);   // what is still returnable
+    row.innerHTML = `<div class="loans-ov-owed-row"><span>${escapeHtml(listDate_(p.date))}<small>${escapeHtml([back ? tr("sales.returned") : "", p.account, p.operation].filter(Boolean).join(" · "))}</small></span>
+      <b>${escapeHtml(formatAmount(Math.abs(p.amount), p.currency, back ? "−" : ""))}</b></div>` +
+      (back || left <= 0.004 ? "" : `<button type="button" class="add-inline unit-return-btn">${escapeHtml(tr("sales.return"))}</button>
+      <div class="unit-return-form" hidden><input type="text" inputmode="decimal" class="unit-return-amount" value="${Math.round(left * 100) / 100}" aria-label="${escapeHtml(tr("field.amount"))}"><input type="date" class="unit-return-date" value="${todayLocalISO()}" aria-label="${escapeHtml(tr("field.date"))}">
+      <button type="button" class="primary unit-return-save">${escapeHtml(tr("sales.returnSave"))}</button></div>`);
+    const btn = row.querySelector(".unit-return-btn");
+    if (btn) {
+      btn.addEventListener("click", () => { row.querySelector(".unit-return-form").hidden = false; btn.hidden = true; });
+      row.querySelector(".unit-return-save").addEventListener("click", async () => {
+        const amount = parseFloat(row.querySelector(".unit-return-amount").value.replace(/,/g, ""));
+        const date = row.querySelector(".unit-return-date").value;
+        if (!(amount > 0) || amount > left + 0.004) { document.getElementById("unit-error").textContent = tr("sales.returnTooMuch", { max: formatAmount(left, p.currency) }); return; }
+        if (!(await closedMonthOk_([date]))) return;
+        if (!(await askConfirmApp_(tr("sales.askReturn", { amount: formatAmount(amount, p.currency), date: listDate_(date) }), tr("sales.returnSave"), { plain: true }))) return;
+        saveBehindScreen_(() => callApi("returnUnitDeposit", { entry_id: p.id, amount, date }), () => { refreshUnits_(); refreshEntriesInBackground_(); });
+      });
+    }
+    pay.appendChild(row);
+  });
+  document.getElementById("unit-share").hidden = !u.payments.length;
+}
+function unitPaymentsText_(u) {
+  const lines = [tr("sales.shareTitle", { unit: u.name }), u.buyer ? tr("sales.shareBuyer", { buyer: u.buyer }) : ""].filter(Boolean);
+  u.payments.forEach((p) => lines.push(`${listDate_(p.date)} · ${p.currency} ${moneyFmt(p.amount)}${p.account ? " · " + p.account : ""}${p.operation ? " · " + p.operation : ""}${p.amount < 0 ? " · " + tr("sales.returned") : ""}`));
+  lines.push(tr("sales.shareTotal", { amount: `${u.currency} ${moneyFmt(u.collected)}` }), "", tr("const.notice"));
+  return lines.join("\n");
+}
+function unitPaymentsCsv_(u) {
+  const q = (v) => { let t = String(v == null ? "" : v); if (/^[=+\-@]/.test(t) && isNaN(Number(t))) t = "'" + t; return /[",\n;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const rows = [[tr("sales.csvUnit"), tr("sales.buyer"), tr("field.date"), tr("field.amount"), tr("field.currency"), tr("sales.csvAccount"), tr("sales.csvOperation")]];
+  u.payments.forEach((p) => rows.push([u.name, u.buyer, p.date, Number(p.amount).toFixed(2), p.currency, p.account, p.operation]));
+  return "\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n") + "\r\n";
+}
+document.getElementById("unit-share-text").addEventListener("click", async () => {
+  const u = unitsData_.units.find((x) => x.id === unitOpenId_);
+  if (!u) return;
+  const text = unitPaymentsText_(u);
+  try { if (navigator.share) { await navigator.share({ title: u.name, text }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); showToast_(tr("const.copied")); } catch (e) { showAppMessage_(text); }
+});
+document.getElementById("unit-share-csv").addEventListener("click", () => {
+  const u = unitsData_.units.find((x) => x.id === unitOpenId_);
+  if (!u) return;
+  saveExportFile_({ name: `${tr("sales.csvFile")}-${u.name.replace(/[^\p{L}\p{N}]+/gu, "-")}.csv`, mime: "text/csv", text: unitPaymentsCsv_(u) });
+});
+document.getElementById("unit-close").addEventListener("click", () => { document.getElementById("unit-modal-backdrop").hidden = true; unitOpenId_ = null; });
+document.getElementById("unit-buyer").addEventListener("change", (e) => { const box = document.getElementById("unit-buyer-new"); box.hidden = e.target.value !== "__new__"; if (!box.hidden) box.focus(); });
+document.getElementById("unit-save").addEventListener("click", () => {
+  const id = unitOpenId_;
+  const raw = document.getElementById("unit-price").value.trim();
+  const price = raw === "" ? "" : parseFloat(raw.replace(/,/g, ""));
+  if (price !== "" && !(price >= 0)) { document.getElementById("unit-error").textContent = tr("error.validAmount"); return; }
+  const pick = document.getElementById("unit-buyer").value;
+  const newName = document.getElementById("unit-buyer-new").value.trim();
+  if (pick === "__new__" && !newName) { document.getElementById("unit-error").textContent = tr("sales.buyerName"); return; }
+  const body = { id, price, currency: document.getElementById("unit-currency").value, status: document.getElementById("unit-status").value.trim(),
+    note: document.getElementById("unit-note").value.trim() };
+  if (unitsOwnOn_()) {   // its name, unique inside its project (Units.gs)
+    const name = document.getElementById("unit-name").value.replace(/\s+/g, " ").trim();
+    if (!name) { document.getElementById("unit-error").textContent = tr("accounts.errName"); return; }
+    const twin = unitsData_.units.find((x) => x.id !== id && x.name.toLowerCase() === name.toLowerCase());
+    if (twin) { document.getElementById("unit-error").textContent = tr("sales.unitNameTaken", { name }); return; }
+    body.name = name;
+  }
+  if (pick === "__new__") body.buyer_name = newName; else body.buyer_id = pick;
+  document.getElementById("unit-modal-backdrop").hidden = true;
+  unitOpenId_ = null;
+  saveBehindScreen_(() => callApi("saveUnit", body), () => { refreshUnits_(); if (body.buyer_name || body.name) loadMeta().catch(() => {}); });
+});
+document.getElementById("unit-stage-add").addEventListener("click", () => {
+  const id = unitOpenId_;
+  const amount = parseFloat(document.getElementById("unit-stage-amount").value.replace(/,/g, ""));
+  const due = document.getElementById("unit-stage-date").value;
+  if (!(amount > 0)) { document.getElementById("unit-error").textContent = tr("error.validAmount"); return; }
+  if (!due) { document.getElementById("unit-error").textContent = tr("error.dateRequired"); return; }
+  document.getElementById("unit-error").textContent = "";
+  document.getElementById("unit-stage-amount").value = "";
+  saveBehindScreen_(() => callApi("saveUnitStage", { unit_id: id, stage: document.getElementById("unit-stage-kind").value, amount, due_date: due }), refreshUnits_);
+});
+document.getElementById("unit-remove").addEventListener("click", async () => {
+  const u = unitsData_.units.find((x) => x.id === unitOpenId_);
+  if (!u) return;
+  if (!(await askConfirmApp_(tr("sales.askRemove", { unit: u.name }), tr("sales.remove")))) return;
+  document.getElementById("unit-modal-backdrop").hidden = true;
+  unitOpenId_ = null;
+  saveBehindScreen_(() => callApi("removeProjectUnit", { id: u.id }), () => { refreshUnits_(); loadMeta().catch(() => {}); });
+});
+
+// ---- A statement to share (Business 2, piece 12; company copies) ----
+// The Overview's period, the sections the person ticks (the lenders are off unless ticked; the choice is remembered), then a clean
+// document with the same figures as the app's screens, the fixed notice and whether the period is closed. Shared as PDF (printing it
+// alone, like the yearly statement) or text.
+const SHARE_ALL_ = ["cash", "categories", "projects", "sales", "owed", "partners"];
+let shareSectionsNow_ = ["cash", "categories", "projects", "sales", "partners"];
+let shareDoc_ = null;
+function openShareModal_() {
+  const b = getPeriodBounds();
+  shareDoc_ = { start: b.startDate || "", end: b.endDate || "" };
+  document.getElementById("share-period").textContent = shareDoc_.start || shareDoc_.end
+    ? tr("share.period", { start: shareDoc_.start ? listDate_(shareDoc_.start) : "…", end: shareDoc_.end ? listDate_(shareDoc_.end) : "…" }) : tr("share.allTime");
+  document.getElementById("share-sections").innerHTML = SHARE_ALL_.map((k) => `<label class="checkbox-row"><input type="checkbox" value="${k}"${shareSectionsNow_.includes(k) ? " checked" : ""}> <span>${escapeHtml(tr("share.s." + k))}${k === "owed" ? `<small class="hint" style="display:block;margin:2px 0 0">${escapeHtml(tr("share.owedHint"))}</small>` : ""}</span></label>`).join("");   // the hint on its own line (testers 2.68.2: "prestamistasNo va…")
+  document.getElementById("share-error").textContent = "";
+  document.getElementById("share-pick").hidden = false;
+  document.getElementById("share-doc").hidden = true;
+  document.getElementById("share-actions").hidden = true;
+  const backdrop = document.getElementById("share-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+function shareDocHtml_(s) {
+  const amt = (n, cur) => `${cur} ${moneyFmt(Number(n) || 0)}`;
+  const row = (k, v) => `<tr><td>${escapeHtml(k)}</td><td>${escapeHtml(v)}</td></tr>`;
+  const head = (k) => `<tr class="constancia-head"><th colspan="2">${escapeHtml(k)}</th></tr>`;
+  const per = s.start || s.end ? tr("share.period", { start: s.start ? listDate_(s.start) : "…", end: s.end ? listDate_(s.end) : "…" }) : tr("share.allTime");
+  let html = `<h2 class="constancia-title">${escapeHtml(tr("share.docTitle"))}</h2>` +
+    (s.company ? `<p class="constancia-company">${escapeHtml(s.company.name)}${s.company.tax_id ? ` · ${escapeHtml(tr("const.ruc", { ruc: s.company.tax_id }))}` : ""}</p>` : "") +
+    `<p>${escapeHtml(per)}</p>`;
+  const c = s.close || {};
+  if (c.month) html += `<p class="${c.closed && !c.changed ? "" : "constancia-warn"}">${escapeHtml(tr(c.closed ? (c.changed ? "share.closedChanged" : "share.closed") : (c.ended ? "share.notClosed" : "share.inProgress")))}</p>`;
+  else if ((c.open_months || []).length) html += `<p class="constancia-warn">${escapeHtml(tr("share.openMonths", { months: c.open_months.map((m) => paceMonthName_(m, true)).join(", ") }))}</p>`;
+  const d = s.data || {};
+  if (d.cash) {
+    html += `<h3 class="constancia-cur">${escapeHtml(tr("share.s.cash"))}</h3><table class="constancia-table">`;
+    d.cash.forEach((a) => a.balances.forEach((b) => { html += row(a.name, amt(b.amount, b.currency)); }));
+    html += `</table><p class="hint">${escapeHtml(tr("share.cashToday"))}</p>`;
+  }
+  if (d.categories) {
+    const k = d.categories;
+    html += `<h3 class="constancia-cur">${escapeHtml(tr("share.s.categories"))}</h3><table class="constancia-table">` +
+      head(tr("summary.income")) + k.incomeBy.map((x) => row(x.name, amt(x.amount, k.currency))).join("") + row(tr("share.totalIncome"), amt(k.income, k.currency)) +
+      head(tr("share.expenses")) + k.expenseBy.map((x) => row(x.name, amt(x.amount, k.currency))).join("") + row(tr("share.totalExpense"), amt(k.expense, k.currency)) +
+      `<tr class="constancia-total"><td>${escapeHtml(tr("share.result"))}</td><td>${escapeHtml(amt(k.result, k.currency))}</td></tr></table>`;
+  }
+  if (d.projects) {
+    html += `<h3 class="constancia-cur">${escapeHtml(tr("share.s.projects"))}</h3><table class="constancia-table">`;
+    d.projects.forEach((p) => {
+      html += head(p.name);
+      if (!p.lines.length) html += row(tr("share.nothing"), "");
+      p.lines.forEach((l) => { html += row(tr("share.incomeCur", { cur: l.currency }), amt(l.income, l.currency)) + row(tr("share.costsCur", { cur: l.currency }), amt(l.costs, l.currency)) + row(tr("share.resultCur", { cur: l.currency }), amt(l.result, l.currency)); });
+    });
+    html += `</table>`;
+  }
+  if (d.sales && d.sales.units) {
+    html += `<h3 class="constancia-cur">${escapeHtml(tr("share.s.sales"))}</h3><p>${escapeHtml(d.sales.statuses.map((x) => `${x.status || tr("sales.noStatus")}: ${x.count}`).join(" · "))}</p><table class="constancia-table">`;
+    d.sales.money.forEach((m) => { html += head(tr("const.inCurrency", { currency: m.currency })) + row(tr("sales.totalPrice"), amt(m.price, m.currency)) + row(tr("sales.collected"), amt(m.collected, m.currency)) + row(tr("sales.toCollect"), amt(m.remaining, m.currency)); });
+    html += `</table>`;
+  }
+  if (d.owed) {
+    html += `<h3 class="constancia-cur">${escapeHtml(tr("share.s.owed"))}</h3><table class="constancia-table">`;
+    if (!d.owed.people.length) html += row(tr("coOv.owedEmpty"), "");
+    d.owed.people.forEach((p) => p.lines.forEach((l) => { html += row(p.name, amt(l.amount, l.currency)); }));
+    if (d.owed.people.length > 1) d.owed.totals.forEach((t) => { html += row(tr("coOv.owedTotal"), amt(t.amount, t.currency)); });
+    html += `</table>`;
+  }
+  if (d.partners) {
+    html += `<h3 class="constancia-cur">${escapeHtml(tr("share.s.partners"))}</h3><table class="constancia-table">`;
+    if (!d.partners.length) html += row(tr("share.nothing"), "");
+    d.partners.forEach((p) => {
+      html += head(p.name);
+      if (!p.lines.length) html += row(tr(p.repaid ? "coOv.pRepaid" : "coOv.pNothing"), "");
+      p.lines.forEach((l) => {
+        if (l.contributed) html += row(tr("coOv.pContributed"), amt(l.contributed, l.currency));
+        if (l.pending) html += row(tr("coOv.pPending"), amt(l.pending, l.currency));
+        if (l.owed) html += row(tr("coOv.pOwed"), amt(l.owed, l.currency));
+        if (l.owed_bills) html += row(tr("coOv.pOwedBills"), amt(l.owed_bills, l.currency));
+        if (l.distributed) html += row(tr("coOv.pDistributed"), amt(l.distributed, l.currency));
+      });
+    });
+    html += `</table>`;
+  }
+  html += `<p class="constancia-notice">${escapeHtml(tr("share.notice"))}</p><p class="hint">${escapeHtml(tr("share.generated", { date: listDate_(s.generated) }))}</p>`;
+  return html;
+}
+function shareDocText_() {
+  const box = document.createElement("div");
+  box.innerHTML = shareDocHtml_(shareDoc_.data);
+  const out = [];
+  box.querySelectorAll("h2, h3, p, tr").forEach((el) => {
+    if (el.tagName === "TR") { const cells = [...el.children].map((c) => c.textContent.trim()).filter(Boolean); out.push(cells.length === 2 ? `${cells[0]}: ${cells[1]}` : `— ${cells.join(" ")}`); }
+    else out.push((el.tagName === "H3" ? "\n" : "") + el.textContent.trim());
+  });
+  return out.join("\n");
+}
+document.getElementById("co-share-btn").addEventListener("click", openShareModal_);
+document.getElementById("share-close").addEventListener("click", () => { document.getElementById("share-modal-backdrop").hidden = true; });
+document.getElementById("share-again").addEventListener("click", () => {
+  document.getElementById("share-pick").hidden = false;
+  document.getElementById("share-doc").hidden = true;
+  document.getElementById("share-actions").hidden = true;
+});
+document.getElementById("share-build").addEventListener("click", async () => {
+  const sections = [...document.querySelectorAll("#share-sections input:checked")].map((c) => c.value);
+  if (!sections.length) { document.getElementById("share-error").textContent = tr("share.pickOne"); return; }
+  shareSectionsNow_ = sections;
+  const doc = document.getElementById("share-doc");
+  document.getElementById("share-pick").hidden = true;
+  doc.hidden = false;
+  doc.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  const ask = shareDoc_;
+  try {
+    const res = await callApi("buildShareStatement", { startDate: ask.start, endDate: ask.end, sections });
+    if (shareDoc_ !== ask) return;
+    ask.data = res;
+    doc.innerHTML = shareDocHtml_(res);
+    document.getElementById("share-actions").hidden = false;
+  } catch (e) { doc.innerHTML = `<p class="hint error-text">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; document.getElementById("share-pick").hidden = false; }
+});
+document.getElementById("share-pdf").addEventListener("click", () => {
+  if (!shareDoc_ || !shareDoc_.data) return;
+  const holder = document.getElementById("constancia-print");
+  holder.innerHTML = `<div class="constancia-doc">${shareDocHtml_(shareDoc_.data)}</div>`;
+  const before = document.title;
+  document.title = `${tr("share.fileName")}-${shareDoc_.start || ""}-${shareDoc_.end || ""}`.replace(/-+$/, "");
+  document.body.classList.add("printing-constancia");
+  const done = () => { document.body.classList.remove("printing-constancia"); document.title = before; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  try { window.print(); } catch (e) { done(); showAppMessage_(tr("const.pdfFailed")); }
+});
+document.getElementById("share-text").addEventListener("click", async () => {
+  if (!shareDoc_ || !shareDoc_.data) return;
+  const text = shareDocText_();
+  try { if (navigator.share) { await navigator.share({ title: tr("share.docTitle"), text }); return; } } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); showToast_(tr("const.copied")); } catch (e) { showAppMessage_(text); }
+});
+
+// The company Overview's two sales cards.
+function renderCompanySales_(s) {
+  const show = !!s && (s.units > 0 || s.overdue.count > 0 || s.next30.count > 0);
+  document.getElementById("co-sales-card").hidden = !show || !s.units;
+  document.getElementById("co-next-card").hidden = !show || (!s.overdue.count && !s.next30.count);
+  if (!show) return;
+  const row = (k, v, cls) => `<div class="loans-ov-owed-row${cls ? " " + cls : ""}"><span>${k}</span><b>${v}</b></div>`;
+  document.getElementById("co-sales-body").innerHTML =
+    `<p class="hint">${escapeHtml(s.statuses.map((x) => `${x.status || tr("sales.noStatus")}: ${x.count}`).join(" · "))}</p>` +
+    s.money.map((m) => `<h3>${escapeHtml(tr("const.inCurrency", { currency: m.currency }))}</h3>` +
+      row(escapeHtml(tr("sales.totalPrice")), escapeHtml(formatAmount(m.price, m.currency))) +
+      row(escapeHtml(tr("sales.collected")), escapeHtml(formatAmount(m.collected, m.currency))) +
+      row(escapeHtml(tr("sales.toCollect")), escapeHtml(formatAmount(m.remaining, m.currency)))).join("");
+  const item = (x) => row(`${escapeHtml([x.unit || x.project_name, x.stage ? tr("sales.stage." + x.stage) : x.note].filter(Boolean).join(" · "))}<small>${escapeHtml([listDate_(x.due_date), x.client_name].filter(Boolean).join(" · "))}</small>`,
+    escapeHtml(formatAmount(x.remaining, x.currency)));
+  const block = (key, b, cls) => b.count ? `<h3 class="${cls}">${escapeHtml(tr(key, { n: b.count }))}</h3>` +
+    b.totals.map((t) => row(escapeHtml(tr("coOv.owedTotal")), escapeHtml(formatAmount(t.amount, t.currency)))).join("") + b.items.map(item).join("") : "";
+  document.getElementById("co-next-body").innerHTML = block("sales.overdueN", s.overdue, "co-next-overdue") + block("sales.next30N", s.next30, "");
+}
+
 // ---- A project's or a company's profit and loss ----
 
 let businessDetail_ = null;        // { kind: "project" | "company", id }
@@ -22034,6 +26232,8 @@ async function showBusinessDetail_(kind, id) {
   document.getElementById("business-detail-sub").textContent = "";
   document.getElementById("business-detail-body").innerHTML = loadingHtml_();
   document.getElementById("business-detail-entries-card").hidden = true;
+  document.getElementById("business-units-card").hidden = true;
+  document.getElementById("business-contracts-card").hidden = true;
   await refreshBusinessDetail_();
 }
 
@@ -22046,16 +26246,21 @@ async function refreshBusinessDetail_() {
     await waitForEntryEditsToSave_();
     const b = businessBounds_();
     const range = { startDate: b.startDate, endDate: b.endDate };
-    const [detail, entries, debts] = await Promise.all([
+    const unitsWanted = target.kind === "project" && companyCopyOn_();   // piece 11: a company copy's project has units
+    const [detail, entries, debts, units, contracts] = await Promise.all([
       callApi(target.kind === "project" ? "getProjectDetail" : "getCompanyDetail", Object.assign({ id: target.id }, range)),
       callApi("listEntries", Object.assign(target.kind === "project" ? { projectId: target.id } : { companyId: target.id }, range)),
-      target.kind === "project" ? callApi("getProjectDebts", { project_id: target.id }) : Promise.resolve([])
+      target.kind === "project" ? callApi("getProjectDebts", { project_id: target.id }) : Promise.resolve([]),
+      unitsWanted ? callApi("listProjectUnits", { project_id: target.id }) : Promise.resolve(null),
+      unitsWanted ? callApi("listProjectContracts", { project_id: target.id }).catch(() => null) : Promise.resolve(null)
     ]);
     if (!businessDetail_ || businessDetail_.id !== target.id) return;   // moved on while loading
     detail.debts = debts || [];
     rememberExpected_(detail.expected || [], target.kind === "project" ? [target.id] : (meta.projects || []).filter((p) => p.company_id === target.id).map((p) => p.id));
     businessDetailData_ = detail;
     renderBusinessDetail_(detail);
+    renderProjectUnits_(target.id, units);
+    renderProjectContracts_(target.id, contracts);
     const shown = applyQueuedEditOverlay_(entries);
     document.getElementById("business-detail-entries-card").hidden = false;
     renderEntriesInto_(document.getElementById("business-detail-entries"), shown, "business.noEntries");
@@ -22181,8 +26386,13 @@ function expectedDueText_(x) {
   return x.overdue ? `${tr("xp.dueOn", { date })} · ⚠️ ${tr("xp.overdue")}` : tr("xp.dueOn", { date });
 }
 
+// A sale stage is named by its unit and stage; anything else by its invoice number or client (testers 2.68.2).
+function expectedTitle_(x) {
+  if (x.unit_name || x.stage_name) return [x.unit_name, x.stage_name].filter(Boolean).join(" · ");
+  return x.invoice_no || x.client_name || tr("xp.title");
+}
 function expectedRowHtml_(x, isProject) {
-  const sub = [x.invoice_no && x.client_name ? x.client_name : "", isProject ? "" : projectLabel_({ name: x.project_name, emoji: x.project_emoji }), expectedDueText_(x),
+  const sub = [(x.unit_name || x.stage_name || x.invoice_no) && x.client_name ? x.client_name : "", isProject ? "" : projectLabel_({ name: x.project_name, emoji: x.project_emoji }), expectedDueText_(x),
     x.state === "open" && x.paid > 0 ? tr("xp.partReceived", { cur: x.currency, amount: moneyFmt(x.paid) }) : "",
     x.state !== "open" ? tr("xp.state." + x.state) : ""].filter(Boolean).join(" · ");
   const actions = !isProject ? "" : x.state === "open"
@@ -22192,7 +26402,7 @@ function expectedRowHtml_(x, isProject) {
     <div class="xp-row${x.overdue ? " overdue" : ""}" data-id="${escapeHtml(x.id)}" data-project="${escapeHtml(x.project_id)}">
       <div class="recurring-row xp-main">
         <div>
-          <div class="recurring-row-name">${escapeHtml(x.invoice_no || x.client_name || tr("xp.title"))}</div>
+          <div class="recurring-row-name">${escapeHtml(expectedTitle_(x))}</div>
           <div class="recurring-row-sub">${escapeHtml(sub)}</div>
         </div>
         <div class="recurring-row-amount"><div class="primary-amt">${escapeHtml(x.currency)} ${moneyFmt(x.state === "open" ? x.remaining : x.amount)}</div></div>
@@ -22373,8 +26583,8 @@ async function refreshBusinessHomeCard_() {
     ${r.items.map((x) => `
       <div class="recurring-row business-expected-row${x.overdue ? " overdue" : ""}" data-project="${escapeHtml(x.project_id)}">
         <div>
-          <div class="recurring-row-name">${escapeHtml(x.invoice_no || x.client_name || tr("xp.title"))}</div>
-          <div class="recurring-row-sub">${escapeHtml([x.company_name, x.project_name].filter(Boolean).join(" › "))} · ${escapeHtml(expectedDueText_(x))}</div>
+          <div class="recurring-row-name">${escapeHtml(expectedTitle_(x))}</div>
+          <div class="recurring-row-sub">${escapeHtml([x.unit_name || x.stage_name ? x.client_name : "", [x.company_name, x.project_name].filter(Boolean).join(" › ")].filter(Boolean).join(" · "))} · ${escapeHtml(expectedDueText_(x))}</div>
         </div>
         <div class="recurring-row-amount"><div class="primary-amt">${escapeHtml(x.currency)} ${moneyFmt(x.remaining)}</div></div>
       </div>`).join("")}`;
@@ -22395,6 +26605,8 @@ function openCompanyModal_(company) {
   const full = company ? ((meta.companies || []).find((c) => c.id === company.id) || company) : null;   // the phone's copy carries the IGV fields
   document.getElementById("company-igv").checked = !!full && full.igv_enabled === "yes";
   document.getElementById("company-tax-id").value = full ? String(full.tax_id || "") : "";
+  document.getElementById("company-detr-field").hidden = !companyCopyOn_();   // a company copy's usual detracción %
+  document.getElementById("company-detr-rate").value = full && Number(full.detraction_rate) > 0 ? String(full.detraction_rate) : "";
   document.getElementById("company-delete-btn").hidden = !company;
   const backdrop = document.getElementById("company-modal-backdrop");
   bringModalToFront_(backdrop);
@@ -22429,6 +26641,11 @@ document.getElementById("company-save-btn").addEventListener("click", async () =
       name: document.getElementById("company-name").value.trim(), emoji: document.getElementById("company-emoji").value.trim(),
       igv_enabled: document.getElementById("company-igv").checked, tax_id: document.getElementById("company-tax-id").value.trim()
     };
+    if (companyCopyOn_()) {
+      const rateRaw = document.getElementById("company-detr-rate").value.trim().replace(",", ".");
+      if (rateRaw && !(Number(rateRaw) > 0 && Number(rateRaw) < 100)) { errorEl.textContent = tr("detr.badRate"); return; }
+      if (rateRaw) fields.detraction_rate = Number(rateRaw);
+    }
     const companyId = editingCompanyId_;
     closeCompanyModal_();
     saveBehindScreen_(
@@ -23456,6 +27673,10 @@ function openPersonModal_(person, friendsMode) {
     sel.appendChild(o);
   });
   sel.value = person ? person.role : "client";
+  // A client's or supplier's RUC / DNI, on a company copy (owner, 2026-11-24: the accountant's package names who paid).
+  const taxBox = document.getElementById("person-taxid-box");
+  taxBox.hidden = personModalFriends_ || !companyCopyOn_();
+  document.getElementById("person-taxid").value = (person && person.tax_id) || "";
   document.getElementById("person-delete-btn").hidden = !person;
   document.getElementById("person-debts-btn").hidden = !(person && person.totals && person.totals.length);
   const backdrop = document.getElementById("person-modal-backdrop");
@@ -23535,13 +27756,16 @@ document.getElementById("person-save-btn").addEventListener("click", () => {
   const phone = withPhone ? readPhoneField_("person-phone") : undefined;
   if (phone && !LoanReminder.phoneOk(phone)) { errorEl.textContent = tr("remind.errPhone"); return; }
   // Closes at once and saves behind the screen; the list is refreshed once the person is on the server.
+  const taxBoxOn = !document.getElementById("person-taxid-box").hidden;
+  const taxId = taxBoxOn ? document.getElementById("person-taxid").value.replace(/[\s.-]/g, "") : undefined;
+  if (taxId && !/^\d{8}$|^\d{11}$/.test(taxId)) { errorEl.textContent = tr("people.badTaxId"); return; }
   const editing = editingPerson_;
   const fromFriends = personModalFriends_;
   closePersonModal_();
   saveBehindScreen_(async () => {
     const friend = editing
-      ? await callApi("updateFriend", fromFriends ? { id: editing.id, name, role: businessOn() ? "friend" : undefined, phone } : { id: editing.id, name, role })
-      : await callApi("addFriend", fromFriends ? { name, phone } : { name, role });
+      ? await callApi("updateFriend", fromFriends ? { id: editing.id, name, role: businessOn() ? "friend" : undefined, phone } : { id: editing.id, name, role, tax_id: taxId })
+      : await callApi("addFriend", fromFriends ? { name, phone } : { name, role, tax_id: taxId });
     rememberPerson_(friend);
     if (fromFriends) { refreshFriendChips_(); populatePaidByOptions(); }   // the pickers show the new name
   }, () => (fromFriends ? refreshFriendsList_() : refreshPeopleList_()));
@@ -23646,7 +27870,30 @@ function reviewBusinessFits_(entry) {
 }
 function fillReviewBusiness_(item, entry) {
   const sel = item.querySelector(".review-business");
-  if (sel) fillBusinessOptions_(sel, businessPickValue_(entry) || companyDefaultPick_());
+  if (!sel) return;
+  fillBusinessOptions_(sel, businessPickValue_(entry) || companyDefaultPick_());
+  fillReviewUnit_(item, entry.unit_id || "");
+  sel.addEventListener("change", () => fillReviewUnit_(item));
+}
+// The card's Unit box (Units.gs): the units of the project picked just above, shown only when it has some; keeps its choice while
+// the project stays the same.
+function fillReviewUnit_(item, keep) {
+  const sel = item.querySelector(".review-unit");
+  const biz = item.querySelector(".review-business");
+  if (!sel || !biz) return;
+  const pid = biz.value.startsWith("p:") ? biz.value.slice(2) : "";
+  const units = pid ? unitsOfProject_(pid) : [];
+  const want = keep !== undefined ? keep : sel.value;
+  sel.innerHTML = `<option value="">${escapeHtml(tr("unit.none"))}</option>` + units.map((u) => `<option value="${escapeHtml(u.id)}">${escapeHtml(u.name)}</option>`).join("");
+  sel.value = units.some((u) => u.id === want) ? want : "";
+  sel.hidden = !units.length;
+  item.querySelector(".review-unit-label").hidden = !units.length;
+  if (units.length) personShortList_(sel, { lastUsed: (id) => unitLastUsed_()[id] || "", title: () => tr("unit.choose"), noneKey: "friendPick.noneThing" });
+}
+// What the card sends for its unit: only where the box exists (a company copy with units).
+function reviewUnitFields_(item) {
+  const sel = item.querySelector(".review-unit");
+  return sel ? { unit_id: sel.hidden ? "" : sel.value } : {};
 }
 // "" = personal, "c:<id>" = the company, "p:<id>" = a project (its company comes with it). Both keys always, so "Personal" is a choice.
 function reviewBusinessFields_(value) {
@@ -23692,15 +27939,75 @@ function populateBusinessOptions_() {
   if (!sel) return;
   populateOverviewScope_(!document.getElementById("screen-overview").hidden);
   const canLink = businessOn() && (meta.companies || []).length > 0 &&
-    (selectedType === "expense" || selectedType === "income" || (selectedType === "transfer" && repaymentActive_()));
-  fillBusinessOptions_(sel, canLink ? (sel.value || (businessAutoPick_ ? companyDefaultPick_() : "")) : "");
+    (selectedType === "expense" || selectedType === "income" || (selectedType === "transfer" && (repaymentActive_() || !!partnerEntryKind_())));
+  fillBusinessOptions_(sel, canLink ? (sel.value || (businessAutoPick_ || partnerEntryKind_() ? companyDefaultPick_() : "")) : "");
+  if (canLink && partnerEntryKind_()) {   // a partner's money is the company's, never "Personal"
+    [...sel.options].forEach((o) => { if (!o.value) o.remove(); });
+    if (!sel.value && sel.options.length) sel.selectedIndex = 0;
+  }
   document.getElementById("business-field").hidden = !canLink;
   syncProjectSplitButton_();
   syncClientButton_();
   syncExpectedField_();
   syncIgvField_();
+  syncDetractionField_();   // a company's income: "With detracción" (Detractions.gs)
+  syncContractPayField_();   // a company's expense on a project with contracts: "Contract payment" (Contracts.gs)
+  syncVoucherField_();   // piece 10: how it was paid and its receipt
+  syncUnitField_();   // the chosen project's unit (Units.gs)
   syncReceiptField_();
 }
+
+// ---- How it was paid and the receipt (Business 2, piece 10; company copies, an expense or income) ----
+function syncVoucherField_() {
+  const field = document.getElementById("voucher-field");
+  if (!field || !meta) return;
+  field.hidden = !(companyCopyOn_() && (selectedType === "expense" || selectedType === "income"));
+  const t = document.getElementById("voucher-type").value;
+  document.getElementById("voucher-detail").hidden = field.hidden || !t || t === "none";
+  syncVoucherCash_();
+}
+// "Cash" is a choice only when the entry's account is a cash account (owner, 2026-11-27: money from a bank account was never paid in
+// cash). The option is taken out of the list, not hidden: an iPhone shows hidden options anyway. Same test as the package's guess
+// (AccountantPackage.gs pkgPayMethod_): the built-in Cash account or any account of type cash.
+var voucherCashOpt_ = null;   // (var: syncVoucherField_ may run before this line)
+function voucherCashOption_() { return voucherCashOpt_ || (voucherCashOpt_ = document.querySelector('#voucher-pay option[value="cash"]')); }
+function voucherCashAllowed_() {
+  const id = document.getElementById("payment_method").value;
+  const pm = ((meta && meta.paymentMethods) || []).find((p) => String(p.id) === String(id));
+  return !!pm && (isBasicCashPm_(pm) || pm.type === "cash");
+}
+function syncVoucherCash_() {
+  const sel = document.getElementById("voucher-pay");
+  const ok = voucherCashAllowed_();
+  if (ok && !voucherCashOption_().parentNode) sel.insertBefore(voucherCashOption_(), sel.querySelector('option[value="wallet"]'));
+  if (!ok && voucherCashOption_().parentNode) {
+    if (sel.value === "cash") sel.value = "";
+    voucherCashOption_().remove();
+  }
+}
+function setVoucherState_(entry) {
+  const sel = document.getElementById("voucher-pay");
+  if (!voucherCashOption_().parentNode) sel.insertBefore(voucherCashOption_(), sel.querySelector('option[value="wallet"]'));   // syncVoucherField_ below decides
+  sel.value = (entry && entry.pay_method) || "";
+  document.getElementById("voucher-type").value = (entry && entry.receipt_type) || "";
+  document.getElementById("voucher-no").value = (entry && entry.receipt_no) || "";
+  document.getElementById("voucher-date").value = (entry && String(entry.receipt_date || "").slice(0, 10)) || "";
+  syncVoucherField_();
+}
+// What the form sends: nothing unless the field is shown (so other copies never touch these columns).
+function voucherFieldsToSend_() {
+  if (document.getElementById("voucher-field").hidden) return {};
+  const type = document.getElementById("voucher-type").value;
+  const keep = type && type !== "none";
+  const pay = document.getElementById("voucher-pay").value;
+  return { pay_method: pay === "cash" && !voucherCashAllowed_() ? "" : pay, receipt_type: type,
+    receipt_no: keep ? document.getElementById("voucher-no").value.trim() : "", receipt_date: keep ? document.getElementById("voucher-date").value : "" };
+}
+document.getElementById("voucher-type").addEventListener("change", syncVoucherField_);
+document.getElementById("payment_method").addEventListener("change", syncVoucherCash_);
+document.getElementById("payment_method").addEventListener("change", () => { if (!detrTouched_) syncDetractionField_(); });   // cash: no detracción by default
+// The account can also be filled in by the app itself (no change event): the list is checked again as it is opened.
+["pointerdown", "focus"].forEach((ev) => document.getElementById("voucher-pay").addEventListener(ev, syncVoucherCash_));
 
 // ---- "Pays expected payment" (an income on a project) ----
 // FIFO by default: a NEW income on a project pre-selects the oldest-due open expected payment of that project in the same
@@ -23799,6 +28106,410 @@ function igvAutoFill_() {
   document.getElementById("igv-amount").value = amount > 0 ? igvFromGross_(amount).toFixed(2) : "";
 }
 
+// ---- Construction contracts (company copies; backend/Contracts.gs, owner 2026-11-26) ----
+// A project's Contracts card: each subcontractor's contract, what was paid of it, the advance still to take back and the guarantee still
+// to give back. Its payments are ordinary expenses of the project, linked in the "+" form ("Contract payment").
+let contractsData_ = null;    // { project_id, contracts }
+let contractOpen_ = null;     // the contract being edited, or { project_id } for a new one
+function contractMoney_(n, cur) { return formatAmount(Number(n) || 0, cur); }
+function renderProjectContracts_(projectId, data) {
+  const card = document.getElementById("business-contracts-card");
+  contractsData_ = data ? { project_id: projectId, contracts: data.contracts || [] } : null;
+  card.hidden = !data;
+  if (!data) return;
+  rememberContracts_(projectId, contractsData_.contracts);
+  const list = document.getElementById("business-contracts-list");
+  list.innerHTML = "";
+  contractsData_.contracts.forEach((c) => {
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "loans-ov-owed-row unit-row";
+    const name = [c.supplier, c.description].filter(Boolean).join(" · ");
+    // Only what is not zero (testers 2.80.0: "Guarantee to give back: PEN 0.00" took two lines for nothing), one line each.
+    const left = [c.advance_left > 0.004 ? tr("contract.rowAdvLeft", { amount: contractMoney_(c.advance_left, c.currency) }) : "",
+      c.retention_left > 0.004 ? tr("contract.rowRetLeft", { amount: contractMoney_(c.retention_left, c.currency) }) : ""]
+      .filter(Boolean).map((t) => `<small>${escapeHtml(t)}</small>`).join("");
+    row.innerHTML = `<span><span class="unit-name">${escapeHtml(name)}</span>${left}</span>
+      <b>${escapeHtml(contractMoney_(c.paid, c.currency))}<small>${escapeHtml(tr("sales.ofPrice", { price: contractMoney_(c.amount, c.currency) }))}</small></b>`;
+    row.addEventListener("click", () => openContract_(c));
+    list.appendChild(row);
+  });
+  document.getElementById("business-contracts-empty").hidden = contractsData_.contracts.length > 0;
+}
+// The phone's copy of the contracts (the "+" form reads it): this project's list replaces what it had.
+function rememberContracts_(projectId, list) {
+  if (!meta) return;
+  meta.contracts = (meta.contracts || []).filter((c) => c.project_id !== projectId).concat(list || []);
+}
+function contractSuppliers_() {
+  return (meta.friends || []).filter((f) => f.role === "supplier" && !isGroupFriend_(f) && !isHiddenFriend_(f))
+    .sort((a, b) => a.name.localeCompare(b.name, I18n.getLang() === "es" ? "es" : "en", { sensitivity: "base" }));
+}
+function openContract_(c) {
+  contractOpen_ = c && c.id ? c : { project_id: contractsData_ ? contractsData_.project_id : "" };
+  const editing = !!(c && c.id);
+  document.getElementById("contract-title").textContent = tr(editing ? "contract.editTitle" : "contract.addTitle");
+  const sel = document.getElementById("contract-supplier");
+  const people = contractSuppliers_();
+  sel.innerHTML = `<option value="">${escapeHtml(tr("contract.pickSupplier"))}</option>` +
+    people.map((f) => `<option value="${escapeHtml(f.id)}">${escapeHtml(f.name)}</option>`).join("") +
+    (editing && c.supplier_id && !people.some((f) => f.id === c.supplier_id) ? `<option value="${escapeHtml(c.supplier_id)}">${escapeHtml(c.supplier || tr("partner.unknownPerson"))}</option>` : "") +
+    `<option value="__new__">${escapeHtml(tr("contract.newSupplier"))}</option>`;
+  sel.value = editing ? c.supplier_id : people.length ? "" : "__new__";
+  const nameBox = document.getElementById("contract-supplier-new");
+  nameBox.value = "";
+  nameBox.hidden = sel.value !== "__new__";
+  document.getElementById("contract-description").value = editing ? c.description : "";
+  document.getElementById("contract-amount").value = editing ? String(c.amount) : "";
+  const cur = document.getElementById("contract-currency");
+  cur.innerHTML = [...new Set([editing ? c.currency : homeCur(), homeCur(), ...getRecentCurrencies()])].slice(0, 5).map((x) => `<option value="${x}">${findCurrency(x).flag} ${x}</option>`).join("");
+  cur.value = editing ? c.currency : homeCur();
+  document.getElementById("contract-advance").value = editing ? String(c.advance_pct || 0) : "";
+  document.getElementById("contract-retention").value = editing ? String(c.retention_pct || 0) : "";
+  document.getElementById("contract-error").textContent = "";
+  const sum = document.getElementById("contract-sum");
+  sum.hidden = !editing;
+  // Three short lines, one figure each (testers 2.80.0: one bold paragraph broke in the middle of an amount).
+  if (editing) sum.innerHTML = [["contract.sumValued", c.valued], ["contract.sumPaid", c.paid], ["contract.sumLeft", c.to_pay]]
+    .map(([k, n]) => `<span class="contract-sum-row"><span>${escapeHtml(tr(k))}</span><b>${escapeHtml(contractMoney_(n, c.currency))}</b></span>`).join("");
+  const pays = editing ? (c.payments || []) : [];
+  document.getElementById("contract-payments-box").hidden = !pays.length;
+  document.getElementById("contract-payments").innerHTML = pays.map((p) => `<p class="hint">${escapeHtml(tr("contract.payRow", { date: listDate_(p.date), kind: tr("contract.kind." + p.kind), amount: contractMoney_(p.amount, c.currency) }))}</p>`).join("");
+  document.getElementById("contract-delete").hidden = !editing || pays.length > 0;
+  const backdrop = document.getElementById("contract-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+document.getElementById("business-contracts-add").addEventListener("click", () => openContract_(null));
+document.getElementById("contract-close").addEventListener("click", () => { document.getElementById("contract-modal-backdrop").hidden = true; });
+document.getElementById("contract-supplier").addEventListener("change", (e) => {
+  const box = document.getElementById("contract-supplier-new");
+  box.hidden = e.target.value !== "__new__";
+  if (!box.hidden) box.focus();
+});
+["contract-amount", "contract-advance", "contract-retention", "contract-val-gross", "contract-val-amort", "contract-val-held"].forEach((id) => {
+  document.getElementById(id).addEventListener("input", (e) => { const v = sanitizeAmountInputValue(e.target.value); if (v !== e.target.value) e.target.value = v; });
+});
+document.getElementById("contract-save").addEventListener("click", () => {
+  const err = document.getElementById("contract-error");
+  err.textContent = "";
+  const pick = document.getElementById("contract-supplier").value;
+  const newName = document.getElementById("contract-supplier-new").value.trim();
+  if (!pick || (pick === "__new__" && !newName)) { err.textContent = tr("contract.errSupplier"); return; }
+  const amount = parseFloat(document.getElementById("contract-amount").value.replace(/,/g, ""));
+  if (!(amount > 0)) { err.textContent = tr("error.validAmount"); return; }
+  const pct = (id) => { const raw = document.getElementById(id).value.trim(); return raw === "" ? 0 : parseFloat(raw.replace(/,/g, ".")); };
+  const adv = pct("contract-advance"), ret = pct("contract-retention");
+  if (!(adv >= 0 && adv < 100) || !(ret >= 0 && ret < 100)) { err.textContent = tr("contract.errPct"); return; }
+  const c = contractOpen_ || {};
+  const body = Object.assign({ project_id: c.project_id, description: document.getElementById("contract-description").value.trim(), amount,
+    currency: document.getElementById("contract-currency").value, advance_pct: adv, retention_pct: ret },
+  pick === "__new__" ? { supplier_name: newName } : { supplier_id: pick }, c.id ? { id: c.id } : {});
+  document.getElementById("contract-modal-backdrop").hidden = true;
+  saveBehindScreen_(() => callApi("saveContract", body), () => {
+    if (body.supplier_name) loadMeta().catch(() => {});   // a new subcontractor joins the people list
+    return refreshBusinessDetail_().catch(() => {});
+  });
+});
+document.getElementById("contract-delete").addEventListener("click", async () => {
+  const c = contractOpen_;
+  if (!c || !c.id) return;
+  if (!await askConfirmApp_(tr("contract.askDelete"), tr("confirmBtn.delete"))) return;
+  document.getElementById("contract-modal-backdrop").hidden = true;
+  saveBehindScreen_(() => callApi("deleteContract", { id: c.id }), () => refreshBusinessDetail_().catch(() => {}));
+});
+
+// "Contract payment" in the "+" form: an expense on a project that has contracts. A valuation fills the amount with its net
+// (valued − advance taken back − guarantee kept), proposing the advance share (up to what is still to take back) and the guarantee %.
+let contractPayLink_ = null;   // an entry being edited: its link { contract_id, kind, gross, advance_amortized, retention_held }, or null
+let contractPayFresh_ = "";    // the project whose contracts were last asked for (asked again for every new form)
+let contractPartsTouched_ = false;   // the person typed the advance taken back or the guarantee kept themselves
+function contractsOfPick_() {
+  const project = businessProjectOfPick_();
+  return project ? (meta.contracts || []).filter((c) => c.project_id === project.id) : [];
+}
+function syncContractPayField_() {
+  const field = document.getElementById("contract-pay-field");
+  if (!field || !meta) return;
+  const project = businessProjectOfPick_();
+  const list = contractsOfPick_();
+  const show = companyCopyOn_() && selectedType === "expense" && !!project && list.length > 0;
+  field.hidden = !show;
+  if (project && companyCopyOn_() && selectedType === "expense" && contractPayFresh_ !== project.id) {   // the figures may have moved since the app opened
+    contractPayFresh_ = project.id;
+    callApi("listProjectContracts", { project_id: project.id }).then((r) => {
+      rememberContracts_(project.id, r.contracts);
+      if (!list.length && r.contracts.length) syncContractPayField_();
+      if (contractPayKind_() === "valuation" && !contractPartsTouched_ && contractNum_("contract-val-gross")) onContractGross_();   // the fresh figures change the proposal
+      renderContractPayHint_();
+    }).catch(() => {});
+  }
+  if (!show) return;
+  const sel = document.getElementById("contract-pay-pick");
+  const keep = sel.value || (contractPayLink_ && contractPayLink_.contract_id) || "";
+  sel.innerHTML = `<option value="">${escapeHtml(tr("contract.payNone"))}</option>` +
+    list.map((c) => `<option value="${escapeHtml(c.id)}">${escapeHtml([c.supplier, c.description].filter(Boolean).join(" · "))}</option>`).join("");
+  sel.value = list.some((c) => c.id === keep) ? keep : "";
+  document.getElementById("contract-pay-detail").hidden = !sel.value;
+  document.getElementById("contract-val-box").hidden = contractPayKind_() !== "valuation";
+  renderContractPayHint_();
+}
+function contractPayKind_() { const r = document.querySelector('input[name="contract-pay-kind"]:checked'); return r ? r.value : ""; }
+function contractPicked_() { return (meta.contracts || []).find((c) => c.id === document.getElementById("contract-pay-pick").value) || null; }
+const contractNum_ = (id) => parseFloat(String(document.getElementById(id).value).replace(/,/g, "")) || 0;
+function renderContractPayHint_() {
+  const hint = document.getElementById("contract-pay-hint");
+  const c = contractPicked_();
+  if (!hint || !c) return;
+  const kind = contractPayKind_();
+  if (kind === "valuation") hint.textContent = tr("contract.netLine", { net: contractMoney_(Math.max(0, contractNum_("contract-val-gross") - contractNum_("contract-val-amort") - contractNum_("contract-val-held")), c.currency) });
+  else if (kind === "advance") hint.textContent = tr("contract.advanceLine", { due: contractMoney_(c.amount * c.advance_pct / 100, c.currency), paid: contractMoney_(c.advance_paid, c.currency) });
+  else if (kind === "retention_return") hint.textContent = tr("contract.returnLine", { left: contractMoney_(c.retention_left, c.currency) });
+  else hint.textContent = "";
+}
+// What the boxes propose (the amount box is only filled while empty or still holding a proposal).
+let contractAmountProposed_ = "";
+function proposeContractAmount_(n) {
+  const box = document.getElementById("amount");
+  if (box.value.trim() && box.value !== contractAmountProposed_) return;
+  box.value = n > 0 ? n.toFixed(2) : "";
+  contractAmountProposed_ = box.value;
+  box.dispatchEvent(new Event("input"));
+  contractAmountProposed_ = box.value;
+}
+function onContractKindChange_() {
+  const c = contractPicked_();
+  const kind = contractPayKind_();
+  document.getElementById("contract-val-box").hidden = kind !== "valuation";
+  if (c && kind === "advance") proposeContractAmount_(Math.max(0, Math.round((c.amount * c.advance_pct / 100 - c.advance_paid) * 100) / 100));
+  if (c && kind === "retention_return") proposeContractAmount_(c.retention_left);
+  if (c && kind === "valuation") onContractGross_();
+  renderContractPayHint_();
+}
+function onContractGross_() {
+  const c = contractPicked_();
+  if (!c) return;
+  const gross = contractNum_("contract-val-gross");
+  const r2 = (n) => Math.round(n * 100) / 100;
+  document.getElementById("contract-val-amort").value = gross ? r2(Math.min(gross * c.advance_pct / 100, Math.max(0, c.advance_left))).toFixed(2) : "";
+  document.getElementById("contract-val-held").value = gross ? r2(gross * c.retention_pct / 100).toFixed(2) : "";
+  onContractParts_();
+}
+function onContractParts_() {
+  const net = Math.round((contractNum_("contract-val-gross") - contractNum_("contract-val-amort") - contractNum_("contract-val-held")) * 100) / 100;
+  proposeContractAmount_(Math.max(0, net));
+  renderContractPayHint_();
+}
+document.getElementById("contract-pay-pick").addEventListener("change", () => { document.getElementById("contract-pay-detail").hidden = !document.getElementById("contract-pay-pick").value; onContractKindChange_(); });
+document.querySelectorAll('input[name="contract-pay-kind"]').forEach((r) => r.addEventListener("change", onContractKindChange_));
+document.getElementById("contract-val-gross").addEventListener("input", () => { contractPartsTouched_ = false; onContractGross_(); });
+document.getElementById("contract-val-amort").addEventListener("input", () => { contractPartsTouched_ = true; onContractParts_(); });
+document.getElementById("contract-val-held").addEventListener("input", () => { contractPartsTouched_ = true; onContractParts_(); });
+function setContractPayState_(entry) {
+  contractAmountProposed_ = "";
+  contractPayFresh_ = "";
+  contractPartsTouched_ = false;
+  let link = null;
+  if (entry && entry.id) (meta.contracts || []).forEach((c) => (c.payments || []).forEach((p) => { if (p.entry_id === entry.id) link = Object.assign({ contract_id: c.id }, p); }));
+  contractPayLink_ = link;
+  document.getElementById("contract-pay-pick").value = "";
+  document.querySelectorAll('input[name="contract-pay-kind"]').forEach((r) => { r.checked = !!link && r.value === link.kind; });
+  ["contract-val-gross", "contract-val-amort", "contract-val-held"].forEach((id) => { document.getElementById(id).value = ""; });
+  if (link && link.kind === "valuation") {
+    document.getElementById("contract-val-gross").value = Number(link.gross).toFixed(2);
+    document.getElementById("contract-val-amort").value = Number(link.advance_amortized).toFixed(2);
+    document.getElementById("contract-val-held").value = Number(link.retention_held).toFixed(2);
+  }
+  syncContractPayField_();
+}
+// What the form sends: the link, null (taken off an expense that had one), or nothing at all.
+function contractPayFieldToSend_() {
+  if (!companyCopyOn_() || selectedType !== "expense") return {};
+  const field = document.getElementById("contract-pay-field");
+  const id = field.hidden ? "" : document.getElementById("contract-pay-pick").value;
+  if (!id) return contractPayLink_ ? { contract_payment: null } : {};
+  const kind = contractPayKind_();
+  const out = { contract_id: id, kind };
+  if (kind === "valuation") Object.assign(out, { gross: contractNum_("contract-val-gross"), advance_amortized: contractNum_("contract-val-amort"), retention_held: contractNum_("contract-val-held") });
+  return { contract_payment: out };
+}
+// Checked before the form closes (the server checks the same, before it writes anything).
+// A contract chosen and then hidden by a change of project (or type) is not dropped in silence (testers 2.80.0, Diego): the first Save
+// says so and empties the choice; a second Save goes through with no contract.
+function contractPayDropped_() {
+  const sel = document.getElementById("contract-pay-pick");
+  const field = document.getElementById("contract-pay-field");
+  if (!sel.value || !field.hidden || !companyCopyOn_()) return "";
+  const c = (meta.contracts || []).find((x) => x.id === sel.value);
+  sel.value = "";
+  document.getElementById("contract-pay-detail").hidden = true;
+  return tr("contract.errDropped", { name: c ? [c.supplier, c.description].filter(Boolean).join(" · ") : "" });
+}
+function contractPayError_(amount) {
+  const dropped = selectedType === "expense" || document.getElementById("contract-pay-pick").value ? contractPayDropped_() : "";
+  if (dropped) return dropped;
+  const sent = contractPayFieldToSend_().contract_payment;
+  if (!sent) return "";
+  if (!sent.kind) return tr("contract.errKind");
+  const r2 = (n) => Math.round(n * 100) / 100;
+  if (sent.kind === "valuation" && Math.abs(r2(sent.gross - sent.advance_amortized - sent.retention_held) - amount) > 0.01) return tr("contract.errNet");
+  // The contract's ceilings (testers 2.80.0, Elena), leaving out this expense's own earlier payment when it is being edited.
+  const c = contractPicked_();
+  if (!c) return "";
+  const own = contractPayLink_ && contractPayLink_.contract_id === c.id ? contractPayLink_ : null;
+  const ownAmt = own ? Number(own.amount) || 0 : 0;
+  const advPaid = c.advance_paid - (own && own.kind === "advance" ? ownAmt : 0);
+  const amortized = c.advance_amortized - (own && own.kind === "valuation" ? Number(own.advance_amortized) || 0 : 0);
+  const valued = c.valued - (own && own.kind === "valuation" ? Number(own.gross) || 0 : 0);
+  const kept = (c.retained != null ? c.retained : c.retention_left) - (own && own.kind === "valuation" ? Number(own.retention_held) || 0 : 0);
+  const returned = (c.returned || 0) - (own && own.kind === "retention_return" ? ownAmt : 0);
+  const over = (a, b) => r2(a) - r2(b) > 0.009;
+  const money = (n) => contractMoney_(Math.max(0, r2(n)), c.currency);
+  if (sent.kind === "advance") {
+    const max = r2(c.amount * c.advance_pct / 100);
+    if (over(advPaid + amount, max)) return tr("contract.errOverAdvance", { max: money(max - advPaid) });
+  } else if (sent.kind === "retention_return") {
+    if (over(returned + amount, kept)) return tr("contract.errOverReturn", { max: money(kept - returned) });
+  } else {
+    if (over(valued + sent.gross, c.amount)) return tr("contract.errOverValued", { max: money(c.amount - valued) });
+    if (over(amortized + sent.advance_amortized, advPaid)) return tr("contract.errOverAmortized", { max: money(advPaid - amortized) });
+    if (over(sent.retention_held, sent.gross)) return tr("contract.errOverHeld");
+  }
+  return "";
+}
+
+// ---- Detracción (company copies; backend/Detractions.gs, owner 2026-11-26) ----
+// A company's income in soles: "With detracción", ticked by default (not on the sale of a unit, nor on an item that came from the bank).
+// The amount is the whole invoice; the line under it says what reaches the bank and what goes to the Banco de la Nación (whole soles,
+// as SUNAT rounds). Confirming an item from the bank: its amount is what ARRIVED, so ticking the box raises it to the invoice once.
+const DETR_SALE_KEYS_ = ["reservation_deposits", "down_payments", "sale_balances"];
+let detrTouched_ = false;   // the person ticked or unticked it
+let detrStored_ = null;     // an entry being edited: its stored detracción (0 = none); null = a new income (the default applies)
+let detrNetBefore_ = null;  // an item from the bank, raised to the invoice: what arrived
+function detrRateFor_(company) { const r = Number(company && company.detraction_rate); return r > 0 && r < 100 ? r : 4; }
+function detrRate_() { const r = parseFloat(String(document.getElementById("detraction-rate").value).replace(/,/g, ".")); return r > 0 && r < 100 ? r : 0; }
+// In soles SUNAT's whole soles; in another currency the client keeps the % to the cent and deposits its value in soles (detraction-pen).
+function detrCur_() { return document.getElementById("currency").value.toUpperCase(); }
+function detrAmountOf_(total) { const r = detrRate_(); if (!r) return 0; return detrCur_() === "PEN" ? Math.round(total * r / 100) : Math.round(total * r) / 100; }
+let detrPenTouched_ = false;
+const detrRates_ = new Map();   // "USD|2026-11" -> the month's rate to soles (or null)
+function detrProposePen_() {
+  if (detrCur_() === "PEN" || detrPenTouched_ || document.getElementById("detraction-detail").hidden) return;
+  const total = parseFloat(String(document.getElementById("amount").value).replace(/,/g, "")) || 0;
+  const key = detrCur_() + "|" + String(document.getElementById("date").value).slice(0, 7);
+  const fill = (rate) => { if (detrPenTouched_ || !(rate > 0)) return; const d = detrAmountOf_(total); document.getElementById("detraction-pen").value = d > 0 ? String(Math.round(d * rate)) : ""; renderDetractionHint_(); };
+  if (homeCur() !== "PEN") return;   // the rate table is to the main currency: soles only where they are the main one
+  if (detrRates_.has(key)) { fill(detrRates_.get(key)); return; }
+  detrRates_.set(key, null);
+  callApi("getExchangeRate", { currency: detrCur_(), month: key.slice(-7) }).then((r) => {
+    const rate = Number(r && (r.rate !== undefined ? r.rate : r)) || 0;
+    detrRates_.set(key, rate || null);
+    fill(rate);
+  }).catch(() => detrRates_.delete(key));
+}
+function detrFromBank_() {
+  const w = lastConfirmPendingEntry_;
+  return !!confirmingPendingId && !!w && w.id === confirmingPendingId && ["email", "shortcut", "statement", "house"].includes(w.source);
+}
+function syncDetractionField_() {
+  const field = document.getElementById("detraction-field");
+  if (!field || !meta) return;
+  const company = businessCompanyOfPick_();
+  const toggle = document.getElementById("detraction-toggle");
+  const show = companyCopyOn_() && selectedType === "income" && !!company && !incomeWaitingOn_();
+  field.hidden = !show;
+  if (!show) { if (toggle.checked) detrUngross_(); toggle.checked = false; return; }
+  const rateBox = document.getElementById("detraction-rate");
+  if (!rateBox.value) rateBox.value = String(detrRateFor_(company));
+  if (!detrTouched_ && detrStored_ === null) {
+    const cat = (meta.categories || []).find((c) => c.id === getCategoryId());
+    // Not ticked on the sale of a unit, money received in cash, or a refund (owner, 2026-11-27; testers 2.80.0: on cash it moved money
+    // from Cash to the Banco de la Nación nobody asked for). The person can still tick it.
+    const refund = !!cat && (String(cat.key || "") === "refunds" || String(cat.name) === "Refunds");
+    toggle.checked = !(cat && DETR_SALE_KEYS_.includes(String(cat.key || ""))) && !refund && !voucherCashAllowed_();
+  }
+  document.getElementById("detraction-detail").hidden = !toggle.checked;
+  document.getElementById("detraction-pen-box").hidden = detrCur_() === "PEN";
+  detrProposePen_();
+  renderDetractionHint_();
+}
+function renderDetractionHint_() {
+  const hint = document.getElementById("detraction-hint");
+  if (!hint || document.getElementById("detraction-field").hidden || !document.getElementById("detraction-toggle").checked) return;
+  const total = parseFloat(String(document.getElementById("amount").value).replace(/,/g, "")) || 0;
+  const d = detrAmountOf_(total);
+  const cur = detrCur_();
+  const penBox = parseFloat(String(document.getElementById("detraction-pen").value).replace(/,/g, "")) || 0;
+  const bn = cur === "PEN" ? formatAmount(d, "PEN") : penBox > 0 ? formatAmount(Math.round(penBox), "PEN") : formatAmount(d, cur);
+  hint.textContent = detrNetBefore_ !== null
+    ? tr("detr.grossedUp", { total: formatAmount(total, cur), net: formatAmount(detrNetBefore_, cur), bn })
+    : tr("detr.hint", { bank: formatAmount(Math.max(0, total - d), cur), bn });
+}
+// From the bank: what arrived is the net; the invoice is net + the part kept (net × r / (100 − r), whole soles).
+function detrGrossUp_() {
+  const box = document.getElementById("amount");
+  const net = detrNetBefore_ !== null ? detrNetBefore_ : parseFloat(String(box.value).replace(/,/g, "")) || 0;
+  const r = detrRate_();
+  if (!(net > 0) || !r) return;
+  detrNetBefore_ = net;
+  const kept = detrCur_() === "PEN" ? Math.round(net * r / (100 - r)) : Math.round(net * r / (100 - r) * 100) / 100;
+  box.value = (net + kept).toFixed(2);
+  if (typeof igvAutoFill_ === "function" && document.getElementById("igv-toggle").checked) { igvAutoFill_(); renderIgvHint_(); }
+}
+function detrUngross_() {
+  if (detrNetBefore_ === null) return;
+  document.getElementById("amount").value = detrNetBefore_.toFixed(2);
+  detrNetBefore_ = null;
+}
+function setDetractionState_(entry) {
+  detrTouched_ = false;
+  detrNetBefore_ = null;
+  detrPenTouched_ = !!(entry && Number(entry.detraction_pen) > 0);
+  document.getElementById("detraction-pen").value = entry && Number(entry.detraction_pen) > 0 ? String(Math.round(Number(entry.detraction_pen))) : "";
+  detrStored_ = entry ? (Number(entry.detraction_amount) > 0 ? Number(entry.detraction_amount) : 0) : null;
+  const toggle = document.getElementById("detraction-toggle");
+  toggle.checked = !!detrStored_;
+  const company = businessCompanyOfPick_();
+  const amount = entry ? Math.abs(Number(entry.amount)) : 0;
+  document.getElementById("detraction-rate").value = detrStored_ && amount ? String(Math.round(detrStored_ / amount * 10000) / 100) : String(detrRateFor_(company));
+  syncDetractionField_();
+}
+// A company copy's income always sends it ("" takes it off on an edit); everything else never touches it.
+function detractionFieldToSend_() {
+  if (!companyCopyOn_() || selectedType !== "income") return {};
+  const out = { detraction_amount: detractionValueToSend_() };
+  if (out.detraction_amount !== "" && detrCur_() !== "PEN") out.detraction_pen = Math.round(parseFloat(String(document.getElementById("detraction-pen").value).replace(/,/g, "")) || 0) || "";
+  return out;
+}
+// What the form sends: the part kept in whole soles, or "" (none, or taken off).
+function detractionValueToSend_() {
+  if (document.getElementById("detraction-field").hidden || !document.getElementById("detraction-toggle").checked) return "";
+  const total = parseFloat(String(document.getElementById("amount").value).replace(/,/g, "")) || 0;
+  if (detrStored_ && !detrTouched_ && Math.abs(Math.round(detrStored_ / total * 10000) / 100 - detrRate_()) < 0.005) return detrStored_;   // unchanged: exactly as stored
+  const d = detrAmountOf_(total);
+  return d > 0 ? d : "";
+}
+document.getElementById("detraction-toggle").addEventListener("change", (e) => {
+  detrTouched_ = true;
+  if (detrFromBank_()) { if (e.target.checked) detrGrossUp_(); else detrUngross_(); }
+  syncDetractionField_();
+});
+document.getElementById("detraction-rate").addEventListener("input", (e) => {
+  const clean = e.target.value.replace(/[^0-9.,]/g, "");
+  if (clean !== e.target.value) e.target.value = clean;
+  detrTouched_ = true;
+  if (detrNetBefore_ !== null) detrGrossUp_();
+  detrProposePen_();
+  renderDetractionHint_();
+});
+document.getElementById("amount").addEventListener("input", () => { if (detrNetBefore_ !== null) detrNetBefore_ = null; detrProposePen_(); renderDetractionHint_(); });
+document.getElementById("detraction-pen").addEventListener("input", (e) => {
+  const clean = e.target.value.replace(/[^0-9]/g, "");
+  if (clean !== e.target.value) e.target.value = clean;
+  detrPenTouched_ = clean !== "";
+  renderDetractionHint_();
+});
+
 function syncIgvField_() {
   const field = document.getElementById("igv-field");
   if (!field || !meta) return;   // nothing to decide before the app's data has arrived
@@ -23842,6 +28553,7 @@ document.getElementById("amount").addEventListener("input", () => {
   renderIgvHint_();
 });
 document.getElementById("entry-business").addEventListener("change", syncIgvField_);
+document.getElementById("entry-business").addEventListener("change", () => { contractPayLink_ = null; syncContractPayField_(); });
 
 // The project a Repayment / New loan on the Entries tab belongs to ("" = none); only a project counts there, never a company alone.
 function businessPickProjectId_() {
@@ -24033,6 +28745,10 @@ function setBusinessPick_(value) {
   expectedPick_ = ""; expectedPickTouched_ = false;   // callers that carry a link set it again with setExpectedPick_
   syncExpectedField_();
   setIgvState_(false);                                // ... and IGV with setIgvState_
+  setDetractionState_(null);                          // ... and the detracción (a new income: its default)
+  setContractPayState_(null);                         // ... and a contract payment
+  setVoucherState_(null);                             // ... and how it was paid / its receipt (piece 10)
+  syncUnitField_("");                                 // ... and no unit
   syncProjectSplitButton_();                          // "Split between projects" follows the pick (Business 2, piece 6)
 }
 
@@ -24042,10 +28758,59 @@ function businessLinkFields_() {
   const value = document.getElementById("entry-business").value;
   if (value.startsWith("p:")) {
     const project = (meta.projects || []).find((p) => p.id === value.slice(2));
-    return { project_id: value.slice(2), company_id: project ? project.company_id : "", expected_payment_id: selectedType === "income" ? expectedPick_ : "", igv_amount: igvValueToSend_() };
+    return { project_id: value.slice(2), company_id: project ? project.company_id : "", expected_payment_id: selectedType === "income" ? expectedPick_ : "", igv_amount: igvValueToSend_(), ...voucherFieldsToSend_(), ...detractionFieldToSend_(), ...contractPayFieldToSend_(), ...unitFieldToSend_() };
   }
-  if (value.startsWith("c:")) return { project_id: "", company_id: value.slice(2), expected_payment_id: "", igv_amount: igvValueToSend_() };
-  return { project_id: "", company_id: "", expected_payment_id: "", igv_amount: "" };
+  if (value.startsWith("c:")) return { project_id: "", company_id: value.slice(2), expected_payment_id: "", igv_amount: igvValueToSend_(), ...voucherFieldsToSend_(), ...detractionFieldToSend_(), ...contractPayFieldToSend_(), ...unitFieldToSend_() };
+  return { project_id: "", company_id: "", expected_payment_id: "", igv_amount: "", ...voucherFieldsToSend_(), ...detractionFieldToSend_(), ...contractPayFieldToSend_(), ...unitFieldToSend_() };
+}
+
+// ---- The unit of the chosen project (owner, 2026-11-27; backend Units.gs) ----
+// A unit belongs to one project, so two buildings can each have a "Depa 101". The field shows only when the chosen project has units:
+// the five used most recently, anyone chosen, then "More…" (the friends-style screen), like every list that grows.
+const unitsOwnOn_ = () => !!(meta && meta.capabilities && meta.capabilities.unitsOwn) && companyCopyOn_();
+let unitLastUsedCache_ = { src: null, n: -1, map: {} };
+function unitLastUsed_() {
+  const rows = searchIndex || [];
+  const c = unitLastUsedCache_;
+  if (c.src === searchIndex && c.n === rows.length) return c.map;
+  const map = {};
+  rows.forEach((e) => {
+    if (e.detraction_of) return;   // the app's own move to the Banco de la Nación is not a use
+    const when = String(e.date || "") + "|" + String(e.created_at || "");
+    if (e.unit_id && (!map[e.unit_id] || when > map[e.unit_id])) map[e.unit_id] = when;
+  });
+  unitLastUsedCache_ = { src: searchIndex, n: rows.length, map };
+  return map;
+}
+const unitsOfProject_ = (projectId) => ((meta && meta.units) || []).filter((u) => u.project_id === projectId)
+  .sort((a, b) => String(a.name).localeCompare(String(b.name), undefined, { numeric: true }));
+// keep: the unit to show chosen (an entry opened to edit); otherwise what is chosen stays if it is still of the chosen project.
+function syncUnitField_(keep) {
+  const field = document.getElementById("unit-field");
+  if (!field || !meta) return;
+  const sel = document.getElementById("entry-unit");
+  const pid = businessOn() && (selectedType === "expense" || selectedType === "income") ? businessPickProjectId_() : "";
+  const units = unitsOwnOn_() && pid ? unitsOfProject_(pid) : [];
+  const want = keep !== undefined ? keep : sel.value;
+  field.hidden = !units.length;
+  sel.innerHTML = "";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = tr("unit.none");
+  sel.appendChild(none);
+  units.forEach((u) => { const o = document.createElement("option"); o.value = u.id; o.textContent = u.name; sel.appendChild(o); });
+  sel.value = units.some((u) => u.id === want) ? want : "";
+  if (units.length) personShortList_(sel, { lastUsed: (id) => unitLastUsed_()[id] || "", title: () => tr("unit.choose"), noneKey: "friendPick.noneThing" });
+}
+function unitFieldToSend_() {
+  if (!unitsOwnOn_()) return {};
+  return { unit_id: document.getElementById("unit-field").hidden ? "" : document.getElementById("entry-unit").value };
+}
+document.getElementById("entry-business").addEventListener("change", () => syncUnitField_());
+// An entry's unit as a pill on its row, like its tags.
+function unitPillHtml_(entry) {
+  const u = entry && entry.unit_id && ((meta && meta.units) || []).find((x) => x.id === entry.unit_id);
+  return u ? `<span class="entry-tag">${escapeHtml(u.name)}</span>` : "";
 }
 
 // The label on an entry row: "🏢 Studio Alfa › Casa Lima", or just the company. Skipped while the pack is off.
@@ -24160,8 +28925,8 @@ function renderRecurringRow_(re) {
   row.innerHTML = `
     ${recurringEditing_ ? `<input type="checkbox" class="friends-check" tabindex="-1" aria-hidden="true"${recurringSelected_.has(re.id) ? " checked" : ""}>` : ""}
     <div>
-      <div class="recurring-row-name">${re.category_icon ? re.category_icon + " " : ""}${escapeHtml(re.description || re.category_name)}</div>
-      <div class="recurring-row-sub">${escapeHtml(re.category_name)} · ${recurringFreqLabel_(re)}${re.variable ? tr("recurring.variableTag") : ""}${recurringStatusLabel_(re, todayISO)}${re.split_total > 0.005 ? tr("recurring.splitTag") : ""}${recurringTripTag_(re)}${recurringTagPillsHtml_(re)}</div>
+      <div class="recurring-row-name">${catEmojiHtml_(re.category_icon)}${escapeHtml(re.description || re.category_name)}</div>
+      <div class="recurring-row-sub">${escapeHtml(re.category_name)} · ${recurringFreqLabel_(re)}${re.variable ? tr("recurring.variableTag") : ""}${recurringStatusLabel_(re, todayISO)}${re.split_total > 0.005 ? tr("recurring.splitTag") : ""}${isIncome && re.payor_name ? escapeHtml(tr("recurring.fromTag", { name: re.payor_name })) : ""}${recurringTripTag_(re)}${recurringTagPillsHtml_(re)}</div>
     </div>
     <div class="recurring-row-amount${isIncome ? " income" : ""}">${isIncome ? sensitiveHtml_(renderRecurringAmountHtml_(re)) : renderRecurringAmountHtml_(re)}</div>
   `;
@@ -24305,32 +29070,48 @@ function renderRecurringLists_() {
 
 const MONTH_NAMES_SHORT = Array.from({ length: 12 }, (_, i) => I18n.monthShort(i, true));   // capitalised in Spanish: every use starts a label
 
+// Picked like the "+" form (owner, 2026-11-27): Expense / Income tabs (no Investment or Transfer), the icon grid of that kind, and once
+// one is picked, a banner with its icon, its name and Change (which brings the tabs and the grid back, on the picked one's kind).
+let recurringCatType_ = "expense";
 function populateRecurringCategoryChips() {
-  const container = document.getElementById("recurring-category-chips");
-  container.innerHTML = "";
-  const all = sortedCategories_(pickableCategories_(meta.categories.filter((c) => c.type === "expense" || c.type === "income"), selectedRecurringCategoryId));
-  // Expenses first, then income, each under its own small heading (owner's request, 2026-11-03).
-  [["expense", "recurring.expensesTitle"], ["income", "recurring.incomeTitle"]].forEach(([type, titleKey]) => {
-    const group = all.filter((c) => c.type === type);
-    if (!group.length) return;
-    const head = document.createElement("div");
-    head.className = "category-kind-title";
-    head.textContent = tr(titleKey);
-    container.appendChild(head);
-    group.forEach((c) => {
-      const chip = document.createElement("div");
-      chip.className = "tag-chip" + (selectedRecurringCategoryId === c.id ? " selected" : "");
-      chip.textContent = (c.icon ? c.icon + " " : "") + c.name;
-      chip.addEventListener("click", () => {
-        selectedRecurringCategoryId = c.id;
-        populateRecurringCategoryChips();
-        toggleRecurringSplitFieldVisibility();
-        syncRecurringAnnualAuto_();
-      });
-      container.appendChild(chip);
+  const grid = document.getElementById("recurring-category-chips");
+  const cat = selectedRecurringCategoryId ? meta.categories.find((c) => c.id === selectedRecurringCategoryId) : null;
+  if (cat && (cat.type === "expense" || cat.type === "income")) recurringCatType_ = cat.type;
+  document.getElementById("recurring-category-banner").hidden = !cat;
+  document.getElementById("recurring-type-tabs").hidden = !!cat;
+  grid.hidden = !!cat;
+  document.querySelectorAll("#recurring-type-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.type === recurringCatType_));
+  if (cat) {
+    const icon = document.getElementById("recurring-category-icon");
+    icon.textContent = cat.icon || "•";
+    icon.style.background = safeColor_(cat.color);
+    document.getElementById("recurring-category-name").textContent = cat.name;
+  }
+  grid.innerHTML = "";
+  sortedCategories_(pickableCategories_(meta.categories.filter((c) => c.type === recurringCatType_), selectedRecurringCategoryId)).forEach((c) => {
+    const tile = document.createElement("button");
+    tile.type = "button";
+    tile.className = "category-tile";
+    tile.innerHTML = `<span class="category-tile-icon" style="background:${safeColor_(c.color)}">${escapeHtml(c.icon || "•")}</span><span class="category-tile-name">${escapeHtml(c.name)}</span>`;
+    tile.addEventListener("click", () => {
+      selectedRecurringCategoryId = c.id;
+      populateRecurringCategoryChips();
+      toggleRecurringSplitFieldVisibility();
+      syncRecurringAnnualAuto_();
     });
+    grid.appendChild(tile);
   });
 }
+document.querySelectorAll("#recurring-type-tabs .type-tab").forEach((tab) => tab.addEventListener("click", () => {
+  recurringCatType_ = tab.dataset.type;
+  populateRecurringCategoryChips();
+}));
+document.getElementById("recurring-change-category-btn").addEventListener("click", () => {
+  selectedRecurringCategoryId = null;
+  populateRecurringCategoryChips();
+  toggleRecurringSplitFieldVisibility();
+  syncRecurringAnnualAuto_();
+});
 
 // A split only makes sense for an expense-type category (Entry Splits
 // itself is expense-only — see CLAUDE.md), same rule the entry form's own
@@ -24349,7 +29130,55 @@ function toggleRecurringSplitFieldVisibility() {
   if (varLabel) { varLabel.dataset.i18n = cat && cat.type === "income" ? "recModal.variableIncome" : "recModal.variable"; varLabel.textContent = tr(varLabel.dataset.i18n); }
   if (!show) resetRecurringSplitState();
   syncRecurringTripField_();
+  syncRecurringPayorField_();
 }
+
+// "Received from" of a programmed income (owner, 2026-11-28): the same people list and "More…" screen as the "+" form's income, plus
+// "Anyone" (no payer, matched as before). Shown once an income category is picked, where the backend keeps it (`recurringPayor`).
+let recurringPayorId_ = "";
+function syncRecurringPayorField_() {
+  const field = document.getElementById("recurring-payor-field");
+  const cat = meta.categories.find((c) => c.id === selectedRecurringCategoryId);
+  const show = !!cat && cat.type === "income" && !!((meta && meta.capabilities) || {}).recurringPayor;
+  field.hidden = !show;
+  if (!show) return;
+  const sel = document.getElementById("recurring-payor");
+  sel.innerHTML = "";
+  const none = document.createElement("option");
+  none.value = "";
+  none.textContent = tr("recModal.noPayor");
+  sel.appendChild(none);
+  const payers = incomePayers_();
+  const kept = recurringPayorId_ && !payers.some((p) => p.id === recurringPayorId_) && (meta.payors || []).find((p) => p.id === recurringPayorId_);
+  (kept ? payers.concat([kept]) : payers).forEach((p) => {   // (a person hidden since stays on the item that names them)
+    const opt = document.createElement("option");
+    opt.value = p.id;
+    opt.textContent = p.name;
+    sel.appendChild(opt);
+  });
+  const addOpt = document.createElement("option");
+  addOpt.value = "__add_payor__";
+  addOpt.textContent = tr("common.addPayor");
+  sel.appendChild(addOpt);
+  personShortList_(sel, {
+    title: () => tr("friendPick.payer"),
+    lastUsed: (id) => { const p = (meta.payors || []).find((x) => x.id === id); return p ? String(p.last_income || "") : ""; },
+  });
+  sel.value = recurringPayorId_;
+  if (sel.value !== recurringPayorId_) { recurringPayorId_ = ""; sel.value = ""; }
+}
+document.getElementById("recurring-payor").addEventListener("change", async (e) => {
+  if (e.target.value !== "__add_payor__") { recurringPayorId_ = e.target.value; return; }
+  const name = await askName_(tr("prompt.payorName"));
+  e.target.value = recurringPayorId_;   // back to what was there, never someone the person did not choose
+  if (!name || !name.trim()) return;
+  const payor = await callApi("addPayor", { name: name.trim() });
+  const known = meta.payors.find((p) => p.id === payor.id);
+  if (known) { if (isHiddenFriend_(known)) known.hidden = ""; } else meta.payors.push(payor);
+  if (peopleOneList_() && !meta.friends.some((f) => f.id === payor.id)) meta.friends.push(payor);
+  recurringPayorId_ = payor.id;
+  syncRecurringPayorField_();
+});
 
 // The trip/event picker shows only for a one-time item in an expense category, and only when a trip exists.
 function syncRecurringTripField_() {
@@ -24632,18 +29461,20 @@ function populateRecurringTags_() {
   const field = document.getElementById("recurring-tags-field");
   field.hidden = !programmedTagsOn_();
   if (field.hidden) return;
-  const box = document.getElementById("recurring-tags-list");
-  box.innerHTML = "";
-  meta.tags.forEach((tag) => {
-    const chip = document.createElement("div");
-    chip.className = "tag-chip" + (recurringTagIds_.has(tag.id) ? " selected" : "");
-    chip.textContent = tag.name;
-    chip.addEventListener("click", () => {
-      if (tag.id === "system-annual") recurringAnnualAuto_ = false;   // the person's own choice from here on
-      if (recurringTagIds_.has(tag.id)) recurringTagIds_.delete(tag.id); else recurringTagIds_.add(tag.id);
+  renderTagChips_(document.getElementById("recurring-tags-list"), {
+    selected: recurringTagIds_,
+    onToggle: (id) => {
+      if (id === "system-annual") recurringAnnualAuto_ = false;   // the person's own choice from here on
+      if (recurringTagIds_.has(id)) recurringTagIds_.delete(id); else recurringTagIds_.add(id);
       populateRecurringTags_();
-    });
-    box.appendChild(chip);
+    },
+    onPicked: (ids) => {
+      if (recurringTagIds_.has("system-annual") !== ids.includes("system-annual")) recurringAnnualAuto_ = false;
+      recurringTagIds_.clear();
+      ids.forEach((id) => recurringTagIds_.add(id));
+      populateRecurringTags_();
+    },
+    onAdd: () => document.getElementById("recurring-add-tag-btn").click()
   });
   const hint = document.getElementById("recurring-annual-hint");
   hint.hidden = !recurringTagIds_.has("system-annual");
@@ -24691,7 +29522,7 @@ async function askProgrammedTags_(asks) {
 let annualItemsAsked_ = false, annualItemsTries_ = 0;
 async function maybeAskAnnualItems_() {
   const list = meta && !meta.fromCache_ && Array.isArray(meta.annualItemsAsk) ? meta.annualItemsAsk : [];
-  if (annualItemsAsked_ || !list.length || (window.Spotlight && Spotlight.isRunning())) return;
+  if (annualItemsAsked_ || !list.length || companyCopyOn_() || (window.Spotlight && Spotlight.isRunning())) return;   // no Annual tag on a company copy
   if (payorMergeOpen_ || (reviewEntries_ || []).length >= 30) return;
   if (!document.getElementById("welcome-overlay").hidden || document.querySelector(".currency-modal-backdrop:not([hidden])")) {
     if (annualItemsTries_++ < 40) setTimeout(maybeAskAnnualItems_, 4000);
@@ -24746,6 +29577,8 @@ async function openRecurringModal(re, prefill) {
   document.getElementById("recurring-description").value = src ? src.description : "";
 
   selectedRecurringCategoryId = src ? src.category_id : null;
+  recurringPayorId_ = (src && src.payor_id) || "";
+  recurringCatType_ = "expense";
   populateRecurringCategoryChips();
 
   // A variable item shows what was typed (its estimate is shown in the hint).
@@ -24942,7 +29775,8 @@ function closeRecurringModal() {
   editingRecurringItem = null;
 }
 
-document.getElementById("add-recurring-btn").addEventListener("click", () => openRecurringModal(null));
+let recurringNextPrefill_ = null;   // what the next tap on "+" fills in (Home's "Make it repeat monthly")
+document.getElementById("add-recurring-btn").addEventListener("click", () => openRecurringModal(null, recurringNextPrefill_ || undefined));
 document.getElementById("recurring-modal-close").addEventListener("click", closeRecurringModal);
 document.getElementById("recurring-modal-backdrop").addEventListener("click", (e) => {
   if (e.target.id === "recurring-modal-backdrop") closeRecurringModal();
@@ -25065,7 +29899,7 @@ function renderVariableSuggestions_(suggestions) {
       : `≈ ${escapeHtml(s.currency)} ${moneyFmt(s.avg_amount)}`;
     box.innerHTML = `
       <div class="expected-recurring-item">
-        <span class="expected-recurring-item-label">${s.category_icon ? s.category_icon + " " : ""}${escapeHtml(s.description)}
+        <span class="expected-recurring-item-label">${catEmojiHtml_(s.category_icon)}${escapeHtml(s.description)}
           <span class="hint" style="display:block;">${escapeHtml(tr("recurring.suggestSub", { category: s.category_name, day: s.typical_day, n: s.months_seen, cur: s.currency, min: moneyFmt(s.min_amount), max: moneyFmt(s.max_amount) }))}</span>
           ${sharedLine}
         </span>
@@ -25163,6 +29997,7 @@ document.getElementById("recurring-save-btn").addEventListener("click", async ()
       trip_id: recurringFrequency === "once" ? document.getElementById("recurring-trip").value : ""
     };
     if (programmedTagsOn_()) fields.tag_ids = [...recurringTagIds_];
+    if (((meta && meta.capabilities) || {}).recurringPayor) fields.payor_id = document.getElementById("recurring-payor-field").hidden ? "" : recurringPayorId_;
     // A changing amount is recognised by its words: checked here so the form stays open with what was typed (Lucía, 2026-11-15;
     // the server's rule: a word of 3+ letters that is not only digits).
     if (fields.variable && !fields.match_words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).some((w) => w.length >= 3 && !/^\d+$/.test(w))) {
@@ -25605,7 +30440,7 @@ async function renderPausedDecision_() {
     row.className = "paused-row";
     const stoppable = it.frequency !== "once" && !(it.start_date && it.start_date > localTodayISO_());
     row.innerHTML = `
-      <div class="recurring-row-name">${it.category_icon ? escapeHtml(it.category_icon) + " " : ""}${escapeHtml(it.description || it.category_name)}</div>
+      <div class="recurring-row-name">${catEmojiHtml_(it.category_icon)}${escapeHtml(it.description || it.category_name)}</div>
       <div class="recurring-row-sub">${escapeHtml(it.category_name)} · ${escapeHtml(it.currency)} ${moneyFmt(it.amount)}</div>
       <div class="paused-actions">
         <button type="button" class="add-inline" data-act="reactivate">${escapeHtml(tr("paused.reactivate"))}</button>
@@ -25738,6 +30573,7 @@ async function refreshExpectedRecurring(prefetchedGroups) {
   document.getElementById("expected-income-toggle").hidden = !groups.some((g) => g.type === "income");
   syncIncomeToggles_();
 
+  groups.forEach((g) => g.items.forEach((i) => { if (!i.refund && !i.waiting && i.id) recurringNamesSeen_[i.id] = i.description || i.category_name; }));   // (an entry's "Pays …" line)
   groups.forEach((g) => {
     const group = document.createElement("div");
     group.className = "expected-recurring-group";
@@ -25762,6 +30598,21 @@ async function refreshExpectedRecurring(prefetchedGroups) {
     // Each item and its two buttons sit together in one bordered box, so it's
     // obvious which item a button belongs to.
     detail.innerHTML = g.items.map((item) => {
+      if (item.refund) {   // a refund on its way (Refunds.gs): Mark as received opens the Refund window, filled in
+        const rfAmt = `${item.overdue ? "⚠️ " : ""}${escapeHtml(g.currency)} ${moneyFmt(item.amount)}`;
+        const rfDate = item.expected_date ? " · " + tr("refund.expectedOn", { date: listDate_(item.expected_date) }) : "";
+        const rfLabel = [item.category_name ? `${item.category_icon ? item.category_icon + " " : ""}${item.category_name}` : "", item.description].filter(Boolean).join(" — ");
+        return `
+      <div class="expected-recurring-entry${item.overdue ? " overdue" : ""}">
+        <div class="expected-recurring-item">
+          <span class="expected-recurring-item-label">${escapeHtml(rfLabel)}${escapeHtml(rfDate)}</span>
+          <span class="expected-recurring-item-amount">${sensitiveHtml_(rfAmt)}</span>
+        </div>
+        <div class="expected-recurring-actions">
+          <button type="button" data-act="refund" data-id="${item.id}"><span class="ico">${lineIcon_("check")}</span>${tr("refund.markReceived")}</button>
+        </div>
+      </div>`.replace('<div class="expected-recurring-entry', `<div data-refund-id="${escapeHtml(item.entry_id)}" role="button" tabindex="0" class="expected-recurring-editable expected-recurring-entry`);
+      }
       if (item.waiting) {
         // The date goes with the name: next to the amount it squeezed the name into a narrow column.
         const waitAmt = `${item.overdue ? "⚠️ " : ""}${escapeHtml(g.currency)} ${moneyFmt(item.amount)}`;
@@ -25796,7 +30647,8 @@ async function refreshExpectedRecurring(prefetchedGroups) {
       const item = g.items.find((i) => i.id === btn.dataset.id);
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
-        if (item.waiting) {
+        if (item.refund) openRefundForId_(item.entry_id, { received: true, amount: item.amount });
+        else if (item.waiting) {
           repaymentTargetLoan_ = { loan_id: item.loan_id, remaining: item.amount };
           openRepaymentModal(item.friend_id, item.friend_name, { [g.currency]: item.amount }, "", [], []);
         } else if (btn.dataset.act === "skip") skipRecurringThisMonth_(item);
@@ -25804,15 +30656,16 @@ async function refreshExpectedRecurring(prefetchedGroups) {
       });
     });
 
-    // A tap on the item's box (not its buttons) opens the Programmed item to edit it (owner, 2026-11-13).
+    // A tap on the item's box (not its buttons) opens the Programmed item to edit it (owner, 2026-11-13); a refund on its way opens
+    // the Refund window on it, to change its amount or date (owner, 2026-11-24).
     detail.querySelectorAll(".expected-recurring-editable").forEach((box) => {
-      box.addEventListener("click", () => openRecurringById_(box.dataset.id, box));
+      box.addEventListener("click", () => box.dataset.refundId ? openRefundForId_(box.dataset.refundId) : openRecurringById_(box.dataset.id, box));
     });
 
     const summary = document.createElement("div");
     summary.className = "expected-recurring-summary";
     summary.innerHTML = `
-      <span class="expected-recurring-summary-label">${tr(g.pending ? "expected.countPending" : "expected.count", { n: g.items.length, kind: tr(g.pending ? "summary.pendingIncome" : isIncome ? "summary.income" : g.type === "investment" ? "summary.investments" : "summary.expenses") + (g.currency !== homeCur() ? " " + g.currency : "") })}</span>
+      <span class="expected-recurring-summary-label">${g.refund ? escapeHtml(tr("refund.groupCount", { n: g.items.length }) + (g.currency !== homeCur() ? " " + g.currency : "")) : tr(g.pending ? "expected.countPending" : "expected.count", { n: g.items.length, kind: tr(g.pending ? "summary.pendingIncome" : isIncome ? "summary.income" : g.type === "investment" ? "summary.investments" : "summary.expenses") + (g.currency !== homeCur() ? " " + g.currency : "") })}</span>
       <span class="expected-recurring-amount${isIncome ? " income" : ""}">${isIncome ? sensitiveHtml_(amountHtml) : amountHtml}</span>
     `;
     summary.addEventListener("click", () => { detail.hidden = !detail.hidden; });
@@ -25866,7 +30719,7 @@ function startPaymentEntryForItem_(item, currency, isIncome, fullAmount, savedSp
   applyEntryDraft_({
     v: 1, type: isIncome ? "income" : "expense", categoryId: item.category_id || "",
     amount: Number(fullAmount).toFixed(2), description: item.description || "", currency,
-    paidBy: "", paymentMethodId: "", toPaymentMethodId: "", date: "", tagIds: (item.tag_ids || []).slice(),   // the item's tags (removable here)
+    paidBy: isIncome ? (item.payor_id || "") : "", paymentMethodId: "", toPaymentMethodId: "", date: "", tagIds: (item.tag_ids || []).slice(),   // the item's tags (removable here); an income's payer (2026-11-28)
     tripId: isIncome ? "" : (item.trip_id || ""), businessPick: "", expectedPick: "",
     igvOn: false, igvAmount: "", igvTouched: false
   });
@@ -25889,6 +30742,17 @@ function startPaymentEntryForItem_(item, currency, isIncome, fullAmount, savedSp
     renderSplitRows();
     renderSplitSummary();
   }
+}
+
+const PAID_ROW_SHIELD_MS_ = 600;
+// Takes an entry off the Programmed item it pays (the Undo after "Mark as paid…", and "Remove link" in the entry's form). `extra`
+// takes back what the link added: { removeTagIds, clearTrip }.
+async function unlinkFromRecurring_(entryId, extra) {
+  await callApi("linkEntryToRecurring", Object.assign({ entryId, recurringExpenseId: "" }, extra || {}));
+  showToast_(tr("paid.unlinked"));
+  refreshExpectedRecurring().catch(() => {});
+  refreshEntryList().catch(() => {});
+  refreshHomeGlance_(true);
 }
 
 // "Mark as paid…": a manual override for when automatic matching (same
@@ -25927,8 +30791,13 @@ async function openPaidPicker_(item, currency, isIncome) {
   };
   bringModalToFront_(backdrop);
   backdrop.hidden = false;
+  const ticket = backdrop.dataset.ticket = String(Date.now());   // (a later opening wins: an older list never lands in it)
   try {
     const entries = await callApi("listEntriesForRecurringMonth", { id: item.id, month: todayLocalISO().slice(0, 7) });
+    if (backdrop.dataset.ticket !== ticket || backdrop.hidden) return;
+    // The list arrives under a finger that was going for "Record the payment…" (owner, 2026-11-28: a random entry became the
+    // Salary): the window already has its full height (style.css), and its rows ignore taps for a moment after they appear.
+    const drawnAt = Date.now();
     list.innerHTML = "";
     document.getElementById("paid-picker-empty").hidden = entries.length > 0;
     const topCount = entries.filter((e) => e.is_top).length;
@@ -25947,12 +30816,19 @@ async function openPaidPicker_(item, currency, isIncome) {
       row.style.cursor = "pointer";
       row.innerHTML = `
         <div class="link-candidate-text">
-          <div class="link-candidate-date">${listDate_(e.date)} · ${escapeHtml(e.currency)} ${moneyFmt(e.amount)}</div>
+          <div class="link-candidate-date">${listDate_(e.date)} · ${escapeHtml(e.currency)} ${moneyFmt(e.amount)}${e.payer_name ? " · " + escapeHtml(tr("paid.fromPayer", { name: e.payer_name })) : ""}</div>
           <div class="link-candidate-desc">${escapeHtml(e.description || e.category_name || tr("review.noDescription"))}</div>
         </div>`;
       row.addEventListener("click", () => {
+        if (Date.now() - drawnAt < PAID_ROW_SHIELD_MS_) return;
         backdrop.hidden = true;
-        saveBehindScreen_(() => callApi("linkEntryToRecurring", { entryId: e.id, recurringExpenseId: item.id }), () => refreshExpectedRecurring());
+        saveBehindScreen_(async () => {
+          const out = (await callApi("linkEntryToRecurring", { entryId: e.id, recurringExpenseId: item.id })) || {};
+          if (e.linked_here) return;   // (it already paid this item: nothing to take back)
+          const what = e.description || e.category_name || tr("review.noDescription");
+          showUndoToast_(tr("paid.linkedUndo", { entry: what, name: item.description || item.category_name }),
+            () => unlinkFromRecurring_(e.id, { removeTagIds: out.tagsAdded || [], clearTrip: !!out.tripSet }), "paid-link");
+        }, () => refreshExpectedRecurring());
       });
       list.appendChild(row);
     });
@@ -27234,6 +32110,12 @@ const TIP_CARDS_PER_DAY_ = 2;
 // Practice tips the limit is lifted for the rest of the day. It replaces "2 cards a day" and "1 bubble a day" as the cap.
 const TEACH_DAY_KEY_ = "teachToday", TEACH_PER_DAY_ = 3, TEACH_FIRST_DAY_ = 2, TEACH_GAP_MS_ = 120000;
 let teachVisit_ = 0, teachSpotVisit_ = -1;   // screen visits (showScreen counts them); the visit a tutorial ran on
+// Every walkthrough (a real tutorial, a guided practice, a practice) marks the visit it runs on, so nothing unasked follows it on
+// that visit (testers 2.89.1: "First split?" came right after the first-entry guide, on the same visit of Home).
+if (window.Spotlight) {
+  const spotRun0_ = Spotlight.run;
+  Spotlight.run = function (steps, ctx) { teachSpotVisit_ = teachVisit_; return spotRun0_.call(this, steps, ctx); };
+}
 function teachAllows_(key) {
   let d = null;
   try { d = JSON.parse(localStorage.getItem(TEACH_DAY_KEY_) || "null"); } catch (e) { d = null; }
@@ -27426,6 +32308,25 @@ const LINK_ICON_RULES_ = [
   [/^(close project|cerrar proyecto|closing project|cerrando proyecto)/i, "lock"],   // a project's Close (owner, 2026-11-21: the button had no icon)
   [/^(reopen|reabrir|reopening|reabriendo)/i, "refresh"],   // its Reopen, and every other "Reopen"
   [/^(starting balance|saldo inicial)/i, "plus"],   // the import's Done screen: gives a new account its starting balance
+  [/^(this entry's changes|cambios de este movimiento|see the changes|ver los cambios)$/i, "clock"],
+  [/^(yearly statement|information statement|constancia anual|constancia informativa|all the yearly statements|all the information statements|todas las constancias)$/i, "file"],   // piece 9
+  [/^(send the (corrected )?package|enviar el paquete)/i, "send"],   // piece 10
+  [/^(return the deposit|devolver separación|return this payment|devolver este pago)/i, "undo"],   // piece 11
+  [/^(refund…|reembolso…)$/i, "undo"],   // Refunds: money back on a purchase
+  [/^(see the refunds|ver los reembolsos)$/i, "search"],
+  [/^(it won't come|no va a llegar)$/i, "trash"],
+  [/^(prepare a statement to share|preparar un estado para compartir|prepare the statement|preparar el estado)/i, "file"],   // piece 12
+  [/^(change the sections|cambiar las secciones)/i, "pencil"],
+  [/^(record the return|registrar la devolución)/i, "check"],
+  [/^(share the payments|compartir los abonos)/i, "send"],
+  [/^(remove from this project|quitar del proyecto)/i, "trash"],
+  [/^(save the files|guardar los archivos|save \d|guardar \d)/i, "download"],
+  [/^(share as text|compartir como texto|share as csv|compartir como csv)/i, "send"],   // piece 8: the change log
+  [/^(it's a partner's money|es plata de un socio|es dinero de un socio)$/i, "users"],   // Business 2 piece 7: Needs review's partner buttons
+  [/^(profit distribution|distribución de utilidades)$/i, "coin"],
+  [/^(it's a contribution|es aporte)$/i, "check"],   // the Partners card: decide a "to be decided" one
+  [/^(it's a loan|es préstamo)$/i, "swap"],
+  [/^(create units|crear unidades)/i, "plus"],   // a project's Add units sheet (testers 2.68.2)
   [/^(add|agregar|añadir)\b|^\+ /i, "plus"],
   [/^(copy|copiar)\b/i, "copy"],
   [/^(make my link|crear mi enlace)/i, "plus"],
@@ -27440,7 +32341,9 @@ const LINK_ICON_RULES_ = [
   [/^(download|descargar)\b/i, "download"],   // a project statement's "Download (CSV)"
   [/^(read|leer)\b/i, "file"],
   [/^(find|buscar|look|check now|revisar ahora|also look)/i, "search"],
-  [/^(currency exchange|cambio de moneda)/i, "exchange"],   // money changing currency (owner, 2026-11-19: the swap arrows read as a transfer)
+  [/^(currency exchange|cambio de moneda)/i, "exchange"],
+  [/^(link|unir)\b/i, "exchange"],   // sides of an exchange joined: "Link to the other side", "Link", "Link all" (2026-11-23)
+  [/^(not these|no son estos|don't ask again|no volver a preguntar)/i, "cross"],   // ...and the suggestions refused   // money changing currency (owner, 2026-11-19: the swap arrows read as a transfer)
   [/^(tags|etiquetas)\b/i, "tag"],   // a Needs review item's "Tags (2)"
   [/^(switch direction|cambiar el sentido|repeat|repetir|convert|convertir|make it a transfer|pasar a transferencia)/i, "swap"],
   [/^(more actions|más acciones|more…|más…)$|^(more actions|más acciones)/i, "dots"],
@@ -27448,13 +32351,18 @@ const LINK_ICON_RULES_ = [
   [/^(edit|editar|change|cambiar|method|método|complete|completar)\b/i, "pencil"],
   [/^(reset|restablecer|start|empezar|volver|go back|reload|recargar|reactivate|reactivar|work out|recalcular)/i, "refresh"],
   [/^(skip|omitir)\b/i, "skip"],
+  [/^(choose which loans|elegir qué préstamos)/i, "down"],   // it opens the list of loans; a tick read as "done" (testers 2.68.2)
   [/^(use|usar|apply|aplicar|match|emparejar|choose|elegir|record|registrar|mark|marcar|keep|dejar)\b/i, "check"],
+  [/^(split into categories|dividir en categorías)$/i, "tag"],   // split by category (2026-11-27): one purchase in several categories
+  [/^(only one category|solo una categoría)$/i, "cross"],
   [/^(split|repartir|people|personas|shared with a group|¿compartido con un grupo|group|liquidación)/i, "users"],
   [/^(client|el cliente)/i, "briefcase"],
   [/^(sign out|cerrar (la )?sesión|take back|retirar)/i, "logout"],
   [/^(teach|enseñar|my bank isn't|mi banco no)/i, "mail"],
   [/^(listed price|¿precio de lista|early payment|pago anticipado|see debts|ver deudas)/i, "coin"],
   [/^(installments|cuotas)\b/i, "calendar"],
+  [/^(the money arrived another day|el dinero llegó otro día)/i, "calendar"],   // an exchange's arrival on another day (2026-11-23)
+  [/^(same day|el mismo día)$/i, "cross"],   // ...folded back: the arrival date goes away
   [/^(which would|¿cuál habría)/i, "chart"],
   [/^(what fits me|lo que va conmigo)/i, "user"],
   [/^(past uploads|past imports|cargas anteriores|importaciones anteriores|already read|ya leídos)/i, "clock"],
@@ -27496,6 +32404,9 @@ function linkIconize_(btn) {
   span.innerHTML = lineIcon_(name);
   btn.insertBefore(span, btn.firstChild);
 }
+// A category's emoji in front of words that are not its name (an item's description, "🧾 alquiler"): in a span of its own, so the line-icon
+// swap below never takes it for a status marker (owner, 2026-11-27: Programmed items showed a document icon instead of the category's emoji).
+function catEmojiHtml_(icon) { return icon ? `<span class="cat-emoji">${escapeHtml(icon)}</span> ` : ""; }
 function iconizeTextNode_(node) {
   spinLoadingText_(node);
   const linkBtn = node.parentNode && node.parentNode.nodeType === 1 && node.parentNode.closest("button.add-inline, button.wa-link");
@@ -27503,7 +32414,7 @@ function iconizeTextNode_(node) {
   const m = EMOJI_ICON_RE_.exec(node.nodeValue);
   if (!m) return;
   const parent = node.parentNode;
-  if (!parent || parent.closest("option, select, textarea, .category-tile, .ico")) return;
+  if (!parent || parent.closest("option, select, textarea, .category-tile, .cat-emoji, .ico")) return;
   // The person's content keeps its own emoji (owner, 2026-11-13: "💰 Salary", "🧾 Bank fees" are categories): the words after it
   // are a category's, a trip's or an account's name.
   const rest = node.nodeValue.slice(m[0].length).trim().toLowerCase();
@@ -27806,7 +32717,7 @@ function popDayAllows_(key) {
 function popTipTick_() {
   const tip = popWatch_;
   if (!tip) { popTipStopWatch_(); return; }
-  if (popOpen_) return;
+  if (popOpen_ || whatsNewPointing_) return;   // What's new "Show me" is on its way to a button: its bubble comes first
   if (!tip.stillWanted()) { popTipStopWatch_(); return; }
   if (Spotlight.isRunning()) { teachSpotVisit_ = teachVisit_; return; }   // nothing else unasked on the visit a tutorial ran
   if (editModeOn_() || !document.getElementById("welcome-overlay").hidden || popTyping_()) return;
@@ -27845,7 +32756,33 @@ function popTargetRect_(el) {
 // redraw or by the keyboard, counted as seen and never came back). Closed within POP_BLINK_MS_ of appearing by its row vanishing or by
 // typing, it is not seen and comes back on a later visit.
 const POP_BLINK_MS_ = 1500;
+// A bubble never shows with the keyboard up (owner's iPhone, 2026-11-28: "Show me" landed on the heading): an iPhone's keyboard moves
+// the page in ways a web page cannot measure. A text box with the cursor is let go first (the person has just tapped something else:
+// a tab, a switch, a button); an open dropdown is waited for (closing it would cut the choice short). The place is held meanwhile, so
+// no other bubble slips in; the bubble shows once the screen has settled, if what it points at is still there.
 function popTipShow_(tip, el) {
+  if (!popTyping_()) { popTipShowNow_(tip, el); return; }
+  let dropped = false;
+  const held = { close: () => { dropped = true; if (popOpen_ === held) popOpen_ = null; } };
+  popOpen_ = held;
+  const a = document.activeElement;
+  if (a.tagName !== "SELECT" && a.blur) a.blur();
+  const t0 = Date.now();
+  const wait = () => {
+    if (dropped) return;
+    if (popTyping_()) { if (Date.now() - t0 < 60000) setTimeout(wait, 200); else held.close(); return; }
+    setTimeout(() => {   // the keyboard takes a moment to slide away
+      if (dropped) return;
+      if (popTyping_()) { wait(); return; }
+      held.close();
+      if (!el.isConnected || !el.getClientRects().length) return;
+      el.scrollIntoView({ block: "nearest" });
+      popTipShowNow_(tip, el);
+    }, 450);
+  };
+  setTimeout(wait, 50);
+}
+function popTipShowNow_(tip, el) {
   if (tip.steps) tip = Object.assign({}, tip, { text: tip.steps[tip.at].text });
   let seenAt = 0;
   const markSeen = () => {
@@ -27873,7 +32810,7 @@ function popTipShow_(tip, el) {
   const place = () => {
     if (!el.isConnected) { const n = refind(); if (n && n.isConnected) el = n; }
     if (!el.isConnected || !el.getClientRects().length) { unSee(); close(); return; }
-    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight });
+    const pos = Spotlight.placeBubble(popTargetRect_(el), { w: window.innerWidth, h: window.visualViewport ? window.visualViewport.height : window.innerHeight }, { w: b.offsetWidth, h: b.offsetHeight }, { above: !!tip.above });
     b.style.top = pos.top + "px";
     b.style.left = pos.left + "px";
     b.dataset.side = pos.side;
@@ -28358,6 +33295,14 @@ function watchProfileTip_() {
       { target: () => document.getElementById("dates-toggle"), text: tr("pop.prof.dates"), when: shown("my-profile-dates-card") },
       { target: () => document.getElementById("devices-toggle"), text: tr("pop.prof.devices") }
     ],
+    stillWanted: () => !document.getElementById("screen-my-profile").hidden
+  });
+}
+// My tabs (kind A, owner 2026-11-28): one bubble at its row in My profile, on the visit after the series above (the row stays closed).
+function watchMyTabsTip_() {
+  popTipWatch_({
+    key: "myTabs", place: "myProfile", own: true, text: tr("pop.myTabs", { trips: tr("nav.tripsTab"), programmed: tr("nav.programmedTab"), mydata: tr("more.myData") }),
+    target: () => { const c = document.getElementById("my-profile-tabs-card"); return c && !c.hidden ? document.getElementById("tabs-toggle") : null; },
     stillWanted: () => !document.getElementById("screen-my-profile").hidden
   });
 }
@@ -28974,7 +33919,15 @@ function guidedEntrySteps_() {
   const accountText = { expense: "spot.g.accExp", income: "spot.g.accInc", transfer: "spot.g.accFrom", investment: "spot.g.accInv" };
   return [
     { key: "intro", text: () => tr("spot.g.intro"), button: () => tr("spot.g.start") },   // (seen only once it ends: onFinish)
-    { key: "type", target: "#entry-type-tabs", text: () => tr(payVaries_() ? "spot.g.typeVaries" : "spot.g.type"), tap: "#entry-type-tabs", button: () => tr("spot.g.keepExpense") },
+    // Someone whose income varies is told to start with Income: the form is put on Income for them, and the button keeps it (owner, 2026-11-28:
+    // the advice and an "An expense" button contradicted each other). A tap on any tab still chooses.
+    { key: "type", target: "#entry-type-tabs", text: () => tr(payVaries_() ? "spot.g.typeVaries" : "spot.g.type"), tap: "#entry-type-tabs",
+      button: () => tr(payVaries_() && selectedType === "income" ? "spot.g.keepIncome" : "spot.g.keepExpense"),
+      before: async () => {
+        const inc = document.querySelector('#entry-type-tabs .type-tab[data-type="income"]');
+        if (payVaries_() && selectedType === "expense" && inc && !inc.hidden) inc.click();
+        return true;
+      } },
     { key: "category", field: "category", target: "#category-picker", text: () => tr(selectedType === "income" ? "spot.g.catIncome" : "spot.g.cat"),
       until: () => !document.getElementById("entry-form").hidden, available: () => ICON_PICKER_TYPES.includes(selectedType), before: async () => shownNow("category-picker") },
     { target: "#repayment-field", text: () => tr("spot.g.transferKind"), visit: "#transfer-kind", button: next,
@@ -29246,7 +34199,7 @@ function startReviewTopUp_(entries, specials) {
 }
 
 // Transfers ("+" → Transfer): one start, then a path per kind (owner, 2026-11-09). Choosing the tab may be only a look, so it asks. Confirming one in Needs review does not count.
-const TRANSFER_FEATURE_ = { between: "transfer", repayment: "repay", loan: "loan", exchange: "exchange" };
+const TRANSFER_FEATURE_ = { between: "transfer", repayment: "repay", loan: "loan", exchange: "exchange", partner_in: "partner-in", distribution: "distribution" };   // the last two: company copies
 const TRANSFER_PRACTICE_ = { repay: "loans", loan: "loans-standalone" };   // the practice that already teaches it, where its name differs
 function transferKindTaught_(kind) {
   const f = TRANSFER_FEATURE_[kind];
@@ -29277,7 +34230,13 @@ function offerTransferGuide_(fromTab) {
     const box = document.getElementById("transfer-kind");
     if (!popInView_(box)) return;
     spendRealChance_(feature);
-    popTipShow_({ key: "offer-" + feature, text: tr("rt.offer." + kind), offer: () => startTransferReal_(kind) }, box);
+    // The exchange form's explanation sits right under the type: the bubble points below it instead of covering it (testers 2.68.2).
+    // A partner's money: the same, below the Partner box (testers 2.80.0, Diego and Wilmer: the bubble covered it until a tap outside).
+    const intro = kind === "exchange" ? document.querySelector('#exchange-modal-backdrop [data-i18n="xch.intro"], [data-i18n="xch.intro"]')
+      : kind === "partner_in" ? document.getElementById("entry-partner-kind-box")
+      : kind === "distribution" ? document.getElementById("entry-partner-out-box") : null;
+    const at = intro && popInView_(intro) ? intro : box;
+    popTipShow_({ key: "offer-" + feature, text: tr("rt.offer." + kind), offer: () => startTransferReal_(kind) }, at);
   }, 350);
 }
 document.querySelector('#entry-type-tabs .type-tab[data-type="transfer"]').addEventListener("click", () => offerTransferGuide_(true));
@@ -29329,9 +34288,20 @@ function startTransferReal_(kind) {
   steps.push(only(debt, { target: "#repayment-direction-tabs", text: () => tr(is("loan")() ? "rt.loan.direction" : "rt.repay.direction"), tap: "#repayment-direction-tabs", button: next }));
   steps.push(only(debt, { key: "friend", target: () => [el("repayment-friend"), el("repayment-hint")], text: (fix) => tr(fix ? "rt.transfer.friendFix" : is("loan")() ? "rt.loan.friend" : "rt.repay.friend"), visit: "#repayment-friend", button: next, ok: () => submitted || !debt() || friendOk(), holdsUntil: "save" }));
   // Everything except an exchange, which has its own fields. The amount is asked for even when already explained: Save needs it.
-  steps.push(only(is("between", "repayment", "loan"), { key: "amount", field: "amount", target: "#amount", text: (fix) => tr(fix ? "spot.g.amountFix" : "spot.g.amount"), blurTap: true,
-    until: () => amountOk() && document.activeElement !== el("amount"), ok: () => submitted || !is("between", "repayment", "loan")() || amountOk(), holdsUntil: "save" }));
-  if (isNew("date")) steps.push(only(is("between", "repayment", "loan"), { field: "date", target: "#date", text: () => tr(is("loan")() ? "rt.loan.date" : "spot.g.date"), visit: "#date", button: next }));
+  // A partner's money / a profit distribution (company copies, owner's pin 2026-11-26): who, and what it is.
+  const partner = is("partner_in", "distribution");
+  const partnerOk = () => !!el("entry-partner").value;   // "+ New partner…" counts: its name is the next step (and Save says if it is missing)
+  const pKindOk = () => !!document.querySelector('input[name="entry-partner-kind"]:checked');
+  steps.push(only(partner, { key: "partner", target: "#entry-partner", text: (fix) => tr(fix ? "rt.partner.whoFix" : "rt.partner.who"), visit: "#entry-partner", button: next,
+    ok: () => submitted || !partner() || partnerOk(), holdsUntil: "save" }));
+  steps.push(only(() => partner() && el("entry-partner").value === "__new__", { target: "#entry-partner-new", text: () => tr("rt.partner.newName"), blurTap: true,
+    until: () => !!el("entry-partner-new").value.trim() && document.activeElement !== el("entry-partner-new") }));
+  steps.push(only(is("partner_in"), { key: "pkind", target: "#entry-partner-kind-box", text: (fix) => tr(fix ? "rt.partner.kindFix" : "rt.partner.kind"),
+    until: pKindOk, ok: () => submitted || !is("partner_in")() || pKindOk(), holdsUntil: "save" }));
+  steps.push(only(is("distribution"), { target: "#entry-partner-out-box", text: () => tr("rt.distribution.withholding"), visit: "#entry-partner-withholding", button: next }));
+  steps.push(only(is("between", "repayment", "loan", "partner_in", "distribution"), { key: "amount", field: "amount", target: "#amount", text: (fix) => tr(fix ? "spot.g.amountFix" : is("distribution")() ? "rt.distribution.amount" : "spot.g.amount"), blurTap: true,
+    until: () => amountOk() && document.activeElement !== el("amount"), ok: () => submitted || !is("between", "repayment", "loan", "partner_in", "distribution")() || amountOk(), holdsUntil: "save" }));
+  if (isNew("date")) steps.push(only(is("between", "repayment", "loan", "partner_in", "distribution"), { field: "date", target: "#date", text: () => tr(is("loan")() ? "rt.loan.date" : "spot.g.date"), visit: "#date", button: next }));
   // Under the date (owner, 2026-11-12): a date before the first day of use has ticked it already; ticking it by hand moves on.
   steps.push(only(() => is("loan")() && !document.getElementById("entry-opening-row").hidden, { target: "#entry-opening-row",
     text: () => tr(el("entry-opening").dataset.autoTicked && el("entry-opening").checked ? "rt.loan.openingAuto" : "rt.loan.opening"), button: next,
@@ -29340,6 +34310,10 @@ function startTransferReal_(kind) {
   steps.push(only(is("between"), { target: "#payment-method-field", text: () => tr("spot.g.accFrom"), visit: "#payment_method", button: next }));
   steps.push(only(is("between"), { target: "#to-payment-method-field", text: () => tr("rt.transfer.to"), visit: "#to_payment_method", button: next }));
   steps.push(only(() => debt() && !entryOpeningOn_(), { target: "#payment-method-field", text: () => tr(is("loan")() ? "rt.loan.account" : "rt.transfer.account"), visit: "#payment_method", button: next }));
+  steps.push(only(partner, { target: "#payment-method-field", text: () => tr(is("distribution")() ? "rt.distribution.account" : "rt.partner.account"), visit: "#payment_method", button: next }));
+  // Which loans it pays (owner's plan, 2026-11-24): only where the list is offered (two or more open loans in that direction and currency).
+  steps.push(only(() => is("repayment")() && realShown_("entry-repay-choose"), { target: "#entry-repay-choose", text: () => tr("rt.repay.choose"), button: next }));
+  const tickOpen = () => is("repayment")() && !el("entry-repay-choose").hidden && !el("entry-repay-choose-panel").hidden && !(entryRepayAllocations_() || []).length;
   // Currency exchange
   if (isNew("date")) steps.push(only(is("exchange"), { field: "date", target: "#exchange-date", text: () => tr("rt.exchange.date"), visit: "#exchange-date", button: next, before: async () => shownNow("exchange-date") }));
   steps.push(only(is("exchange"), { target: "#exchange-out-account", text: () => tr("spot.x.s4"), visit: "#exchange-out-account", button: next, before: async () => exchangeFormIsInline_() }));
@@ -29352,18 +34326,19 @@ function startTransferReal_(kind) {
     text: () => { const e = xError(); return e ? tr("spot.x.s10err", { error: e }) : tr("spot.x.s10"); },
     before: async () => { chosen = kindNow(); submitted = true; el("exchange-form-error").textContent = ""; return true; }, until: () => !newEntrySheetOpen_ }));
   // Save, and what it did
-  steps.push(only(is("between", "repayment", "loan"), { key: "save", target: () => realSaveTarget_("submit-btn", "form-error"),
-    text: () => { const err = lastError(); return err ? tr("spot.g.saveErr", { error: err }) : tr("spot.g.save"); },
+  steps.push(only(is("between", "repayment", "loan", "partner_in", "distribution"), { key: "save", target: () => repayTickTarget_("entry-repay-choose", tickOpen, realSaveTarget_("submit-btn", "form-error")),
+    text: () => { const err = lastError(); return err ? tr("spot.g.saveErr", { error: err }) : tickOpen() ? tr("rt.repay.tick", { label: el("submit-btn").textContent.trim() }) : tr("spot.g.save"); },
     before: async () => { chosen = kindNow(); el("form-error").textContent = ""; return true; },
     until: () => !!(guided_ && guided_.savedId) || !newEntrySheetOpen_ }));
   let friend = "";
-  steps.push(...realWhereSteps_(() => (debt() ? realLoanRow_(friend) : is("exchange")() ? document.querySelector("#entry-list .entry-exchange") : realEntryRow_(guided_ && guided_.savedId)),
+  steps.push(...realWhereSteps_(() => (debt() ? realLoanRow_(friend) : is("exchange")() ? document.querySelector("#entry-list .entry-exchange") : partner() ? document.getElementById("co-partners-card") : realEntryRow_(guided_ && guided_.savedId)),
     () => (chosen === "repayment" && lastNothingOwedChoice_ === "entry" ? tr("rt.repay.doneEntry")
       : chosen === "loan" && lastOpeningDebt_ ? tr("rt.loan.doneOpening")
-      : tr({ between: "rt.transfer.done", repayment: "rt.repay.done", loan: "rt.loan.done", exchange: "rt.exchange.done" }[chosen] || "rt.transfer.done")),
-    { unsaved: () => !debt() && !is("exchange")() && !(guided_ && guided_.savedId) && !newEntrySheetOpen_,
+      : tr({ between: "rt.transfer.done", repayment: "rt.repay.done", loan: "rt.loan.done", exchange: "rt.exchange.done", partner_in: "rt.partnerIn.done", distribution: "rt.distribution.done" }[chosen] || "rt.transfer.done")),
+    { unsaved: () => !debt() && !is("exchange")() && !partner() && !(guided_ && guided_.savedId) && !newEntrySheetOpen_,
       // Nothing was owed and it was saved as an expense / income: no Loans row to show, only the words.
-      before: async () => { if (chosen === "repayment" && lastNothingOwedChoice_ === "entry") return false; friend = el("repayment-friend").value; if (debt()) { showScreen("loans"); return true; } return realOnHome_(); }, poke: () => { (debt() ? refreshLoans() : refreshEntryList()).catch(() => {}); } }));
+      before: async () => { if (chosen === "repayment" && lastNothingOwedChoice_ === "entry") return false; friend = el("repayment-friend").value; if (debt()) { showScreen("loans"); return true; } if (partner()) { showScreen("overview"); return true; } return realOnHome_(); },
+      poke: () => { (debt() ? refreshLoans() : partner() ? refreshOverview() : refreshEntryList()).catch(() => {}); } }));
   Spotlight.run(realSteps_(steps), {
     labels: realLabels_(),
     onFinish: async (how) => { el("entry-form").removeEventListener("submit", onSubmit, true); if (how === "lost") setTimeout(() => showAppMessage_(tr("spot.g.lost")), 0); guided_ = null; },
@@ -29410,7 +34385,12 @@ function startConvDebt_(mode) {
   // Always shown: what the bank e-mail filled in (the account above all) is checked here, not skipped (owner's walk, 2026-11-09).
   const arrived = !!reviewTransferEntry && reviewEntryArrived_(reviewTransferEntry);
   steps.push({ target: () => [el("review-transfer-amount"), el("review-transfer-date"), el("review-transfer-payment-method"), el("review-transfer-description-field")], text: () => tr(arrived ? "rt.conv.checkIn" : "rt.conv.checkOut"), button: next });
-  steps.push({ key: "save", target: () => realSaveTarget_("review-transfer-save-btn", "review-transfer-form-error"), text: () => { const e = err(); return e ? tr("spot.g.saveErr", { error: e }) : tr("rt.conv.save"); }, until: () => back.hidden });
+  // Which loans it pays (owner's plan, 2026-11-24): only where the list is offered. A repayment a bot kept waiting opens with it open.
+  if (mode === "repay") steps.push({ target: "#review-transfer-choose", text: () => tr("rt.repay.choose"), button: next,
+    available: () => realShown_("review-transfer-choose"), before: async () => realShown_("review-transfer-choose") });
+  const tickOpen = () => mode === "repay" && !el("review-transfer-choose").hidden && !el("review-transfer-choose-panel").hidden && !chooseAssignments_(CHOOSE_REVIEW_).length;
+  steps.push({ key: "save", target: () => repayTickTarget_("review-transfer-choose", tickOpen, realSaveTarget_("review-transfer-save-btn", "review-transfer-form-error")),
+    text: () => { const e = err(); return e ? tr("spot.g.saveErr", { error: e }) : tickOpen() ? tr("rt.repay.tick", { label: el("review-transfer-save-btn").textContent.trim() }) : tr("rt.conv.save"); }, until: () => back.hidden });
   // Only once the server has answered: more than was owed comes back as an extra, money received with no debt on record is refused.
   let friend = "";
   const endText = () => tr(convDebtOutcome_ === "refused" ? "rt.conv.refused" : convDebtOutcome_ === "over" ? "rt.conv.repayOver" : mode === "repay" ? "rt.conv.repayDone" : "rt.loan.done");
@@ -29554,6 +34534,7 @@ function offerConvGuideAny_() {
     if (Spotlight.isRunning() || popOpen_ || !document.getElementById("split-toggle").checked) return;
     const row = splitTarget_();
     if (!popInView_(row)) return;
+    if (!teachAllows_("offer:split")) return;   // unasked: one teaching item per screen visit, in the day's budget (a later visit asks again)
     spendRealChance_("split");
     popTipShow_({ key: "offer-split", text: tr("rt.split.offer"), offer: startSplitReal_ }, row);
   }, 350);
@@ -29723,6 +34704,11 @@ function realCurrencyStep_(chipsId, warnId) {
 }
 const realNext_ = () => tr("spot.g.next");
 // A refused Save lights up the whole form: the fix may be in a field the guide already passed, and a dimmed one cannot be reached (owner's walks, 2026-11-09).
+// A repayment's Save step in a real tutorial (owner's plan, 2026-11-24): while the loans list is open with nothing ticked (the person
+// opened it, or answered "Choose the loans" to Save's question), the list is lit up with Save and the step says to tick them.
+function repayTickTarget_(chooseId, openEmpty, saveTarget) {
+  return openEmpty() ? [document.getElementById(chooseId)].concat(saveTarget) : saveTarget;
+}
 function realSaveTarget_(saveId, errId) {
   const b = document.getElementById(saveId), e = document.getElementById(errId);
   if ((e.textContent || "").trim()) { const form = b.closest(".currency-modal") || b.closest("#entry-card"); if (form) return form; }
@@ -29795,9 +34781,15 @@ function programmedGuideSteps_(ctx) {
   let name = "";
   ctx.capture = () => { const c = meta.categories.find((x) => x.id === selectedRecurringCategoryId); name = document.getElementById("recurring-description").value.trim() || (c ? c.name : ""); };
   const row = () => Array.from(document.querySelectorAll("#screen-recurring .recurring-row")).find((r) => name && r.textContent.includes(name)) || null;
+  const named = !!document.getElementById("recurring-description").value.trim();   // came filled in (Home's suggestion): its name is not asked
   return [
-    { target: "#recurring-description", text: () => tr("rt.prog.desc"), blurTap: true, visit: "#recurring-description", button: realNext_ },
-    { key: "category", target: "#recurring-category-chips", text: () => tr("rt.prog.category"), until: () => !!selectedRecurringCategoryId, ok: () => ctx.saving() || !!selectedRecurringCategoryId, holdsUntil: "save" },
+    { target: "#recurring-description", text: () => tr("rt.prog.desc"), blurTap: true, visit: "#recurring-description", button: realNext_, before: async () => !named },
+    // Filled in from Home's suggestion: first what was filled in, so the person knows; with no category, the next step asks for one (owner, 2026-11-27).
+    { target: () => [document.getElementById("recurring-description"), document.getElementById("recurring-category-banner")].filter((x) => x && !x.hidden),
+      text: () => { const c = meta.categories.find((x) => x.id === selectedRecurringCategoryId), n = document.getElementById("recurring-description").value.trim();
+        return c ? tr("rt.prog.filled", { name: n, category: c.name }) : tr("rt.prog.filledName", { name: n }); },
+      button: realNext_, before: async () => named },
+    { key: "category", target: "#recurring-category-box", text: () => tr("rt.prog.category"), until: () => !!selectedRecurringCategoryId, ok: () => ctx.saving() || !!selectedRecurringCategoryId, holdsUntil: "save" },
     realAmountStep_(ctx, "recurring-amount", () => tr("rt.prog.amount"), "spot.r.s3fix"),
     realCurrencyStep_("recurring-currency-chips"),
     { target: "#recurring-variable-field", text: () => tr((meta.categories.find((c) => c.id === selectedRecurringCategoryId) || {}).type === "income" ? "rt.prog.variableIncome" : "rt.prog.variable"), button: realNext_, before: async () => realShown_("recurring-variable-field") },
@@ -29911,19 +34903,26 @@ function settleGuideSteps_(ctx) {
   const only = (cond, step) => { const before = step.before; step.available = cond; step.before = async () => (cond() ? (before ? before() : true) : false); return step; };
   let done = null;   // what was sent: { name, cur, owed, paid, theyOwe }
   guided_.watchMoney = "recordRepayment";
-  ctx.capture = () => { done = { name: repaymentFriendName, cur: repaymentCurrency, owed: Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0), paid: amountNow(), theyOwe: theyOwe() }; };
+  ctx.capture = () => { loanDetailAutoClosed_ = null; done = { id: repaymentFriendId, name: repaymentFriendName, cur: repaymentCurrency, owed: Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0), paid: amountNow(), theyOwe: theyOwe() }; };
   const landed = () => !!(guided_ && guided_.moneyLanded);
+  // Nothing left owed either way: the friend's screen closed by itself (closeLoanDetailIfSettled_), so the ending shows where they went.
+  const closed = () => !!(done && loanDetailAutoClosed_ && loanDetailAutoClosed_.friendId === done.id);
+  const settledRow = () => (closed() && !el("screen-loans").hidden && !el("loans-settled-list").hidden
+    ? document.querySelector(`#loans-settled-list .balance-row[data-friend-id="${CSS.escape(done.id)}"]`) : null);
   const doneText = () => {
     if (!done) return tr("rt.repay.done");
+    if (closed()) return tr(done.paid > done.owed + 0.004 ? "rt.settle.doneClosedOver" : "rt.settle.doneClosed", { name: done.name, cur: done.cur, extra: moneyFmt(done.paid - done.owed) });
     const left = Math.max(0, done.owed - done.paid), p = { name: done.name, cur: done.cur, left: moneyFmt(left), extra: moneyFmt(done.paid - done.owed) };
     if (done.paid > done.owed + 0.004) return tr("rt.settle.doneOver", p);
     if (left < 0.005) return tr(done.theyOwe ? "rt.settle.doneAllTheyOwe" : "rt.settle.doneAllIOwe", p);
     return tr(done.theyOwe ? "rt.settle.donePartTheyOwe" : "rt.settle.donePartIOwe", p);
   };
-  const save = { key: "save", target: () => realSaveTarget_("settlement-save-btn", "settlement-form-error"),
+  const tickOpen = () => !el("settlement-choose").hidden && !el("settlement-choose-panel").hidden && !settlementAssignments_().length;
+  const save = { key: "save", target: () => repayTickTarget_("settlement-choose", tickOpen, realSaveTarget_("settlement-save-btn", "settlement-form-error")),
     text: () => {
       const e = (el("settlement-form-error").textContent || "").trim();
       if (e) return tr("spot.g.saveErr", { error: e });
+      if (tickOpen()) return tr("rt.repay.tick", { label: el("settlement-save-btn").textContent.trim() });
       return repayQuickGuard_ && repayQuickGuard_.armed ? tr("rt.settle.saveAgain") : tr("rt.settle.save", { label: el("settlement-save-btn").textContent.trim() });
     },
     before: async () => { ctx.capture(); return true; }, until: () => !ctx.open() };
@@ -29935,9 +34934,9 @@ function settleGuideSteps_(ctx) {
     only(() => realShown_("settlement-overpay-note"), { target: () => [el("settlement-amount"), el("settlement-overpay-note")], text: () => tr("rt.settle.over"), button: realNext_ }),
     only(() => !fieldsKnown_().includes("date"), { field: "date", target: "#settlement-date", text: () => tr("rt.settle.date"), visit: "#settlement-date", button: realNext_ }),
     { field: "account", target: "#settlement-payment-method", text: () => tr(theyOwe() ? "rt.settle.accIn" : "rt.settle.accOut"), visit: "#settlement-payment-method", button: realNext_ },
-    only(() => realShown_("settlement-choose"), { target: "#settlement-choose", text: () => tr("rt.settle.choose"), button: realNext_ }),
+    only(() => realShown_("settlement-choose"), { target: "#settlement-choose", text: () => tr("rt.repay.choose"), button: realNext_ }),
     save
-  ].concat(realWhereSteps_(() => (landed() && !el("loan-detail-modal-backdrop").hidden ? el("loan-detail-subtitle") : null), doneText,
+  ].concat(realWhereSteps_(() => (!landed() ? null : closed() ? settledRow() : !el("loan-detail-modal-backdrop").hidden ? el("loan-detail-subtitle") : null), doneText,
     { unsaved: ctx.unsaved, otherwise: () => (landed() ? doneText() : tr("rt.settle.waiting")) }));
 }
 document.addEventListener("click", (e) => {
@@ -30505,6 +35504,7 @@ function practiceISaveFailed_() {
 }
 
 function offerInvestmentsTip_() {
+  if (companyCopyOn_()) return;   // no investments on a company copy
   if (!((meta && meta.capabilities) || {}).practiceInvestments) return;   // an older backend could not clean the practice platform up
   if (!tipSeen_("accounts")) return;   // one practice at a time on this screen: the Accounts one is offered first
   // The practice's deposit leaves from one of the person's own accounts: with none (only platforms, or all hidden) there is nothing to practise with.
@@ -31267,7 +36267,7 @@ function practiceRSteps_() {
   return [
     { key: "intro", text: () => tr("spot.r.intro"), button: () => tr("spot.r.start") },
     { target: "#add-recurring-btn", text: () => tr("spot.r.s1"), tap: "#add-recurring-btn", before: async () => { if (document.getElementById("screen-recurring").hidden) showRecurringScreen(); } },
-    { key: "category", target: "#recurring-category-chips", text: (fix) => (fix || (selectedRecurringCategoryId && !expenseChosen())) ? tr("spot.r.s2fix") : tr("spot.r.s2"),
+    { key: "category", target: "#recurring-category-box", text: (fix) => (fix || (selectedRecurringCategoryId && !expenseChosen())) ? tr("spot.r.s2fix") : tr("spot.r.s2"),
       until: expenseChosen, ok: expenseChosen, holdsUntil: "save", before: async () => { nameIt(); } },
     { key: "amount", target: "#recurring-amount", text: (fix) => tr(fix ? "spot.r.s3fix" : "spot.r.s3", { cur }), blurTap: true, until: amountDone,
       ok: () => amountVal() > 0, holdsUntil: "save" },
@@ -31519,6 +36519,7 @@ async function refreshLoans() {
   }
   if (seq !== loansRefreshSeq_) return;
   const unreadable = (balances && balances.unreadable) || [];   // (an older backend answers with the plain list)
+  const sheetCheck = (balances && balances.sheet_check) || { over: [], orphan_repayments: 0 };
   if (balances && balances.balances) balances = balances.balances;
   loansLoadedOnce_ = true;
   setLoadFailed_("loans", null);
@@ -31533,7 +36534,7 @@ async function refreshLoans() {
     .map((b) => {
       const lines = b.balances.filter((l) => sign * l.net > 0);
       const penSize = lines.reduce((sum, l) => sum + (l.net_pen == null ? 0 : Math.abs(l.net_pen)), 0);
-      return { friend_id: b.friend_id, friend_name: b.friend_name, has_overdue: b.has_overdue, project_ids: b.project_ids || [], lines, penSize };
+      return { friend_id: b.friend_id, friend_name: b.friend_name, role: b.role, unknown: !!b.unknown, has_overdue: b.has_overdue, project_ids: b.project_ids || [], lines, penSize };
     })
     .filter((row) => row.lines.length)
     .sort((x, y) => y.penSize - x.penSize);
@@ -31551,6 +36552,13 @@ async function refreshLoans() {
   const warn = document.getElementById("loans-unreadable");
   warn.hidden = !unreadable.length;
   warn.textContent = unreadable.length ? tr("loans.unreadable", { list: unreadable.map((u) => `${u.friend_name} ("${u.amount} ${u.currency}")`.replace(" \")", "\")")).join(", ") }) : "";
+  // Rows typed in the Sheet that do not add up (testers 2.68.2, Ingrid; owner 2026-11-24): flagged, nothing changed.
+  const checkBox = document.getElementById("loans-sheetcheck");
+  const checkLines = [];
+  if ((sheetCheck.over || []).length) checkLines.push(tr("loans.sheetOver", { list: sheetCheck.over.map((o) => `${o.friend_name} ${formatAmount(o.extra, o.currency)}`).join(", ") }));
+  if (sheetCheck.orphan_repayments) checkLines.push(tr("loans.sheetOrphan", { n: sheetCheck.orphan_repayments }));
+  checkBox.hidden = !checkLines.length;
+  checkBox.innerHTML = checkLines.map((t) => `<span class="loans-sheetcheck-line">${escapeHtml(t)}</span>`).join("<br>");
   if (firstLoad) { await renderSettledPeople_(settledCall).catch(() => {}); endFirstLoad(); }
   else renderSettledPeople_(settledCall);
   offerLoansTip_();   // only now that everything has arrived (loading standard)
@@ -31595,26 +36603,282 @@ function renderLoanBalanceList_(listId, emptyNoteId, rows, kind) {
   }
   emptyNote.hidden = true;
 
-  rows.forEach((r) => {
+  // A company copy groups its debts by who the person is: partners, lenders, then everyone else (testers 2.68.2, Lucho: a partner's
+  // loan sat among the lenders). Headings only when there is more than one group.
+  let ordered = rows, groupOf = null;
+  if (companyCopyOn_()) {
+    const g = (r) => (r.role === "partner" ? 0 : r.role === "lender" ? 1 : 2);
+    ordered = rows.slice().sort((a, b) => g(a) - g(b));
+    if (new Set(rows.map(g)).size > 1) groupOf = g;
+  }
+  let lastGroup = -1;
+  ordered.forEach((r) => {
+    if (groupOf && groupOf(r) !== lastGroup) {
+      lastGroup = groupOf(r);
+      const h = document.createElement("h3");
+      h.className = "accounts-group-title";
+      h.textContent = tr(["loans.groupPartners", "loans.groupLenders", "loans.groupOthers"][lastGroup]);
+      list.appendChild(h);
+    }
     const amounts = r.lines.map((l) => `<div>${formatLoanAmount_(l.currency, l.net, kind)}</div>`).join("");
     const row = document.createElement("div");
     row.className = "loan-row";
     // Business pack: which projects this person's debts belong to (only while the pack is on).
     const projectNames = businessOn() ? (r.project_ids || []).map((id) => ((meta.projects || []).find((p) => p.id === id) || {}).name).filter(Boolean) : [];
     row.innerHTML = `
-      <span class="loan-row-name">${r.has_overdue ? `<span role="img" aria-label="${escapeHtml(tr("loans.overdueAria"))}">⚠️</span> ` : ""}${escapeHtml(r.friend_name)}${projectNames.length ? `<span class="loan-row-projects">${escapeHtml(projectNames.join(" · "))}</span>` : ""}</span>
+      <span class="loan-row-name">${r.has_overdue ? `<span role="img" aria-label="${escapeHtml(tr("loans.overdueAria"))}">⚠️</span> ` : ""}${escapeHtml(r.friend_name)}${projectNames.length ? `<span class="loan-row-projects">${escapeHtml(projectNames.join(" · "))}</span>` : ""}${r.unknown ? `<span class="loan-row-projects loan-row-unknown">${escapeHtml(tr("loans.unknownHint"))}</span>` : ""}</span>
       <span class="loan-row-amount ${kind}">${amounts}</span>
     `;
     row.dataset.friendId = r.friend_id;
-    row.addEventListener("click", () => openLoanDetail(r.friend_id, r.friend_name, ""));   // "" = every debt of this person
+    rowAsButton_(row, [r.has_overdue ? tr("loans.overdueAria") : "", r.friend_name, projectNames.join(", "), r.unknown ? tr("loans.unknownHint") : "",
+      row.querySelector(".loan-row-amount").textContent].filter(Boolean).join(", "));
+    // Someone typed in the Sheet who is not in Friends: their screen could not be used, so the row asks who they are (C22).
+    row.addEventListener("click", () => (r.unknown ? openUnknownFriend_(r, kind) : openLoanDetail(r.friend_id, r.friend_name, "")));   // "" = every debt of this person
     list.appendChild(row);
   });
 }
+
+// "Choose who this is" (testers 2.68.2, Ingrid; owner 2026-11-24): loans typed in the Sheet for someone not in Friends go to a
+// friend picked here, or to a new one. Saved behind the screen (saving standard).
+let unknownFriendCtx_ = null;
+function openUnknownFriend_(r, kind) {
+  unknownFriendCtx_ = { friendId: r.friend_id };
+  const amounts = r.lines.map((l) => formatAmount(Math.abs(l.net), l.currency, kind === "owed-to-me" ? "+" : "−")).join(", ");
+  document.getElementById("loan-unknown-text").textContent = tr("loans.unknownText", { amounts });
+  const sel = document.getElementById("loan-unknown-friend");
+  sel.innerHTML = "";
+  const first = document.createElement("option");
+  first.value = ""; first.textContent = tr("review.pickFriend"); first.disabled = true; first.selected = true;
+  sel.appendChild(first);
+  plainFriends_().filter((f) => !f.bank_lender).forEach((f) => {
+    const opt = document.createElement("option");
+    opt.value = f.id; opt.textContent = friendLabel_(f);
+    sel.appendChild(opt);
+  });
+  const addOpt = document.createElement("option");
+  addOpt.value = "__add__"; addOpt.textContent = tr("common.addFriend");
+  sel.appendChild(addOpt);
+  personShortList_(sel);
+  document.getElementById("loan-unknown-error").hidden = true;
+  const backdrop = document.getElementById("loan-unknown-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+}
+document.getElementById("loan-unknown-close").addEventListener("click", () => {
+  document.getElementById("loan-unknown-modal-backdrop").hidden = true;
+  unknownFriendCtx_ = null;
+});
+document.getElementById("loan-unknown-friend").addEventListener("change", async (e) => {
+  document.getElementById("loan-unknown-error").hidden = true;
+  if (e.target.value !== "__add__") return;
+  const name = await askName_(tr("prompt.friendName"));
+  if (name && name.trim()) {
+    const opt = document.createElement("option");
+    opt.value = "__new__"; opt.textContent = name.trim(); opt.dataset.newName = name.trim();
+    e.target.insertBefore(opt, e.target.querySelector('option[value="__add__"]'));
+    e.target.value = "__new__";
+  } else e.target.value = "";
+});
+document.getElementById("loan-unknown-save").addEventListener("click", () => {
+  const ctx = unknownFriendCtx_;
+  const sel = document.getElementById("loan-unknown-friend");
+  const err = document.getElementById("loan-unknown-error");
+  if (!ctx) return;
+  if (!sel.value || sel.value === "__add__") { err.textContent = tr("loans.unknownPickFirst"); err.hidden = false; return; }
+  const opt = sel.options[sel.selectedIndex];
+  const payload = sel.value === "__new__" ? { friend_id: ctx.friendId, new_name: opt.dataset.newName } : { friend_id: ctx.friendId, to_friend_id: sel.value };
+  const name = opt.textContent;
+  document.getElementById("loan-unknown-modal-backdrop").hidden = true;
+  unknownFriendCtx_ = null;
+  saveBehindScreen_(() => callApi("assignUnknownFriend", payload), async () => {
+    try { await loadMeta(); } catch (e) { /* Loans still refreshes */ }
+    refreshFriendChips_();
+    await refreshLoans().catch(() => {});
+  }, { done: () => tr("loans.unknownDone", { name }) });
+});
 
 // Business pack: opened from a project screen (projectId set) it shows, and repays, only that project's debts with the person.
 // `undefined` keeps the scope the sheet already had for this person (every internal re-open after a repayment or an edit);
 // the Loans tab passes "" to mean "all of this person's debts".
 let loanDetailScope_ = { friendId: null, projectId: "" };
+let loanDetailOwes_ = false;          // the friend's screen, as last drawn, shows something owed either way
+let loanDetailAutoClosed_ = null;     // { friendId, name, overpaid }: the screen closed itself after the last debt was settled
+
+// ---- The yearly "constancia informativa" (Business 2, piece 9; company copies) ----
+// One lender's or partner's year, per currency (never added up): the loan's balance on 1 January, received, returned, forgiven, the
+// balance on 31 December, interest (gross / withholding recorded / net), and for a partner contributions and profit distributions.
+// Shown as a clean document; "Save or send as PDF" prints it alone (the iPhone's print screen shares or saves the PDF); text and
+// CSV are the fallback. "All the yearly statements" (Companies & projects) builds everyone's at once, to review one by one.
+let constCtx_ = null;   // { mode: "one" | "all", friendId, list, index, year }
+function constYears_() {
+  const now = new Date().getFullYear();
+  return [now, now - 1, now - 2, now - 3].map(String);
+}
+function constDefaultYear_() {
+  const d = new Date();
+  return String(d.getMonth() < 3 ? d.getFullYear() - 1 : d.getFullYear());   // January to March: last year's are the ones being handed out
+}
+function openConstancia_(mode, friendId) {
+  constCtx_ = { mode, friendId, list: [], index: 0, year: constDefaultYear_() };
+  const sel = document.getElementById("constancia-year");
+  sel.innerHTML = constYears_().map((y) => `<option value="${y}">${y}</option>`).join("");
+  sel.value = constCtx_.year;
+  const backdrop = document.getElementById("constancia-modal-backdrop");
+  bringModalToFront_(backdrop);
+  backdrop.hidden = false;
+  loadConstancia_();
+}
+async function loadConstancia_() {
+  const ctx = constCtx_;
+  const doc = document.getElementById("constancia-doc");
+  document.getElementById("constancia-actions").hidden = true;
+  document.getElementById("constancia-nav").hidden = true;
+  doc.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
+  const year = ctx.year;
+  let list;
+  try {
+    list = ctx.mode === "all" ? await callApi("getYearStatements", { year }) : [await callApi("getYearStatement", { friend_id: ctx.friendId, year })];
+  } catch (e) { doc.innerHTML = `<p class="hint error-text">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; return; }
+  if (constCtx_ !== ctx || ctx.year !== year) return;   // the person moved on meanwhile
+  ctx.list = list;
+  ctx.index = Math.min(ctx.index, Math.max(0, list.length - 1));
+  renderConstancia_();
+}
+function constRows_(l) {
+  const r = [];
+  const add = (key, v, always) => { if (always || Math.abs(Number(v) || 0) > 0.004) r.push([tr(key), v]); };
+  const hasLoan = l.contracted || l.opening || l.received || l.returned || l.closing;
+  if (hasLoan) {
+    r.push({ head: tr("const.h.loan") });
+    add("const.contracted", l.contracted, true);
+    add("const.opening", l.opening, true);
+    add("const.received", l.received, true);
+    add("const.returned", l.returned, true);
+    add("const.forgiven", l.forgiven);
+    add("const.closing", l.closing, true);
+  }
+  if (l.interest_gross) {
+    r.push({ head: tr("const.h.interest") });
+    add("const.gross", l.interest_gross, true);
+    add("const.withholding", l.interest_withholding, true);
+    add("const.net", l.interest_net, true);
+  }
+  if (l.contributed_year || l.contributed_total || l.pending_total) {
+    r.push({ head: tr("const.h.capital") });
+    add("const.contributedYear", l.contributed_year, true);
+    add("const.contributedTotal", l.contributed_total, true);
+    add("const.pending", l.pending_total);
+  }
+  if (l.distributed_net) {
+    r.push({ head: tr("const.h.distributions") });
+    add("const.gross", l.distributed_gross, true);
+    add("const.withholding", l.distributed_withholding, true);
+    add("const.net", l.distributed_net, true);
+  }
+  return r;
+}
+const constAmt_ = (n, cur) => `${cur} ${moneyFmt(Number(n) || 0)}`;   // a formal document: no flags
+function constOpenText_(s) {
+  return (s.open_months || []).length >= 12 ? tr("const.noneClosed", { year: s.year }) : tr("const.openMonths", { months: constMonthsText_(s) });
+}
+function constMonthsText_(s) {
+  return (s.open_months || []).map((m) => paceMonthName_(m, true).replace(/\s*(de\s+)?\d{4}$/, "")).join(", ");
+}
+function constDocHtml_(s) {
+  if (!s) return `<p class="hint">${escapeHtml(tr("const.none"))}</p>`;
+  const role = tr(s.role === "partner" ? "const.rolePartner" : "const.roleLender");
+  const co = s.company ? `<p class="constancia-company">${escapeHtml(s.company.name)}${s.company.tax_id ? ` · ${escapeHtml(tr("const.ruc", { ruc: s.company.tax_id }))}` : ""}</p>` : "";
+  let html = `<h2 class="constancia-title">${escapeHtml(tr("const.docTitle", { year: s.year }))}</h2>${co}
+    <p>${escapeHtml(tr("const.for", { name: s.name, role }))}</p>`;
+  if ((s.open_months || []).length) html += `<p class="constancia-warn">${escapeHtml(constOpenText_(s))}</p>`;
+  if (!s.lines.length) html += `<p class="hint">${escapeHtml(tr("const.nothing", { year: s.year }))}</p>`;
+  s.lines.forEach((l) => {
+    html += `<h3 class="constancia-cur">${escapeHtml(tr("const.inCurrency", { currency: l.currency }))}</h3><table class="constancia-table">`;
+    constRows_(l).forEach((row) => {
+      html += row.head ? `<tr class="constancia-head"><th colspan="2">${escapeHtml(row.head)}</th></tr>`
+        : `<tr><td>${escapeHtml(row[0])}</td><td>${escapeHtml(constAmt_(row[1], l.currency))}</td></tr>`;
+    });
+    html += `</table>`;
+  });
+  html += `<p class="constancia-notice">${escapeHtml(tr("const.notice"))}</p><p class="hint">${escapeHtml(tr("const.generated", { date: listDate_(s.generated) }))}</p>`;
+  return html;
+}
+function constText_(s) {
+  const out = [tr("const.docTitle", { year: s.year })];
+  if (s.company) out.push(s.company.name + (s.company.tax_id ? ` · ${tr("const.ruc", { ruc: s.company.tax_id })}` : ""));
+  out.push(tr("const.for", { name: s.name, role: tr(s.role === "partner" ? "const.rolePartner" : "const.roleLender") }));
+  if ((s.open_months || []).length) out.push(constOpenText_(s));
+  s.lines.forEach((l) => {
+    out.push("", tr("const.inCurrency", { currency: l.currency }));
+    constRows_(l).forEach((row) => out.push(row.head ? `— ${row.head}` : `${row[0]}: ${constAmt_(row[1], l.currency)}`));
+  });
+  out.push("", tr("const.notice"), tr("const.generated", { date: listDate_(s.generated) }));
+  return out.join("\n");
+}
+function constCsv_(s) {
+  const q = (v) => { let t = String(v == null ? "" : v); if (/^[=+\-@]/.test(t) && isNaN(Number(t))) t = "'" + t; return /[",\n;]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+  const rows = [[tr("const.csvPerson"), tr("const.year"), tr("field.currency"), tr("const.csvSection"), tr("const.csvConcept"), tr("field.amount")]];
+  s.lines.forEach((l) => {
+    let section = "";
+    constRows_(l).forEach((row) => { if (row.head) { section = row.head; return; } rows.push([s.name, s.year, l.currency, section, row[0], Number(row[1]).toFixed(2)]); });
+  });
+  return "\ufeff" + rows.map((r) => r.map(q).join(",")).join("\r\n") + "\r\n";
+}
+function renderConstancia_() {
+  const ctx = constCtx_;
+  const s = ctx.list[ctx.index] || null;
+  document.getElementById("constancia-doc").innerHTML = ctx.mode === "all" && !ctx.list.length ? `<p class="hint">${escapeHtml(tr("const.noneAll", { year: ctx.year }))}</p>` : constDocHtml_(s);
+  const nav = document.getElementById("constancia-nav");
+  nav.hidden = ctx.mode !== "all" || ctx.list.length < 2;
+  document.getElementById("constancia-pos").textContent = tr("const.pos", { i: ctx.index + 1, n: ctx.list.length });
+  document.getElementById("constancia-prev").disabled = ctx.index === 0;
+  document.getElementById("constancia-next").disabled = ctx.index >= ctx.list.length - 1;
+  document.getElementById("constancia-actions").hidden = !s;
+}
+const constFileName_ = (s) => `${tr("const.fileName")}-${s.year}-${String(s.name).replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "")}`;
+document.getElementById("constancia-year").addEventListener("change", (e) => { if (!constCtx_) return; constCtx_.year = e.target.value; constCtx_.index = 0; loadConstancia_(); });
+document.getElementById("constancia-prev").addEventListener("click", () => { if (constCtx_.index > 0) { constCtx_.index--; renderConstancia_(); } });
+document.getElementById("constancia-next").addEventListener("click", () => { if (constCtx_.index < constCtx_.list.length - 1) { constCtx_.index++; renderConstancia_(); } });
+document.getElementById("constancia-close").addEventListener("click", () => { document.getElementById("constancia-modal-backdrop").hidden = true; });
+document.getElementById("constancia-pdf").addEventListener("click", () => {
+  const s = constCtx_ && constCtx_.list[constCtx_.index];
+  if (!s) return;
+  const holder = document.getElementById("constancia-print");
+  holder.innerHTML = `<div class="constancia-doc">${constDocHtml_(s)}</div>`;
+  const before = document.title;
+  document.title = constFileName_(s);   // the PDF's file name on most phones
+  document.body.classList.add("printing-constancia");
+  const done = () => { document.body.classList.remove("printing-constancia"); document.title = before; window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  try { window.print(); } catch (e) { done(); showAppMessage_(tr("const.pdfFailed")); }
+  setTimeout(() => { if (document.body.classList.contains("printing-constancia") && document.hasFocus()) done(); }, 60000);
+});
+document.getElementById("constancia-text").addEventListener("click", async () => {
+  const s = constCtx_ && constCtx_.list[constCtx_.index];
+  if (!s) return;
+  const text = constText_(s);
+  try {
+    if (navigator.share) { await navigator.share({ title: tr("const.docTitle", { year: s.year }), text }); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  try { await navigator.clipboard.writeText(text); showToast_(tr("const.copied")); } catch (e) { showAppMessage_(text); }
+});
+document.getElementById("constancia-csv").addEventListener("click", async () => {
+  const s = constCtx_ && constCtx_.list[constCtx_.index];
+  if (!s) return;
+  const name = constFileName_(s) + ".csv";
+  const blob = new Blob([constCsv_(s)], { type: "text/csv" });
+  try {
+    const file = new File([blob], name, { type: "text/csv" });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+  } catch (e) { if (e && e.name === "AbortError") return; }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 2000);
+});
+document.getElementById("business-constancias-btn").addEventListener("click", () => openConstancia_("all"));
 
 async function openLoanDetail(friendId, friendName, projectId) {
   if (projectId === undefined) projectId = loanDetailScope_.friendId === friendId ? loanDetailScope_.projectId : "";
@@ -31652,9 +36916,20 @@ async function openLoanDetail(friendId, friendName, projectId) {
   }
   const scopeProject = projectId ? (meta.projects || []).find((p) => p.id === projectId) : null;
   if (projectId) loans = loans.filter((l) => String(l.project_id || "") === projectId);
+  // Piece 9: a company's lender or partner has a yearly statement.
+  const constBtn = document.getElementById("loan-constancia-btn");
+  const person = (meta.friends || []).find((f) => f.id === friendId);
+  constBtn.hidden = !(companyCopyOn_() && person && (person.role === "lender" || person.role === "partner"));
+  constBtn.onclick = () => openConstancia_("one", friendId);
   document.getElementById("loan-detail-title").textContent = scopeProject ? `${friendName} · ${scopeProject.name}` : friendName;
 
   const outstanding = loans.filter((l) => l.status !== "forgiven" && l.remaining > 0.004);
+  // Repayments typed in the Sheet beyond a loan's amount (testers 2.68.2, Ingrid; owner 2026-11-24): said here, nothing changed.
+  const overBy = {};
+  loans.filter((l) => l.status !== "forgiven" && l.remaining < -0.004).forEach((l) => { overBy[l.currency] = (overBy[l.currency] || 0) - l.remaining; });
+  const overBox = document.getElementById("loan-detail-sheetcheck");
+  overBox.hidden = !Object.keys(overBy).length;
+  overBox.textContent = overBox.hidden ? "" : tr("loanDetail.sheetOver", { amount: Object.keys(overBy).map((cur) => formatAmount(overBy[cur], cur)).join(" + ") });
   const netByCurrency = {};
   outstanding.forEach((l) => {
     if (!netByCurrency[l.currency]) netByCurrency[l.currency] = 0;
@@ -31670,6 +36945,7 @@ async function openLoanDetail(friendId, friendName, projectId) {
   // The person's total is the screen's headline (design review 2026-11-12: it was small grey text under big debt rows):
   // a small label, then each currency's amount large. Its text reads the same as before (the repayment history reuses it).
   const sub = document.getElementById("loan-detail-subtitle");
+  loanDetailOwes_ = netParts.length > 0;
   if (netParts.length) {
     let infoPlaced = false;   // the ⓘ (what is owed) sits beside the first amount only, centred on it
     const side = (sign, key) => {
@@ -31725,8 +37001,9 @@ async function openLoanDetail(friendId, friendName, projectId) {
   // history of settled loans doesn't bury the ones that still need
   // action. Already-paid stays collapsed behind its own toggle by
   // default, same reasoning.
-  const pending = loans.filter((l) => l.status !== "forgiven" && l.remaining > 0.004);
-  const alreadyPaid = loans.filter((l) => l.status === "forgiven" || l.remaining <= 0.004);
+  // A split purchase shared with this person is ONE line in each list (owner, 2026-11-27), whatever its parts.
+  const pending = joinPurchaseLoans_(loans.filter((l) => l.status !== "forgiven" && l.remaining > 0.004));
+  const alreadyPaid = joinPurchaseLoans_(loans.filter((l) => l.status === "forgiven" || l.remaining <= 0.004));
 
   if (loans.length === 0) {
     emptyNote.textContent = tr("loanDetail.empty");
@@ -31810,11 +37087,41 @@ function renderForgiveAny_(forgivable, friendId, friendName) {
 }
 document.getElementById("forgive-pick-close").addEventListener("click", () => { document.getElementById("forgive-pick-backdrop").hidden = true; });
 
+// Split by category: the debts of one purchase's parts (same direction and currency) shown as one line that opens the purchase.
+function joinPurchaseLoans_(list) {
+  const groups = new Map();
+  list.forEach((l) => {
+    if (!l.purchase_id || l.origin !== "entry") return;
+    const k = `${l.purchase_id}|${l.direction}|${l.currency}|${l.status === "forgiven" ? "f" : ""}`;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(l);
+  });
+  if (![...groups.values()].some((g) => g.length > 1)) return list;
+  const out = [], done = new Set();
+  list.forEach((l) => {
+    const k = l.purchase_id && l.origin === "entry" ? `${l.purchase_id}|${l.direction}|${l.currency}|${l.status === "forgiven" ? "f" : ""}` : "";
+    const g = k ? groups.get(k) : null;
+    if (!g || g.length < 2) { out.push(l); return; }
+    if (done.has(k)) return;
+    done.add(k);
+    const sum = (f) => Math.round(g.reduce((t, x) => t + Number(x[f] || 0), 0) * 100) / 100;
+    out.push(Object.assign({}, g[0], {
+      amount: sum("amount"), settled: sum("settled"), remaining: sum("remaining"), forgiven_so_far: sum("forgiven_so_far"),
+      overdue: g.some((x) => x.overdue), unapplied: false, unapplied_sources: undefined,   // (a payment kept from a deleted loan is applied part by part)
+      entry_id: l.purchase_id, _loans: g
+    }));
+  });
+  return out;
+}
+
 function buildLoanDetailRow_(l, friendId, friendName) {
   const kind = l.direction === "they_owe_me" ? "owed-to-me" : "i-owe";
   const sign = l.direction === "they_owe_me" ? "+" : "−";
+  // A forgiven loan shows its whole amount (testers 2.85.0, Lucho: "+PEN 0.12 · Forgiven" read as a 0.12 loan); after repayments, how much was forgiven.
+  const forgivenPart = l.status === "forgiven" && l.settled > 0.004 && l.remaining > 0.004
+    ? tr("loanDetail.forgivenPart", { cur: l.currency, amount: moneyFmt(l.remaining) }) : "";
   const statusNote = l.status === "forgiven"
-    ? (l.forgiveness_entry_id ? tr("loanDetail.forgivenRecorded") : tr("loanDetail.forgiven"))
+    ? [forgivenPart, l.forgiveness_entry_id ? tr("loanDetail.forgivenRecorded") : tr("loanDetail.forgiven")].filter(Boolean).join(" · ")
     : l.remaining <= 0.004
       ? tr("loanDetail.fullyRepaid")
       : [
@@ -31842,7 +37149,7 @@ function buildLoanDetailRow_(l, friendId, friendName) {
     <div class="loan-detail-row-main">
       <div class="loan-detail-row-top">
         <span class="loan-detail-row-desc">${escapeHtml(l.description || (l.origin === "entry" ? tr("loanDetail.sharedExpense") : tr("loan.word")))}<span class="loan-detail-row-chevron">›</span></span>
-        <span class="loan-detail-row-amount ${kind}">${sign}${escapeHtml(l.currency)} ${moneyFmt(l.remaining > 0.004 ? l.remaining : l.amount)}</span>
+        <span class="loan-detail-row-amount ${kind}">${sign}${escapeHtml(l.currency)} ${moneyFmt(l.status !== "forgiven" && l.remaining > 0.004 ? l.remaining : l.amount)}</span>
       </div>
       <div class="loan-detail-row-meta">${l.schedule ? escapeHtml(tr("loanDetail.received", { date: listDate_(l.date) })) : listDate_(l.date)}${l.opening === "1" || l.opening === 1 ? " · " + escapeHtml(tr("loanDetail.fromBefore")) : ""}${statusNote ? " · " + statusNote : ""}${loanProjectPillHtml_(l)}</div>
     </div>
@@ -32007,6 +37314,10 @@ function showAppMessage_(text) {
   return askConfirmApp_(String(text == null ? "" : text), tr("common.gotIt"), { plain: true, noCancel: true });
 }
 
+// Escape closes the question as its ✕ does (a keyboard user; testers 2.68.2).
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape" && !document.getElementById("app-confirm-backdrop").hidden) document.getElementById("app-confirm-close").click();
+});
 function askConfirmApp_(text, okLabel, opts) {
   opts = opts || {};
   if (appConfirmOpen_.has(text)) return Promise.resolve(false);
@@ -32421,11 +37732,24 @@ function openReassignRepayment_(r) {
 
   // Amount, date and account of the repayment itself can be changed here too.
   document.getElementById("reassign-fields").hidden = false;
-  populateSettlementPaymentMethodOptions();
+  // Every account, not a copy of the repayment form's box: that box holds only the five used most recently, so a repayment on
+  // another account showed "None" and Save erased it (testers 2.69.2, Julia). Its own account is always there, hidden or not.
   const pmSel = document.getElementById("reassign-pm");
-  pmSel.innerHTML = document.getElementById("settlement-payment-method").innerHTML;
-  { const none = document.createElement("option"); none.value = ""; none.textContent = tr("form.noneAccount"); pmSel.prepend(none); }   // fixing a recorded repayment can still clear its account
-  pmSel.value = r.payment_method_id || "";
+  pmSel.innerHTML = "";
+  { const none = document.createElement("option"); none.value = ""; none.textContent = tr("form.noneAccount"); pmSel.appendChild(none); }   // fixing a recorded repayment can still clear its account
+  const ownPm = String(r.payment_method_id || "");
+  meta.paymentMethods.filter((pm) => (pm.type !== "investment" && !pmHidden_(pm)) || String(pm.id) === ownPm).forEach((pm) => {
+    const opt = document.createElement("option");
+    opt.value = pm.id; opt.textContent = pmPickLabel_(pm);
+    pmSel.appendChild(opt);
+  });
+  if (ownPm && ![...pmSel.options].some((o) => o.value === ownPm)) {   // an account no longer on the phone: kept as it is
+    const opt = document.createElement("option");
+    opt.value = ownPm; opt.textContent = tr("stmt.unknownAccount", { key: ownPm.slice(0, 6) });
+    pmSel.appendChild(opt);
+  }
+  selectValue_.set.call(pmSel, ownPm);
+  accountShortList_(pmSel);   // the five used most recently (its own account included), then More…
   document.getElementById("reassign-record").hidden = !(r.id && !r.is_offset && !r.has_transfer_entry);
   document.getElementById("reassign-amount").value = (r.applied + (r.gap ? r.gap.amount : 0)).toFixed(2);   // the total that arrived
   document.getElementById("reassign-date").value = r.date;
@@ -32453,6 +37777,7 @@ function openReassignRepayment_(r) {
     text.textContent = tr("reassign.rowLeft", { date: I18n.fmtDateMedium(new Date(c.date + "T00:00:00")), what: c.description, cur: r.currency, amount: moneyFmt(c.room) });
     const assignedEl = document.createElement("span");
     assignedEl.className = "settle-choose-assigned";
+    assignedEl.setAttribute("aria-hidden", "true");   // the summary line says it (aria-live); here it repeated the row's own amount (testers 2.68.2)
     row.appendChild(input);
     row.appendChild(text);
     row.appendChild(assignedEl);
@@ -32503,6 +37828,7 @@ async function openApplyUnapplied_(l, friend) {
     text.textContent = tr("reassign.rowLeft", { date: I18n.fmtDateMedium(new Date(c.date + "T00:00:00")), what: c.description, cur: l.currency, amount: moneyFmt(c.room) });
     const assignedEl = document.createElement("span");
     assignedEl.className = "settle-choose-assigned";
+    assignedEl.setAttribute("aria-hidden", "true");   // the summary line says it (aria-live); here it repeated the row's own amount (testers 2.68.2)
     row.appendChild(input);
     row.appendChild(text);
     row.appendChild(assignedEl);
@@ -32607,21 +37933,55 @@ async function renderSettledPeople_(call) {
     people = [];
   }
   card.hidden = people.length === 0;
+  const wasOpen = !list.hidden && people.length > 0;   // a refresh keeps the list as the person left it
   list.innerHTML = "";
-  list.hidden = true;
-  toggle.textContent = tr("loans.settledPeople", { n: people.length });
+  list.hidden = !wasOpen;
+  toggle.textContent = tr(wasOpen ? "loans.hideSettledPeople" : "loans.settledPeople", { n: people.length });
+  // Open, the list carries its own heading (testers 2.68.2: only "Hide settled people" said what it was).
+  const title = document.getElementById("loans-settled-title");
+  title.textContent = tr("loans.settledTitle", { n: people.length });
+  title.hidden = !wasOpen;
   renderLoanMovesCard_(loansHasPeople_ || people.length > 0);
   toggle.onclick = () => {
     list.hidden = !list.hidden;
+    title.hidden = list.hidden;
     toggle.textContent = list.hidden ? tr("loans.settledPeople", { n: people.length }) : tr("loans.hideSettledPeople");
   };
   people.forEach((f) => {
     const row = document.createElement("div");
     row.className = "balance-row";
+    row.dataset.friendId = f.friend_id;
     row.innerHTML = `<div class="balance-row-name">${escapeHtml(f.friend_name)}<span class="loan-detail-row-chevron">›</span></div>`;
     row.addEventListener("click", () => openLoanDetail(f.friend_id, f.friend_name));
     list.appendChild(row);
   });
+  revealSettledPerson_();
+}
+
+// Right after someone's last debt was settled and their screen closed itself (closeLoanDetailIfSettled_), the Settled people
+// list opens and shows them, briefly highlighted (owner, 2026-11-24). Waits for the list to include them (its refresh may land
+// later); gives up after 15 s. Only on the Loans tab; at any other time the list keeps its usual closed start.
+let settledReveal_ = null;   // { friendId, until }
+function settledRevealRow_() {
+  return settledReveal_ ? document.querySelector(`#loans-settled-list .balance-row[data-friend-id="${CSS.escape(settledReveal_.friendId)}"]`) : null;
+}
+function revealSettledPerson_() {
+  if (!settledReveal_) return;
+  if (Date.now() > settledReveal_.until) { settledReveal_ = null; return; }
+  const row = settledRevealRow_();
+  if (!row || document.getElementById("screen-loans").hidden) return;
+  settledReveal_ = null;
+  const list = document.getElementById("loans-settled-list");
+  if (list.hidden) document.getElementById("loans-settled-toggle").click();
+  const still = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  row.scrollIntoView({ block: "center", behavior: still ? "auto" : "smooth" });
+  row.classList.remove("settled-flash");
+  void row.offsetWidth;   // restart the highlight
+  row.classList.add("settled-flash");
+  // A screen reader is taken to the person too (testers 2.68.2: the highlight was colour only).
+  if (!row.hasAttribute("tabindex")) row.setAttribute("tabindex", "-1");
+  try { row.focus({ preventScroll: true }); } catch (e) { /* older phone */ }
+  setTimeout(() => row.classList.remove("settled-flash"), 2600);
 }
 
 // "All loans and repayments" (owner, 2026-11-11): the last card of the Loans tab, below the settled people. Closed until tapped;
@@ -32921,6 +38281,7 @@ function bankPopulateAccounts_(selectId, keep) {
   sel.appendChild(none);
   sel.value = keep !== undefined && keep !== null && keep !== "" ? keep : (accounts.length ? accounts[0].id : "");
   accountShortList_(sel);
+  if (!keep) avoidCardDefault_(sel);   // never starts on a credit card (owner, 2026-11-23)
 }
 
 // ---- A bank loan from before the app (owner, 2026-11-08) ----
@@ -33659,6 +39020,23 @@ document.getElementById("loan-remind-copy").addEventListener("click", async () =
   } catch (err) { /* not allowed: the text is still there to select by hand */ }
 });
 
+// Forgiving or repaying the last debt with someone (owner, 2026-11-24): with nothing owed either way their screen has nothing left
+// to do, so it closes by itself and a toast says so; the person is then under "Settled people" on the Loans tab. Not during a
+// practice tutorial (its steps go on on that screen); a real tutorial gets the Loans tab so its last step can show where they went.
+// Call it right after the screen was drawn again with the server's answer. True when it closed.
+function closeLoanDetailIfSettled_(friendId, friendName, overpaid) {
+  if (document.getElementById("loan-detail-modal-backdrop").hidden || loanDetailScope_.friendId !== friendId || loanDetailOwes_) return false;
+  if (Spotlight.isRunning() && !guided_) return false;
+  closeLoanDetail();
+  loanDetailAutoClosed_ = { friendId, name: friendName, overpaid: overpaid > 0.004 ? overpaid : 0 };
+  if (guided_ && Spotlight.isRunning() && document.getElementById("screen-loans").hidden) showScreen("loans");
+  settledReveal_ = { friendId, until: Date.now() + 15000 };
+  revealSettledPerson_();
+  if (guided_ && Spotlight.isRunning()) return true;   // the tutorial's last step says it, pointing at where they went
+  showToast_(overpaid > 0.004 ? tr("loanDetail.closedSettledExtra", { name: friendName }) : tr("loanDetail.closedSettled", { name: friendName }), false, 5000);
+  return true;
+}
+
 function closeLoanDetail() {
   document.getElementById("loan-detail-modal-backdrop").hidden = true;
   currentDrilldown = null;
@@ -33691,17 +39069,26 @@ let loanModalApplyLoan_ = null;   // the loan being edited, kept for its "Apply 
 // Loans tab list underneath it.
 let loanModalReturnFriend = null;
 
-function populateLoanFriendOptions() {
+function populateLoanFriendOptions(keepId) {
   const select = document.getElementById("loan-friend");
   select.innerHTML = "";
-  if (!plainFriends_().length) {   // nothing to pick yet: the box says what to do (it looked empty; Diego, Rosa, Sol, Wilmer, 2026-11-09)
+  // A bank you have a bank loan with is not a friend to lend to (testers 2.68.2: "🏦 Banco Auto" came first and could be recorded
+  // as owing you); its loan has its own form. Kept when the loan being edited is already theirs.
+  const people = plainFriends_().filter((f) => !f.bank_lender || f.id === keepId);
+  if (!people.length) {   // nothing to pick yet: the box says what to do (it looked empty; Diego, Rosa, Sol, Wilmer, 2026-11-09)
     const hint = document.createElement("option");
     hint.value = "";
     hint.textContent = tr("loanModal.pickOrAddFriend");
     hint.disabled = true;
     select.appendChild(hint);
+  } else {   // nobody chosen for the person: the box asks (company copies since testers 2.80.0; every copy since 2026-11-28, owner:
+    // a friend picked for them records the debt against the wrong person)
+    const ask = document.createElement("option");
+    ask.value = "";
+    ask.textContent = tr("loanModal.pickOrAddFriend");
+    select.appendChild(ask);
   }
-  plainFriends_().forEach((f) => {
+  people.forEach((f) => {
     const opt = document.createElement("option");
     opt.value = f.id;
     opt.textContent = friendLabel_(f);
@@ -33760,7 +39147,7 @@ function updateLoanOpeningUi_(fresh) {
   if (fresh) {
     syncBeforeAppDate_(document.getElementById("loan-date"), on);
     const date = document.getElementById("loan-date").value;
-    document.getElementById("loan-due-date").value = on ? "" : defaultDueDate_(date);
+    document.getElementById("loanm-due-date").value = on ? "" : defaultDueDate_(date);
   }
 }
 document.getElementById("loan-opening").addEventListener("change", () => updateLoanOpeningUi_(true));
@@ -34051,24 +39438,27 @@ function openLoanModal(loan, returnFriend, opts) {
   document.getElementById("loan-forgive-btn").hidden = !(loan && returnFriend && loan.status !== "forgiven" && loan.remaining > 0.004 && !loan.schedule);
   document.getElementById("loan-form-error").textContent = "";
   document.getElementById("loan-friend-error").hidden = true;
-  populateLoanFriendOptions();
+  populateLoanFriendOptions(loan && loan.friend_id);
   populateLoanPaymentMethodOptions();
-  document.getElementById("loan-friend").value = loan ? loan.friend_id : ((opts && opts.friendId) || (meta.friends.length ? meta.friends[0].id : ""));
+  // A new loan starts with nobody chosen, unless it was opened from a person's own screen (owner, 2026-11-28, option b; company copies
+  // since testers 2.80.0): the first friend in the list was picked for them (Lucho).
+  document.getElementById("loan-friend").value = loan ? loan.friend_id : ((opts && opts.friendId) || "");
   setLoanDirection_(loan ? loan.direction : ((opts && opts.direction) || "they_owe_me"));   // the "You owe" card's + starts on "I owe them"
   document.getElementById("loan-amount").value = loan ? loan.amount : "";
   document.getElementById("loan-currency").value = loan ? loan.currency : homeCur();
   renderCurrencyChips("loan");
   const entryDate = loan ? loan.date : todayLocalISO();
   document.getElementById("loan-date").value = entryDate;
-  document.getElementById("loan-due-date").value = loan ? (loan.due_date || "") : defaultDueDate_(entryDate);
+  document.getElementById("loanm-due-date").value = loan ? (loan.due_date || "") : defaultDueDate_(entryDate);
   // The hint says what really happens: "pre-filled with 7 days" only where the date is pre-filled (PersonDefaults.gs `loan_due_week`).
   const dueHint = document.getElementById("loan-due-hint");
   dueHint.dataset.i18n = meta && meta.settings && meta.settings.loan_due_week === "no" ? "loanModal.dueHintBlank" : "loanModal.dueHint";
   dueHint.textContent = tr(dueHint.dataset.i18n);
   const loanPmSelect = document.getElementById("loan-payment-method");
   loanPmSelect.value = loan ? (loan.payment_method_id || "") : (loanPmSelect.options.length ? loanPmSelect.options[0].value : "");
+  if (!loan) avoidCardDefault_(loanPmSelect);   // a new loan never starts on a credit card (owner, 2026-11-23)
   document.getElementById("loan-description").value = loan ? (loan.description || "") : "";
-  populateLoanProjectOptions_(loan ? (loan.project_id || "") : "");
+  populateLoanProjectOptions_(loan ? (loan.project_id || "") : "", loan ? (loan.company_id || "") : null);
   // "From before the app": a choice for a NEW loan; an existing one shows what it is and cannot be switched.
   const openingBox = document.getElementById("loan-opening");
   openingBox.checked = loan ? loan.opening === "1" || loan.opening === 1 : !!(opts && opts.opening);
@@ -34086,9 +39476,21 @@ function openLoanModal(loan, returnFriend, opts) {
 }
 
 // Business pack: a cash loan may belong to a project (shown only when the pack is on and a project exists).
-function populateLoanProjectOptions_(keep) {
+// A company copy: the "+" form's Company / project picker, with "Only the company" and never "Personal" (testers 2.80.0, Lucho: the
+// loan started on "Personal" with no way to put it on the company alone). `keepCompany` null = a new loan (the company's default).
+function loanBusinessValue_(projectId, companyId) { return projectId ? "p:" + projectId : companyId ? "c:" + companyId : ""; }
+function populateLoanProjectOptions_(keep, keepCompany) {
   const field = document.getElementById("loan-project-field");
   const sel = document.getElementById("loan-project");
+  if (companyCopyOn_()) {
+    field.hidden = false;
+    field.querySelector("label").textContent = tr("field.business");
+    fillBusinessOptions_(sel, keepCompany === null && !keep ? companyDefaultPick_() : loanBusinessValue_(keep, keepCompany));
+    [...sel.options].forEach((o) => { if (!o.value) o.remove(); });   // the company's money: never "Personal"
+    if (!sel.value && sel.options.length) sel.value = sel.options[0].value;
+    return;
+  }
+  field.querySelector("label").textContent = tr("business.loanProject");
   const show = businessOn() && (meta.projects || []).length > 0;
   field.hidden = !show;
   sel.innerHTML = "";
@@ -34166,7 +39568,7 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
     const amount = parseFloat(document.getElementById("loan-amount").value);
     const currency = document.getElementById("loan-currency").value.toUpperCase();
     const date = document.getElementById("loan-date").value;
-    const dueDate = document.getElementById("loan-due-date").value;
+    const dueDate = document.getElementById("loanm-due-date").value;
     const paymentMethodId = document.getElementById("loan-payment-method").value;
     const description = document.getElementById("loan-description").value.trim();
 
@@ -34203,7 +39605,8 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
       description
     };
     if (opening && !editingLoanId) fields.opening = true;
-    if (businessOn()) fields.project_id = document.getElementById("loan-project").value;
+    if (companyCopyOn_()) Object.assign(fields, reviewBusinessFields_(document.getElementById("loan-project").value || ""));
+    else if (businessOn()) fields.project_id = document.getElementById("loan-project").value;
     if (!editingLoanId) tipNoteLoanSaved_(fields);   // the first-use practice remembers its own loan
 
     if (moneyBackground_()) {
@@ -34214,7 +39617,7 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
         const settled = Number(existing.amount) - existing.remaining;
         if (settled > 0.004) {
           if (friendId !== existing.friend_id || loanDirection !== existing.direction || currency !== existing.currency) throw new Error(tr("loanModal.errLocked"));
-          if (amount < settled - 0.004) throw new Error(tr("loanModal.errBelowSettled", { settled: settled.toFixed(2) }));
+          if (amount < settled - 0.004) throw new Error(tr("loanModal.errBelowSettled", { settled: moneyFmt(settled) }));
         }
       }
       const friend = meta.friends.find((f) => f.id === friendId);
@@ -34348,9 +39751,12 @@ function renderSettlementCurrencyChips_() {
 function settlementFriendContext_() {
   const net = repaymentNetByCurrency[repaymentCurrency] || 0;
   const amount = Math.abs(net);
-  return repaymentDirection === "they_owe_me"
+  const base = repaymentDirection === "they_owe_me"
     ? tr("settle.contextTheyOwe", { name: repaymentFriendName, cur: repaymentCurrency, amount: moneyFmt(amount) })
     : tr("settle.contextIOwe", { name: repaymentFriendName, cur: repaymentCurrency, amount: moneyFmt(amount) });
+  // A loan with installments: a plain repayment marks no installment paid (testers 2.80.0, Lucho).
+  const who = (meta.friends || []).find((f) => f.id === repaymentFriendId);
+  return base + (who && who.bank_lender ? " " + tr("transfer.hintScheduled") : "");
 }
 
 // A new repayment starts on an account, never on "None": the one used for the last repayment recorded on this phone, else the first account.
@@ -34359,7 +39765,8 @@ function defaultRepaymentAccount_() {
   const ids = Array.from(select.options).map((o) => o.value).filter(Boolean);
   let last = "";
   try { last = localStorage.getItem("lastRepaymentAccount") || ""; } catch (e) { /* no storage */ }
-  return ids.includes(last) ? last : (ids[0] || "");
+  const pick = ids.includes(last) ? last : (ids[0] || "");
+  return pmIsCreditCard_(pick) ? (nonCardAccount_(select) || pick) : pick;   // never starts on a credit card (owner, 2026-11-23)
 }
 
 // The whole balance is filled in on purpose (fewer taps, owner 2026-11-12), with two safeguards: Save names the amount it
@@ -34371,17 +39778,17 @@ function updateRepaySaveLabel_() {
   if (editingSettlementId) return;
   const btn = document.getElementById("settlement-save-btn");
   const v = parseFloat(document.getElementById("settlement-amount").value);
-  btn.textContent = v > 0 ? tr("settle.recordAmount", { amount: formatAmount(v, repaymentCurrency) }) : tr("settle.save");
+  // The whole debt: the button says so before the tap, and one tap records it (owner, 2026-11-24, after the testers: the old second
+  // "Tap again…" read as if the first tap had failed).
+  const owed = Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0);
+  // "and settle everything" only while nothing is limited: with "Pay only the selected loans" on, the other loans stay owed
+  // (testers 2.89, #3: the line said the rest becomes income while the button still promised to settle everything).
+  const limited = !document.getElementById("settlement-choose").hidden && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_);
+  const all = !limited && v > 0 && owed > 0.004 && Math.abs(v - owed) < 0.005;
+  btn.textContent = v > 0 ? tr(all ? "settle.recordSettleAll" : "settle.recordAmount", { amount: formatAmount(v, repaymentCurrency) }) : tr("settle.save");
 }
 // True when this tap should only arm the second-tap safeguard.
-function repayTooQuick_() {
-  const g = repayQuickGuard_;
-  if (editingSettlementId || !g || g.armed || practiceRunning_) return false;
-  if (document.getElementById("settlement-amount").value !== g.value || Date.now() - g.at > REPAY_QUICK_MS_) return false;
-  g.armed = true;
-  document.getElementById("settlement-save-btn").textContent = tr("settle.tapAgainAll", { amount: formatAmount(parseFloat(g.value), repaymentCurrency) });
-  return true;
-}
+function repayTooQuick_() { return false; }   // one tap since 2.69 (owner, 2026-11-24): the button already names the amount and "settle everything"
 
 // Back to "add a new repayment" — the default state the form opens in,
 // and where "Cancel edit" returns it to without closing the whole modal.
@@ -34454,9 +39861,52 @@ const CHOOSE_SHEET_ = {
   loans: () => settlementChoosableLoans_(),
   amount: () => parseFloat(document.getElementById("settlement-amount").value) || 0,
   cur: () => repaymentCurrency,
-  dir: () => repaymentDirection
+  dir: () => repaymentDirection,
+  pool: () => repaymentLoans_
 };
 const chooseEl_ = (ctx, part) => document.getElementById(`${ctx.id}-choose${part ? "-" + part : ""}`);
+// A rounded payment a bit SHORT of the loans picked (owner, 2026-11-28): under 1.00 left on them shows a ticked "Forgive the PEN 0.94
+// left" line; kept ticked, the server forgives it (`forgive_rest`) and that loan closes. Only with "Pay only the selected loans" on,
+// never on a recorded repayment (`ctx.ticked`), and where the backend does it (`repayForgiveRest`). Unticked stays unticked in this list.
+const SMALL_REST_MAX_ = 1;
+function chooseShortfall_(ctx, assignments) {
+  if (!assignments.length) return 0;
+  const open = {};
+  ctx.loans().forEach((l) => { open[l.id] = Number(l.remaining) || 0; });
+  const ticked = [...chooseEl_(ctx, "list").querySelectorAll("input[data-loan]")].filter((x) => x.checked).map((x) => x.dataset.loan);
+  const owed = ticked.reduce((n, id) => n + (open[id] || 0), 0);
+  return Math.round((owed - assignments.reduce((n, a) => n + a.amount, 0)) * 100) / 100;
+}
+function syncChooseForgive_(ctx, limited, assignments) {
+  const row = chooseEl_(ctx, "forgive-row");
+  if (!row) return;
+  const short = chooseShortfall_(ctx, assignments);
+  const recorded = !!(ctx.ticked && ctx.ticked());   // a recorded repayment's list (it re-applies, never forgives)
+  const show = limited && !recorded && !!((meta && meta.capabilities) || {}).repayForgiveRest && short > 0.004 && short < SMALL_REST_MAX_ - 0.004;
+  row.hidden = !show;
+  if (!show) return;
+  chooseEl_(ctx, "forgive-text").textContent = tr("settle.forgiveRest", { amount: `${ctx.cur()} ${moneyFmt(short)}` });
+  chooseEl_(ctx, "forgive").checked = !ctx.forgiveOff;
+  return short;
+}
+// What the save sends: true when the line is showing and ticked.
+function chooseForgiveOn_(ctx) {
+  const row = chooseEl_(ctx, "forgive-row");
+  return !!row && !row.hidden && !chooseEl_(ctx, "panel").hidden && chooseEl_(ctx, "forgive").checked;
+}
+
+// While a person's loans are on their way (owner, 2026-11-28): a line says so where "Choose which loans this pays" will appear, so
+// someone saving fast knows it is coming. Needs review → Mark as repayment and the "+" form fetch them when the person is picked.
+function chooseLoading_(ctx, on) {
+  const el = chooseEl_(ctx, "loading");
+  if (!el) return;
+  // Never hidden: emptied (testers 2.85.0, Paola: a live region that appears already filled is often not read aloud).
+  const text = on ? tr("settle.loansLoading") : "";
+  if (el.textContent !== text) el.textContent = text;
+}
+// "Pay only the selected loans" (owner, 2026-11-28): in every loan list (the Loans sheet, Home's "+" and an entry turned into a
+// repayment, Needs review → Mark as repayment), where the backend takes `limit` (`repayLimit`). On: nothing spills onto the other loans; what the ticked ones cannot take is the extra.
+const chooseLimitOn_ = (ctx) => { const box = chooseEl_(ctx, "limit"); return !!box && !chooseEl_(ctx, "limit-row").hidden && box.checked; };
 
 // The ticked loans are paid in order (oldest first) until the payment runs out: no amounts to type per loan.
 function chooseAssignments_(ctx) {
@@ -34475,17 +39925,45 @@ function chooseAssignments_(ctx) {
 function settlementAssignments_() { return chooseAssignments_(CHOOSE_SHEET_); }
 
 function renderChooseSummary_(ctx) {
+  if (ctx === CHOOSE_SHEET_) updateRepaySaveLabel_();   // the Save button names what it does: no "settle everything" while limited
   const paid = ctx.amount();
   const assignments = chooseAssignments_(ctx);
   const assigned = assignments.reduce((n, a) => n + a.amount, 0);
   const cur = ctx.cur();
-  // Each ticked loan shows how much of the payment it takes.
+  // Each ticked loan shows how much of the payment it takes, only when that is not the whole amount the row already says is left
+  // (testers 2.89, #26: "…PEN 124.31 left" and "PEN 124.31" again on the right wrapped the row).
+  const leftOf = {};
+  ctx.loans().forEach((l) => { leftOf[l.id] = Number(l.remaining) || 0; });
   chooseEl_(ctx, "list").querySelectorAll("input[data-loan]").forEach((input) => {
     const a = assignments.find((x) => x.loan_id === input.dataset.loan);
-    input.closest("label").querySelector(".settle-choose-assigned").textContent = a ? `${cur} ${moneyFmt(a.amount)}` : "";
+    const whole = a && Math.abs(a.amount - (leftOf[input.dataset.loan] || 0)) < 0.005;
+    input.closest("label").querySelector(".settle-choose-assigned").textContent = a && !whole ? `${cur} ${moneyFmt(a.amount)}` : "";
   });
+  const limited = chooseLimitOn_(ctx);
+  const hint = chooseEl_(ctx, "hint");
+  if (hint) hint.textContent = tr(limited ? "apply.hint" : "settle.chooseHint");   // no "the rest goes to the others" while it does not
+  const forgiving = syncChooseForgive_(ctx, limited, assignments);
+  if (limited) {
+    const gap = Math.round(Math.max(0, paid - assigned) * 100) / 100;
+    const line = assignments.length ? [tr("settle.chooseAssigned", { assigned: `${cur} ${moneyFmt(assigned)}` })] : [tr("reassign.limitNone")];
+    // The summary is read aloud as it changes; the forgive line under it is not (testers 2.85.0, Paola): it says what Save will do.
+    if (forgiving && !ctx.forgiveOff) line.push(tr("settle.forgiveSummary", { amount: `${cur} ${moneyFmt(forgiving)}` }));
+    if (assignments.length && gap > 0.004) line.push(tr(ctx.dir() === "they_owe_me" ? "reassign.limitGapIncome" : "reassign.limitGapExpense", { amount: `${cur} ${moneyFmt(gap)}` }));
+    chooseEl_(ctx, "summary").textContent = line.join(" · ");
+    return;
+  }
   // What is left of the payment continues oldest-first over the loans that were not selected: name them, so nothing surprises.
   let rest = Math.round(Math.max(0, paid - assigned) * 100) / 100;
+  // The payment covers everything owed: one short line, not every loan named (testers 2.68.2: 15 loans in one long line).
+  const loansNow = ctx.loans();
+  const owedAll = Math.round(loansNow.reduce((n, l) => n + Number(l.remaining || 0), 0) * 100) / 100;
+  if (loansNow.length > 1 && paid >= owedAll - 0.004) {
+    const extra = Math.round((paid - owedAll) * 100) / 100;
+    const line = [tr("settle.paysAllLoans", { n: loansNow.length })];
+    if (extra > 0.004) line.push(tr(ctx.dir() === "they_owe_me" ? "settle.chooseExtraIncome" : "settle.chooseExtraExpense", { extra: `${cur} ${moneyFmt(extra)}` }));
+    chooseEl_(ctx, "summary").textContent = line.join(" · ");
+    return;
+  }
   const parts = [tr("settle.chooseAssigned", { assigned: `${cur} ${moneyFmt(assigned)}` })];
   if (rest > 0.004) {
     const picked = new Set(assignments.map((a) => a.loan_id));
@@ -34506,14 +39984,36 @@ function renderSettlementChooseSummary_() { renderChooseSummary_(CHOOSE_SHEET_);
 
 // Closed and empty: "oldest first" again. `show` = whether the button is offered at all.
 function resetChoose_(ctx, show) {
+  ctx.looked = false;
   chooseEl_(ctx, "panel").hidden = true;
   chooseEl_(ctx, "list").innerHTML = "";
   chooseEl_(ctx, "btn").textContent = tr("settle.chooseLoans");
   chooseEl_(ctx).hidden = !show;
+  if (chooseEl_(ctx, "limit")) {
+    // Follows the ticks (owner, 2026-11-28, second rule): off while no loan is ticked; the first loan ticked turns it on, unticking the
+    // last one turns it off (chooseFollowTicks_). In between the person may switch it by hand.
+    const caps = (meta && meta.capabilities) || {};
+    chooseEl_(ctx, "limit").checked = false;
+    chooseEl_(ctx, "limit-row").hidden = !caps.repayLimit;
+  }
+  ctx.forgiveOff = false;
+  if (chooseEl_(ctx, "forgive-row")) chooseEl_(ctx, "forgive-row").hidden = true;
+  if (ctx === CHOOSE_SHEET_ && document.getElementById("settlement-save-btn")) updateRepaySaveLabel_();
+}
+// "Pay only the selected loans" follows the loans ticked: on when the first one is ticked, off when none is left. A change by hand
+// stays until the count goes back to none.
+function chooseFollowTicks_(ctx) {
+  const box = chooseEl_(ctx, "limit");
+  const n = chooseEl_(ctx, "list").querySelectorAll("input[data-loan]:checked").length;
+  if (box && !chooseEl_(ctx, "limit-row").hidden) {
+    if (n > 0 && !(ctx.tickCount > 0)) box.checked = true;
+    else if (n === 0) box.checked = false;
+  }
+  ctx.tickCount = n;
 }
 function chooseOpenOrClose_(ctx) {
   const panel = chooseEl_(ctx, "panel");
-  if (!panel.hidden) { resetChoose_(ctx, true); return; }   // "Back to oldest first"
+  if (!panel.hidden) { resetChoose_(ctx, true); ctx.looked = true; return; }   // "Back to oldest first": chosen on purpose, Save asks nothing
   const list = chooseEl_(ctx, "list");
   list.innerHTML = "";
   ctx.loans().forEach((l) => {
@@ -34524,17 +40024,65 @@ function chooseOpenOrClose_(ctx) {
     const input = document.createElement("input");
     input.type = "checkbox";
     input.dataset.loan = l.id;
-    input.addEventListener("change", () => renderChooseSummary_(ctx));
+    input.addEventListener("change", () => { chooseFollowTicks_(ctx); renderChooseSummary_(ctx); });
     const assignedEl = document.createElement("span");
     assignedEl.className = "settle-choose-assigned";
+    assignedEl.setAttribute("aria-hidden", "true");   // the summary line says it (aria-live); here it repeated the row's own amount (testers 2.68.2)
     row.appendChild(input);
     row.appendChild(text);
     row.appendChild(assignedEl);
     list.appendChild(row);
   });
+  // A recorded repayment opens with the loans it pays now already ticked (`ctx.ticked`); closing then keeps them as they are.
+  const ticked = ctx.ticked ? ctx.ticked() : null;
+  if (ticked) list.querySelectorAll("input[data-loan]").forEach((input) => { input.checked = ticked.has(input.dataset.loan); });
+  ctx.tickCount = 0;
+  chooseFollowTicks_(ctx);   // a recorded repayment's loans, already ticked, turn it on
   panel.hidden = false;
-  chooseEl_(ctx, "btn").textContent = tr("settle.chooseOff");
+  chooseEl_(ctx, "btn").textContent = tr(ticked ? "settle.chooseKeep" : "settle.chooseOff");
   renderChooseSummary_(ctx);
+}
+
+// Saving a repayment with no loans chosen, where the choice matters (owner, 2026-11-23): two or more open loans and a payment that
+// does not cover them all. The question names what "oldest first" would pay (and a loan that is exactly the payment, the case where
+// oldest first is most often wrong). Not asked when the panel was opened and closed again ("Back to oldest first" chosen on
+// purpose), nor during a practice (its made-up repayment has one loan). A real tutorial meets it like anyone: its Save step then lights
+// the list too (repayTickTarget_). true = save oldest first; false = the panel is opened, nothing saved; null = ✕, nothing saved.
+async function askRepayLoansFirst_(ctx) {
+  if (chooseEl_(ctx).hidden || ctx.looked || (Spotlight.isRunning() && !guided_)) return true;
+  if (!chooseEl_(ctx, "panel").hidden && chooseAssignments_(ctx).length) return true;
+  const loans = ctx.loans(), paid = ctx.amount(), cur = ctx.cur(), dir = ctx.dir();
+  if (loans.length < 2 || paid <= 0.004 || paid >= loans.reduce((n, l) => n + l.remaining, 0) - 0.004) return true;
+  const what = (l) => l.description || tr("transfer.kind.loan");
+  const when = (l) => I18n.fmtDateMedium(new Date(l.date + "T00:00:00"));
+  // Without a choice the server first cancels out what each owes the other; then the list below would not be what happens.
+  const pool = ctx.pool ? ctx.pool() : [];
+  const netted = pool.some((l) => l.direction && l.direction !== dir && String(l.currency).toUpperCase() === cur && l.status !== "forgiven" && l.remaining > 0.004);
+  let text;
+  if (netted) text = tr("repayAsk.netted");
+  else {
+    const parts = [];
+    let left = paid;
+    for (const l of loans) {
+      if (left <= 0.004) break;
+      const take = Math.round(Math.min(l.remaining, left) * 100) / 100;
+      parts.push(take < l.remaining - 0.004
+        ? tr("repayAsk.partOf", { what: what(l), date: when(l), cur, amount: moneyFmt(take), total: moneyFmt(l.remaining) })
+        : tr("repayAsk.whole", { what: what(l), date: when(l), cur, amount: moneyFmt(take) }));
+      left = Math.round((left - take) * 100) / 100;
+    }
+    // All on one day: "oldest" means nothing, so it says the order they were recorded in (testers 2.68.2, Rosa).
+    const oneDay = loans.every((l) => String(l.date) === String(loans[0].date));
+    text = tr(oneDay ? "repayAsk.textSameDay" : "repayAsk.text", { list: parts.join(", ") });
+  }
+  const exact = loans.find((l, i) => i > 0 && Math.abs(l.remaining - paid) < 0.005);
+  if (exact) text += "\n\n" + tr("repayAsk.exact", { what: what(exact), date: when(exact), cur, amount: moneyFmt(paid) });
+  const answer = await askConfirmApp_(text, tr("repayAsk.oldest"), { plain: true, cancel: tr("repayAsk.choose"), closeValue: null });
+  if (answer === false) {
+    if (chooseEl_(ctx, "panel").hidden) chooseOpenOrClose_(ctx);
+    chooseEl_(ctx).scrollIntoView({ block: "center", behavior: "smooth" });
+  }
+  return answer;
 }
 
 // Shown only when there is a real choice (two or more open loans in the direction and currency being paid) and not while fixing
@@ -34552,38 +40100,122 @@ const entryRepayLoans_ = new Map();   // friend id -> their loans (null while lo
 let entryRepayKey_ = "";
 const CHOOSE_ENTRY_ = {
   id: "entry-repay",
+  ticked: () => { const line = entryRepayEditLine_(); return line ? new Set(line.parts.map((pt) => pt.loan_id)) : null; },
   loans: () => {
+    const line = entryRepayEditLine_();
+    if (line) return entryRepayEditLoans_(line);
     const f = document.getElementById("repayment-friend").value, cur = document.getElementById("currency").value.toUpperCase();
     return (entryRepayLoans_.get(f) || [])
       .filter((l) => l.direction === repaymentDirectionChoice && String(l.currency).toUpperCase() === cur && l.status !== "forgiven" && l.remaining > 0.004)
+      .filter((l) => !editingEntryId || l.entry_id !== editingEntryId)   // a shared expense being turned into this repayment: its own debts go with it
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   },
   amount: () => parseFloat(document.getElementById("amount").value) || 0,
   cur: () => document.getElementById("currency").value.toUpperCase(),
-  dir: () => repaymentDirectionChoice
+  dir: () => repaymentDirectionChoice,
+  pool: () => entryRepayLoans_.get(document.getElementById("repayment-friend").value) || []
 };
+// A RECORDED repayment opened from Home and kept with the same person, direction and currency (owner, 2026-11-23): the same choice,
+// ticked with the loans it pays now, each loan's room counting this repayment's own share as free again (as the repayment's editor,
+// `openReassignRepayment_`). From getFriendRepaymentHistory. Not for one whose payment is held apart (only the chosen loans, an extra
+// income / expense, money no longer on a loan): those are changed in the repayment's own editor. A change is saved with reassignRepayment.
+const entryRepayHistory_ = new Map();   // friend id -> their repayment history (null while loading)
+function entryRepayEditOn_() {
+  return !!editingRepayment_ && !!editingEntryId && repaymentActive_() && transferKind_() === "repayment" && keptDebtEdit_();
+}
+function entryRepayEditLine_() {
+  if (!entryRepayEditOn_()) return null;
+  const h = entryRepayHistory_.get(editingRepayment_.friend_id);
+  const line = h && h.repayments.find((r) => r.transfer_entry_id === editingRepayment_.entry_id && !r.is_offset);
+  return line && !line.limited && !line.gap && !(line.unapplied > 0.004) && line.parts.length ? line : null;
+}
+function entryRepayEditLoans_(line) {
+  const h = entryRepayHistory_.get(editingRepayment_.friend_id);
+  const current = {};
+  line.parts.forEach((pt) => { current[pt.loan_id] = (current[pt.loan_id] || 0) + pt.amount; });
+  return h.loans
+    .filter((l) => l.direction === line.direction && l.currency === line.currency && l.status !== "forgiven" && l.remaining + (current[l.id] || 0) > 0.004)
+    .map((l) => ({ ...l, remaining: Math.round((l.remaining + (current[l.id] || 0)) * 100) / 100 }))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+// What the save sends when the loans were changed: { id, loan_ids }, or null (panel closed, or the same loans and shares as now).
+function entryRepayReassign_() {
+  const line = entryRepayEditLine_();
+  if (!line || document.getElementById("entry-repay-choose").hidden || document.getElementById("entry-repay-choose-panel").hidden) return null;
+  const ticked = [...document.querySelectorAll("#entry-repay-choose-list input[data-loan]")].filter((x) => x.checked).map((x) => x.dataset.loan);
+  const limit = chooseLimitOn_(CHOOSE_ENTRY_);   // only those: the rest is the extra
+  if (limit && !ticked.length) return null;
+  // What the ticked loans would take (then, without the switch, the rest oldest first): the plan the server makes. Unchanged = nothing to send.
+  const loans = entryRepayEditLoans_(line);
+  const plan = {};
+  let left = line.applied;
+  loans.filter((l) => ticked.includes(l.id)).concat(limit ? [] : loans.filter((l) => !ticked.includes(l.id))).forEach((l) => {
+    if (left <= 0.004) return;
+    const take = Math.round(Math.min(l.remaining, left) * 100) / 100;
+    if (take > 0.004) { plan[l.id] = take; left = Math.round((left - take) * 100) / 100; }
+  });
+  const now = {};
+  line.parts.forEach((pt) => { now[pt.loan_id] = Math.round(((now[pt.loan_id] || 0) + pt.amount) * 100) / 100; });
+  const same = Object.keys(plan).length === Object.keys(now).length && Object.keys(plan).every((id) => Math.abs(plan[id] - (now[id] || 0)) < 0.005);
+  return same ? null : { id: line.id, loan_ids: ticked };
+}
 function syncEntryRepayChoose_() {
   const wrap = document.getElementById("entry-repay-choose");
   if (!wrap) return;
+  if (entryRepayEditOn_()) {
+    const fid = editingRepayment_.friend_id;
+    if (!entryRepayHistory_.has(fid)) {
+      entryRepayHistory_.set(fid, null);
+      callApi("getFriendRepaymentHistory", { friendId: fid }).then((h) => { entryRepayHistory_.set(fid, h || { loans: [], repayments: [] }); syncEntryRepayChoose_(); })
+        .catch(() => { entryRepayHistory_.delete(fid); chooseLoading_(CHOOSE_ENTRY_, false); });
+    }
+    const waiting = entryRepayHistory_.get(fid) === null;
+    chooseLoading_(CHOOSE_ENTRY_, waiting);
+    const line = entryRepayEditLine_();
+    if (!line) { resetChoose_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; return; }
+    if (entryRepayKey_ === "edit|" + line.id) return;   // keep what was ticked
+    entryRepayKey_ = "edit|" + line.id;
+    resetChoose_(CHOOSE_ENTRY_, CHOOSE_ENTRY_.loans().length >= 2);
+    return;
+  }
+  if (entryRepayKey_.startsWith("edit|")) { resetChoose_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; }
   const friendId = document.getElementById("repayment-friend").value;
-  const on = repaymentActive_() && transferKind_() === "repayment" && entryFormIsNewEntry_() && !entryOpeningOn_() && friendId && friendId !== "__add__";
-  if (!on) { resetChoose_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; return; }
+  const on = repaymentActive_() && transferKind_() === "repayment" && (entryFormIsNewEntry_() || entryConvertCanChoose_(friendId)) && !entryOpeningOn_() && friendId && friendId !== "__add__";
+  if (!on) { resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; return; }
   const key = `${friendId}|${repaymentDirectionChoice}|${CHOOSE_ENTRY_.cur()}`;
   if (!entryRepayLoans_.has(friendId)) {
     entryRepayLoans_.set(friendId, null);
     callApi("getFriendLoanDetail", { friendId }).then((loans) => { entryRepayLoans_.set(friendId, loans || []); syncEntryRepayChoose_(); })
-      .catch(() => { entryRepayLoans_.delete(friendId); });
+      .catch(() => { entryRepayLoans_.delete(friendId); if (document.getElementById("repayment-friend").value === friendId) chooseLoading_(CHOOSE_ENTRY_, false); });
   }
-  if (entryRepayLoans_.get(friendId) === null) { resetChoose_(CHOOSE_ENTRY_, false); return; }
+  if (entryRepayLoans_.get(friendId) === null) { resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, true); return; }
+  chooseLoading_(CHOOSE_ENTRY_, false);
   if (key === entryRepayKey_) return;   // same person, direction and currency: keep what was ticked
   entryRepayKey_ = key;
   resetChoose_(CHOOSE_ENTRY_, CHOOSE_ENTRY_.loans().length >= 2);
 }
+// An entry being TURNED INTO a repayment from Home (an expense, an income, a transfer, a Needs review item opened in full) offers the
+// choice too (owner, 2026-11-23), where the backend takes it (`convertAllocations`). Not a loan's own entry (the loan itself would be in
+// the list and goes away), nor a repayment kept with the same person and direction (that one opens the repayment's own editor).
+function entryConvertCanChoose_(friendId) {
+  const caps = (meta && meta.capabilities) || {};
+  if (!editingEntryId || !caps.convertAllocations) return false;
+  // A loan's own entry turned into a repayment (owner, 2026-11-28: the list in every place): the loan itself is the other way round,
+  // so it is never in the list; offered where the backend passes the choice on (`convertLoanAllocations`).
+  if (editingLoanMovement_) return !!caps.convertLoanAllocations;
+  const r = editingRepayment_;
+  return !r || friendId !== r.friend_id || repaymentDirectionChoice !== r.direction || CHOOSE_ENTRY_.cur() !== String(r.currency || "").toUpperCase();
+}
 // Each new entry starts with a fresh list (the loans change after a repayment) and nothing ticked. Called by the form's reset, which
 // can run while the app is still starting, before these lines have run: then there is nothing to reset yet.
 function resetEntryRepayChoose_() {
-  try { entryRepayLoans_.clear(); entryRepayKey_ = ""; resetChoose_(CHOOSE_ENTRY_, false); } catch (e) { /* not set up yet */ }
+  try { entryRepayLoans_.clear(); entryRepayHistory_.clear(); entryRepayKey_ = ""; resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, false); } catch (e) { /* not set up yet */ }
 }
+// "Pay only the selected loans" on in the "+" form's list (open, with its switch on). Remembered at save time for the message after it.
+function entryRepayLimit_() {
+  return !document.getElementById("entry-repay-choose").hidden && !document.getElementById("entry-repay-choose-panel").hidden && chooseLimitOn_(CHOOSE_ENTRY_);
+}
+let entryRepayLimitSent_ = false;
 // What the save sends: the chosen loans, or none (oldest first). Null when the panel is closed.
 function entryRepayAllocations_() {
   if (document.getElementById("entry-repay-choose").hidden || document.getElementById("entry-repay-choose-panel").hidden) return null;
@@ -34763,6 +40395,10 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   let allocations = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden ? settlementAssignments_() : [];
   if (repaymentTargetLoan_ && !editingSettlementId && !allocations.length && amount <= repaymentTargetLoan_.remaining + 0.004) allocations = [{ loan_id: repaymentTargetLoan_.loan_id, amount }];
   if (allocations.reduce((n, a) => n + a.amount, 0) > amount + 0.004) { errorEl.textContent = tr("settle.chooseTooMuch"); return; }
+  // Only the loans ticked (nothing ticked = oldest first, asked about below); a small rest on them forgiven when that line is ticked.
+  const limit = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_) && settlementAssignments_().length > 0;
+  const forgiveRest = limit && chooseForgiveOn_(CHOOSE_SHEET_);
+  if (!editingSettlementId && !allocations.length && !(await askRepayLoansFirst_(CHOOSE_SHEET_))) return;   // the sheet stays open
   // Moving a recorded repayment to another loan: checked here too, so the message shows in the open sheet.
   const newLoanId = editingSettlementId && !document.getElementById("settlement-loan-field").hidden ? document.getElementById("settlement-loan").value : "";
   if (newLoanId && newLoanId !== editingSettlementLoanId_) {
@@ -34814,7 +40450,9 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
         payment_method_id: paymentMethodId,
         description,
         project_id: repaymentProjectId_ || undefined,
-        allocations: allocations.length ? allocations : undefined
+        allocations: allocations.length ? allocations : undefined,
+        limit: limit || undefined,   // only the loans ticked; the rest is the extra
+        forgive_rest: forgiveRest || undefined
       }, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`, { friendId, friendName });
       return;
     }
@@ -34828,12 +40466,15 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
       payment_method_id: paymentMethodId,
       description,
       project_id: repaymentProjectId_ || undefined,   // only that project's debts are paid down (Loans.gs)
-      allocations: allocations.length ? allocations : undefined   // the loans the person chose; none = oldest first
+      allocations: allocations.length ? allocations : undefined,   // the loans the person chose; none = oldest first
+      limit: limit || undefined,
+      forgive_rest: forgiveRest || undefined
     });
 
     refreshEntriesInBackground_();
     await refreshLoans();
     await openLoanDetail(friendId, friendName);
+    if (!(result.overpaid > 0.004)) closeLoanDetailIfSettled_(friendId, friendName);   // an extra asks its category on this screen first
 
     if (result.overpaid > 0.004) {
       // Mirror images: they overpaying YOU is your income; YOU overpaying
@@ -34842,7 +40483,7 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
       // pick, so the modal comes back, showing just that step.
       const isIncome = direction === "they_owe_me";
       pendingOverpay = { amount: result.overpaid, currency: result.currency, date, paymentMethodId, entryType: isIncome ? "income" : "expense" };
-      document.getElementById("settlement-overpay-note").textContent = isIncome
+      document.getElementById("settlement-overpay-section-note").textContent = isIncome
         ? tr("settle.overpaidIncome", { name: friendName, cur: result.currency, amount: moneyFmt(result.overpaid) })
         : tr("settle.overpaidExpense", { name: friendName, cur: result.currency, amount: moneyFmt(result.overpaid) });
       populateOverpayCategoryOptions(pendingOverpay.entryType);
@@ -35070,7 +40711,7 @@ document.getElementById("forgive-save-btn").addEventListener("click", async () =
   if (convert && !date) { showFieldError_(document.getElementById("forgive-date"), tr("error.dateRequired")); return; }
 
   if (convert && amount > forgiveLoanTarget.remaining + 0.004) {
-    errorEl.textContent = tr("forgive.tooMuchPhone", { remaining: forgiveLoanTarget.remaining.toFixed(2) });
+    errorEl.textContent = tr("forgive.tooMuchPhone", { remaining: moneyFmt(forgiveLoanTarget.remaining) });
     return;
   }
   if (moneyBackground_()) {
@@ -35107,7 +40748,7 @@ document.getElementById("forgive-save-btn").addEventListener("click", async () =
     const returnFriend = forgiveReturnFriend;
     closeForgiveModal();
     await refreshLoans();
-    if (returnFriend) await openLoanDetail(returnFriend.id, returnFriend.name);
+    if (returnFriend) { await openLoanDetail(returnFriend.id, returnFriend.name); closeLoanDetailIfSettled_(returnFriend.id, returnFriend.name); }
     if (convert) await refreshEntryList();
   } catch (err) {
     errorEl.textContent = err.message;
@@ -35170,6 +40811,7 @@ document.getElementById("review-transfer-friend").addEventListener("change", asy
     refreshFriendChips_();
     populateReviewTransferFriendOptions();
     document.getElementById("review-transfer-friend").value = friend.id;
+    syncReviewRepayChoose_();
   }
 });
 
@@ -35212,6 +40854,55 @@ function syncRepayWay_() {
   if (!box.hidden) box.textContent = tr("review.repayWrongWay", { friend: f.name });
 }
 document.getElementById("review-transfer-friend").addEventListener("change", syncRepayWay_);
+
+// "Choose which loans this pays" when a Needs review item becomes a repayment (owner, 2026-11-23), the same code as Home's "+" and
+// the Loans tab (`chooseOpenOrClose_` with its own `ctx`). The person's loans come from getFriendLoanDetail when they are picked;
+// a change of person starts over. Shown only with two or more open loans in the way the money moved, and only where the backend
+// takes the choice on a conversion (`convertAllocations`); else the repayment pays the oldest first, as before.
+const reviewRepayLoans_ = new Map();   // friend id -> their loans (null while loading)
+let reviewRepayKey_ = "";
+const CHOOSE_REVIEW_ = {
+  id: "review-transfer",
+  loans: () => {
+    const f = document.getElementById("review-transfer-friend").value, cur = CHOOSE_REVIEW_.cur(), dir = CHOOSE_REVIEW_.dir();
+    return (reviewRepayLoans_.get(f) || [])
+      .filter((l) => l.direction === dir && String(l.currency).toUpperCase() === cur && l.status !== "forgiven" && l.remaining > 0.004)
+      .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  },
+  amount: () => parseFloat(document.getElementById("review-transfer-amount").value) || 0,
+  cur: () => String((reviewTransferEntry && reviewTransferEntry.currency) || "").toUpperCase(),
+  dir: () => (reviewTransferEntry && reviewEntryArrived_(reviewTransferEntry) ? "they_owe_me" : "i_owe_them"),
+  pool: () => reviewRepayLoans_.get(document.getElementById("review-transfer-friend").value) || []
+};
+function syncReviewRepayChoose_() {
+  const friendId = document.getElementById("review-transfer-friend").value;
+  const on = reviewTransferMode === "repay" && !!reviewTransferEntry && friendId && friendId !== "__add__" &&
+    !!((meta && meta.capabilities) || {}).convertAllocations;
+  if (!on) { resetChoose_(CHOOSE_REVIEW_, false); chooseLoading_(CHOOSE_REVIEW_, false); reviewRepayKey_ = ""; return; }
+  if (!reviewRepayLoans_.has(friendId)) {
+    reviewRepayLoans_.set(friendId, null);
+    callApi("getFriendLoanDetail", { friendId }).then((loans) => { reviewRepayLoans_.set(friendId, loans || []); syncReviewRepayChoose_(); })
+      .catch(() => { reviewRepayLoans_.delete(friendId); if (document.getElementById("review-transfer-friend").value === friendId) chooseLoading_(CHOOSE_REVIEW_, false); });
+  }
+  if (reviewRepayLoans_.get(friendId) === null) { resetChoose_(CHOOSE_REVIEW_, false); chooseLoading_(CHOOSE_REVIEW_, true); return; }
+  chooseLoading_(CHOOSE_REVIEW_, false);
+  if (friendId === reviewRepayKey_) return;   // same person: keep what was ticked
+  reviewRepayKey_ = friendId;
+  resetChoose_(CHOOSE_REVIEW_, CHOOSE_REVIEW_.loans().length >= 2);
+  // A bot kept it waiting so its loans are chosen: the list opens by itself on that friend.
+  if (reviewRepayIntentOn_(reviewTransferEntry) && friendId === reviewTransferEntry.repay_intent.friend_id && CHOOSE_REVIEW_.loans().length >= 2) chooseOpenOrClose_(CHOOSE_REVIEW_);
+}
+document.getElementById("review-transfer-friend").addEventListener("change", syncReviewRepayChoose_);
+document.getElementById("review-transfer-choose-btn").addEventListener("click", () => chooseOpenOrClose_(CHOOSE_REVIEW_));
+document.getElementById("review-transfer-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_REVIEW_));
+document.getElementById("settlement-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_SHEET_));
+document.getElementById("entry-repay-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_ENTRY_));
+[CHOOSE_SHEET_, CHOOSE_ENTRY_, CHOOSE_REVIEW_].forEach((ctx) => {
+  chooseEl_(ctx, "forgive").addEventListener("change", (e) => { ctx.forgiveOff = !e.target.checked; renderChooseSummary_(ctx); });
+});
+document.getElementById("review-transfer-amount").addEventListener("input", () => {
+  if (!document.getElementById("review-transfer-choose-panel").hidden) renderChooseSummary_(CHOOSE_REVIEW_);
+});
 function openReviewTransferModal(entry, mode) {
   reviewTransferEntry = entry;
   reviewTransferMode = mode;
@@ -35231,7 +40922,8 @@ function openReviewTransferModal(entry, mode) {
   populateReviewTransferFriendOptions();
   populateReviewTransferPaymentMethodOptions();
   // A place the person turned into a loan / repayment before suggests the same friend (backend/PayeeGuess.gs).
-  const hintedFriend = entry.loan_hint && meta.friends.find((f) => f.id === entry.loan_hint.friend_id);
+  const hintedFriend = (mode === "repay" && reviewRepayIntentOn_(entry) && meta.friends.find((f) => f.id === entry.repay_intent.friend_id)) ||
+    (entry.loan_hint && meta.friends.find((f) => f.id === entry.loan_hint.friend_id));
   // Otherwise a repayment starts on the friend with the biggest debt it can pay off (money that left pays what the owner
   // owes; money that arrived, what a friend owes), in the entry's currency: the first friend in the list, owed nothing,
   // turned the whole payment into an "extra" waiting in Needs review again.
@@ -35243,6 +40935,8 @@ function openReviewTransferModal(entry, mode) {
   // Only a real hint picks someone: the place's past choice, or (a repayment) the friend with the debt it pays. Else "Pick a friend…".
   document.getElementById("review-transfer-friend").value = hintedFriend ? hintedFriend.id : owedFriend ? owedFriend.id : "";
   syncRepayWay_();
+  reviewRepayLoans_.clear(); reviewRepayKey_ = "";   // today's loans, nothing ticked
+  syncReviewRepayChoose_();
   document.getElementById("review-transfer-amount").value = Math.abs(Number(entry.amount));
   document.getElementById("review-transfer-date").value = entry.date;
   // The account the bank e-mail named stays (it used to be dropped, leaving the repayment / loan with no account).
@@ -35305,10 +40999,17 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
 
   const entryId = reviewTransferEntry.id;
   const currency = reviewTransferEntry.currency;
-  const description = document.getElementById("review-transfer-description").value.trim() ||
-    reviewTransferEntry.description || "";
+  // What the box holds (filled in with the bank's text when the window opened): emptied on purpose = no description, so the row shows
+  // just "Repayment from Ana" (owner, 2026-11-28: the bank's text came back after being deleted).
+  const description = document.getElementById("review-transfer-description").value.trim();
   const incoming = reviewEntryArrived_(reviewTransferEntry);
   const mode = reviewTransferMode;
+  // The loans the person ticked (none = oldest first); read before the window closes.
+  const chosen = mode === "repay" && !document.getElementById("review-transfer-choose").hidden &&
+    !document.getElementById("review-transfer-choose-panel").hidden ? chooseAssignments_(CHOOSE_REVIEW_) : [];
+  const limit = mode === "repay" && !document.getElementById("review-transfer-choose-panel").hidden && chooseLimitOn_(CHOOSE_REVIEW_) && chosen.length > 0;
+  const forgiveRest = limit && chooseForgiveOn_(CHOOSE_REVIEW_);
+  if (mode === "repay" && !chosen.length && !(await askRepayLoansFirst_(CHOOSE_REVIEW_))) return;   // the window stays open
   closeReviewTransferModal();
   dropReviewCard_(entryId);   // gone at once; a refusal's refresh below brings it back
   convDebtOutcome_ = "";
@@ -35328,11 +41029,16 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
         payment_method_id: paymentMethodId,
         description,
         require_owed: incoming,
-        overpay_pending_ok: true
+        overpay_pending_ok: true,
+        ...(chosen.length ? { allocations: chosen } : {}),
+        ...(limit ? { limit: true } : {}),
+        ...(forgiveRest ? { forgive_rest: true } : {})
       });
+      if (result.forgiven && result.forgiven.length) showToast_(tr("repay.forgivenRest", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       if (result.overpaid > 0.004) {
         convDebtOutcome_ = "over";
-        showAppMessage_(tr(incoming ? "review.overpaidIncoming" : "review.overpaidOutgoing", { name: friendName, cur: currency, amount: moneyFmt(result.overpaid) }));
+        const key = limit ? (incoming ? "review.limitedExtraIncoming" : "review.limitedExtraOutgoing") : (incoming ? "review.overpaidIncoming" : "review.overpaidOutgoing");
+        showAppMessage_(tr(key, { name: friendName, cur: currency, amount: moneyFmt(result.overpaid) }));
       }
     } else {
       await callApi("convertEntryToLoan", {
@@ -35423,6 +41129,7 @@ async function refreshBalancesInner_() {
   const missingNote = document.getElementById("balances-missing");
   missingNote.hidden = !missingN;
   missingNote.textContent = missingN ? tr("balances.missingNote", { n: missingN }) : "";
+  let stmtInfoShown = false;   // one ⓘ for the card-statement lines, on the first card that has them
   rows.forEach((r) => {
     const row = document.createElement("div");
     row.className = "balance-row";
@@ -35432,10 +41139,10 @@ async function refreshBalancesInner_() {
     // A card with a starting balance keeps its live balance and adds its last statement's lines under the name (owner, 2026-11-18),
     // also when no pay-by date was read (Diners' is not in the PDF's text; owner, 2026-11-18).
     const cs = !r.statement_closed && r.card_statement;
-    const stmtLine = cs ? cardStmtLines_(cs) : "";
+    const stmtLine = cs ? cardStmtLines_(cs, !stmtInfoShown && (stmtInfoShown = true)) : "";
     row.dataset.pm = r.id;
     row.innerHTML = `
-      <div class="balance-row-name">${escapeHtml(r.nickname)}${r.statement_closed ? "" : `<span class="loan-detail-row-chevron">›</span>`}${r.bank_name ? `<div class="balance-row-meta">${escapeHtml(r.bank_name)}</div>` : ""}${stmtLine}${missing.length ? `<div class="balance-row-missing">${escapeHtml(tr("balances.missingRow", { cur: missing.join(", ") }))}</div>` : ""}${balanceSavingLine_(r.id)}</div>
+      <div class="balance-row-name">${escapeHtml(r.nickname)}${r.statement_closed ? "" : `<span class="loan-detail-row-chevron">›</span>`}${balanceRowMeta_(r)}${stmtLine}${missing.length ? `<div class="balance-row-missing">${escapeHtml(tr("balances.missingRow", { cur: missing.join(", ") }))}</div>` : ""}${balanceSavingLine_(r.id)}</div>
       <div class="balance-row-amount ${main.amount < 0 ? "negative" : ""}">${formatSignedBalance_(main.amount, main.currency)}${otherText ? `<div class="balance-row-meta">${escapeHtml(otherText)}</div>` : ""}</div>
     `;
     if (!r.statement_closed) row.addEventListener("click", () => openBalanceModal(r.id));   // (a statement figure has no movements to show)
@@ -35455,7 +41162,7 @@ async function refreshBalancesInner_() {
       const item = document.createElement("div");
       item.className = "balance-row balance-stmt-item";
       item.dataset.pm = r.id;
-      item.innerHTML = `<div class="balance-row-name">${escapeHtml(r.nickname)}<span class="loan-detail-row-chevron">›</span>${r.bank_name ? `<div class="balance-row-meta">${escapeHtml(r.bank_name)}</div>` : ""}${cardStmtLines_(r)}${balanceSavingLine_(r.id)}</div>`;
+      item.innerHTML = `<div class="balance-row-name">${escapeHtml(r.nickname)}<span class="loan-detail-row-chevron">›</span>${balanceRowMeta_(r)}${cardStmtLines_(r, !stmtInfoShown && (stmtInfoShown = true))}${balanceSavingLine_(r.id)}</div>`;
       item.addEventListener("click", () => openStmtCardBalance_(r.id));
       box.appendChild(item);
     });

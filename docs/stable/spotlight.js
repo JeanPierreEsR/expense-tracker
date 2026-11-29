@@ -67,10 +67,13 @@
   // rect = the target's box in screen coordinates; view = { w, h }; bubble = { w, h } (measured after its text is in).
   // Below the target when it fits, else above, else (a target as tall as the screen) over its lower part. No target: centred.
   // opts.above: try above the target first (it would cover what sits right under it).
+  // opts.pad: room kept round the target (default PAD, the cut-out's ring); a pop-up tip has no cut-out and passes 0, so its arrow
+  // reaches the target.
   function placeBubble(rect, view, bubble, opts) {
     var left = Math.round((view.w - bubble.w) / 2);
     if (!rect) return { side: "center", top: Math.round((view.h - bubble.h) / 2), left: left, arrowLeft: null };
-    var hole = { top: rect.top - PAD, bottom: rect.bottom + PAD, left: rect.left - PAD, right: rect.right + PAD };
+    var pad = opts && typeof opts.pad === "number" ? opts.pad : PAD;
+    var hole = { top: rect.top - pad, bottom: rect.bottom + pad, left: rect.left - pad, right: rect.right + pad };
     var cx = (hole.left + hole.right) / 2;
     left = Math.round(Math.min(Math.max(cx - bubble.w / 2, EDGE), Math.max(EDGE, view.w - bubble.w - EDGE)));
     var arrowLeft = Math.round(Math.min(Math.max(cx - left, 18), bubble.w - 18));
