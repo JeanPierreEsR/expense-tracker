@@ -15,9 +15,10 @@
  *     not in conflict, at most APPLE_PAY_JOIN_HOURS_ apart, the closest wins). The Apple Pay side brings the shop's name, the e-mail
  *     the account. `applepay` column: "wait" until joined, then "joined|<id of the other side>".
  *
- * Owner's copy first (owner, 2026-11-15): friends' copies get it when APPLE_PAY_OPEN_TO_FRIENDS_ becomes true.
+ * Owner's copy first (owner, 2026-11-15); open to every copy since 2026-11-29 (owner), except company copies (the company side is reviewed
+ * only when the owner asks).
  */
-var APPLE_PAY_OPEN_TO_FRIENDS_ = false;
+var APPLE_PAY_OPEN_TO_FRIENDS_ = true;
 var APPLE_PAY_JOIN_HOURS_ = 24;
 var APPLE_PAY_COLUMN_ = 'applepay';
 var APPLE_PAY_CARD_COLUMN_ = 'wallet_card';
@@ -44,7 +45,7 @@ function applePayCheck_() {
 }
 
 function applePayOffered_() {
-  return APPLE_PAY_OPEN_TO_FRIENDS_ || !isFriendCopy_() || isOwnerCopyByAddress_();
+  return (APPLE_PAY_OPEN_TO_FRIENDS_ && !isCompanyCopy_()) || !isFriendCopy_() || isOwnerCopyByAddress_();
 }
 
 // ---- the key ----

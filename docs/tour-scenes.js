@@ -744,6 +744,30 @@
     p.list = entriesCard(p.scroll, ctx);   // the new entry alone: a second row ran under the round "+"
     return p;
   }
+  // Apple Pay: a payment made with the iPhone arrives by itself in Needs review (owner, 2026-11-29).
+  SCENES["new.applepay"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const p = device(stage, ctx, { header: false, h: WN_H });
+      p.pay = h("div", "card ts-mail", null, p.scroll); p.pay.hidden = true;
+      const ic = h("span", "row-icon", null, p.pay); ic.innerHTML = ctx.icon ? ctx.icon("card") : "";
+      const who = h("div", "ts-mail-who", null, p.pay);
+      h("b", null, "Apple Pay", who);
+      h("div", "hint", "Cafe Luna", who);
+      h("b", null, out(ctx, 48), p.pay);
+      p.arrow = h("div", "ts-arrow", "↓", p.scroll); p.arrow.hidden = true;
+      p.review = reviewCard(p.scroll, ctx); p.review.hidden = true;
+      return p;
+    },
+    timeline(p) {
+      return [
+        [0, () => { p.pay.hidden = true; p.arrow.hidden = true; p.review.hidden = true; }],
+        [500, () => { p.pay.hidden = false; p.pay.classList.add("ts-pop"); }],
+        [1500, () => { p.arrow.hidden = false; }],
+        [1900, () => { p.review.hidden = false; p.review.classList.add("ts-pop"); }]
+      ];
+    }
+  };
   // One purchase, several categories: the purchase arrives on Home, then its line of parts ("Groceries 80.00 · Home 40.00").
   SCENES["new.split-categories"] = {
     hold: 3500,

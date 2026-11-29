@@ -185,20 +185,26 @@ test("different amounts never join", () => {
   assert.equal(shortcutRows(rt)[0].applepay, "wait");
 });
 
-test("friends' copies do not get it yet", () => {
+test("friends' copies get it (owner, 2026-11-29); company copies do not", () => {
   const { rt } = freshApp({ small: true });
-  const k = key(rt);
   rt.svc.props.set("FEATURES", "gmail");
+  assert.equal(rt.api("getMeta").capabilities.applePay, true);
+  assert.equal(rt.api("getMeta").capabilities.applePayCheck, null, "the owner-only check stays the owner's");
+  assert.ok(rt.api("getApplePaySetup"));
+  const k = key(rt);
+  assert.equal(pay(rt, k, { amount: "S/ 1.00", merchant: "X", card: "Y" }).ok, true);
+  rt.svc.props.set("COMPANY_COPY", "yes");
   assert.equal(rt.api("getMeta").capabilities.applePay, false);
-  assert.equal(pay(rt, k, { amount: "S/ 1.00", merchant: "X", card: "Y" }).ok, false);
+  assert.equal(pay(rt, k, { amount: "S/ 2.00", merchant: "X", card: "Y" }).ok, false);
   assert.throws(() => rt.api("getApplePaySetup"));
 });
 
 test("the owner's copy is known by its address even when it has a FEATURES list", () => {
   const { rt } = freshApp({ small: true });
   rt.svc.props.set("FEATURES", "base,gmail,keepawake");
-  assert.equal(rt.api("getMeta").capabilities.applePay, false);
+  assert.equal(rt.api("getMeta").capabilities.applePayCheck, null);
   rt.svc.props.set("WEB_APP_URL", "https://script.google.com/macros/s/" + rt.run("OWNER_WEB_APP_ID_") + "/exec");
+  assert.ok(rt.api("getMeta").capabilities.applePayCheck);
   assert.equal(rt.api("getMeta").capabilities.applePay, true);
   const k = key(rt);
   assert.equal(pay(rt, k, { amount: "S/ 1.00", merchant: "X", card: "Y" }).ok, true);
@@ -211,12 +217,12 @@ test("the address the phone sends never marks a copy as the owner's (testers 202
   const ownerUrl = "https://evil.example/s/" + rt.run("OWNER_WEB_APP_ID_") + "/x";
   rt.ctx.__body = JSON.stringify({ accessCode: rt.ACCESS_CODE, action: "getMeta", payload: {}, apiUrl: ownerUrl });
   const res = JSON.parse(rt.run("doPost({ postData: { contents: __body } }).getContent()"));
-  assert.equal(res.data.capabilities.applePay, false);
+  assert.equal(res.data.capabilities.applePayCheck, null);
   assert.ok(!rt.svc.props.get("OWNER_COPY"));
   assert.equal(rt.api("getWhatsAppBot").offered, false);
   // The owner's copy, marked earlier, keeps it: the shortcut's door works.
   rt.svc.props.set("OWNER_COPY", "yes");
-  assert.equal(rt.api("getMeta").capabilities.applePay, true);
+  assert.ok(rt.api("getMeta").capabilities.applePayCheck);
   assert.equal(pay(rt, key(rt), { amount: "S/ 1.00", merchant: "X", card: "Y" }).ok, true);
 });
 
@@ -227,7 +233,7 @@ test("a copy with no saved address never learns the owner's exact address from t
   const ownerUrl = "https://script.google.com/macros/s/" + rt.run("OWNER_WEB_APP_ID_") + "/exec";
   rt.ctx.__body = JSON.stringify({ accessCode: rt.ACCESS_CODE, action: "getMeta", payload: {}, apiUrl: ownerUrl });
   const res = JSON.parse(rt.run("doPost({ postData: { contents: __body } }).getContent()"));
-  assert.equal(res.data.capabilities.applePay, false);
+  assert.equal(res.data.capabilities.applePayCheck, null);
   assert.ok(!rt.svc.props.get("WEB_APP_URL"));
   assert.equal(rt.api("getWhatsAppBot").offered, false);
   // Its own address is still learned.
