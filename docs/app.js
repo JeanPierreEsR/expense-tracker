@@ -2680,6 +2680,12 @@ function populateRepaymentFriendOptions_() {
   const select = document.getElementById("repayment-friend");
   const previous = select.value;
   select.innerHTML = "";
+  // Nobody chosen to start with (owner, 2026-11-28, option b): the first friend was picked for the person and their debt filled in as
+  // the amount (Lucho). Save refuses an empty friend ("Pick a friend.").
+  const ask = document.createElement("option");
+  ask.value = "";
+  ask.textContent = tr(companyCopyOn_() ? "review.pickFriend.co" : "review.pickFriend");
+  select.appendChild(ask);
   // The trips' hidden group friends come last, so a group settlement or group cash loan can also be entered
   // from here (the trip screen's "Group settlement" does the same through the same repayment engine).
   // People with something owed either way come first (design review 2026-11-12); the rest keep their order. Names only:
@@ -2723,9 +2729,8 @@ function autoPickRepaymentGroup_() {
     sel.value = group.id;
     repaymentAutoPickedId_ = group.id;
   } else if (repaymentAutoPickedId_ && sel.value === repaymentAutoPickedId_) {
-    // The date left the trip and the group was only our suggestion: back to the usual first friend.
-    const first = plainFriends_()[0];
-    sel.value = first ? first.id : "";
+    // The date left the trip and the group was only our suggestion: back to nobody chosen.
+    sel.value = "";
     repaymentAutoPickedId_ = "";
   }
 }
@@ -39029,7 +39034,8 @@ function populateLoanFriendOptions(keepId) {
     hint.textContent = tr("loanModal.pickOrAddFriend");
     hint.disabled = true;
     select.appendChild(hint);
-  } else if (companyCopyOn_()) {   // nobody chosen for the person: the box asks (testers 2.80.0, Lucho)
+  } else {   // nobody chosen for the person: the box asks (company copies since testers 2.80.0; every copy since 2026-11-28, owner:
+    // a friend picked for them records the debt against the wrong person)
     const ask = document.createElement("option");
     ask.value = "";
     ask.textContent = tr("loanModal.pickOrAddFriend");
@@ -39387,8 +39393,9 @@ function openLoanModal(loan, returnFriend, opts) {
   document.getElementById("loan-friend-error").hidden = true;
   populateLoanFriendOptions(loan && loan.friend_id);
   populateLoanPaymentMethodOptions();
-  // A company copy starts with nobody chosen (testers 2.80.0, Lucho: the first contact was picked for them).
-  document.getElementById("loan-friend").value = loan ? loan.friend_id : ((opts && opts.friendId) || (meta.friends.length && !companyCopyOn_() ? meta.friends[0].id : ""));
+  // A new loan starts with nobody chosen, unless it was opened from a person's own screen (owner, 2026-11-28, option b; company copies
+  // since testers 2.80.0): the first friend in the list was picked for them (Lucho).
+  document.getElementById("loan-friend").value = loan ? loan.friend_id : ((opts && opts.friendId) || "");
   setLoanDirection_(loan ? loan.direction : ((opts && opts.direction) || "they_owe_me"));   // the "You owe" card's + starts on "I owe them"
   document.getElementById("loan-amount").value = loan ? loan.amount : "";
   document.getElementById("loan-currency").value = loan ? loan.currency : homeCur();
