@@ -475,3 +475,51 @@ test("an open friend's phone whose backend is a kept pair gets no 'tap to reload
   delete store.etBackendRef; assert.equal(fn(data), false, "backend not known yet: banner, as before");
   assert.match(app, /if \(data\.pin && updateLandsOnKeptPair_\(data\)\) return;/);
 });
+
+test("the real update check: no banner while the phone's backend is a kept pair, the banner once its backend is updated", async () => {
+  const app = fs.readFileSync(path.join(ROOT, "docs", "app.js"), "utf8");
+  const helper = /function updateLandsOnKeptPair_\(data\) \{[\s\S]*?\n\}/.exec(app)[0];
+  const start = app.indexOf("(function setupUpdateCheck() {");
+  const block = app.slice(start, app.indexOf("})();", start) + 5);
+  const store = { etBackendRef: "aaaaaaa1234" };
+  const banner = { hidden: true, textContent: "", addEventListener() {} };
+  let served = { version: "v1", release: "2.0.0", pin: "aaaaaaa", pairs: "" };
+  let tick = null, onVisible = null;
+  const env = {
+    localStorage: { getItem: (k) => store[k] ?? null },
+    document: { getElementById: () => banner, addEventListener: (ev, fn) => { if (ev === "visibilitychange") onVisible = fn; }, visibilityState: "visible" },
+    fetch: async () => ({ json: async () => served }),
+    setInterval: (fn) => { tick = fn; }, tr: (k) => k, renderSaveFailedBanner_: () => {}, saveEntryDraftNow_: () => {}, location: {},
+  };
+  new Function(...Object.keys(env), helper + "\n" + block)(...Object.values(env));
+  const settle = () => new Promise((r) => setTimeout(r, 5));
+  await settle();                                   // first look: remembers v1
+  served = { version: "v2", release: "2.1.0", pin: "bbbbbbb", pairs: "aaaaaaa" };   // a promote lands; this phone's backend is the kept pair
+  tick(); await settle();
+  assert.equal(banner.hidden, true, "reloading would land on the same kept screens: no banner");
+  onVisible(); await settle();
+  assert.equal(banner.hidden, true, "still none when the app comes back to the front");
+  store.etBackendRef = "bbbbbbb5678";              // "Update my app" done, the next getMeta stored it
+  tick(); await settle();
+  assert.equal(banner.hidden, false, "now the reload brings the new screens: the banner shows");
+});
+
+test("the live copy (no pin in its version file) keeps its banner exactly as before", async () => {
+  const app = fs.readFileSync(path.join(ROOT, "docs", "app.js"), "utf8");
+  const helper = /function updateLandsOnKeptPair_\(data\) \{[\s\S]*?\n\}/.exec(app)[0];
+  const start = app.indexOf("(function setupUpdateCheck() {");
+  const block = app.slice(start, app.indexOf("})();", start) + 5);
+  const banner = { hidden: true, textContent: "", addEventListener() {} };
+  let served = { version: "v1", release: "2.0.0" }, tick = null;
+  const env = {
+    localStorage: { getItem: (k) => (k === "etBackendRef" ? "aaaaaaa1234" : null) },
+    document: { getElementById: () => banner, addEventListener() {}, visibilityState: "visible" },
+    fetch: async () => ({ json: async () => served }),
+    setInterval: (fn) => { tick = fn; }, tr: (k) => k, renderSaveFailedBanner_: () => {}, saveEntryDraftNow_: () => {}, location: {},
+  };
+  new Function(...Object.keys(env), helper + "\n" + block)(...Object.values(env));
+  await new Promise((r) => setTimeout(r, 5));
+  served = { version: "v2", release: "2.0.1" };
+  tick(); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(banner.hidden, false);
+});
