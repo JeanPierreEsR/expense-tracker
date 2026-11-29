@@ -31948,6 +31948,11 @@ document.getElementById("projection-override-reset-btn").addEventListener("click
   saveBehindScreen_(() => callApi("deleteProjectionOverride", { categoryId, periodKey }), async () => { refreshProjectionAfterOverrideChange_(); });
 });
 
+function updateLandsOnKeptPair_(data) {
+  let have = "";
+  try { have = (localStorage.getItem("etBackendRef") || "").slice(0, 7); } catch (e) { return false; }
+  return !!have && have !== String(data.pin).slice(0, 7) && ("," + (data.pairs || "") + ",").includes("," + have + ",");
+}
 (function setupUpdateCheck() {
   const banner = document.getElementById("update-banner");
   let knownVersion = null;
@@ -31961,6 +31966,9 @@ document.getElementById("projection-override-reset-btn").addEventListener("click
         return;
       }
       if (data.version !== knownVersion) {
+        // A friend whose backend is older than the newly promoted screens (owner, 2026-11-29): reloading would land on the same kept screens
+        // (stable-<pin>/, index.html's paired-screens switch), so no banner; "Update my app" brings screens and backend together.
+        if (data.pin && updateLandsOnKeptPair_(data)) return;
         banner.textContent = tr("banner.update");   // re-set so a screen reader announces it
         banner.hidden = false;
         // Pushes the save-failed banner down below this one instead of
