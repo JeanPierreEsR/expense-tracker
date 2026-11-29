@@ -85,3 +85,19 @@ test("ordinary friends and 'me' still work as before", () => {
   a.reply(id, `split equal ${friend.name}`);
   assert.deepEqual(a.splits(id), [{ who: friend.name, amount: 50 }]);
 });
+
+// Help text (owner, 2026-11-29: testers read "split group" inside the split line as a placeholder friend's group): the group
+// split is its own line, shown only to someone with trips; the split line names friends only.
+test("help: 'split group' is its own trip line, never inside the friends' split line", () => {
+  const a = setup();
+  const id = a.add(50);
+  const help = a.rt.run(`telegramEditHelpText_(getEntryById_(${JSON.stringify(id)}))`);
+  const splitLine = help.split("\n").find((l) => /^split — /.test(l));
+  assert.ok(splitLine && !/group/i.test(splitLine), "the split line has no group");
+  assert.match(help, /\nOn a trip shared with a group: "split group" shares the expense equally/);
+  const noTrips = freshApp({ small: true }).rt;
+  const id2 = "e-nt";
+  noTrips.run(`appendRowObject("Entries", { id: "${id2}", type: "expense", date: "2026-11-16", amount: 10, currency: "PEN", description: "X", status: "pending", source: "email", paid_by: "me" })`);
+  const plain = noTrips.run(`telegramEditHelpText_(getEntryById_("${id2}"))`);
+  assert.doesNotMatch(plain, /split group/, "no trips = no group line");
+});

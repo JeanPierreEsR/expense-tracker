@@ -474,7 +474,8 @@ function telegramEditHelpText_(entry) {
     return help(['intro', 'i.platform', 'i.direction', 'i.paymentMethod', 'i.receivedAt', 'i.amount', 'descDeposit', 'currency', 'date', 'label', 'i.type', '', 'i.combine'].concat(tail));
   }
   var keys = ['intro', 'o.category', 'o.amount', 'descUber', 'o.paidBy', 'o.paymentMethod', 'currency', 'date', 'label', 'o.split', 'o.type', '', 'o.combine', 'o.names'];
-  if (entry.type === 'expense' && getTripRows_().length) keys.splice(keys.indexOf('o.split'), 0, 'trip');
+  // A trip's group split has its own line, only for someone with trips: inside the split line it read like a friend's name.
+  if (entry.type === 'expense' && getTripRows_().length) keys.splice(keys.indexOf('o.split'), 1, 'trip', 'o.split', 'o.splitGroup');
   if (entry.type === 'expense') keys = keys.concat(['', 'expense.intro', 'expense.repayment', 'expense.loan']);
   if (entry.type === 'income') keys = keys.concat(['', 'income.intro', 'income.repayment', 'income.loan']);
   if ((entry.type === 'expense' || entry.type === 'income') && getTripRows_().length) keys.push('groupDefault');
