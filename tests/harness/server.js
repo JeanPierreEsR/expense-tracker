@@ -119,11 +119,12 @@ function boot() {
   // SHEET_DATES=1: Sheets turns written date strings into real dates (as it does on a real Sheet) instead of keeping them as text.
   if (process.env.SHEET_TZ) require("./fake-google").setSheetTimeZone(process.env.SHEET_TZ);
   if (process.env.SHEET_DATES) rt.svc.ss.getSheets().forEach((sh) => sh.textCols && sh.textCols.clear());
-  // The one-time fixes (heals) and first-start set-up run here, at start, and the "Your people are now one list" question is answered
-  // "Same person" for every pair, so a fresh copy opens clean on the phone (owner, 2026-11-30: every restart showed them).
+  // The one-time fixes (heals) and first-start set-up run here, at start, and their one-time questions are answered, so a fresh copy
+  // opens clean on the phone (owner, 2026-11-30: every restart showed them): "Your people are now one list" = "Same person" for every
+  // pair; "Tag these programmed items Annual?" = "Leave them".
   // HEALS_DEMO=1 leaves them for the first open, to try the heals themselves.
   if (!process.env.HEALS_DEMO) {
-    try { rt.api("getStartupBundle", {}); rt.api("applyPayorMerge", {}); } catch (e) { console.error("start-up heals: " + e.message); }
+    try { rt.api("getStartupBundle", {}); rt.api("applyPayorMerge", {}); rt.api("answerAnnualItems", { apply: false }); } catch (e) { console.error("start-up heals: " + e.message); }
   }
   // Bank e-mails at a chosen moment and the Telegram / WhatsApp bots as a chat (channels.js); Telegram's and Meta's servers are imitated.
   world = channels.attach(rt);
