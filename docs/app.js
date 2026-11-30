@@ -4919,6 +4919,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           if (chosen && chosen.length) conversionPayload.allocations = chosen;
           if (chosen && chosen.length && entryRepayLimit_()) conversionPayload.limit = true;
           if (conversionPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) conversionPayload.forgive_rest = true;
+          const one = !(chosen && chosen.length) ? oneForgiveAlloc_(CHOOSE_ENTRY_) : null;
+          if (one) Object.assign(conversionPayload, { allocations: [one], limit: true, forgive_rest: true });   // one loan, its small rest forgiven
         }
         try {
           result = popupHiddenEarly ? await callApi(conversionAction, conversionPayload) : await callConversion_(conversionAction, conversionPayload);
@@ -4940,6 +4942,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         if (chosen && chosen.length) repayPayload.allocations = chosen;
         if (chosen && chosen.length && entryRepayLimit_()) repayPayload.limit = true;   // only those loans; the rest is the extra
         if (repayPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) repayPayload.forgive_rest = true;   // and a small rest on them forgiven
+        const one = !(chosen && chosen.length) ? oneForgiveAlloc_(CHOOSE_ENTRY_) : null;
+        if (one) Object.assign(repayPayload, { allocations: [one], limit: true, forgive_rest: true });   // one loan, its small rest forgiven
         // This save waits for the server's answer (it may ask what the money is). With no connection the form used to sit still with a
         // greyed Save and no word (testers 2.68.2): now it says it is waiting, and goes on by itself once the connection is back.
         if (navigator.onLine === false) showToast_(tr("repay.waitingNet"), false, 20000);
@@ -39963,6 +39967,33 @@ function chooseForgiveOn_(ctx) {
   const row = chooseEl_(ctx, "forgive-row");
   return !!row && !row.hidden && !chooseEl_(ctx, "panel").hidden && chooseEl_(ctx, "forgive").checked;
 }
+// ONE open loan (no list to choose from) and a payment a bit SHORT of it (owner, 2026-11-30: Milagros repaid 48 of 48.40 and nothing
+// offered to forgive the 0.40): the same ticked "Forgive the … left" line, under the amount. Kept ticked, the save names that loan with
+// "pay only the selected loans" and `forgive_rest`, so it closes. Only where the window turned it on (`ctx.oneActive`: a new repayment,
+// never a recorded one), and not when the other way round has open loans too (without a choice the server first cancels those out).
+function syncOneForgive_(ctx) {
+  const row = document.getElementById(`${ctx.id}-one-forgive-row`);
+  if (!row) return;
+  const caps = (meta && meta.capabilities) || {};
+  const loans = ctx.oneActive ? ctx.loans() : [];
+  const cur = ctx.cur(), dir = ctx.dir(), paid = ctx.amount();
+  const netted = (ctx.pool ? ctx.pool() : []).some((l) => l.direction && l.direction !== dir && String(l.currency).toUpperCase() === cur && l.status !== "forgiven" && l.remaining > 0.004);
+  const short = loans.length === 1 ? Math.round((Number(loans[0].remaining) - paid) * 100) / 100 : 0;
+  const show = loans.length === 1 && !netted && !!caps.repayForgiveRest && !!caps.repayLimit && paid > 0.004 && short > 0.004 && short < SMALL_REST_MAX_ - 0.004;
+  row.hidden = !show;
+  if (!show) return;
+  document.getElementById(`${ctx.id}-one-forgive-text`).textContent = tr("settle.forgiveRest", { amount: `${cur} ${moneyFmt(short)}` });
+  document.getElementById(`${ctx.id}-one-forgive`).checked = !ctx.oneForgiveOff;
+}
+// What the save sends for it: that loan and the amount paid, or null when the line is not showing or was unticked.
+function oneForgiveAlloc_(ctx) {
+  const row = document.getElementById(`${ctx.id}-one-forgive-row`);
+  if (!row || row.hidden || !document.getElementById(`${ctx.id}-one-forgive`).checked) return null;
+  const l = ctx.loans()[0];
+  return l ? { loan_id: l.id, amount: Math.round(ctx.amount() * 100) / 100 } : null;
+}
+// A window that offers the choice turns the one-loan line on with this, right after resetting its list.
+function chooseOneOn_(ctx) { ctx.oneActive = true; syncOneForgive_(ctx); }
 
 // While a person's loans are on their way (owner, 2026-11-28): a line says so where "Choose which loans this pays" will appear, so
 // someone saving fast knows it is coming. Needs review → Mark as repayment and the "+" form fetch them when the person is picked.
@@ -40067,6 +40098,8 @@ function resetChoose_(ctx, show) {
   }
   ctx.forgiveOff = false;
   if (chooseEl_(ctx, "forgive-row")) chooseEl_(ctx, "forgive-row").hidden = true;
+  ctx.oneActive = false; ctx.oneForgiveOff = false;
+  syncOneForgive_(ctx);
   if (ctx === CHOOSE_SHEET_ && document.getElementById("settlement-save-btn")) updateRepaySaveLabel_();
 }
 // "Pay only the selected loans" follows the loans ticked: on when the first one is ticked, off when none is left. A change by hand
@@ -40159,6 +40192,7 @@ async function askRepayLoansFirst_(ctx) {
 function renderSettlementChoose_() {
   if (!document.getElementById("settlement-choose")) return;
   resetChoose_(CHOOSE_SHEET_, !editingSettlementId && settlementChoosableLoans_().length >= 2);
+  if (!editingSettlementId) chooseOneOn_(CHOOSE_SHEET_);
 }
 document.getElementById("settlement-choose-btn").addEventListener("click", () => chooseOpenOrClose_(CHOOSE_SHEET_));
 
@@ -40262,6 +40296,7 @@ function syncEntryRepayChoose_() {
   if (key === entryRepayKey_) return;   // same person, direction and currency: keep what was ticked
   entryRepayKey_ = key;
   resetChoose_(CHOOSE_ENTRY_, CHOOSE_ENTRY_.loans().length >= 2);
+  chooseOneOn_(CHOOSE_ENTRY_);
 }
 // An entry being TURNED INTO a repayment from Home (an expense, an income, a transfer, a Needs review item opened in full) offers the
 // choice too (owner, 2026-11-23), where the backend takes it (`convertAllocations`). Not a loan's own entry (the loan itself would be in
@@ -40291,11 +40326,12 @@ function entryRepayAllocations_() {
   return chooseAssignments_(CHOOSE_ENTRY_);
 }
 document.getElementById("entry-repay-choose-btn").addEventListener("click", () => chooseOpenOrClose_(CHOOSE_ENTRY_));
-document.getElementById("amount").addEventListener("input", () => { if (!document.getElementById("entry-repay-choose-panel").hidden) renderChooseSummary_(CHOOSE_ENTRY_); });
+document.getElementById("amount").addEventListener("input", () => { if (!document.getElementById("entry-repay-choose-panel").hidden) renderChooseSummary_(CHOOSE_ENTRY_); syncOneForgive_(CHOOSE_ENTRY_); });
 document.getElementById("settlement-amount").addEventListener("input", () => {
   if (repayQuickGuard_) repayQuickGuard_.armed = false;
   updateRepaySaveLabel_();
   if (!document.getElementById("settlement-choose-panel").hidden) renderSettlementChooseSummary_();
+  syncOneForgive_(CHOOSE_SHEET_);
   updateSettlementOverpayNote_();
 });
 
@@ -40462,11 +40498,14 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   if (repayTooQuick_()) return;   // first tap of a too-quick Save: the button now asks for a second one
   // "Choose which loans this pays" (only when the person opened it and typed amounts): otherwise FIFO, exactly as before.
   let allocations = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden ? settlementAssignments_() : [];
+  // One loan, a small rest left on it and "Forgive the … left" ticked: that loan only, the rest forgiven.
+  const one = !editingSettlementId && !allocations.length ? oneForgiveAlloc_(CHOOSE_SHEET_) : null;
+  if (one) allocations = [one];
   if (repaymentTargetLoan_ && !editingSettlementId && !allocations.length && amount <= repaymentTargetLoan_.remaining + 0.004) allocations = [{ loan_id: repaymentTargetLoan_.loan_id, amount }];
   if (allocations.reduce((n, a) => n + a.amount, 0) > amount + 0.004) { errorEl.textContent = tr("settle.chooseTooMuch"); return; }
   // Only the loans ticked (nothing ticked = oldest first, asked about below); a small rest on them forgiven when that line is ticked.
-  const limit = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_) && settlementAssignments_().length > 0;
-  const forgiveRest = limit && chooseForgiveOn_(CHOOSE_SHEET_);
+  const limit = !!one || (!editingSettlementId && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_) && settlementAssignments_().length > 0);
+  const forgiveRest = !!one || (limit && chooseForgiveOn_(CHOOSE_SHEET_));
   if (!editingSettlementId && !allocations.length && !(await askRepayLoansFirst_(CHOOSE_SHEET_))) return;   // the sheet stays open
   // Moving a recorded repayment to another loan: checked here too, so the message shows in the open sheet.
   const newLoanId = editingSettlementId && !document.getElementById("settlement-loan-field").hidden ? document.getElementById("settlement-loan").value : "";
@@ -40958,6 +40997,7 @@ function syncReviewRepayChoose_() {
   if (friendId === reviewRepayKey_) return;   // same person: keep what was ticked
   reviewRepayKey_ = friendId;
   resetChoose_(CHOOSE_REVIEW_, CHOOSE_REVIEW_.loans().length >= 2);
+  chooseOneOn_(CHOOSE_REVIEW_);
   // A bot kept it waiting so its loans are chosen: the list opens by itself on that friend.
   if (reviewRepayIntentOn_(reviewTransferEntry) && friendId === reviewTransferEntry.repay_intent.friend_id && CHOOSE_REVIEW_.loans().length >= 2) chooseOpenOrClose_(CHOOSE_REVIEW_);
 }
@@ -40968,9 +41008,11 @@ document.getElementById("settlement-choose-limit").addEventListener("change", ()
 document.getElementById("entry-repay-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_ENTRY_));
 [CHOOSE_SHEET_, CHOOSE_ENTRY_, CHOOSE_REVIEW_].forEach((ctx) => {
   chooseEl_(ctx, "forgive").addEventListener("change", (e) => { ctx.forgiveOff = !e.target.checked; renderChooseSummary_(ctx); });
+  document.getElementById(`${ctx.id}-one-forgive`).addEventListener("change", (e) => { ctx.oneForgiveOff = !e.target.checked; });
 });
 document.getElementById("review-transfer-amount").addEventListener("input", () => {
   if (!document.getElementById("review-transfer-choose-panel").hidden) renderChooseSummary_(CHOOSE_REVIEW_);
+  syncOneForgive_(CHOOSE_REVIEW_);
 });
 function openReviewTransferModal(entry, mode) {
   reviewTransferEntry = entry;
@@ -41079,6 +41121,9 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
   const limit = mode === "repay" && !document.getElementById("review-transfer-choose-panel").hidden && chooseLimitOn_(CHOOSE_REVIEW_) && chosen.length > 0;
   const forgiveRest = limit && chooseForgiveOn_(CHOOSE_REVIEW_);
   if (mode === "repay" && !chosen.length && !(await askRepayLoansFirst_(CHOOSE_REVIEW_))) return;   // the window stays open
+  // One loan, a small rest left on it and "Forgive the … left" ticked: that loan only, the rest forgiven.
+  const one = mode === "repay" && !chosen.length ? oneForgiveAlloc_(CHOOSE_REVIEW_) : null;
+  if (one) chosen.push(one);
   closeReviewTransferModal();
   dropReviewCard_(entryId);   // gone at once; a refusal's refresh below brings it back
   convDebtOutcome_ = "";
@@ -41100,8 +41145,8 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
         require_owed: incoming,
         overpay_pending_ok: true,
         ...(chosen.length ? { allocations: chosen } : {}),
-        ...(limit ? { limit: true } : {}),
-        ...(forgiveRest ? { forgive_rest: true } : {})
+        ...(limit || one ? { limit: true } : {}),
+        ...(forgiveRest || one ? { forgive_rest: true } : {})
       });
       if (result.forgiven && result.forgiven.length) showToast_(tr("repay.forgivenRest", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       if (result.overpaid > 0.004) {
