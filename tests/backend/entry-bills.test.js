@@ -75,3 +75,25 @@ test("only an expense can have a bill; junk and oversized bills are refused", ()
   assert.throws(() => rt.api("saveEntryBill", { entryId: entry.id, bill: huge }), /too large/);
   assert.throws(() => rt.api("saveEntryBill", { entryId: "nope", bill: bill(friend.id) }), /Entry not found/);
 });
+
+test("the entry list says which split expenses have a bill (has_bill), also in the search copy", () => {
+  const { rt, data } = freshApp();
+  const { entry, friend } = expenseWithSplit(rt, data);
+  const find = (list) => list.find((e) => e.id === entry.id);
+  assert.equal(find(rt.api("listEntries", {})).has_bill, false);
+  rt.api("saveEntryBill", { entryId: entry.id, bill: bill(friend.id) });
+  assert.equal(find(rt.api("listEntries", {})).has_bill, true);
+  assert.equal(find(rt.api("listEntrySearchIndex", {})).has_bill, true);
+  rt.api("saveEntrySplits", { entryId: entry.id, splits: [] });
+  assert.equal(find(rt.api("listEntries", {})).has_bill, undefined, "no split: nothing said");
+});
+
+test("saving a bill marks its entry as changed, so the phone's copy picks up has_bill", () => {
+  const { rt, data } = freshApp();
+  const { entry, friend } = expenseWithSplit(rt, data);
+  const before = rt.rows("Entries").find((e) => e.id === entry.id).updated_at;
+  rt.advance && rt.advance(5);
+  rt.api("saveEntryBill", { entryId: entry.id, bill: bill(friend.id) });
+  const after = rt.rows("Entries").find((e) => e.id === entry.id).updated_at;
+  assert.notEqual(after, before);
+});

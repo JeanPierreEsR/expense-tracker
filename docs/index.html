@@ -412,6 +412,7 @@
                 <button type="button" class="type-tab" data-mode="custom" data-i18n="split.custom">Custom</button>
                 <button type="button" class="type-tab split-items-tab" id="split-items-tab" data-i18n="split.byItems">By items</button>
               </div>
+              <p class="hint split-bill-line" id="split-bill-line" role="button" tabindex="0" hidden></p>
 
               <label data-i18n="split.sharedWith">Shared with</label>
               <div class="tags-list" id="split-friend-chips"></div>
@@ -2430,6 +2431,12 @@
         <div class="type-tabs budget-period-tabs bill-tabs" id="bill-tip-mode-tabs">
           <div class="type-tab active" data-v="proportional" data-i18n="bill.byOrdered">By what each ordered</div>
           <div class="type-tab" data-v="equal" data-i18n="split.equal">Equal</div>
+          <div class="type-tab" data-v="custom" data-i18n="split.custom">Custom</div>
+        </div>
+        <div id="bill-tip-custom" hidden>
+          <p class="hint" data-i18n="bill.tipCustomHint">Type each person's part of the tip. Leave one box empty and it takes what is left.</p>
+          <div id="bill-tip-custom-rows"></div>
+          <p class="hint" id="bill-tip-custom-check"></p>
         </div>
 
         <p class="hint" id="bill-check"></p>
