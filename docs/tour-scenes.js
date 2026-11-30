@@ -770,6 +770,34 @@
       ];
     }
   };
+  // Balances move at once: on Overview, the debit card's balance drops by the purchase just saved, its row says "Saving…" for a
+  // moment, then the exact figure stays (2026-11-30).
+  SCENES["new.balances-now"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr, money = (n) => ctx.home + " " + ctx.money(n);
+      const p = device(stage, ctx, { nav: "overview", h: WN_H });
+      const c = cardHead(p.scroll, tr("balances.title"), ["plus"]);
+      const list = h("div", null, null, c.card);
+      const row = (name, amt) => {
+        const r = h("div", "balance-row", null, list);
+        const n = h("div", "balance-row-name", name, r);
+        return { r, n, amt: h("div", "balance-row-amount", money(amt), r) };
+      };
+      p.debit = row(tr("scene.debit"), 2450);
+      row(tr("scene.savings"), 5200);
+      p.money = money;
+      return p;
+    },
+    timeline(p, ctx) {
+      const saving = () => p.debit.n.querySelector(".balance-row-saving");
+      return [
+        [0, () => { p.debit.amt.textContent = p.money(2450); p.debit.amt.classList.remove("ts-blink"); (saving() || { remove() {} }).remove(); }],
+        [1000, () => { h("div", "balance-row-saving", ctx.tr("common.savingToast"), p.debit.n); p.debit.amt.textContent = p.money(2402); p.debit.amt.classList.add("ts-blink"); }],
+        [2600, () => { (saving() || { remove() {} }).remove(); }]
+      ];
+    }
+  };
   // One purchase, several categories: the purchase arrives on Home, then its line of parts ("Groceries 80.00 · Home 40.00").
   SCENES["new.split-categories"] = {
     hold: 3500,
