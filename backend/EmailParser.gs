@@ -742,6 +742,8 @@ var EMAIL_RULES = [
         type: 'transfer', amount: amt.amount, currency: amt.currency,
         description: 'Pago tarjeta Sip',
         last4: null,
+        // The account that paid ("Número de cuenta AhorraMás 00******1234", 2026-11-30): From.
+        fromLast4: extractAccountLast4_(body, 'Número de cuenta'),
         externalId: afterLabel_(body, 'Número de operación')
       };
     }
@@ -1297,6 +1299,11 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     entry.to_payment_method_id = paymentMethod.id;
     entry.payment_method_id = '';
   }
+  // ...unless the e-mail says which account paid (`fromLast4`, Sip 2026-11-30): From = the one account of the person with those digits.
+  if (rule.cardIsDestination && fields.fromLast4 && !entry.payment_method_id) {
+    var payers = pmsWithLast4_(paymentMethods.filter(function (pm) { return !paymentMethod || pm.id !== paymentMethod.id; }), fields.fromLast4, {});
+    if (payers.length === 1) entry.payment_method_id = payers[0].id;
+  }
   // A Diners bill payment: the paying bank's own e-mail for it may already have come and said which account paid (DinersPaidFrom.gs).
   if (rule.cardIsDestination && rule.bank === 'Diners' && !entry.payment_method_id) {
     var dinersFrom = takeDinersPaidFrom_(fields, createdAt, paymentMethods);
@@ -1364,6 +1371,12 @@ function emailAccountFor_(rule, fields, banks, paymentMethods) {
     // optional in the welcome questions) the digits cannot disprove anything, so "the bank's only account" still applies, as it did before
     // the masked digits of BCP / Diners / Interbank card payments were read (2026-10-28). Digits that were filled in and do not match: blank.
     if (!paymentMethod && fields.last4 && !rule.accountByCurrency && !rule.fromByCurrency && pms.length === 1 && pmHasNoDigits_(pms[0])) paymentMethod = pms[0];
+    // A card-bill payment that names no card (Sip, 2026-11-30): the bank's ONLY credit card is the one paid, even when the person also
+    // has other accounts at that bank (Sip's savings and CTS accounts made "the bank's only account" fail).
+    if (!paymentMethod && rule.cardIsDestination && !fields.last4) {
+      var cards = pms.filter(function (pm) { return pm.type === 'credit' && !isPracticeAccount_(pm); });
+      if (cards.length === 1) paymentMethod = cards[0];
+    }
   }
   // A rule with no bank (EBANX) still names the card by its last four digits: use them when exactly one account has them.
   if (!paymentMethod && !rule.bank && fields.last4) {
