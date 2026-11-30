@@ -8947,6 +8947,11 @@ function reviewRecentlyGone_(id) {
 
 // extra: { splits, tagIds } for a confirmation made through the full form (null/absent = nothing to send for them).
 function queueReviewAction_(id, action, fields, extra) {
+  if (action === "confirm") {
+    const waiting = (reviewEntries_ || []).find((e) => e.id === id);
+    if (waiting) estimateBalance_(id, Object.assign({}, waiting, fields || {}, { charge_pending: (fields && fields.charge_pending !== undefined ? fields.charge_pending : waiting.charge_pending) || "" }),
+      { splits: extra && extra.splits, parts: extra && extra.parts, loan: !!waiting.link });
+  }
   const actions = getQueuedReviewActions_().filter((a) => a.id !== id);
   actions.push({ id, action, fields: fields || null, splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, repeat: extra && extra.repeat ? extra.repeat : null,
     split: extra && extra.split ? extra.split : null,   // split: a project split's percentages (Business 2, piece 6)
@@ -8980,6 +8985,7 @@ function syncReviewTwins_(id, newStatus) {
 }
 
 function unqueueReviewAction_(id) {
+  dropBalanceEstimate_(id);
   setQueuedReviewActions_(getQueuedReviewActions_().filter((a) => a.id !== id));
 }
 
@@ -8989,6 +8995,7 @@ async function applyReviewAction_(a) {
     const res = await callApi("saveEntryAll", withThen_({ kind: "confirm", id: a.id, fields: a.fields, splits: a.splits || undefined, tag_ids: a.tagIds || undefined, link_recurring_id: a.planId || undefined, repeat: a.repeat || undefined,
       project_split: a.split || undefined, parts: a.parts || undefined },
       [["listEntries", { limit: entriesShown + 1 }]]));
+    balanceEstimateLanded_(a.id);
     unqueueReviewAction_(a.id);
     if (res && res.split_failed) appMessage_(tr("psplit.failedOnConfirm", { why: res.split_failed }));
     if (res && res.tag_ask) askProgrammedTags_([res.tag_ask]);
@@ -8999,6 +9006,7 @@ async function applyReviewAction_(a) {
     const res = await callApi("confirmEntry", { id: a.id, personal: !!(a.fields && a.fields.company_id === "" && a.fields.project_id === "") });
     if (a.splits) await callApi("saveEntrySplits", { entryId: a.id, splits: a.splits });
     if (a.tagIds) await callApi("saveEntryTags", { entryId: a.id, tagIds: a.tagIds });
+    balanceEstimateLanded_(a.id);
     unqueueReviewAction_(a.id);
     return res && res.follow ? res.follow : null;
   }
@@ -9017,6 +9025,8 @@ function offerUnconfirmUndo_(entry, fields, whatText) {
   showUndoToast_(tr("review.confirmedWhat", { what }), async () => {
     try {
       await callApi("unconfirmEntry", { id: entry.id });
+      balanceEstimates_.delete(entry.id);   // its quick balance figure goes with it; the exact one follows
+      refreshTabsAhead_();
       reviewGoneAt_.delete(entry.id);   // waiting again: drawn again
       showToast_(tr("review.unconfirmed"));
       refreshReviewQueue().catch(() => {});
@@ -9118,11 +9128,13 @@ function queueEntryEdit_(id, fields, splits, tagIds, bill, extra) {
     parts: extra && extra.parts !== undefined ? extra.parts : (previous ? previous.parts : undefined),   // split by category: the other parts
     status: "saving", lastError: null, queuedAt: Date.now()
   });
+  if (kind === "create") estimateBalance_(id, fields, { loan: !!(extra && extra.loan), splits, parts: edits[edits.length - 1].parts });
   setQueuedEdits_(edits);
   renderSaveFailedBanner_();
 }
 
 function unqueueEntryEdit_(id) {
+  dropBalanceEstimate_(id);   // (a landed save keeps its quick figure until the server's answer has it)
   setQueuedEdits_(getQueuedEdits_().filter((e) => e.id !== id));
   renderSaveFailedBanner_();
 }
@@ -9399,6 +9411,7 @@ async function flushEntryEdit_(id) {
           noteSaveWaiting_();
         } else {
           markQueuedEditStatus_(id, "failed", err.message);
+          dropBalanceEstimate_(id);
         }
         redrawEntriesSafely_();
         break;
@@ -9419,6 +9432,7 @@ async function flushEntryEdit_(id) {
           lastRenderedEntries_ = overlayPurchaseParts_(lastRenderedEntries_, [Object.assign({}, edit, { status: null, lastError: null })]);
           if (edit.kind !== "create") refreshEntryList().catch(() => {});
         }
+        balanceEstimateLanded_(id);
         unqueueEntryEdit_(id);
         redrawEntriesSafely_();
         refreshHomeGlance_(true);   // the totals at the top of Home now include this edit
@@ -11736,6 +11750,8 @@ function refreshTabsAhead_() {
     tabsAheadTimer_ = null;
     if (Spotlight.isRunning()) return;
     if (document.getElementById("screen-overview").hidden && overviewShownKey_) refreshOverview().catch(() => {});
+    // The balances too, wherever the person is (2026-11-30: Overview then showed the figures from before the save for a few seconds).
+    if (balancesLoaded_ || balancesPainted_) refreshBalances().catch(() => {});
     if (document.getElementById("screen-budgets").hidden && budgetsLoadedKey_) {
       Object.keys(budgetsCache_).forEach((k) => delete budgetsCache_[k]);   // no remembered period may come back with old figures
       refreshBudgets().catch(() => {});
@@ -41130,7 +41146,7 @@ async function preloadBalancesWhenQuiet_() {
 // figures replace it (owner, 2026-11-18: Diners showed its old lines with only a toast saying "Saving…").
 const balanceSaving_ = new Set();
 function balanceSavingLine_(id) {
-  return balanceSaving_.has(id) ? `<div class="balance-row-saving">${escapeHtml(tr("common.savingToast"))}</div>` : "";
+  return balanceSaving_.has(id) || balanceEstimatedPm_(id) ? `<div class="balance-row-saving">${escapeHtml(tr("common.savingToast"))}</div>` : "";
 }
 function markBalanceSaving_(id) {
   if (!id) return;
@@ -41153,12 +41169,79 @@ async function refreshBalancesInner_() {
     else { card.dataset.loading = tr("common.loading"); card.classList.add("ov-loading"); }
   }
   let rows;
+  const askedAt = Date.now();
   try { rows = await callApi("listPaymentMethodBalances", {}); }
   finally { card.classList.remove("ov-loading"); }
   balancesLoaded_ = true;
   balancesCache = rows;
   try { localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify({ cur: homeCur(), rows })); } catch (e) { /* only a convenience */ }
-  renderBalances_(rows);
+  // A quick figure is dropped once an answer ASKED after its save landed has come: that answer already holds it.
+  balanceEstimates_.forEach((est, id) => { if (est.landedAt && est.landedAt <= askedAt) balanceEstimates_.delete(id); });
+  renderBalances_(withBalanceEstimates_(rows));
+}
+
+// ---- The phone's own quick figure after a save (owner, 2026-11-30: a balance took ~15 s to move after a save: the save, then the
+// whole balance worked out again). A plain expense, income or transfer between own accounts moves the account's balance on screen at
+// once, its row says "Saving…", and the server's exact figure replaces it. Only where the phone is sure: an account with a live
+// starting balance, a line already in that currency, the entry dated AFTER the starting balance's day; never a loan, a shared entry,
+// a card charge still waiting, income not received yet, a purchase split by category, a company entry, or during a practice.
+const balanceEstimates_ = new Map();   // entry id → { effects: [{ pm, cur, delta }], landedAt }
+function balanceEffects_(f, extra) {
+  if (!f || (window.Spotlight && Spotlight.isRunning())) return [];
+  if ((extra && (extra.loan || (extra.splits && extra.splits.length) || (extra.parts && extra.parts.length)))) return [];
+  if (f.charge_pending === "1" || f.income_waiting || f.company_id || f.project_id || f.detraction_amount || f.friend_id) return [];
+  const amount = Number(f.amount), cur = String(f.currency || homeCur()).toUpperCase(), date = String(f.date || "").slice(0, 10);
+  if (!(amount > 0) || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return [];
+  let moves = [];
+  if (f.type === "expense" && f.paid_by === "me" && f.payment_method_id) moves = [[f.payment_method_id, -amount]];
+  else if (f.type === "income" && f.payment_method_id) moves = [[f.payment_method_id, amount]];
+  else if (f.type === "transfer" && f.payment_method_id && f.to_payment_method_id && f.payment_method_id !== f.to_payment_method_id) moves = [[f.payment_method_id, -amount], [f.to_payment_method_id, amount]];
+  const out = [];
+  for (const [pm, delta] of moves) {
+    const row = (balancesCache || []).find((r) => r.id === pm && !r.statement_closed);
+    if (!row) continue;   // an account this app does not follow: nothing to move
+    const openings = row.openings || [];
+    const opening = openings.find((o) => o.currency === cur) || openings.filter((o) => o.date).sort((a, b) => (a.date < b.date ? -1 : 1))[0];
+    if (!opening || !opening.date || !(date > String(opening.date).slice(0, 10))) return [];   // the server's same-day rules: leave it to it
+    if (!(row.balances || []).some((b) => b.currency === cur)) return [];
+    out.push({ pm, cur, delta });
+  }
+  return out;
+}
+function withBalanceEstimates_(rows) {
+  if (!balanceEstimates_.size) return rows;
+  const copy = rows.map((r) => ({ ...r, balances: (r.balances || []).map((b) => ({ ...b })) }));
+  balanceEstimates_.forEach((est) => est.effects.forEach(({ pm, cur, delta }) => {
+    const line = (copy.find((r) => r.id === pm) || { balances: [] }).balances.find((b) => b.currency === cur);
+    if (line) line.amount = Math.round((line.amount + delta) * 100) / 100;
+  }));
+  return copy;
+}
+function balanceEstimatedPm_(id) {
+  for (const est of balanceEstimates_.values()) if (est.effects.some((x) => x.pm === id)) return true;
+  return false;
+}
+function redrawBalancesWithEstimates_() {
+  if (balancesPainted_) { try { renderBalances_(withBalanceEstimates_(balancesCache || [])); } catch (e) { /* the next refresh draws it */ } }
+}
+function estimateBalance_(id, fields, extra) {
+  const effects = balanceEffects_(fields, extra);
+  const had = balanceEstimates_.delete(id);
+  if (effects.length) balanceEstimates_.set(id, { effects, landedAt: 0 });
+  if (effects.length || had) redrawBalancesWithEstimates_();
+}
+function balanceEstimateLanded_(id) {
+  const est = balanceEstimates_.get(id);
+  if (!est) return;
+  est.landedAt = Date.now();
+  refreshTabsAhead_();   // the exact figures, asked once the burst of saves is over
+}
+// A save refused or thrown away: its quick figure goes (one still on its way, or landed, stays until the server's answer has it).
+function dropBalanceEstimate_(id) {
+  const est = balanceEstimates_.get(id);
+  if (!est || est.landedAt) return;
+  balanceEstimates_.delete(id);
+  redrawBalancesWithEstimates_();
 }
 const BALANCES_CACHE_KEY = "balancesCache_v1";
 let balancesPainted_ = false;
