@@ -9188,6 +9188,14 @@ function applyDerivedOverlayFields_(merged, splits) {
   }
 }
 
+// The phone's copy of an entry says it was split by items as soon as the bill goes with a save (owner, 2026-11-30: an older split
+// edited "By items" reopened as Custom, because the row kept the list's has_bill: false until the next refresh, and the form then
+// never asked for the bill). A split taken away leaves nothing to say, as on the server.
+function applyBillMark_(merged, q) {
+  if (q.bill) merged.has_bill = true;
+  else if (Array.isArray(q.splits) && !q.splits.length) delete merged.has_bill;
+}
+
 // The row a NEW entry shows while it is still being saved (or failed): built from what was typed.
 function syntheticEntryFromQueued_(q) {
   const merged = Object.assign({
@@ -9196,6 +9204,7 @@ function syntheticEntryFromQueued_(q) {
   merged.splits = q.splits || [];
   merged.tagIds = q.tagIds || [];
   applyDerivedOverlayFields_(merged, q.splits || []);
+  applyBillMark_(merged, q);
   merged._queueStatus = q.status;
   merged._queueError = q.lastError;
   return merged;
@@ -9247,6 +9256,7 @@ function applyQueuedEditOverlay_(entries) {
     if (q.splits !== null) merged.splits = q.splits;
     merged.tagIds = q.tagIds;
     applyDerivedOverlayFields_(merged, q.splits);
+    applyBillMark_(merged, q);
     merged._queueStatus = q.status;
     merged._queueError = q.lastError;
     return merged;
@@ -9297,6 +9307,7 @@ function commitEditToLastRendered_(edit) {
     if (edit.splits !== null) merged.splits = edit.splits;
     merged.tagIds = edit.tagIds;
     applyDerivedOverlayFields_(merged, edit.splits);
+    applyBillMark_(merged, edit);
     return merged;
   }), movedIds);
 }
