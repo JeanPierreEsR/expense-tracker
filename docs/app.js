@@ -2340,16 +2340,7 @@ function renderTagChips_(box, opts) {
     chip.setAttribute("aria-pressed", String(opts.selected.has(tag.id)));
     chip.textContent = tag.name;
     chip.addEventListener("click", () => opts.onToggle(tag.id));
-    // The built-in "Annual" tag is often the only one on a new copy, and its name alone says little: an ⓘ right beside it (owner,
-    // 2026-11-28). The pair hides with its chip when the chip does not fit the three rows.
-    if (tag.id === "system-annual") {
-      const pair = document.createElement("span");
-      pair.className = "info-pair tag-info-pair";
-      pair.appendChild(chip);
-      pair.insertAdjacentHTML("beforeend", infoBtnHtml_("annualTag"));
-      box.appendChild(pair);
-      return;
-    }
+    // No ⓘ beside the "Annual" chip (owner, 2026-11-29: too disruptive); what Annual does is said by the Tags ⓘ over every picker.
     box.appendChild(chip);
   });
   const more = document.createElement("div");
@@ -6720,6 +6711,7 @@ function openReviewTagsSheet_(entry) {
     body.innerHTML = `
       <p class="hint">${escapeHtml(describeForConfirm_(entry.description || tr("review.noDescription"), formatAmount(entry.amount, entry.currency), entry.date))}</p>
       ${tags.length ? "" : `<p class="hint">${escapeHtml(tr("review.tagsNone"))}</p>`}
+      <label class="has-info">${escapeHtml(tr("field.tags"))}</label>${infoBtnHtml_("tags")}
       <div class="tags-list review-tags-list" id="review-tags-chips"></div>
       <div class="add-inline" id="review-tags-add" role="button" tabindex="0">${escapeHtml(tr("common.addTag"))}</div>
       <button type="button" class="primary" id="review-tags-save">${escapeHtml(tr("common.save"))}</button>`;

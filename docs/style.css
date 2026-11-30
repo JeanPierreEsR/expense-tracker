@@ -4327,10 +4327,6 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 .info-pair { display: inline-flex; align-items: center; }
 .info-pair > .info-btn { margin-left: 0; }
 .info-pair:has(> [hidden]:first-child) { display: none; }
-/* The ⓘ right beside the "Annual" tag chip (owner, 2026-11-28): the button itself is 44 × 44 (as tall as the chip), so its tap area
-   never reaches into the chip before it or the one after it; the icon sits in its middle. */
-.tag-info-pair > .info-btn { width: 44px; height: 44px; margin: 0 -8px 0 0; vertical-align: middle; }
-.tag-info-pair > .info-btn::before { inset: 0; }
 /* A window title with its ⓘ: written as running text, so a title that wraps (Larger Text, a narrow phone) keeps the ⓘ right after
    its last word; where the ⓘ's 45 px tap area meets the ✕, the ✕ is on top, so a tap there closes (testers, 2026-11-17). */
 .cm-title-info { display: block; flex: 0 1 auto; min-width: 0; text-wrap: balance; }   /* balanced lines: the ⓘ goes down with the last word(s), never alone */
