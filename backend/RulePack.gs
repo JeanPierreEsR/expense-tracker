@@ -33,7 +33,9 @@ var RULE_PACK_RULE_KEYS_ = ['id', 'bank', 'sender', 'label', 'skip', 'cardIsDest
   // one, so an older backend skips just the rules that use them (rulePackNewerOnly_) and keeps the rest of the file.
   'rail', 'review', 'category', 'accountsOfBank',
   // 2026-11-27: `cardName` {subjectAfter} = the card's product name, read from the subject after that word, picks the card when there are no digits.
-  'cardName'];
+  'cardName',
+  // 2026-11-30: `paidFrom` {label, kind} = the digits of the person's account that paid a card bill (`cardIsDestination`): From.
+  'paidFrom'];
 var RULE_PACK_RAILS_ = ['yape', 'plin'];
 var RULE_PACK_ADDRESS_ = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
@@ -174,6 +176,16 @@ function rulePackCheckRule_(r, where, errors, strict) {
       rulePackText_(t.label, where + '.to.label', errors);
       if (t.orLabel !== undefined) rulePackText_(t.orLabel, where + '.to.orLabel', errors);
       if (['card', 'masked', 'account', 'cci'].indexOf(t.kind) === -1) errors.push(where + '.to.kind: card, masked, account or cci');
+    }
+  }
+  if (r.paidFrom !== undefined) {
+    var pf = r.paidFrom;
+    if (!pf || typeof pf !== 'object') errors.push(where + '.paidFrom: needs {label, kind}');
+    else {
+      Object.keys(pf).forEach(function (k) { if (k !== 'label' && k !== 'kind' && k !== 'orLabel') errors.push(where + '.paidFrom: unknown field ' + k); });
+      rulePackText_(pf.label, where + '.paidFrom.label', errors);
+      if (pf.orLabel !== undefined) rulePackText_(pf.orLabel, where + '.paidFrom.orLabel', errors);
+      if (['card', 'masked', 'account'].indexOf(pf.kind) === -1) errors.push(where + '.paidFrom.kind: card, masked or account');
     }
   }
   if (r.last4 !== undefined) {
@@ -382,6 +394,7 @@ function rulePackCompile_(r) {
     }
     if (r.accountName) fields.accountName = afterLabel_(body, rulePackEscape_(r.accountName.label));
     if (r.cardName) fields.cardName = subjectCardName_(subject, r.cardName.subjectAfter);
+    if (r.paidFrom) { var paidFrom = digitsAfter(r.paidFrom); if (paidFrom) fields.fromLast4 = paidFrom; }
     return fields;
   };
   return rule;
