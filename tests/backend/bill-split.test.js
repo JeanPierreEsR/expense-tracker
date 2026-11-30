@@ -200,3 +200,48 @@ test("a service charge read from a photo doesn't add a confusing error while ite
   assert.equal(r.errors.length, 1);
   assert.match(r.errors[0], /nobody assigned/);
 });
+
+// ---- custom tip (owner, 2026-11-30): each person's part of the tip, in money ----
+const tipBill = (tip) => compute({
+  people: ["me", "a", "b"],
+  items: [{ id: 1, price: "30", people: ["me"] }, { id: 2, price: "30", people: ["a"] }, { id: 3, price: "40", people: ["b"] }],
+  printedTotal: "100", tip
+});
+
+test("custom tip: parts that add up to the tip are used as typed", () => {
+  const r = tipBill({ type: "amount", value: "10", mode: "custom", custom: { me: "5", a: "5", b: "0" } });
+  assert.ok(r.ok, r.errors.join("; "));
+  assert.equal(r.perPerson.me.tip, 500);
+  assert.equal(r.perPerson.a.tip, 500);
+  assert.equal(r.perPerson.b.tip, 0);
+  assert.equal(r.perPerson.b.total, 4000);
+  assert.equal(sumTotals(r), 11000);
+  assert.equal(r.tipCustomDiff, 0);
+});
+
+test("custom tip: one empty box takes what is left (percent tip too)", () => {
+  const r = tipBill({ type: "percent", value: "10", mode: "custom", custom: { a: "2.50", b: "" , me: "4" } });
+  assert.ok(r.ok, r.errors.join("; "));
+  assert.equal(r.tipCustomAuto, "b");
+  assert.equal(r.perPerson.b.tip, 350);
+  assert.equal(sumTotals(r), 11000);
+});
+
+test("custom tip: parts that don't add up block the split and say by how much", () => {
+  const short = tipBill({ type: "amount", value: "10", mode: "custom", custom: { me: "3", a: "3", b: "3" } });
+  assert.equal(short.ok, false);
+  assert.equal(short.tipCustomDiff, 100);
+  const twoBlank = tipBill({ type: "amount", value: "10", mode: "custom", custom: { me: "4" } });
+  assert.equal(twoBlank.ok, false, "two empty boxes: nothing is guessed");
+  assert.equal(twoBlank.tipCustomDiff, 600);
+  const over = tipBill({ type: "amount", value: "10", mode: "custom", custom: { me: "8", a: "5" } });
+  assert.equal(over.ok, false);
+  assert.equal(over.tipCustomDiff, -300);
+  assert.equal(over.perPerson.b.tip, 0);
+});
+
+test("custom tip with no tip typed changes nothing", () => {
+  const r = tipBill({ type: "amount", value: "", mode: "custom", custom: { me: "5" } });
+  assert.ok(r.ok, r.errors.join("; "));
+  assert.equal(sumTotals(r), 10000);
+});

@@ -2059,6 +2059,13 @@ function addTagsToEntry_(entryId, tagIds) {
 function programmedTagAsk_(entryIds) {
   if (!entryIds || !entryIds.length) return [];
   if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Recurring Expenses')) return [];
+  // A cheap look first (speed, 2026-11-30): with no active item that has tags, or none of these entries in such an item's category
+  // nor linked to one, there is nothing to ask, and the full list (which reads every entry for the variable estimates) is not built.
+  var tagged = getAllRows('Recurring Expenses').filter(function (r) { return String(r.active) !== 'false' && recurringTagIds_(r).length; });
+  if (!tagged.length) return [];
+  var taggedCats = {}, taggedIds = {};
+  tagged.forEach(function (r) { taggedCats[r.category_id] = true; taggedIds[r.id] = true; });
+  if (!entryIds.some(function (id) { var e = getEntryById_(id); return e && (taggedIds[e.recurring_expense_id] || (!e.recurring_expense_id && taggedCats[e.category_id])); })) return [];
   var items = getRecurringExpenseRows_().filter(function (r) { return String(r.active) !== 'false' && recurringTagIds_(r).length; });
   if (!items.length) return [];
   var tagsByEntry = tagIdsByEntry_();

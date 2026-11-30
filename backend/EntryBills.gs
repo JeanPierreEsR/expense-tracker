@@ -7,8 +7,10 @@
  * the amounts that matter (the entry's amount and Entry Splits) are saved the
  * normal way, so a bill that has gone stale can't corrupt any money figure.
  *
- * Not an entry "child sheet" for change tracking (DataVersion.gs): the entry
- * list never carries the bill, the phone fetches it on demand.
+ * An entry "child sheet" for change tracking (DataVersion.gs, 2026-11-30): the
+ * entry list never carries the bill itself, only has_bill on split entries
+ * (billEntryIds_), so the edit form can say "split by items" at once; the
+ * phone fetches the bill in the background.
  */
 
 var ENTRY_BILL_MAX_CHARS_ = 40000;   // a Google Sheets cell holds 50,000
@@ -26,6 +28,14 @@ function ensureEntryBillsSheet_() {
 
 function entryBillsSheetExists_() {
   return !!SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Entry Bills');
+}
+
+// {entry_id: true} of the entries that have a bill ({} when the tab was never created). One read of the tab.
+function billEntryIds_() {
+  var out = {};
+  if (!entryBillsSheetExists_()) return out;
+  getAllRows('Entry Bills').forEach(function (r) { if (r.entry_id) out[String(r.entry_id)] = true; });
+  return out;
 }
 
 // {bill: <the saved document>|null}

@@ -832,6 +832,7 @@ function routeActionSwitch_(action, payload) {
 function getSheet(name) {
   noteDataChange_();   // whatever changes a sheet opens it here: the change counter moves (DataVersion.gs)
   if (ROWS_MEMO_) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; }
+  saveMemoDrop_(name);
   return sheetRaw_(name);
 }
 
@@ -841,10 +842,11 @@ function getSheet(name) {
 // also fills data rows must call noteDataChange_() itself (the test harness fails it otherwise).
 // A column really added (once ever): the answers gain a field, so the counter moves. Used as setValue(headerAdded_('name')) inside
 // the ensure…Column helpers, so it runs exactly when the header is written (also inside a one-line `if`).
-function headerAdded_(value) { noteDataChange_(); return value; }
+function headerAdded_(value) { noteDataChange_(); if (SAVE_MEMO_) SAVE_MEMO_.headers = {}; return value; }
 
 function headerSheet_(name) {
   if (ROWS_MEMO_) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; }
+  saveMemoDrop_(name);
   return sheetRaw_(name);
 }
 
@@ -855,7 +857,32 @@ function sheetRaw_(name) {
 }
 
 function getHeaders(sheet) {
+  // Only Entries (the tab every save looks at again and again): each of its new columns is written through headerAdded_, which
+  // drops this copy. Other tabs add columns in loops that read their names again after each one, so they are always read.
+  var name = SAVE_MEMO_ && sheet.getName();
+  if (name === 'Entries') {
+    if (!SAVE_MEMO_.headers[name]) SAVE_MEMO_.headers[name] = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    return SAVE_MEMO_.headers[name].slice();
+  }
   return sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+}
+
+// ---- Speed inside one save (owner, 2026-11-30: a confirm went to the Sheet 65 times, an edit 39) ----
+// While saveEntryAll runs, three things are remembered: (1) where each row sits (the id column, read once; every use checks the row's
+// own id, so a row moved by a deletion is never used: the column is read again); (2) the Entries tab's column names, dropped when it is
+// opened for a change (getSheet / headerSheet_) or any column is added (headerAdded_); (3) the rows of Loans and Settlements, dropped
+// when that tab is opened for a change. Outside a save nothing changes.
+var SAVE_MEMO_ = null;
+var SAVE_MEMO_ROWS_ = { 'Loans': true, 'Settlements': true };
+function withSaveMemo_(fn) {
+  if (SAVE_MEMO_) return fn();
+  SAVE_MEMO_ = { ids: {}, headers: {}, rows: {} };
+  try { return fn(); } finally { SAVE_MEMO_ = null; }
+}
+function saveMemoDrop_(name) {
+  if (!SAVE_MEMO_) return;
+  delete SAVE_MEMO_.headers[name];
+  delete SAVE_MEMO_.rows[name];
 }
 
 // Sheets auto-converts recognizable date strings to its own Date type on
@@ -923,7 +950,10 @@ function withRowsMemo_(fn) {
 function memoHasColumns_(sheetName, cols) {
   if (!ROWS_MEMO_) return false;
   var headers = ROWS_MEMO_['@h:' + sheetName];
-  if (!headers && !ROWS_MEMO_[sheetName]) {
+  if (!headers && !ROWS_MEMO_[sheetName] && SAVE_MEMO_ && sheetName === 'Entries') {
+    // Inside a save (its closing questions): the column names only, never the whole tab just for this check (2026-11-30).
+    try { headers = getHeaders(sheetRaw_(sheetName)); } catch (e) { return false; }
+  } else if (!headers && !ROWS_MEMO_[sheetName]) {
     // Not read yet in this request: read it now (a looking call reads it right after anyway), so the check and the read
     // that follows cost one trip to Google instead of two.
     try { getAllRows(sheetName); } catch (e) { return false; }
@@ -937,9 +967,11 @@ function getAllRows(sheetName) {
   if (ROWS_MEMO_ && ROWS_MEMO_[sheetName]) {
     return ROWS_MEMO_[sheetName].map(function (r) { return Object.assign({}, r); });
   }
+  if (SAVE_MEMO_ && SAVE_MEMO_.rows[sheetName]) return SAVE_MEMO_.rows[sheetName].map(function (r) { return Object.assign({}, r); });
   var rows = readAllRows_(sheetName);
   if (sheetName === 'Loans' || sheetName === 'Settlements') rows.forEach(cleanHandTypedMoneyRow_);
   if (ROWS_MEMO_) ROWS_MEMO_[sheetName] = rows.map(function (r) { return Object.assign({}, r); });
+  if (SAVE_MEMO_ && SAVE_MEMO_ROWS_[sheetName]) SAVE_MEMO_.rows[sheetName] = rows.map(function (r) { return Object.assign({}, r); });
   return rows;
 }
 
@@ -1037,8 +1069,12 @@ function rowToObject_(headers, row, tz, dates) {
 // the id column, then that one row. Speed (2026-11-02): looking up one entry read all of Entries (thousands of rows x
 // ~30 columns) and a single save did it up to ten times. Inside withRowsMemo_ the remembered rows are used instead.
 function findRowById_(sheetName, id) {
-  if (ROWS_MEMO_) return getAllRows(sheetName).find(function (r) { return r.id === id; });
+  if (ROWS_MEMO_ && !(SAVE_MEMO_ && !ROWS_MEMO_[sheetName])) return getAllRows(sheetName).find(function (r) { return r.id === id; });
   var sheet = sheetRaw_(sheetName);
+  if (SAVE_MEMO_) {
+    var found = saveMemoFindRow_(sheet, sheetName, id);
+    if (found !== null) return found;
+  }
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return undefined;
   var lastCol = sheet.getLastColumn();
@@ -1046,6 +1082,7 @@ function findRowById_(sheetName, id) {
   var idCol = headers.indexOf('id');
   if (idCol === -1) return getAllRows(sheetName).find(function (r) { return r.id === id; });
   var ids = sheet.getRange(2, idCol + 1, lastRow - 1, 1).getValues();
+  if (SAVE_MEMO_) SAVE_MEMO_.ids[sheetName] = ids.map(function (r) { return String(r[0]); });
   for (var i = 0; i < ids.length; i++) {
     var v = ids[i][0];
     var asText = (v !== '' && v != null) ? String(v) : v;   // as getAllRows hands it back
@@ -1075,11 +1112,26 @@ function appendRowObject(sheetName, obj) {
   if (BOT_ACTION_) botActionNoteRow_(sheetName, obj);   // part of a bot action (BotUndo.gs)
 }
 
+// Inside a save: the row from the remembered id column, checked by the id in the row itself. null = not known (read as usual).
+function saveMemoFindRow_(sheet, sheetName, id) {
+  var ids = SAVE_MEMO_.ids[sheetName];
+  if (!ids) return null;
+  var i = ids.indexOf(String(id));
+  if (i === -1) return null;   // added since, or gone: read the column again
+  var headers = getHeaders(sheet);
+  var idCol = headers.indexOf('id');
+  if (idCol === -1) return null;
+  var row = sheet.getRange(i + 2, 1, 1, headers.length).getValues()[0];
+  if (String(row[idCol]) !== String(id)) { delete SAVE_MEMO_.ids[sheetName]; return null; }   // rows moved (a deletion): read again
+  return cleanSheetRow_(sheetName, rowToObject_(headers, row, sheetDateTz_(), {}), headers, i + 2);
+}
+
 function findRowIndexById(sheet, headers, id) {
   var idCol = headers.indexOf('id');
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return -1;
   var ids = sheet.getRange(2, idCol + 1, lastRow - 1, 1).getValues();
+  if (SAVE_MEMO_) SAVE_MEMO_.ids[sheet.getName()] = ids.map(function (r) { return String(r[0]); });
   for (var i = 0; i < ids.length; i++) {
     if (String(ids[i][0]) === String(id)) return i + 2;   // String(): a hand-retyped id can be stored as a number
   }
@@ -1618,6 +1670,9 @@ function checkEntrySplitsBeforeSave_(kind, payload) {
 }
 
 function saveEntryAll(payload) {
+  return withSaveMemo_(function () { return saveEntryAllInner_(payload); });
+}
+function saveEntryAllInner_(payload) {
   var kind = payload.kind;
   var id, out;
   // "Repeat…" in the entry form (owner, 2026-11-05): checked BEFORE anything is written, so a bad choice saves nothing.
@@ -1879,6 +1934,7 @@ function listEntries(payload) {
     splitSumByEntry[s.entry_id] = (splitSumByEntry[s.entry_id] || 0) + Number(s.amount);
     (splitsByEntry[s.entry_id] = splitsByEntry[s.entry_id] || []).push({ friend_id: s.friend_id, amount: Number(s.amount) });
   });
+  var billIds = Object.keys(splitsByEntry).length ? billEntryIds_() : {};
   // The due date the split's debts carry (one for the whole entry, '' = none), so the edit form can show it at once.
   var splitDueByEntry = {};
   if (Object.keys(splitsByEntry).length) {
@@ -1909,6 +1965,8 @@ function listEntries(payload) {
     // waiting on a separate getEntrySplits call.
     entry.splits = splitsByEntry[entry.id] || [];
     entry.split_due_date = splitDueByEntry[entry.id] || '';
+    // A split expense says whether it was split by items, so the edit form shows it at once (the bill itself is fetched apart).
+    if (entry.type === 'expense' && splitsByEntry[entry.id]) entry.has_bill = !!billIds[entry.id];
     // Same idea for the labels: the row shows them after "who paid", and the
     // edit form reuses them instead of a separate getEntryTags call.
     entry.tagIds = tagIdsByEntry[entry.id] || [];
@@ -2052,6 +2110,7 @@ function buildSearchIndexRows_(entries) {
   // What came back on each purchase (Refunds.gs), as on Home's rows: "Refunded …", the edit window's line and the Refund window's limits.
   var refundParts = entries.some(function (e) { return e.type === 'expense'; }) ? refundPartsByPurchase_() : {};
   var tagIdsByEntry = tagIdsByEntry_();
+  var billIdsRows = Object.keys(splitsByEntry).length ? billEntryIds_() : {};
   var pen = function (amount, currency, date) {
     if (currency === homeCurrency_()) return amount;
     var rate = rateToMain_(ratesByCurrency, currency, String(date).substring(0, 7));
@@ -2083,6 +2142,7 @@ function buildSearchIndexRows_(entries) {
     if (typeCanSplit_(e.type)) {
       row.splits = splitsByEntry[e.id] || [];
       row.split_due_date = splitDueByEntry[e.id] || '';
+      if (e.type === 'expense' && splitsByEntry[e.id]) row.has_bill = !!billIdsRows[e.id];
     }
     if (e.refund_of) row.refund_of = String(e.refund_of);
     if (refundParts[e.id]) { row.refund_parts = refundParts[e.id]; row.refunded = sumParts_(refundParts[e.id]); }
