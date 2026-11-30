@@ -17468,7 +17468,7 @@ function showWhatsNew_(list) {
     el("body").textContent = tr("whatsNew." + n.id + ".body");
     const go = n.go && whatsNewGoReady_(n);
     el("go").style.visibility = go ? "" : "hidden";   // keeps its place, so the window does not jump between features
-    el("go").textContent = tr("whatsNew.showMe") + " ›";
+    el("go").textContent = tr("whatsNew.showMe");
     el("go").onclick = () => { close(); whatsNewGo_(n); };
     el("dots").hidden = list.length < 2;
     el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
