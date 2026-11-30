@@ -1062,6 +1062,7 @@ function clearLocalSignIn_() {
   localStorage.removeItem(OVERVIEW_SUMMARY_CACHE_KEY);   // the person's own figures
   localStorage.removeItem(ENTRY_DRAFT_KEY);
   localStorage.removeItem(HOME_GLANCE_CACHE_KEY);   // the Home summary holds the person's own numbers
+  localStorage.removeItem(BALANCES_CACHE_KEY);   // the account balances too
   clearSearchCache_();
 }
 
@@ -1174,7 +1175,7 @@ function preloadReads_(calls, ttl) {
 let saveRetryCtx_ = null;
 // Ready answers (backend ReadyAnswers.gs, 2026-11-28): the server may hand back a stored answer for these when nothing changed.
 // Pulling down to refresh always asks for a freshly worked-out one (`fresh: true`), so a change typed by hand in the Sheet shows.
-const READY_ACTIONS_ = new Set(["getStartupBundle", "getHomeGlance", "listPendingEntries", "listExpectedPayments"]);
+const READY_ACTIONS_ = new Set(["getStartupBundle", "getHomeGlance", "listPendingEntries", "listExpectedPayments", "listPaymentMethodBalances", "getPaymentMethodMovements"]);
 let pullFreshNow_ = false;
 async function callApi(action, payload, attempt = 1, startedAt = performance.now()) {
   if (pullFreshNow_ && READY_ACTIONS_.has(action) && !(payload && payload.fresh)) payload = { ...(payload || {}), fresh: true };
@@ -41136,16 +41137,35 @@ function balanceSavedAfter_(id) { return () => { balanceSaving_.delete(id); retu
 async function refreshBalancesInner_() {
   // "right now (Nov 8, 2026)": the date the balances are worked out for (owner, 2026-11-08).
   document.getElementById("balances-hint").textContent = tr("balances.hint", { date: I18n.fmtDateMedium(new Date()) });
-  const list = document.getElementById("balances-list");
-  const emptyNote = document.getElementById("balances-empty-note");
   // First load: the card shows only "Loading…", like the period cards around it (loading standard); a later refresh keeps what it shows.
   const card = document.getElementById("balances-card");
-  if (!balancesLoaded_) { card.dataset.loading = tr("common.loading"); card.classList.add("ov-loading"); }
+  // The figures of the last visit, kept on the phone, are drawn at once and replaced when the new ones arrive (speed check,
+  // 2026-11-29: people waited 3-6 s on "Loading…" at every open). Only a phone with nothing kept shows "Loading…".
+  if (!balancesLoaded_ && !balancesPainted_) {
+    const kept = balancesKept_();
+    if (kept) { balancesCache = kept; renderBalances_(kept); }
+    else { card.dataset.loading = tr("common.loading"); card.classList.add("ov-loading"); }
+  }
   let rows;
   try { rows = await callApi("listPaymentMethodBalances", {}); }
   finally { card.classList.remove("ov-loading"); }
   balancesLoaded_ = true;
   balancesCache = rows;
+  try { localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify({ cur: homeCur(), rows })); } catch (e) { /* only a convenience */ }
+  renderBalances_(rows);
+}
+const BALANCES_CACHE_KEY = "balancesCache_v1";
+let balancesPainted_ = false;
+function balancesKept_() {
+  try {
+    const c = JSON.parse(localStorage.getItem(BALANCES_CACHE_KEY) || "null");
+    return c && c.cur === homeCur() && Array.isArray(c.rows) ? c.rows : null;
+  } catch (e) { return null; }
+}
+function renderBalances_(rows) {
+  balancesPainted_ = true;
+  const list = document.getElementById("balances-list");
+  const emptyNote = document.getElementById("balances-empty-note");
   list.innerHTML = "";
   emptyNote.hidden = rows.length > 0;
   // A person who already has accounts (an import made some, say) is told THEY need a starting balance, not to add an account

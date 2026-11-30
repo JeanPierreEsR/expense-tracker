@@ -782,8 +782,9 @@ function routeActionSwitch_(action, payload) {
     case 'getEntryTags': return getEntryTags(payload);
     case 'getPurchaseParts': return getPurchaseParts(payload);   // split by category: every part of one purchase (PurchaseParts.gs)
     case 'saveEntryTags': return saveEntryTags(payload);
-    case 'listPaymentMethodBalances': return listPaymentMethodBalances();
-    case 'getPaymentMethodMovements': return getPaymentMethodMovements(payload);
+    // Ready answers (ReadyAnswers.gs; speed check 2026-11-29): with nothing changed, no read of the whole Entries tab.
+    case 'listPaymentMethodBalances': return readyAnswer_('balances', payload, function () { return listPaymentMethodBalances(); });
+    case 'getPaymentMethodMovements': return readyAnswer_('movements', payload, function () { return getPaymentMethodMovements(payload); });
     case 'setPaymentMethodOpeningBalance': return setPaymentMethodOpeningBalance(payload);
     case 'setCardStatementDue': return setCardStatementDue(payload);
     case 'listLoanBalances': return listLoanBalances(payload);

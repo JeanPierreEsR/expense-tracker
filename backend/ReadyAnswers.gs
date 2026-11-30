@@ -49,7 +49,7 @@ function readyPayloadKey_(payload) {
 function readyAnswer_(kind, payload, build, live) {
   var label = perfTime_('ready label', function () { return readyAnswerLabel_(kind, payload); });
   var seq = DATA_CHANGE_SEQ_;
-  readyRememberRequest_(kind, payload);
+  if (READY_KINDS_[kind]) readyRememberRequest_(kind, payload);   // (only what the timer prepares; one account's movements is not)
   if (!(payload && payload.fresh)) {
     var ready = perfTime_('ready read', function () { return readyAnswerGet_(label); });
     if (ready) {
@@ -69,7 +69,8 @@ var READY_KINDS_ = {
   bundle: function (p) { return getStartupBundleFresh_(p); },
   glance: function () { return getHomeGlance(); },
   pending: function () { return listPendingEntries(); },
-  expected: function (p) { return listExpectedPayments(p); }
+  expected: function (p) { return listExpectedPayments(p); },
+  balances: function () { return listPaymentMethodBalances(); }   // Overview's Balances card (speed check, 2026-11-29)
 };
 function readyRememberRequest_(kind, payload) {
   try {
