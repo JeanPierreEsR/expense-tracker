@@ -136,3 +136,43 @@ test("a quiet timer run prepares nothing", () => {
   rt.run("runAutomation()");
   assert.equal(plain(rt.run("__made")), 0);
 });
+
+// Balances (speed check, 2026-11-29): Overview's card and one account's movements are ready answers too.
+function warmBalances() {
+  const rt = warm();
+  const pm = rt.rows("Payment Methods").find((p) => p.type !== "investment" && p.type !== "cash");
+  rt.api("setPaymentMethodOpeningBalance", { id: pm.id, balances: [{ currency: "PEN", amount: 500, date: "2025-01-01" }] });
+  rt.api("listPaymentMethodBalances", {});   // worked out and stored
+  return { rt, pm };
+}
+
+test("balances with nothing changed come from the stored answer, identical to a fresh one", () => {
+  const { rt, pm } = warmBalances();
+  const stored = post(rt, "listPaymentMethodBalances", {});
+  assert.ok(labels(stored).includes("ready hit"), labels(stored).join(", "));
+  const fresh = post(rt, "listPaymentMethodBalances", { fresh: true });
+  assert.ok(!labels(fresh).includes("ready hit"));
+  assert.deepEqual(stored.data, fresh.data);
+  rt.api("getPaymentMethodMovements", { paymentMethodId: pm.id });
+  const mv = post(rt, "getPaymentMethodMovements", { paymentMethodId: pm.id });
+  assert.ok(labels(mv).includes("ready hit"));
+  assert.deepEqual(mv.data, post(rt, "getPaymentMethodMovements", { paymentMethodId: pm.id, fresh: true }).data);
+});
+
+test("a new entry on the account changes the next balance (not the stored one)", () => {
+  const { rt, pm } = warmBalances();
+  const before = post(rt, "listPaymentMethodBalances", {}).data.find((r) => r.id === pm.id).balances[0].amount;
+  const cat = rt.rows("Categories").find((c) => c.type === "expense");
+  const today = plain(rt.run("Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd')"));
+  rt.api("createEntry", { type: "expense", date: today, amount: 7.77, currency: "PEN", category_id: cat.id, payment_method_id: pm.id, paid_by: "me", description: "Saldo prueba" });
+  const res = post(rt, "listPaymentMethodBalances", {});
+  assert.ok(!labels(res).includes("ready hit"));
+  assert.equal(Math.round((before - res.data.find((r) => r.id === pm.id).balances[0].amount) * 100) / 100, 7.77);
+});
+
+test("the timer prepares the balances the phone last asked for", () => {
+  const { rt } = warmBalances();
+  rt.run("noteDataChange_()");   // as if a timer run had read new bank e-mails
+  assert.ok(plain(rt.run("prepareReadyAnswers_()")) >= 1);
+  assert.ok(labels(post(rt, "listPaymentMethodBalances", {})).includes("ready hit"));
+});
