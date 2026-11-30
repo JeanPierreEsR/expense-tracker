@@ -142,10 +142,12 @@ test("a session unused for 90 days no longer works", () => {
 test("using a session refreshes its last-used time", () => {
   const { rt } = freshApp({ entries: 100 });
   const { sessionToken } = signIn(rt);
-  rt.sheet("Sessions").rows[1][4] = "2026-09-01T00:00:00";
+  // 30 days ago, not a fixed date: a fixed one became older than the 90-day session limit and the session was gone (2026-11-30).
+  const old = new Date(Date.now() - 30 * 86400000).toISOString().slice(0, 19);
+  rt.sheet("Sessions").rows[1][4] = old;
   rt.svc.cache.clear();
   asSession(rt, sessionToken, "getMeta");
-  assert.ok(rt.rows("Sessions")[0].last_used_at > "2026-10-01");
+  assert.ok(rt.rows("Sessions")[0].last_used_at > old.slice(0, 10) + "T23");
 });
 
 test("each request after the first does not touch the Sessions sheet (fast)", () => {
