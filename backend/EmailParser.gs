@@ -881,8 +881,12 @@ function confirmEntryWithLearning_(entryId, opts) {
   if (entry && entry.type === 'investment' && !entry.to_payment_method_id) {
     throw new Error(tr_('err.pickPlatformFirst'));
   }
+  // No split: any debt the entry still made is cleared (a friend who paid keeps theirs). Skipped when there is nothing to clear, which
+  // read Loans five times and Settlements twice on every confirm (speed, 2026-11-30): paid by the person and no debt from this entry.
   if (entry && entry.type === 'expense' && !getEntrySplits(entryId).length) {
-    saveEntrySplits(entryId, []);
+    var hasDebt = getAllRows('Loans').some(function (l) { return String(l.entry_id || '') === String(entryId); });
+    if (entry.paid_by !== 'me' || hasDebt) saveEntrySplits(entryId, []);
+    else deleteEntryBill_(entryId);   // (what an empty split also does)
   }
   if (entry && entry.trip_id === TRIP_DECLINED_) setEntryField_(entryId, 'trip_id', '');   // see Trips.gs
   // A company copy: an expense or income confirmed with no company gets its one company (CompanyCopy.gs). Every Confirm comes

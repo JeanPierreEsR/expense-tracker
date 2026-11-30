@@ -203,6 +203,7 @@ class FakeSheet {
     if (stats.bySheet) {   // tests/perf-sweep.js: which sheet each read hit (big = more than one row)
       const k = this.name + (nrows > 1 ? "" : " (1 row)");
       stats.bySheet[k] = (stats.bySheet[k] || 0) + 1;
+      if (stats.trace && k === stats.trace) (stats.traces = stats.traces || []).push(String(new Error().stack).split("\n").filter((l) => !/fake-google|node:|gas-runtime/.test(l)).slice(1, 7).map((l) => l.trim().replace(/^at /, "").replace(/ \(.*$/, "")).join(" < "));
     }
     const out = [];
     for (let r = row; r < row + nrows; r++) {
