@@ -1879,6 +1879,7 @@ function listEntries(payload) {
     splitSumByEntry[s.entry_id] = (splitSumByEntry[s.entry_id] || 0) + Number(s.amount);
     (splitsByEntry[s.entry_id] = splitsByEntry[s.entry_id] || []).push({ friend_id: s.friend_id, amount: Number(s.amount) });
   });
+  var billIds = Object.keys(splitsByEntry).length ? billEntryIds_() : {};
   // The due date the split's debts carry (one for the whole entry, '' = none), so the edit form can show it at once.
   var splitDueByEntry = {};
   if (Object.keys(splitsByEntry).length) {
@@ -1909,6 +1910,8 @@ function listEntries(payload) {
     // waiting on a separate getEntrySplits call.
     entry.splits = splitsByEntry[entry.id] || [];
     entry.split_due_date = splitDueByEntry[entry.id] || '';
+    // A split expense says whether it was split by items, so the edit form shows it at once (the bill itself is fetched apart).
+    if (entry.type === 'expense' && splitsByEntry[entry.id]) entry.has_bill = !!billIds[entry.id];
     // Same idea for the labels: the row shows them after "who paid", and the
     // edit form reuses them instead of a separate getEntryTags call.
     entry.tagIds = tagIdsByEntry[entry.id] || [];
@@ -2052,6 +2055,7 @@ function buildSearchIndexRows_(entries) {
   // What came back on each purchase (Refunds.gs), as on Home's rows: "Refunded …", the edit window's line and the Refund window's limits.
   var refundParts = entries.some(function (e) { return e.type === 'expense'; }) ? refundPartsByPurchase_() : {};
   var tagIdsByEntry = tagIdsByEntry_();
+  var billIdsRows = Object.keys(splitsByEntry).length ? billEntryIds_() : {};
   var pen = function (amount, currency, date) {
     if (currency === homeCurrency_()) return amount;
     var rate = rateToMain_(ratesByCurrency, currency, String(date).substring(0, 7));
@@ -2083,6 +2087,7 @@ function buildSearchIndexRows_(entries) {
     if (typeCanSplit_(e.type)) {
       row.splits = splitsByEntry[e.id] || [];
       row.split_due_date = splitDueByEntry[e.id] || '';
+      if (e.type === 'expense' && splitsByEntry[e.id]) row.has_bill = !!billIdsRows[e.id];
     }
     if (e.refund_of) row.refund_of = String(e.refund_of);
     if (refundParts[e.id]) { row.refund_parts = refundParts[e.id]; row.refunded = sumParts_(refundParts[e.id]); }

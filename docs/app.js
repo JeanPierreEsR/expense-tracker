@@ -3017,6 +3017,9 @@ function resetSplitState() {
   billState = null;
   billApplied = false;
   billItemsEdited = false;
+  billOnEntry_ = false;
+  billFromSaved_ = false;
+  billSavedLoad_ = null;
   splitFriendIds = new Set();
   splitMode = "equal";
   customSplitAmounts = {};
@@ -3406,6 +3409,7 @@ function showPercentPlaceholders_(inputEls, p) {
 }
 
 function renderSplitSummary() {
+  try { renderBillLine_(); } catch (err) { /* at start-up, before the bill code below has run */ }
   const summaryEl = document.getElementById("split-summary");
   const errorEl = document.getElementById("split-error");
   errorEl.textContent = "";
@@ -7375,7 +7379,9 @@ function captureEntryDraft_() {
   const amount = document.getElementById("amount").value.trim();
   const description = document.getElementById("description").value.trim();
   // The transfer's automatic "from Cash" is not something typed: on its own it is no draft.
-  if (!amount && (!description || description === lastAutoDescription.trim())) return null;
+  const billKept = billState && (billState.items.length || billState.total) ? { bill: billToJSON_(), applied: billApplied } : null;
+  // (A bill typed by items is worth keeping even before an amount is in the form.)
+  if (!billKept) { if (!amount && (!description || description === lastAutoDescription.trim())) return null; }
   return {
     v: 1, savedAt: Date.now(), type: selectedType, categoryId: getCategoryId() || "",
     amount, description,
@@ -7392,13 +7398,16 @@ function captureEntryDraft_() {
     igvAmount: document.getElementById("igv-amount").value,
     igvTouched: igvTouched_,
     split: entryDraftSplit_(),
+    // The whole "By items" bill (owner, 2026-11-30): its items, people, discounts and tip come back, not only the amounts it filled in.
+    bill: billKept,
     // Split into categories (testers 2.89.1: a draft came back without its parts): each part's category, typed amount and friends.
     parts: partsActive_() ? partsState_.rows.map((r) => ({ category_id: r.category_id || "", amount: r.amount || "", friends: (r.friends || []).slice(), mode: r.mode || "equal", custom: Object.assign({}, r.custom || {}) })) : null
   };
 }
 
 // The split travels with the draft (testers, 2026-11-15: a restored draft came back without it, and saving it made the whole amount
-// the person's own expense). A "By items" bill comes back as the Custom amounts it filled in; the item list itself is not kept.
+// the person's own expense). A "By items" bill comes back as the Custom amounts it filled in, and the bill itself travels in the
+// draft's own `bill` (owner, 2026-11-30), so tapping "By items" shows every item again.
 function entryDraftSplit_() {
   if (!splitTypeOn_() || !document.getElementById("split-toggle").checked) return null;
   const due = document.getElementById("split-due");
@@ -7558,6 +7567,10 @@ function applyEntryDraft_(d) {
   if (d.expectedPick) setExpectedPick_(d.expectedPick);
   setIgvState_(d.igvOn, d.igvAmount, d.igvTouched);
   applyEntryDraftSplit_(d.split);   // after the trip: picking a trip drops the friends it does not allow
+  if (d.type === "expense" && d.bill && d.bill.bill) {
+    try { billState = billFromJSON_(d.bill.bill); billApplied = !!d.bill.applied; } catch (err) { billState = null; }
+    renderBillLine_();
+  }
   // A split purchase comes back with its parts (each a fresh id: the draft was never saved). Friends no longer in the list are left out.
   if (d.type === "expense" && Array.isArray(d.parts) && d.parts.length >= 2 && partsAllowedHere_()) {
     const known = new Set((meta.friends || []).map((f) => f.id));
@@ -8471,6 +8484,7 @@ async function startEditEntry(entry) {
       // The debts' saved due date (listEntries sends it); without it (a bare getEntrySplits answer) the save leaves it alone.
       if (entry.split_due_date === undefined) splitDueKnown_ = false;
       else if (entry.split_due_date) showSplitDue_(entry.split_due_date);
+      noteEntryBill_(Object.assign({}, entry, { splits }), loadSeq);
     }
   }
 
@@ -41809,6 +41823,9 @@ let receiptFormText_ = "";
 let receiptFormFile_ = null;
 let billItemsEdited = false;    // items typed/changed/inserted by hand since the last photo read
 let billApplied = false;        // "Use this split" was pressed in this form session
+let billOnEntry_ = false;       // the entry being edited has a bill stored with it (has_bill, or it arrived)
+let billFromSaved_ = false;     // billState came from the stored bill, not typed in this session
+let billSavedLoad_ = null;      // { entryId, promise } of the stored bill: fetched once, used by the form's line and the sheet
 let billNextId = 1;
 
 function newBillState_() {
@@ -41819,7 +41836,8 @@ function newBillState_() {
     adjs: [],
     // A percent and a fixed amount are different numbers — each keeps its own
     // value, so "100" typed as an amount can't turn into 100% on switching tabs.
-    tip: { type: "percent", percent: "", amount: "", mode: "proportional" }
+    // custom: each person's part of the tip, as typed ({key: text}); one blank box takes what is left.
+    tip: { type: "percent", percent: "", amount: "", mode: "proportional", custom: {} }
   };
 }
 
@@ -41845,7 +41863,8 @@ function billInput_() {
       amount: (a.kind === "discount" ? -1 : 1) * (parseFloat(a.amount) || 0),
       mode: a.mode
     })),
-    tip: { type: billState.tip.type, mode: billState.tip.mode, value: billState.tip.type === "percent" ? billState.tip.percent : billState.tip.amount },
+    tip: { type: billState.tip.type, mode: billState.tip.mode, value: billState.tip.type === "percent" ? billState.tip.percent : billState.tip.amount,
+      custom: billState.tip.custom },
     printedTotal: billState.total
   };
 }
@@ -41859,8 +41878,15 @@ function billToJSON_() {
     people: Array.from(billState.people),
     items: billState.items.map((it) => ({ id: it.id, name: it.name, price: it.price, people: Array.from(it.people), discount: !!it.discount })),
     adjs: billState.adjs.map((a) => ({ id: a.id, kind: a.kind, name: a.name, amount: a.amount, mode: a.mode })),
-    tip: { type: billState.tip.type, percent: billState.tip.percent, amount: billState.tip.amount, mode: billState.tip.mode }
+    tip: { type: billState.tip.type, percent: billState.tip.percent, amount: billState.tip.amount, mode: billState.tip.mode, custom: billTipCustomKept_() }
   };
+}
+
+// The custom tip parts of the people still in the bill (a friend taken out of the bill takes their part with them).
+function billTipCustomKept_() {
+  const out = {};
+  billPeopleKeys_().forEach((k) => { const v = billState.tip.custom[k]; if (v != null && v !== "") out[k] = v; });
+  return out;
 }
 
 // Friends deleted since the bill was saved are quietly dropped.
@@ -41875,7 +41901,10 @@ function billFromJSON_(j) {
   }));
   st.adjs = (j.adjs || []).map((a) => ({ id: a.id, kind: a.kind === "charge" ? "charge" : "discount", name: a.name || "", amount: String(a.amount || ""), mode: a.mode === "equal" ? "equal" : "proportional" }));
   const t = j.tip || {};
-  st.tip = { type: t.type === "amount" ? "amount" : "percent", percent: String(t.percent || ""), amount: String(t.amount || ""), mode: t.mode === "equal" ? "equal" : "proportional" };
+  const custom = {};
+  Object.keys(t.custom || {}).forEach((k) => { if ((k === "me" || st.people.has(k)) && t.custom[k] !== "" && t.custom[k] != null) custom[k] = String(t.custom[k]); });
+  st.tip = { type: t.type === "amount" ? "amount" : "percent", percent: String(t.percent || ""), amount: String(t.amount || ""),
+    mode: ["equal", "custom"].includes(t.mode) ? t.mode : "proportional", custom };
   billNextId = Math.max(billNextId, ...st.items.map((x) => Number(x.id) || 0), ...st.adjs.map((x) => Number(x.id) || 0)) + 1;
   return st;
 }
@@ -41895,24 +41924,66 @@ function billMatchesForm_() {
     Object.keys(now).every((id) => billState.people.has(id));
 }
 
+// The stored bill of an entry (null = none, or it could not be read), fetched once per opening of the entry.
+function loadSavedBill_(entryId) {
+  if (!billSavedLoad_ || billSavedLoad_.entryId !== entryId) {
+    billSavedLoad_ = { entryId, promise: callApi("getEntryBill", { entryId }).then((r) => (r && r.bill) || null, () => null) };
+  }
+  return billSavedLoad_.promise;
+}
+
+// An entry opened for editing whose split was made by items (owner, 2026-11-30: "split by items should be remembered, so editing
+// is easy"): the form says so at once (the entry list carries has_bill) and the bill is fetched in the background, so one tap
+// opens it with every item. Rows from an older list have no has_bill: a Custom split may hide a bill, so it is asked for.
+function noteEntryBill_(entry, loadSeq) {
+  if (!entry || entry.type !== "expense" || !(Array.isArray(entry.splits) ? entry.splits.length : true)) return;
+  if (entry.has_bill === false || entry.has_bill === 0) return;
+  if (entry.has_bill === undefined && splitMode !== "custom") return;
+  if (entry.has_bill) { billOnEntry_ = true; renderBillLine_(); }
+  loadSavedBill_(entry.id).then((j) => {
+    if (loadSeq !== entryLoadSeq_ || editingEntryId !== entry.id || billState) return;
+    if (j) { billState = billFromJSON_(j); billFromSaved_ = true; billOnEntry_ = true; } else billOnEntry_ = false;
+    renderBillLine_();
+  });
+}
+
+// The line under the split's tabs for a split made by items, and the "By items" tab lit while the amounts are the bill's.
+function renderBillLine_() {
+  const line = document.getElementById("split-bill-line");
+  const tab = document.getElementById("split-items-tab");
+  if (!line || !tab) return;
+  const on = (billOnEntry_ || billApplied) && selectedType === "expense" && document.getElementById("split-toggle").checked;
+  let matches = false;
+  if (on && billState) { try { matches = billMatchesForm_(); } catch (err) { matches = false; } }
+  line.hidden = !on;
+  if (on) {
+    const n = billState ? billState.items.filter((it) => !it.discount && (parseFloat(it.price) || 0) > 0).length : 0;
+    line.textContent = !billState ? tr("bill.lineLoading") : matches ? tr("bill.line", { n }) : tr("bill.lineStale");
+    line.classList.toggle("bill-check-bad", !!billState && !matches);
+  }
+  const lit = on && splitMode === "custom" && (!billState || matches);
+  tab.classList.toggle("active", lit);
+  if (lit) document.querySelectorAll('#split-mode-tabs .type-tab[data-mode="custom"]').forEach((t) => t.classList.remove("active"));
+  else if (splitMode === "custom") document.querySelectorAll('#split-mode-tabs .type-tab[data-mode="custom"]').forEach((t) => t.classList.add("active"));
+}
+const openBillFromLine_ = () => document.getElementById("bill-open-btn").click();
+document.getElementById("split-bill-line").addEventListener("click", openBillFromLine_);
+document.getElementById("split-bill-line").addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); openBillFromLine_(); } });
+
 async function openBillModal() {
-  let loadedSaved = false;
-  // Reopening a saved entry: fetch the bill that was stored with it (on demand,
-  // so the entry list never has to carry it).
+  // Reopening a saved entry: the bill that was stored with it (fetched in the background as the entry opened, or now; the entry
+  // list never carries the bill itself).
   if (!billState && editingEntryId) {
     const btn = document.getElementById("bill-open-btn");
     const label = btn.textContent;
     btn.disabled = true;
     btn.textContent = tr("bill.loadingSaved");
-    try {
-      const r = await callApi("getEntryBill", { entryId: editingEntryId });
-      if (r && r.bill) { billState = billFromJSON_(r.bill); loadedSaved = true; }
-    } catch (err) {
-      /* no saved bill (or it could not be read) — start a blank one */
-    } finally {
-      btn.disabled = false;
-      btn.textContent = label;
-    }
+    const seq = entryLoadSeq_;
+    const j = await loadSavedBill_(editingEntryId);
+    btn.disabled = false;
+    btn.textContent = label;
+    if (seq !== entryLoadSeq_) return;   // the entry was closed meanwhile
+    if (!billState && j) { billState = billFromJSON_(j); billFromSaved_ = true; billOnEntry_ = true; }
   }
   if (!billState) {
     billState = newBillState_();
@@ -41936,7 +42007,7 @@ async function openBillModal() {
   renderBillAdjs_();
   recomputeBill_();
   const stale = document.getElementById("bill-stale-note");
-  stale.hidden = !(loadedSaved && !billMatchesForm_());
+  stale.hidden = !(billFromSaved_ && !billApplied && !billMatchesForm_());
   // Above whatever opened it (owner's walk, 2026-11-12: it opened UNDER the new-entry form, so the tutorial lit up the form's date instead)
   const back = document.getElementById("bill-modal-backdrop");
   bringModalToFront_(back);
@@ -41956,6 +42027,40 @@ function syncBillTabs_() {
   const box = document.getElementById("bill-tip-value");
   box.placeholder = isPercent ? tr("bill.tipPercentPlaceholder") : "0.00";
   box.value = isPercent ? billState.tip.percent : billState.tip.amount;
+  renderBillTipCustom_();
+}
+
+// Custom tip (owner, 2026-11-30): a box per person for their part of the tip, in money. Drawn again only when the people or the
+// tab change, never while typing (the box keeps its focus); recomputeBill_ fills in the placeholders and the check line.
+function renderBillTipCustom_() {
+  const wrap = document.getElementById("bill-tip-custom");
+  const on = billState.tip.mode === "custom";
+  wrap.hidden = !on;
+  const box = document.getElementById("bill-tip-custom-rows");
+  box.innerHTML = "";
+  if (!on) return;
+  billPeopleKeys_().forEach((k) => {
+    const row = document.createElement("div");
+    row.className = "split-row";
+    const name = document.createElement("span");
+    name.className = "split-row-name";
+    name.textContent = billFriendName_(k);
+    const input = document.createElement("input");
+    input.type = "text";
+    input.inputMode = "decimal";
+    input.placeholder = "0.00";
+    input.dataset.key = k;
+    input.setAttribute("aria-label", billFriendName_(k));
+    input.value = billState.tip.custom[k] || "";
+    input.addEventListener("input", () => {
+      const clean = sanitizeAmountInputValue(input.value);
+      if (clean !== input.value) input.value = clean;
+      billState.tip.custom[k] = clean;
+      recomputeBill_();
+    });
+    row.append(name, input);
+    box.appendChild(row);
+  });
 }
 
 // The people at the table: the same quick buttons as Shared with (owner, 2026-11-19; it showed ten, then "More").
@@ -41966,7 +42071,7 @@ function renderBillPeople_() {
     if (on) billState.people.add(id);
     else { billState.people.delete(id); billState.items.forEach((it) => it.people.delete(id)); }
   };
-  const redraw = () => { renderBillPeople_(); renderBillItems_(); recomputeBill_(); };
+  const redraw = () => { renderBillPeople_(); renderBillItems_(); renderBillTipCustom_(); recomputeBill_(); };
   renderFriendQuickChips_({
     box: document.getElementById("bill-people-chips"), items, selected: billState.people,
     onToggle: (id) => { toggle(id); redraw(); },
@@ -42227,10 +42332,25 @@ function recomputeBill_() {
       ? tr("bill.tipPctOf", { pct: tipTyped, bill: fmt(res.billCents), tip: fmt(res.tipCents), odd: odd ? tr("bill.tipOdd") : "" })
       : tr("bill.tipIs", { tip: fmt(res.tipCents), pct: pct.toFixed(1), bill: fmt(res.billCents), odd: odd ? tr("bill.tipOdd") : "" });
   }
+  if (billState.tip.mode === "custom") {
+    const ck = document.getElementById("bill-tip-custom-check");
+    document.querySelectorAll("#bill-tip-custom-rows input").forEach((inp) => {
+      const k = inp.dataset.key;
+      inp.placeholder = k === res.tipCustomAuto ? moneyFmt(res.perPerson[k].tip / 100) : "0.00";
+    });
+    if (!res.tipCents) { ck.className = "hint"; ck.textContent = tr("bill.tipCustomNoTip"); }
+    else if (!res.tipCustomDiff) { ck.className = "hint bill-check-ok"; ck.textContent = tr("bill.tipCustomOk", { tip: fmt(res.tipCents) }); }
+    else {
+      ck.className = "hint bill-check-bad";
+      ck.textContent = res.tipCustomDiff > 0 ? tr("bill.tipCustomShort", { diff: fmt(res.tipCustomDiff), tip: fmt(res.tipCents) })
+        : tr("bill.tipCustomOver", { diff: fmt(-res.tipCustomDiff), tip: fmt(res.tipCents) });
+    }
+  }
   const err = document.getElementById("bill-error");
-  // Only the blocking reason that isn't already visible above.
-  err.textContent = res.ok ? "" : res.errors.filter((e) => e !== tr("bill.err.dontAddUp")).join(" ");
+  // Only the blocking reasons that aren't already visible above.
+  err.textContent = res.ok ? "" : res.errors.filter((e) => e !== tr("bill.err.dontAddUp") && e !== tr("bill.err.tipCustom")).join(" ");
   document.getElementById("bill-apply").disabled = !res.ok;
+  if (entryFormIsNewEntry_()) scheduleEntryDraftSave_();   // the bill sits outside the form: its typing keeps the draft too
   return res;
 }
 
@@ -42255,6 +42375,7 @@ function applyBillToForm_() {
   renderSplitRows();
   renderSplitSummary();
   billApplied = true;
+  renderBillLine_();
   closeBillModal();
 }
 
@@ -42287,6 +42408,7 @@ document.getElementById("bill-add-friend").addEventListener("click", async () =>
   billState.people.add(friend.id);
   renderBillPeople_();
   renderBillItems_();
+  renderBillTipCustom_();
   recomputeBill_();
 });
 document.getElementById("bill-total").addEventListener("input", (e) => {

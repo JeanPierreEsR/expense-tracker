@@ -33,7 +33,8 @@ var STRUCTURE_SHEETS_ = {
   'Contributions': true, 'Distributions': true, 'Month Closes': true, 'Contracts': true, 'Contract Payments': true   // Business 2 pieces 7-8: a transfer's partner link (Partners.gs)
 };
 // Per-entry side tables — a change touches the entry they belong to.
-var ENTRY_CHILD_SHEETS_ = { 'Entry Splits': true, 'Entry Tags': true };
+// Entry Bills too (2026-11-30): the entry list says which split entries have a bill (has_bill), so saving one must refresh the entry.
+var ENTRY_CHILD_SHEETS_ = { 'Entry Splits': true, 'Entry Tags': true, 'Entry Bills': true };
 
 var updatedAtColCache_ = null;   // per execution
 var writeBatch_ = null;          // {rows: {rowIndex: true}, structure: bool} while batching
