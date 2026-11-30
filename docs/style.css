@@ -4596,7 +4596,7 @@ body.company-demo #more-signout-btn { display: none; }
 .whats-new-name { margin: 0; font-size: 1.25rem; font-weight: 700; text-align: center; }
 .whats-new-body { margin: 0; min-height: 2.8em; font-size: 0.875rem; line-height: 1.4; color: var(--text-2); text-align: center; }   /* two lines kept, so the window keeps its height */
 .whats-new-draft { font-size: 0.75rem; font-weight: 600; color: var(--warn-text); background: var(--warn-bg); border-radius: var(--r-pill); padding: 1px 8px; vertical-align: middle; }
-button.whats-new-go { display: block; background: none; border: 0; padding: 0; margin: 0 auto; min-height: 44px; color: var(--accent); font-size: 0.875rem; font-weight: 600; text-align: center; width: auto; }
+button.whats-new-go { display: block; width: 100%; margin: 14px 0 0; padding: 14px; min-height: 48px; border: none; border-radius: var(--r-md); background: var(--accent); color: white; font-size: 1rem; font-weight: 600; text-align: center; cursor: pointer; }   /* a full blue button, like the app's main ones (owner, 2026-11-30) */
 .whats-new-dots { display: flex; justify-content: center; margin-top: 4px; }
 .whats-new-dots[hidden] { display: none; }
 button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width: 28px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
