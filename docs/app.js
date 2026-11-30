@@ -17562,6 +17562,13 @@ const WHATS_NEW_GO_ = {
     },
     above: true   // below it sit step 2 and "Add the shortcut", the next thing to tap
   },
+  // Overview's Balances card, accounts shown: what moves at once after a save.
+  balances: {
+    screen: true,
+    ready: () => (balancesCache || []).some((r) => !r.statement_closed),
+    open: () => { showScreen("overview"); if (!balancesExpanded_) { balancesExpanded_ = true; applyBalancesExpanded_(); } },
+    target: () => document.querySelector("#balances-list .balance-row") || document.getElementById("balances-card")
+  },
   // The + form: "Split into categories".
   parts: { ready: () => !companyCopyOn_(), open: () => whatsNewNewEntry_("expense"), target: "#parts-open-btn" },   // a company copy splits between projects instead
   // The newest purchase's edit window: "Refund…".

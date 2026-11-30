@@ -129,6 +129,7 @@ function getCapabilities_() {
     pmRemove: true,   // removePaymentMethod (one Delete: unused = deleted, with history = hidden) + the built-in Cash account (settings.cash_account_id); an older backend keeps Delete + Hide
     thenReads: true,   // a save may carry payload._then (reads to answer in the same reply, runThenReads_ in Api.gs); an older backend never gets it
     entryRepeat: true,
+    fastSaves: true,   // 2026-11-30: saves go to the Sheet half as often (withSaveMemo_, Api.gs); the What's new note on balances waits for it
     refunds: true,   // Refunds.gs: recordRefund / cancelExpectedRefund / applyRefundMatch, refund_of on entries; an older backend shows no Refund… button
     reviewTags: true,   // listPendingEntries carries each waiting entry's tagIds; Needs review's "Tags" button and Edit mode's "Tag (n)" save tags on waiting entries
     programPending: true,   // addRecurringExpense takes `pending_entry_id`: a waiting (Needs review) entry given a future date in the full form becomes that Programmed item, in the same call

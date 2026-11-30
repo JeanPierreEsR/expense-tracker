@@ -23,6 +23,8 @@
     { id: "refunds", rank: 3, added: "2026-11-28", go: "refund", needs: "refunds", ok: true },
     { id: "split-income", rank: 4, added: "2026-11-28", go: "split-income", needs: "incomeSplit", ok: false },
     // Not announced to friends (owner, 2026-11-29): paying only the chosen loans existed before; this note only explained it better.
+    // Balances move at once after a save (2026-11-30): wording approved by the owner the same day.
+    { id: "balances-now", rank: 4, added: "2026-11-30", go: "balances", needs: "fastSaves", ok: true },
     { id: "pay-selected", rank: 5, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: false }
   ];
 })(typeof window !== "undefined" ? window : globalThis);
