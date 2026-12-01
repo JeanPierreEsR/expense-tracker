@@ -439,11 +439,12 @@ function whatsappSendPending_(offset) {
   list.slice(offset, offset + WA_CARDS_PER_BATCH_).forEach(function (e) { sendTelegramEntryNotification_(e); });
   var left = list.length - offset - WA_CARDS_PER_BATCH_;
   // "Confirm all ready" (BotConfirmAll.gs): only what this list could show, up to its newest transaction.
-  var all = botConfirmAllOffer_(String(list[0].created_at || ''));
+  var more = left > 0 ? tr_('whatsapp.moreWaiting', { n: left }) : '';
+  var all = botConfirmAllOffer_(String(list[0].created_at || ''), more ? more + '\n' : '');
   if (left > 0) {
     var rows = [{ id: 'wamore:pend:' + (offset + WA_CARDS_PER_BATCH_), title: tr_('whatsapp.showMore') }];
     if (all) rows.push(all.row);
-    botChoices_(tr_('whatsapp.moreWaiting', { n: left }) + (all ? '\n' + all.text : ''), rows, null, true);
+    botChoices_(all ? all.text : more, rows, null, true);
   } else if (all) {
     botChoices_(all.text, [all.row], null, true);
   }
