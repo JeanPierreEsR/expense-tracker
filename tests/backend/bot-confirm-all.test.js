@@ -53,7 +53,13 @@ test("after 'pendientes' one button confirms only the ready ones; the rest stay 
   assert.ok(btn, "the button is offered");
   assert.equal(btn.reply.title, a.rt.run("tr_('botAll.button')"));
   assert.ok(btn.reply.title.length <= 20, "fits a WhatsApp button");
-  assert.match(a.sent.map((m) => (m.interactive && m.interactive.body.text) || "").join("\n"), /2 of the 3 waiting are ready/);
+  const offer = a.sent.map((m) => (m.interactive && m.interactive.body.text) || "").filter((t) => /2 of the 3 waiting are ready/.test(t)).pop();
+  assert.ok(offer, "the offer line is sent");
+  // It names the ready ones (owner, 2026-11-30), one per line, and not the one that stays waiting.
+  assert.match(offer, /\n• .*uno · PEN/i);
+  assert.match(offer, /\n• .*dos · PEN/i);
+  assert.doesNotMatch(offer, /almuerzo/i);
+  assert.ok(offer.length <= 1024, "fits a WhatsApp button message");
 
   a.tap(btn.reply.id);
   assert.equal(a.entry(t1.id).status, "confirmed");

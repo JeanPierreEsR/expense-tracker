@@ -1048,7 +1048,7 @@ var BACKEND_STRINGS_ = {
   "bot.replyToACard": { en: "Reply directly to an entry message to edit it.", es: "Responde directamente al mensaje de un movimiento para editarlo." },
   // Undo on the bots (BotUndo.gs; plan "Undo on WhatsApp and Telegram", 2026-11-22).
   "botUndo.confirmAll": { en: { one: "↩️ Undone: 1 transaction is waiting again.", other: "↩️ Undone: {n} transactions are waiting again." }, es: { one: "↩️ Deshecho: 1 movimiento vuelve a estar por revisar.", other: "↩️ Deshecho: {n} movimientos vuelven a estar por revisar." } },
-  "botAll.offer": { en: { one: "✅ 1 of the {total} waiting is ready to confirm (it has a category and an amount).", other: "✅ {n} of the {total} waiting are ready to confirm (they have a category and an amount)." }, es: { one: "✅ 1 de los {total} por revisar está listo para confirmar (tiene categoría y monto).", other: "✅ {n} de los {total} por revisar están listos para confirmar (tienen categoría y monto)." } },
+  "botAll.offer": { en: { one: "✅ 1 of the {total} waiting is ready to confirm (it has a category and an amount):", other: "✅ {n} of the {total} waiting are ready to confirm (they have a category and an amount):" }, es: { one: "✅ 1 de los {total} por revisar está listo para confirmar (tiene categoría y monto):", other: "✅ {n} de los {total} por revisar están listos para confirmar (tienen categoría y monto):" } },
   "botAll.button": { en: "Confirm all ready", es: "Confirmar listos" },
   "botAll.done": { en: { one: "✅ Confirmed 1:", other: "✅ Confirmed {n}:" }, es: { one: "✅ Confirmé 1:", other: "✅ Confirmé {n}:" } },
   "botAll.none": { en: "Nothing is ready to confirm yet.", es: "Todavía no hay nada listo para confirmar." },

@@ -81,15 +81,18 @@ function botReadyBatch_(judged) {
 
 // The line and button "pendientes" adds, or null when fewer than 2 are ready (one ready transaction has its own Confirm). The button
 // carries a short code for EXACTLY the transactions this line counts (security review, 2026-11-28: an old button confirmed what became
-// ready later, and pages never opened); the code lasts 6 hours and works once.
-function botConfirmAllOffer_(until) {
+// ready later, and pages never opened); the code lasts 6 hours and works once. The line names them, one under the other (owner,
+// 2026-11-30: "it should state which transactions they are"); before: what the caller says first (its "N more waiting"). The whole
+// message fits a WhatsApp button message: list lines give way, never the sentence (botFitList_).
+function botConfirmAllOffer_(until, before) {
   var judged = botReadyPending_(until);
   if (judged.ready.length < 2) return null;
   var batch = botReadyBatch_(judged);
   var token = Utilities.getUuid().replace(/-/g, '').slice(0, 12);
   CacheService.getScriptCache().put('botca-' + token, JSON.stringify(batch.map(function (e) { return e.id; })), 21600);
   return {
-    text: tr_('botAll.offer', { n: batch.length, total: judged.total }),
+    text: botFitList_((before || '') + tr_('botAll.offer', { n: batch.length, total: judged.total }),
+      batch.map(function (e) { return '• ' + botListWhat_(e); }), '', botIsWa_() ? 1024 : 4096),
     row: { id: 'waall:k:' + token, title: tr_('botAll.button') }
   };
 }
