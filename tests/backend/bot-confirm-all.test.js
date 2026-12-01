@@ -132,6 +132,10 @@ test("Telegram: the same button and words", () => {
   };
   const tap = (data, messageId) => rt.rawPost(JSON.stringify({ update_id: ++upd, callback_query: { id: "cb" + upd, data, message: { chat: { id: chat }, message_id: messageId } } }));
   const transport = rt.rows("Categories").find((c) => c.type === "expense" && c.name === "Transport");
+  // A tiny Transport budget, so confirming the two taxis always sets off an alert (on the 1st of a month the made-up copy is not
+  // over any budget yet, and this test failed there, 2026-12-01).
+  const tBudget = rt.rows("Budgets").find((b) => b.category_id === transport.id);
+  rt.run(`updateRowFields_('Budgets', ${JSON.stringify(tBudget.id)}, { amount: 1 })`);
   say("18 taxi uno");
   say("19 taxi dos");
   const mine = rt.rows("Entries").filter((e) => e.source === "telegram" && e.status === "pending");
@@ -145,7 +149,7 @@ test("Telegram: the same button and words", () => {
   mine.forEach((e) => assert.equal(rt.rows("Entries").find((x) => x.id === e.id).status, "confirmed"));
   const answer = sentIds.find((m) => /Confirmed 2:/.test(m.text));
   assert.ok(answer, "the answer lists them");
-  // A budget alert came after the answer (this made-up copy is over several budgets): it is now the bot's last message, and a plain
+  // A budget alert came after the answer (the Transport budget above): it is now the bot's last message, and a plain
   // "deshacer" still undoes what set it off.
   assert.ok(/budget/.test(sentIds[sentIds.length - 1].text), "an alert came last");
   say("deshacer");
