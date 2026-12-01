@@ -215,7 +215,7 @@ test("Apple Pay second: a tie between look-alike bank e-mails goes to the matchi
   assert.equal(String(rt.rows("Entries").find((e) => e.id === "mail-luna").applepay || ""), "");
 });
 
-test("a repeat within 3 minutes saves nothing and has an empty message; a later one is a new payment", () => {
+test("a repeat within 3 minutes saves nothing and sends no message (an empty one showed a blank 'Notification'); a later one is a new payment", () => {
   const { rt } = freshApp({ small: true });
   const k = key(rt);
   const iso = (msAgo) => new Date(Date.now() - msAgo).toISOString();
@@ -223,12 +223,12 @@ test("a repeat within 3 minutes saves nothing and has an empty message; a later 
   // Same card, amount and shop, sent again with a later time (another minute: another id).
   const again = pay(rt, k, { amount: "S/ 7.20", merchant: "Cafe Luna", card: "Visa 1234", time: iso(0) });
   assert.equal(again.data.repeat, true);
-  assert.equal(again.data.message, "");
-  assert.equal(again.message, "");
+  assert.equal("message" in again.data, false);
+  assert.equal("message" in again, false);
   // The exact same send: still a repeat, still silent.
   const exact = pay(rt, k, { amount: "S/ 7.20", merchant: "Cafe Luna", card: "Visa 1234", time: iso(2 * 60000) });
   assert.equal(exact.data.repeat, true);
-  assert.equal(exact.message, "");
+  assert.equal("message" in exact, false);
   assert.equal(shortcutRows(rt).length, 1);
   // Another card, another shop or another amount is not a repeat.
   pay(rt, k, { amount: "S/ 7.20", merchant: "Cafe Luna", card: "Mastercard 5678", time: iso(0) });
