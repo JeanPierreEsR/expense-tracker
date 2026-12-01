@@ -466,6 +466,37 @@ function whatsappNoteCardFail_(entryId) {
   waSetProp_('WA_CARD_FAILS', JSON.stringify(fails));
 }
 
+// "This entry's message is on its way" (found live 2026-12-01: one Yape payment got two messages). The e-mail reader saves the
+// entry, then sends its message, and only then writes it in Telegram Messages; a message from the person in those seconds ran the
+// catch-up, which saw an entry with no message and sent a second one. Every card send marks its entry first (and drops the mark if
+// the send failed), automated captures mark it before the entry is even saved, and the catch-up skips marked entries.
+var BOT_CARD_COMING_SECS_ = 600;
+function botCardComingKey_(entryId) { return 'card-coming-' + String(entryId); }
+function botCardComing_(entryId) {
+  if (entryId) CacheService.getScriptCache().put(botCardComingKey_(entryId), '1', BOT_CARD_COMING_SECS_);
+}
+function botCardNotComing_(entryId) {
+  if (entryId) CacheService.getScriptCache().remove(botCardComingKey_(entryId));
+}
+function botCardIsComing_(entryId) { return !!CacheService.getScriptCache().get(botCardComingKey_(entryId)); }
+
+// The catch-up's own claim on the entries it is about to send: checked and marked under the script lock, so two messages from the
+// person at the same moment (two catch-ups) never both send one. The lock is held only for this, never around the sending
+// (the steps after take it themselves). A lock not had in 5 s still claims (never break the message).
+function whatsappClaimCards_(entries) {
+  var lock = LockService.getScriptLock(), owns = false;
+  try {
+    if (!lock.hasLock()) owns = lock.tryLock(5000);
+    return entries.filter(function (e) {
+      if (botCardIsComing_(e.id)) return false;
+      botCardComing_(e.id);
+      return true;
+    });
+  } finally {
+    if (owns) { try { lock.releaseLock(); } catch (err) { /* already released */ } }
+  }
+}
+
 function whatsappCatchUp_(more, wasClosed) {
   var since = waProp_('WA_SWITCH_AT');
   if (!since) return 0;
@@ -473,14 +504,14 @@ function whatsappCatchUp_(more, wasClosed) {
   getAllRows('Telegram Messages').forEach(function (m) { if (isWamid_(m.message_id)) carded[m.entry_id] = true; });
   var fails = whatsappCardFails_();
   var missed = whatsappPendingEntries_().filter(function (e) {
-    return !carded[e.id] && String(e.created_at) >= since && (fails[e.id] || 0) < WA_CARD_MAX_FAILS_;
+    return !carded[e.id] && String(e.created_at) >= since && (fails[e.id] || 0) < WA_CARD_MAX_FAILS_ && !botCardIsComing_(e.id);
   }).sort(function (a, b) { return String(a.created_at).localeCompare(String(b.created_at)); });
   if (!missed.length) {
     if (more) botText_(tr_('whatsapp.nothingWaiting'));
     return 0;
   }
   if (!more && wasClosed) botText_(tr_('whatsapp.catchUp', { n: missed.length }));
-  missed.slice(0, WA_CARDS_PER_BATCH_).forEach(function (e) {
+  whatsappClaimCards_(missed.slice(0, WA_CARDS_PER_BATCH_)).forEach(function (e) {
     var res = sendTelegramEntryNotification_(e);
     if (!res || !res.ok) whatsappNoteCardFail_(e.id);
   });

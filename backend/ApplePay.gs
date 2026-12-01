@@ -435,6 +435,7 @@ function captureApplePay_(payload) {
     entry[APPLE_PAY_CARD_COLUMN_] = card;
     var payeeGuess = applyPayeeGuessToNewEntry_(entry, buildPayeeHistory_(), payeeLookups_());
     if (payeeGuess) guess = { categoryId: entry.type === 'investment' ? '' : entry.category_id, reason: payeeGuess.reason, quiet: payeeGuess.quiet };
+    botCardComing_(entry.id);   // its message follows below: the bots' catch-up must not send a second one (WhatsAppBot.gs)
     appendRowObject('Entries', entry);
     autoTagTravelEntry_(entry);
     var guessed = guess.categoryId ? guessCtx.categoriesById[guess.categoryId] : null;

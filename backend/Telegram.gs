@@ -193,6 +193,17 @@ function telegramLastTarget_() {
 // ---- Outgoing notifications ----
 
 function sendTelegramEntryNotification_(entry, categoryName, autoReason) {
+  var res = null;
+  botCardComing_(entry.id);   // the catch-up leaves it alone while it is on its way (WhatsAppBot.gs)
+  try {
+    res = sendTelegramEntryCard_(entry, categoryName, autoReason);
+  } finally {
+    if (!res || !res.ok) botCardNotComing_(entry.id);   // not sent: the next catch-up may send it
+  }
+  return res;
+}
+
+function sendTelegramEntryCard_(entry, categoryName, autoReason) {
   var chatId = getOwnerTelegramChatId_();
   if (!reviewBotCanSend_(chatId)) return null;
 
