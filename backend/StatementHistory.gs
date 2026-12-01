@@ -490,7 +490,7 @@ function stmtPlanMatches_(statements, actions) {
       var type = a.type === 'add_history_income' ? 'income' : 'expense';
       var catId = index[type + ':' + catNameNorm_(l.category)];
       if (!catId) return;
-      var plan = planMatchFor_({ id: '', type: type, category_id: catId, amount: Math.abs(Number(l.amount)), currency: l.currency, date: l.date }, all, planLists || (planLists = planMatchLists_()));
+      var plan = planMatchFor_({ id: '', type: type, category_id: catId, description: String(l.description || ''), amount: Math.abs(Number(l.amount)), currency: l.currency, date: l.date }, all, planLists || (planLists = planMatchLists_()));
       if (!plan || taken[plan.recurring_id + '|' + plan.month]) return;
       taken[plan.recurring_id + '|' + plan.month] = true;
       out.push({ stmt: a.stmt, line: a.line, recurring_id: plan.recurring_id, name: plan.description, month: plan.month,
