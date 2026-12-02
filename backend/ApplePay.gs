@@ -372,7 +372,8 @@ function captureApplePay_(payload) {
     var already = entries.find(function (e) {
       return e.external_id === externalId || applePayJoinedId_(e[APPLE_PAY_COLUMN_]) === externalId;
     });
-    // A repeat has nothing to show (owner, 2026-11-29): the shortcut's notification only runs when `message` has a value.
+    // A repeat has nothing to show (owner, 2026-11-29): applePayDoor_ drops the empty `message`, so the shortcut's notification
+    // (inside "If Dictionary Value has any value") does not run.
     if (already) return { saved: false, repeat: true, message: '' };
 
     var paymentMethods = withoutPracticeAccounts_(getAllRows('Payment Methods'));
