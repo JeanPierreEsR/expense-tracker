@@ -41133,7 +41133,8 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
   // the entry exactly as it was and comes back as an alert. A repayment's extra waits in the review queue (overpay_pending_ok).
   saveBehindScreen_(async () => {
     if (mode === "repay") {
-      const result = await callApi("convertEntryToRepayment", {
+      // The Needs review list comes back with the save (one trip instead of two: "Saving…" waits for it; owner 2026-12-02, too slow).
+      const result = await callApi("convertEntryToRepayment", withThen_({
         entry_id: entryId,
         friend_id: friendId,
         direction: incoming ? "they_owe_me" : "i_owe_them",
@@ -41147,7 +41148,7 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
         ...(chosen.length ? { allocations: chosen } : {}),
         ...(limit || one ? { limit: true } : {}),
         ...(forgiveRest || one ? { forgive_rest: true } : {})
-      });
+      }, [["listPendingEntries", {}]]));
       if (result.forgiven && result.forgiven.length) showToast_(tr("repay.forgivenRest", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       if (result.overpaid > 0.004) {
         convDebtOutcome_ = "over";
@@ -41155,7 +41156,7 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
         showAppMessage_(tr(key, { name: friendName, cur: currency, amount: moneyFmt(result.overpaid) }));
       }
     } else {
-      await callApi("convertEntryToLoan", {
+      await callApi("convertEntryToLoan", withThen_({
         entry_id: entryId,
         friend_id: friendId,
         direction: incoming ? "i_owe_them" : "they_owe_me",
@@ -41164,7 +41165,7 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
         date,
         payment_method_id: paymentMethodId,
         description
-      });
+      }, [["listPendingEntries", {}]]));
     }
     if (!convDebtOutcome_) convDebtOutcome_ = "ok";
   }, async () => {

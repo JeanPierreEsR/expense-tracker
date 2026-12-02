@@ -1992,6 +1992,7 @@ function setCellByRow_(sheet, headers, rowIndex, fieldName, value) {
   if (col === -1) return;
   changeNoteCell_(sheet, headers, rowIndex, fieldName, value);   // the change log (ChangeLog.gs, company copies)
   sheet.getRange(rowIndex, col + 1).setValue(safeCellValue_(sheet.getName(), fieldName, value));
+  if (SAVE_MEMO_) delete SAVE_MEMO_.rows[sheet.getName()];   // a sheet held since before a read: its remembered rows are old now
   noteCellWrite_(sheet, rowIndex, fieldName);
 }
 
