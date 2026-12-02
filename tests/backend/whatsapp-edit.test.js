@@ -285,6 +285,32 @@ test("a transaction WhatsApp keeps refusing is tried 3 times, then left in Needs
   assert.equal(a.entry("refused-1").status, "pending");
 });
 
+// Found live 2026-12-01: one Yape payment got two messages. The e-mail reader had saved it and was still sending its message
+// when a message from the person ran the catch-up, which saw a waiting entry with no message and sent a second one.
+test("a transaction whose message is on its way is not sent again by the catch-up", () => {
+  const a = waApp();
+  a.text("ayuda");
+  a.rt.run("botCardComing_('racing-1')");   // the e-mail reader marks it before saving it...
+  addWaiting(a, "racing-1");
+  a.text("ayuda");                          // ...and the person writes before its message is out
+  assert.equal(a.sent.filter((m) => /Shop racing-1/.test(JSON.stringify(m))).length, 0, "the catch-up left it alone");
+  a.rt.run("sendTelegramEntryNotification_(getEntryById_('racing-1'))");   // the e-mail reader's own message
+  a.text("ayuda");
+  assert.equal(a.sent.filter((m) => /Shop racing-1/.test(JSON.stringify(m))).length, 1, "exactly one message");
+});
+
+test("a message that could not be sent is not marked as on its way: the next catch-up sends it", () => {
+  const a = waApp();
+  a.text("ayuda");
+  a.rt.svc.props.set("WA_LAST_IN", String(Date.now() - 25 * 3600000));   // window closed: the e-mail reader's send fails
+  addWaiting(a, "closed-1");
+  a.rt.run("sendTelegramEntryNotification_(getEntryById_('closed-1'))");
+  assert.equal(a.rt.run("botCardIsComing_('closed-1')"), false);
+  a.text("ayuda");
+  assert.ok(a.cardIdOf("closed-1"), "it came with the catch-up");
+  assert.equal(a.sent.filter((m) => /Shop closed-1/.test(JSON.stringify(m))).length, 1);
+});
+
 test("a repayment by buttons that pays more than was owed: its extra waits in Needs review and gets its own message", () => {
   const a = waApp();
   a.rt.run("appendRowObject('Friends', { id: 'friend-no-debt', name: 'Olga Test', notes: '' })");
