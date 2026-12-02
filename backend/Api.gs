@@ -256,6 +256,9 @@ function applePayDoor_(e) {
   }
   // The shortcut shows `message` as a notification (one key: Shortcuts reads a nested one awkwardly).
   reply.message = reply.ok ? reply.data.message : reply.error;
+  // Nothing to show (a repeat) = no `message` key at all: Shortcuts' "has any value" counts an empty text as a value and showed
+  // a blank notification titled "Notification" (owner's lock screen, 2026-12-01).
+  if (!reply.message) { delete reply.message; if (reply.data) delete reply.data.message; }
   return ContentService.createTextOutput(JSON.stringify(reply)).setMimeType(ContentService.MimeType.JSON);
 }
 
