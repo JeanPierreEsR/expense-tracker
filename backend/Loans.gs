@@ -231,9 +231,12 @@ function deleteEntrySplitsAndLoansForEntry_(entryId, keepSettledLinked) {
   deleteRowsWhere_('Entry Splits', function (row) { return row.entry_id === entryId; });
 
   var settledLoanIds = protectedLoanIds_();
-  deleteRowsWhere_('Loans', function (row) {
-    return row.origin === 'entry' && row.entry_id === entryId && !settledLoanIds[row.id];
-  });
+  // Most entries made no debt: the Loans tab is then left alone (inside a save its rows stay remembered; withSaveMemo_).
+  if (getAllRows('Loans').some(function (row) { return row.origin === 'entry' && row.entry_id === entryId; })) {
+    deleteRowsWhere_('Loans', function (row) {
+      return row.origin === 'entry' && row.entry_id === entryId && !settledLoanIds[row.id];
+    });
+  }
   if (!keepSettledLinked) {
     getAllRows('Loans').forEach(function (l) {
       if (l.origin !== 'entry' || l.entry_id !== entryId || !settledLoanIds[l.id]) return;
@@ -1009,10 +1012,12 @@ function updateLoanStatusFromSettlements_(loanId) {
   // Only real repayments make it "partly repaid"; a loan with just a forgiven part is still simply open.
   var status = remaining <= 0.004 ? 'repaid' : (repaid > 0.004 ? 'partially_repaid' : 'outstanding');
 
-  var sheet = getSheet('Loans');
-  var headers = getHeaders(sheet);
-  var rowIndex = findRowIndexById(sheet, headers, loanId);
-  if (rowIndex !== -1) setCellByRow_(sheet, headers, rowIndex, 'status', status);
+  if (status !== loan.status) {   // the same status again changes nothing in the Sheet (one trip less per loan a repayment touches)
+    var sheet = getSheet('Loans');
+    var headers = getHeaders(sheet);
+    var rowIndex = findRowIndexById(sheet, headers, loanId);
+    if (rowIndex !== -1) setCellByRow_(sheet, headers, rowIndex, 'status', status);
+  }
   if (String(loan.pending_income) === '1') syncWaitingIncomeMarker_(loan, status);
 }
 
@@ -1467,15 +1472,16 @@ function recordOverpaymentExpense(payload) {
 //   movement of one — converting it would count that payment twice);
 // - an expense whose debt already has repaid money recorded against it, unless the caller says what to do with those
 //   repayments (payload.repayments 'keep' | 'cancel' — see deleteLoan; since 2026-10-28).
+// Remembers rows inside the save (withSaveMemo_, Api.gs): "Mark as repayment" went to the Sheet 47 times (owner, 2026-12-02: too slow).
 function convertEntryToRepayment(payload) {
-  return withScriptLockOnce_(function () { return convertEntryInto_(payload, 'repayment'); });
+  return withScriptLockOnce_(function () { return withSaveMemo_(function () { return convertEntryInto_(payload, 'repayment'); }); });
 }
 
 // Same swap, but the entry becomes a NEW LOAN with a friend ("this transfer
 // was really me lending / borrowing") — payload as addLoan plus entry_id.
 // direction here is the loan's: 'they_owe_me' = the owner lent the money.
 function convertEntryToLoan(payload) {
-  return withScriptLockOnce_(function () { return convertEntryInto_(payload, 'loan'); });
+  return withScriptLockOnce_(function () { return withSaveMemo_(function () { return convertEntryInto_(payload, 'loan'); }); });
 }
 
 // The other way round: "I saved this as a loan, but it was really an expense

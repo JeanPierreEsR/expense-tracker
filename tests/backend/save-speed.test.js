@@ -65,3 +65,26 @@ test("inside a save, a row moved by a deletion is found again, and a column adde
   assert.equal(out.b, out.target, "found again after the rows moved");
   assert.ok(out.grew, "the new column is seen");
 });
+
+test("Mark as repayment (Needs review) goes to the Sheet far less often and still records the repayment (2026-12-02: was 47 reads)", () => {
+  const rt = warm();
+  const bal = rt.api("listLoanBalances", {});
+  const friend = (bal.balances || bal).find((b) => (b.balances || []).some((l) => l.currency === "PEN" && l.net > 50));
+  const pm = rt.rows("Payment Methods").find((p) => p.type !== "investment");
+  const day = new Date().toISOString().slice(0, 10);
+  const pend = rt.api("createEntry", { type: "income", date: day, amount: 40, currency: "PEN", description: "Made-up transfer in", status: "pending", payment_method_id: pm.id });
+  const owedBefore = rt.api("getFriendLoanDetail", { friendId: friend.friend_id }).filter((l) => l.direction === "they_owe_me" && l.currency === "PEN").reduce((n, l) => n + l.remaining, 0);
+  const c = measure(rt, "convertEntryToRepayment", { entry_id: pend.id, friend_id: friend.friend_id, direction: "they_owe_me", amount: 40, currency: "PEN", date: day,
+    payment_method_id: pm.id, description: "x", require_owed: true, overpay_pending_ok: true });
+  assert.ok(c.st.reads <= 32, "reads " + c.st.reads + " " + JSON.stringify(c.st.bySheet));
+  assert.ok(!rt.rows("Entries").some((e) => e.id === pend.id), "the waiting entry is gone");
+  const owedAfter = rt.api("getFriendLoanDetail", { friendId: friend.friend_id }).filter((l) => l.direction === "they_owe_me" && l.currency === "PEN").reduce((n, l) => n + l.remaining, 0);
+  assert.ok(Math.abs(owedBefore - owedAfter - 40) < 0.01, "the debt went down by 40: " + owedBefore + " -> " + owedAfter);
+  // Every loan's stored status still matches what is left on it.
+  const settled = {};
+  rt.rows("Settlements").forEach((s) => { settled[s.loan_id] = (settled[s.loan_id] || 0) + Number(s.amount); });
+  rt.rows("Loans").filter((l) => settled[l.id] && l.status !== "forgiven").forEach((l) => {
+    const left = Number(l.amount) - settled[l.id];
+    if (left <= 0.004) assert.equal(l.status, "repaid", "loan " + l.id);
+  });
+});

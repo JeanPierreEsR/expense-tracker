@@ -845,7 +845,7 @@ function getSheet(name) {
 // also fills data rows must call noteDataChange_() itself (the test harness fails it otherwise).
 // A column really added (once ever): the answers gain a field, so the counter moves. Used as setValue(headerAdded_('name')) inside
 // the ensure…Column helpers, so it runs exactly when the header is written (also inside a one-line `if`).
-function headerAdded_(value) { noteDataChange_(); if (SAVE_MEMO_) SAVE_MEMO_.headers = {}; return value; }
+function headerAdded_(value) { noteDataChange_(); if (SAVE_MEMO_) { SAVE_MEMO_.headers = {}; SAVE_MEMO_.cols = {}; } return value; }
 
 function headerSheet_(name) {
   if (ROWS_MEMO_) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; }
@@ -879,13 +879,14 @@ var SAVE_MEMO_ = null;
 var SAVE_MEMO_ROWS_ = { 'Loans': true, 'Settlements': true };
 function withSaveMemo_(fn) {
   if (SAVE_MEMO_) return fn();
-  SAVE_MEMO_ = { ids: {}, headers: {}, rows: {} };
+  SAVE_MEMO_ = { ids: {}, headers: {}, rows: {}, cols: {} };
   try { return fn(); } finally { SAVE_MEMO_ = null; }
 }
 function saveMemoDrop_(name) {
   if (!SAVE_MEMO_) return;
   delete SAVE_MEMO_.headers[name];
   delete SAVE_MEMO_.rows[name];
+  delete SAVE_MEMO_.cols[name];
 }
 
 // Sheets auto-converts recognizable date strings to its own Date type on
@@ -951,6 +952,10 @@ function withRowsMemo_(fn) {
 // and every one of `cols` is among them; a "make sure the column exists" check can then stop without a call to Google.
 // Anything uncertain answers false and the check runs as it always did. Outside withRowsMemo_ always false.
 function memoHasColumns_(sheetName, cols) {
+  // Inside a save: the columns of a Loans / Settlements read still remembered (a "make sure the column exists" check used to drop
+  // those rows and read the whole tab again, several times per repayment; 2026-12-02).
+  var saved = SAVE_MEMO_ && SAVE_MEMO_.rows[sheetName] && SAVE_MEMO_.cols[sheetName];
+  if (saved && cols.every(function (c) { return saved.indexOf(c) !== -1; })) return true;
   if (!ROWS_MEMO_) return false;
   var headers = ROWS_MEMO_['@h:' + sheetName];
   if (!headers && !ROWS_MEMO_[sheetName] && SAVE_MEMO_ && sheetName === 'Entries') {
@@ -1045,6 +1050,7 @@ function readAllRows_(sheetName) {
 function readAllRowsFrom_(sheetName, all) {
   var headers = all[0] || [];
   if (ROWS_MEMO_) ROWS_MEMO_['@h:' + sheetName] = headers.slice();   // for memoHasColumns_
+  if (SAVE_MEMO_ && SAVE_MEMO_ROWS_[sheetName]) SAVE_MEMO_.cols[sheetName] = headers.slice();   // the same, inside a save
   if (all.length < 2) return [];
   var values = all.slice(1);
   var tz = ROWS_MEMO_ ? (ROWS_MEMO_['@tz'] || (ROWS_MEMO_['@tz'] = sheetDateTz_())) : sheetDateTz_();
