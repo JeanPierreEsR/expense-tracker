@@ -86,7 +86,11 @@ test("Past payments: linked and automatically matched entries of the item, newes
 });
 
 test("Past payments: two entries fitting the same due date show once (the closest)", () => {
-  const { rt, cat } = setup();
+  const { rt } = setup();
+  // A category of its own: the made-up data moves with today's date and could put a look-alike payment in a borrowed one
+  // (it did on 2026-12-01: a "Cinema One" of PEN 107.61 on 2026-08-31 showed as a payment too).
+  rt.run(`appendRowObject('Categories', { id: 'cat-club', name: 'Club test', type: 'expense', icon: '', color: '#ccc', parent_id: '' });`);
+  const cat = { id: "cat-club" };
   const item = rt.api("addRecurringExpense", { category_id: cat.id, description: "Club fee", amount: 100, currency: "PEN", frequency: "monthly", start_date: "2026-01-05", day: 5, month: 1 });
   const mk = (date, amount, desc) => rt.api("saveEntryAll", { kind: "create", fields: { type: "expense", date, amount, currency: "PEN", category_id: cat.id, description: desc, paid_by: "me", client_id: uuid() } });
   const fee = mk("2026-08-05", 100, "club fee august");
