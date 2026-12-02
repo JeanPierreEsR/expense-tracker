@@ -2219,9 +2219,19 @@ function planMatchFor_(entry, allEntries, lists) {
       return !e.recurring_expense_id && String(e.date).substring(0, 7) === key && entryMatchesRecurringOccurrence_(e, r, occ);
     });
   }
+  var items = (lists ? lists.recurring : getAllRows('Recurring Expenses')).filter(function (r) { return String(r.active) !== 'false'; });
+  // Already counted by an item on its own (owner, 2026-12-01: "mantenimiento noviembre" matched Mantenimiento, and the bot still
+  // asked "Is this your Luz?"): nothing to ask. Only the payment's own month counts (a salary paid on the 30th is still asked about).
+  if (items.some(function (r) {
+    var occ = recurringExpenseOccurrencesInRange_(r, own.start, own.end);
+    return occ.length && entryMatchesRecurringOccurrence_(entry, r, occ, null, splitSums);
+  })) return null;
+  var entryWords = keywordTokens_((entry.description || '') + ' ' + (entry.merchant || ''));
   var best = null;
-  (lists ? lists.recurring : getAllRows('Recurring Expenses')).forEach(function (r) {
-    if (String(r.active) === 'false' || String(r.category_id) !== String(entry.category_id)) return;
+  items.forEach(function (r) {
+    if (String(r.category_id) !== String(entry.category_id)) return;
+    // An item with its own words (a bill whose amount changes) is only suggested for a payment that has one of them.
+    if (isVariableRecurring_(r) && !tokensOverlap_(r.match_tokens || keywordTokens_(r.match_words), entryWords)) return;
     if ((r.currency || homeCurrency_()) !== entry.currency) return;
     // An item with a payer is never suggested for someone else's income (testers 2.85.0, Lucía; the payer rule).
     if (r.payor_id && entry.type === 'income' && entry.paid_by && String(entry.paid_by) !== String(r.payor_id)) return;
