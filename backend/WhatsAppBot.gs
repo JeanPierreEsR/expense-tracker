@@ -305,6 +305,8 @@ function whatsappTextIn_(text, p) {
   if (/^\/?(?:pendientes|pendiente|pendings|pending|por revisar)$/i.test(text)) return whatsappSendPending_(0);
   if (botConfirmAllWord_(text)) return botConfirmAll_('', p.id);   // "confirmar todos" / "confirm all" (BotConfirmAll.gs)
   if (/^\/?(?:nuevo|nueva|new)$/i.test(text)) return botText_(tr_('whatsapp.newHow'), p.id);
+  // "loan Ana 36.60", not a reply: a new loan (TypedEntry.gs), never the newest transaction converted by surprise.
+  if (!p.context_id && typedLoanWords_(splitEditCommands_(text)[0] || '')) return whatsappNewPurchase_(text, p);
   if (whatsappIsCommand_(text)) {
     // A reply to a message that is not about a transaction must not edit the newest one by surprise.
     if (p.context_id) return botText_(tr_('bot.replyToACard'), p.id);

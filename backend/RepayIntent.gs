@@ -291,7 +291,7 @@ function applyDebtWords_(entryId, text, rest) {
   var w = splitDebtWords_(rest);
   var editNote = '';
   if (w.edits.length) {
-    var er = applyEditCommand_(entryId, w.edits.join(', '));
+    var er = applyEditCommand_(entryId, w.edits.join(', '), { keepWaiting: true });   // the conversion follows: never "needs a category"
     if (er.failed) return { message: er.message + '\n\n' + tr_('bot.debtNotDone'), entry: er.entry, categoryName: er.categoryName };
     editNote = er.message || '';
   }

@@ -33,5 +33,9 @@
   "interbank-consumo": [
     {"subject": "Ana, realizaste un consumo con tu Tarjeta Interbank Visa Prueba", "body": "Ana, realizaste un consumo\nComercio: TIENDA PRUEBA\nMonto: S/ 41.30\nFecha: 01/11/2026", "expect": {"type": "expense", "amount": 41.3, "currency": "PEN", "merchant": "TIENDA PRUEBA", "description": "TIENDA PRUEBA", "last4": null, "cardName": "Interbank Visa Prueba"}},
     {"subject": "Ana, realizaste un consumo con tu Tarjeta Interbank", "body": "Ana, realizaste un consumo con tu Visa ****1234\nComercio: CAFE PRUEBA\nMonto: $ 12.5\nFecha: 01/11/2026", "expect": {"type": "expense", "amount": 12.5, "currency": "USD", "merchant": "CAFE PRUEBA", "last4": "1234"}}
+  ],
+  "interbank-aviso-de-viaje-ignorado": [
+    {"subject": "Constancia de aviso de viaje", "body": "Hola Ana,\nRegistramos tu aviso de viaje.\nDestino: Francia\nTarjeta: ****1234"},
+    {"subject": "Constancia de pago", "body": "Moneda y monto S/ 45.00\nEmpresa Agua Prueba", "matches": false}
   ]
 }
