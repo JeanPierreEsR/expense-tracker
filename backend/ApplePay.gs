@@ -345,8 +345,9 @@ function applePayOverLimit_(props, now) {
 
 // payload: { amount (text as iOS writes it, or a number), merchant, card, time (optional, any date text) }
 // Returns { saved, repeat, message } — `message` is what the shortcut shows on the phone.
-function captureApplePay_(payload) {
+function captureApplePay_(payload, opts) {
   payload = payload || {};
+  opts = opts || {};
   var raw = String(payload.amount === undefined || payload.amount === null ? '' : payload.amount).trim().slice(0, 60);
   var merchant = String(payload.merchant || '').trim().slice(0, 120);
   var card = String(payload.card || '').trim().slice(0, 80);
@@ -362,13 +363,27 @@ function captureApplePay_(payload) {
   var dateStr = Utilities.formatDate(when, tz, 'yyyy-MM-dd');
   var createdAt = Utilities.formatDate(when, tz, "yyyy-MM-dd'T'HH:mm:ss");
 
-  var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  // iOS may send the same payment twice (a slow answer): same card, amount text and shop within the same minute = the same payment.
+  var externalId = 'applepay-' + sha256Hex_([applePayCardKey_(card), raw, merchant.toLowerCase(), createdAt.slice(0, 16)].join('|')).slice(0, 20);
+  // The same payment arriving twice at once (owner's lock screen, 2026-12-02): the second waited 30 s for the first and showed
+  // Google's own "lock timeout" error, in the Google account's language. Now the first marks the payment as on its way; a second
+  // copy that cannot get in is a quiet repeat, and any OTHER payment that cannot get in is kept and saved a moment later
+  // (applePayKeepForLater_), never lost and never an error.
+  var cache = CacheService.getScriptCache(), inFlightKey = 'applepay-busy:' + externalId;
+  var onItsWay = !opts.fromWaiting && cache.get(inFlightKey) !== null;
+  if (!opts.fromWaiting) cache.put(inFlightKey, '1', 120);
+  // A payment from the waiting list is saved while its caller already holds the lock: it never takes or lets go of it itself.
+  var lock = opts.fromWaiting ? null : LockService.getScriptLock();
+  if (lock && !lock.tryLock(25000)) {
+    if (onItsWay) return { saved: false, repeat: true, message: '' };
+    applePayKeepForLater_({ amount: raw, merchant: merchant, card: card, time: new Date(whenMs).toISOString() });
+    return { saved: false, waiting: true, message: tr_('applepay.waiting', { amount: raw || '?', shop: merchant || tr_('applepay.noShop') }) };
+  }
+  var notify = null, result;
   try {
     ensureApplePayColumns_();
+    if (!opts.fromWaiting) applePaySaveWaiting_();   // any payment kept for later goes in first, in the order they came
     var entries = getAllRows('Entries');
-    // iOS may send the same payment twice (a slow answer): same card, amount text and shop within the same minute = the same payment.
-    var externalId = 'applepay-' + sha256Hex_([applePayCardKey_(card), raw, merchant.toLowerCase(), createdAt.slice(0, 16)].join('|')).slice(0, 20);
     var already = entries.find(function (e) {
       return e.external_id === externalId || applePayJoinedId_(e[APPLE_PAY_COLUMN_]) === externalId;
     });
@@ -440,12 +455,49 @@ function captureApplePay_(payload) {
     appendRowObject('Entries', entry);
     autoTagTravelEntry_(entry);
     var guessed = guess.categoryId ? guessCtx.categoriesById[guess.categoryId] : null;
-    try { sendTelegramEntryNotification_(entry, guessed ? categoryLabel_(guessed) : null, telegramAutoReason_(guess)); }
-    catch (err) { console.error('Telegram notification failed: ' + err); }
-    return { saved: true, message: tr_(unsure ? 'applepay.savedCheck' : 'applepay.saved', { amount: formatAmountText_(amount, cur.currency), shop: shop }) };
+    // The bot's card is sent after the lock is let go: sending it took seconds that a second payment had to wait through.
+    notify = function () {
+      try { sendTelegramEntryNotification_(entry, guessed ? categoryLabel_(guessed) : null, telegramAutoReason_(guess)); }
+      catch (err) { console.error('Telegram notification failed: ' + err); }
+    };
+    result = { saved: true, message: tr_(unsure ? 'applepay.savedCheck' : 'applepay.saved', { amount: formatAmountText_(amount, cur.currency), shop: shop }) };
   } finally {
-    lock.releaseLock();
+    if (lock) lock.releaseLock();
   }
+  if (notify) notify();
+  return result;
+}
+
+// ---- payments kept for later (2026-12-02) ----
+
+// One Script Property per payment (APPLE_PAY_WAITING_<time>_<id>), so two requests keeping one each never overwrite each other.
+var APPLE_PAY_WAITING_PREFIX_ = 'APPLE_PAY_WAITING_';
+function applePayKeepForLater_(payload) {
+  PropertiesService.getScriptProperties().setProperty(APPLE_PAY_WAITING_PREFIX_ + Date.now() + '_' + Utilities.getUuid().slice(0, 8), JSON.stringify(payload));
+}
+
+// Saves every payment kept for later, oldest first, through the same checks as a new one (a repeat is dropped quietly). Called with
+// the lock held: by the next payment, and by the 15-minute automation (applePaySaveWaitingNow_).
+function applePaySaveWaiting_() {
+  var props = PropertiesService.getScriptProperties();
+  var all = props.getProperties();
+  Object.keys(all).filter(function (k) { return k.indexOf(APPLE_PAY_WAITING_PREFIX_) === 0; }).sort().forEach(function (k) {
+    var payload = null;
+    try { payload = JSON.parse(all[k]); } catch (e) { payload = null; }
+    props.deleteProperty(k);
+    if (!payload) return;
+    try { captureApplePay_(payload, { fromWaiting: true }); }
+    catch (err) { console.error('Apple Pay payment kept for later: ' + err); }
+  });
+}
+
+// The 15-minute automation's step: saves what is waiting when no payment came after it. Skips quietly when the app is busy.
+function applePaySaveWaitingNow_() {
+  var props = PropertiesService.getScriptProperties();
+  if (!Object.keys(props.getProperties()).some(function (k) { return k.indexOf(APPLE_PAY_WAITING_PREFIX_) === 0; })) return;
+  var lock = LockService.getScriptLock();
+  if (!lock.tryLock(10000)) return;
+  try { ensureApplePayColumns_(); applePaySaveWaiting_(); } finally { lock.releaseLock(); }
 }
 
 // "PEN 1,212.50" — plain, for the shortcut's notification and the bots' short lists. Always with thousands separators (owner,

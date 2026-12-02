@@ -243,3 +243,42 @@ test("a copy with no saved address never learns the owner's exact address from t
   rt.run("doPost({ postData: { contents: __body } }).getContent()");
   assert.equal(rt.svc.props.get("WEB_APP_URL"), own);
 });
+
+test("the app busy at the moment a payment arrives: kept and saved a moment later, never Google's lock error, a twin stays quiet", () => {
+  const { rt } = freshApp({ small: true });
+  const k = key(rt);
+  rt.run(`var __realLock = LockService.getScriptLock; var __busy = true;
+    LockService.getScriptLock = function () { return __busy
+      ? { tryLock: function () { return false; }, waitLock: function () { throw new Error('Lock timeout'); }, releaseLock: function () {}, hasLock: function () { return false; } }
+      : __realLock(); };`);
+  const body = { amount: "S/ 7.40", merchant: "Corner Market", card: "Test Visa", time: "2026-12-02T12:00:00-05:00" };
+  // The first copy cannot get in: it is kept, and says so in plain words. A second copy of it right after says nothing.
+  const first = pay(rt, k, body);
+  assert.equal(first.ok, true, JSON.stringify(first));
+  assert.doesNotMatch(JSON.stringify(first), /Lock timeout/);
+  assert.match(first.message, /S\/ 7\.40 at Corner Market: the app was busy/);
+  const twin = pay(rt, k, body);
+  assert.equal(twin.ok, true);
+  assert.equal(twin.message, undefined, "the second copy of a payment already on its way says nothing");
+  assert.equal(shortcutRows(rt).length, 0);
+  // Another payment while still busy is kept too.
+  pay(rt, k, { amount: "S/ 3.00", merchant: "Kiosko B", card: "Test Visa", time: "2026-12-02T12:01:00-05:00" });
+  // The 15-minute run saves both, once, with their own times.
+  rt.run("__busy = false; applePaySaveWaitingNow_()");
+  const rows = shortcutRows(rt);
+  assert.equal(rows.length, 2);
+  assert.ok(rows.some((e) => e.description === "Corner Market" && Number(e.amount) === 7.4 && e.date === "2026-12-02"));
+  assert.equal(Object.keys(rt.run("PropertiesService.getScriptProperties().getProperties()")).filter((p) => /^APPLE_PAY_WAITING_/.test(p)).length, 0);
+  // The phone sending it again later is a repeat.
+  pay(rt, k, body);
+  assert.equal(shortcutRows(rt).length, 2);
+});
+
+test("a payment kept for later goes in when the next payment arrives", () => {
+  const { rt } = freshApp({ small: true });
+  const k = key(rt);
+  rt.run(`applePayKeepForLater_({ amount: "S/ 5.00", merchant: "Corner Bakery", card: "Test Visa", time: new Date().toISOString() })`);
+  const res = pay(rt, k, { amount: "S/ 9.00", merchant: "Corner Cafe", card: "Test Visa" });
+  assert.match(res.message, /PEN 9\.00 at Corner Cafe/);
+  assert.deepEqual(shortcutRows(rt).map((e) => e.description).sort(), ["Corner Bakery", "Corner Cafe"]);
+});
