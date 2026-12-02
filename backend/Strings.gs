@@ -35,6 +35,7 @@ var BACKEND_STRINGS_ = {
   "applepay.off": { en: "Apple Pay capture is not available in this app yet.", es: "La captura de Apple Pay aún no está disponible en esta app." },
   "applepay.saved": { en: "{amount} at {shop} is waiting in Needs review.", es: "{amount} en {shop} está esperando en Por revisar." },
   "applepay.savedCheck": { en: "{shop} is waiting in Needs review. Check its amount and currency there.", es: "{shop} está esperando en Por revisar. Revisa ahí su monto y moneda." },
+  "applepay.waiting": { en: "{amount} at {shop}: the app was busy. It will be in Needs review in a few minutes.", es: "{amount} en {shop}: la app estaba ocupada. Estará en Por revisar en unos minutos." },
   "applepay.test": { en: "Test received: your link works. Nothing was added.", es: "Prueba recibida: tu enlace funciona. No se agregó nada." },
   "applepay.limited": { en: "Too many payments in one hour. If this isn't you, make a new link in the app.", es: "Demasiados pagos en una hora. Si no eres tú, crea un enlace nuevo en la app." },
   "applepay.limitedBot": { en: "⚠️ Your Apple Pay link sent more than 100 payments in one hour. The rest were not saved. If this isn't you, make a new link in the app: More → Bank emails & Apple Pay → Apple Pay → Make a new link.", es: "⚠️ Tu enlace de Apple Pay envió más de 100 pagos en una hora. Los demás no se guardaron. Si no eres tú, crea un enlace nuevo en la app: Más → Correos del banco y Apple Pay → Apple Pay → Crear un enlace nuevo." },
