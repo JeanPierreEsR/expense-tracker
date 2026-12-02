@@ -1374,7 +1374,9 @@ function syncForgivenessAfterTelegramEdit_(entryId, before) {
   return tr_('bot.repaymentRefused', { reason: tr_('forgive.entryLocked') });
 }
 
-function applyEditCommand_(entryId, text) {
+// opts.keepWaiting: a waiting entry is NOT confirmed (and gets no "not confirmed" note): the edits come before a conversion
+// into a loan or repayment ("loan Ana, account BCP"), which takes the entry out of Needs review itself.
+function applyEditCommand_(entryId, text, opts) {
   var sheet = getSheet('Entries');
   var headers = getHeaders(sheet);
   var rowIndex = findRowIndexById(sheet, headers, entryId);
@@ -1440,7 +1442,7 @@ function applyEditCommand_(entryId, text) {
   else noteReplyHintEdit_();
 
   var messageParts = [tr_('bot.updated', { fields: appliedFields.map(function (f) { return tr_('bot.field.' + String(f).replace(/ /g, '_')); }).join(', ') })];
-  var statusNote = finishTelegramEdit_(entryId, statusBefore, !failedSegments.length);
+  var statusNote = opts && opts.keepWaiting && statusBefore === 'pending' ? '' : finishTelegramEdit_(entryId, statusBefore, !failedSegments.length);
   if (statusNote) messageParts.push(statusNote);
   if (loanRefusal) messageParts.push(loanRefusal);
   if (failedSegments.length) {

@@ -33,14 +33,68 @@ function newTypedEntry_(payload, source) {
     Object.keys(payload).forEach(function (k) { first[k] = payload[k]; });
     first.text = parts[0];
   }
+  // "loan Ana 36.60" / "préstamo a Ana 50" / "loan from Ana 100": a loan, not a purchase (owner, 2026-12-02). Saved like any typed
+  // line, then turned into the loan with the same conversion as the reply words.
+  var loan = parts[0] === text && typedReadByRules_(text) ? null : typedLoanWords_(parts[0]);
+  if (loan) {
+    first = {};
+    Object.keys(payload).forEach(function (k) { first[k] = payload[k]; });
+    first.text = (loan.incoming ? 'ingreso ' : '') + parts[0];
+  }
   var r = saveTypedEntry_(first, source);
   r.editMessage = r.coNote || '';   // a company copy's notes under the card (CompanyBot.gs)
+  if (loan && r.saved && r.entry) return typedLoanFinish_(r, loan, parts.slice(1));
   if (!r.saved || !r.entry || parts.length < 2) return r;
   var res = applyEditCommand_(r.entry.id, parts.slice(1).join(', '));
   r.entry = getEntryById_(r.entry.id) || r.entry;
   if (res.categoryName) r.categoryName = res.categoryName;
   r.editMessage = [r.coNote || '', res.message || ''].filter(function (m) { return m; }).join('\n\n');
   if (r.entry.status === 'confirmed') r.reply = tr_('whatsapp.savedConfirmed', { amount: formatAmountText_(r.entry.amount, r.entry.currency), what: r.entry.description });
+  if (r.editMessage) r.reply += '\n\n' + r.editMessage;
+  return r;
+}
+
+// "loan …" / "préstamo …" at the start of a typed line: { incoming } (money that came in: "loan from Ana", "préstamo de Ana"), or null.
+var TYPED_LOAN_RE_ = /^(?:(?:convert\s+to|convertir\s+en)\s+)?(?:loan|pr[eé]stamo)\s+(?:(from|de|desde|to|a|para|hacia)\s+)?/i;
+function typedLoanWords_(line) {
+  var m = TYPED_LOAN_RE_.exec(String(line || '').trim());
+  if (!m || !typedReadLine_(line, homeCurrency_())) return null;
+  return { incoming: !!m[1] && /^(?:from|de|desde)$/i.test(m[1]) };
+}
+
+// The friend named in a typed loan's description ("Loan Ana Lopez", "Préstamo a Ana por la cena"): the longest run of words
+// right after the loan word that is one friend. null when none is.
+function typedLoanFriend_(description) {
+  var words = String(description || '').replace(/^ingreso\s+/i, '').replace(TYPED_LOAN_RE_, '').trim().split(/\s+/);
+  for (var n = words.length; n > 0; n--) {
+    var f = fuzzyFindFriend_(words.slice(0, n).join(' '));
+    if (f) return { friend: f, text: words.slice(0, n).join(' ') };
+  }
+  return { friend: null, text: words.join(' ') };
+}
+
+// After a typed loan was saved as a waiting entry: the comma keywords (kept waiting), then the conversion. Converted: no card is
+// sent (entry null), the reply says who owes whom. Not converted (unknown friend, a refusal): the waiting card, with the reason.
+function typedLoanFinish_(r, loan, edits) {
+  if (edits.length) {
+    var er = applyEditCommand_(r.entry.id, edits.join(', '), { keepWaiting: true });
+    if (er.failed) {
+      r.entry = getEntryById_(r.entry.id) || r.entry;
+      r.editMessage = er.message + '\n\n' + tr_('bot.debtNotDone');
+      r.reply += '\n\n' + r.editMessage;
+      return r;
+    }
+  }
+  var who = typedLoanFriend_(r.entry.description);
+  var res = who.text || who.friend ? applyTerminalReviewAction_(r.entry.id, 'loan', who.text, who.friend) : { message: tr_('bot.needFriend') };
+  if (res.removed) {
+    r.entry = null;
+    r.converted = true;
+    r.reply = res.message;
+    return r;
+  }
+  r.entry = getEntryById_(r.entry.id) || r.entry;
+  r.editMessage = [r.editMessage, res.message || ''].filter(function (m) { return m; }).join('\n\n');
   if (r.editMessage) r.reply += '\n\n' + r.editMessage;
   return r;
 }
