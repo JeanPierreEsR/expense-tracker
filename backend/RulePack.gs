@@ -35,7 +35,9 @@ var RULE_PACK_RULE_KEYS_ = ['id', 'bank', 'sender', 'label', 'skip', 'cardIsDest
   // 2026-11-27: `cardName` {subjectAfter} = the card's product name, read from the subject after that word, picks the card when there are no digits.
   'cardName',
   // 2026-11-30: `paidFrom` {label, kind} = the digits of the person's account that paid a card bill (`cardIsDestination`): From.
-  'paidFrom'];
+  'paidFrom',
+  // 2026-12-02: `toBank` {label} = the name of the bank the person's own money went to ("Banco destino Sip"), for `transferIfOwn`.
+  'toBank'];
 var RULE_PACK_RAILS_ = ['yape', 'plin'];
 var RULE_PACK_ADDRESS_ = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
@@ -176,6 +178,13 @@ function rulePackCheckRule_(r, where, errors, strict) {
       rulePackText_(t.label, where + '.to.label', errors);
       if (t.orLabel !== undefined) rulePackText_(t.orLabel, where + '.to.orLabel', errors);
       if (['card', 'masked', 'account', 'cci'].indexOf(t.kind) === -1) errors.push(where + '.to.kind: card, masked, account or cci');
+    }
+  }
+  if (r.toBank !== undefined) {
+    if (!r.toBank || typeof r.toBank !== 'object' || Array.isArray(r.toBank)) errors.push(where + '.toBank: needs {label}');
+    else {
+      Object.keys(r.toBank).forEach(function (k) { if (k !== 'label') errors.push(where + '.toBank: unknown field ' + k); });
+      rulePackText_(r.toBank.label, where + '.toBank.label', errors);
     }
   }
   if (r.paidFrom !== undefined) {
@@ -386,6 +395,8 @@ function rulePackCompile_(r) {
       fields.needsReview = !own;   // spelled out for an own-account transfer too (false), exactly like the code rules: the twin check found the difference on the owner's real mail
       var ownTo = own && r.to ? digitsAfter(r.to) : null;
       if (ownTo) { fields.toLast4 = ownTo; fields.toOwnAlways = true; }   // the person's own account: a transfer even when the app lacks it
+      var ownToBank = own && r.toBank ? afterLabel_(body, rulePackEscape_(r.toBank.label)) : null;
+      if (ownToBank) { fields.toBankName = ownToBank; fields.toOwnAlways = true; }
       // Interbank only (2026-11-23): no name, only the destination's account number, maybe one of the person's own Interbank accounts.
       // Same as the code rule, so the twins keep reading alike; the scan decides (emailOwnDestination_).
       // Only for a rule that names a destination account (the Plin twin has none, and its code rule never looks).

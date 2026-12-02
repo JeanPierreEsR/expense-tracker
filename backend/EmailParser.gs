@@ -274,12 +274,22 @@ var EMAIL_RULES = [
       var recipient = afterLabel_(body, 'Enviado a');
       var own = !!recipient && isOwnNameWithInitial_(recipient);
       var from = body.match(/\n\s*\*?Desde\*?\s*\*?[^\n]*\n\s*\*{2,}\s*(\d{4})\b/);
-      return {
+      var fields = {
         type: own ? 'transfer' : 'expense', needsReview: !own,
         amount: amt.amount, currency: amt.currency, description: recipient,
         last4: from ? from[1] : null,
         externalId: afterLabel_(body, 'Número de operación')
       };
+      // The person's own account at the other bank (2026-12-02, owner: a dollar transfer to his Sip account was filed to his Interbank
+      // one by the "same place" habit): "Enviado a <name>" / "**** 1234" and "Banco destino Sip" say where it went.
+      if (own) {
+        var to = /Enviado a/i.test(body) ? lastFourAfter_(body, 'Enviado a') : null;
+        if (to) fields.toLast4 = to;
+        var toBank = afterLabel_(body, 'Banco destino');
+        if (toBank) fields.toBankName = toBank;
+        if (to || toBank) fields.toOwnAlways = true;
+      }
+      return fields;
     }
   },
   // Money RECEIVED by Yapeo on the BCP account ("Recibiste un yapeo de S/ 250.00 de <who>"). Built from a friend's forwarded copy
@@ -1285,6 +1295,17 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     else { entry.type = 'expense'; entry.description = 'Pago de tarjeta …' + fields.toLast4; }
   }
   if (ownDest) { ensureEntriesToPaymentMethodColumn_(); entry.to_payment_method_id = ownDest.id; }
+  // The e-mail names the destination BANK (BCP "Banco destino Sip", 2026-12-02) and the digits found no account: the person's one
+  // account there (not a card, not an investment) that holds the transfer's currency; none or several = To stays blank for review.
+  if (fields.toBankName && fields.toOwnAlways && !entry.to_payment_method_id) {
+    var toBankKey = String(fields.toBankName).trim().toLowerCase();
+    var toBankRow = banks.find(function (b) { return String(b.name || '').trim().toLowerCase() === toBankKey; });
+    if (toBankRow) {
+      var atToBank = paymentMethods.filter(function (pm) { return pm.bank_id === toBankRow.id && (!paymentMethod || pm.id !== paymentMethod.id); });
+      var byCurrency = emailAccountByCurrency_(fields.currency, atToBank);
+      if (byCurrency) { ensureEntriesToPaymentMethodColumn_(); entry.to_payment_method_id = byCurrency.id; }
+    }
+  }
   // A cash withdrawal (`toCash`): To = the person's built-in Cash account, when it exists.
   if (fields.toCash) {
     var cashId = cashAccountId_();
@@ -1315,7 +1336,9 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
   if (message.forwardedBy) { ensureColumn_('Entries', FORWARDED_BY_COLUMN_); entry[FORWARDED_BY_COLUMN_] = message.forwardedBy; }   // ForwardedEmail.gs
   // Same place, same treatment (PayeeGuess.gs): a place the person always files as an investment, or under one category,
   // arrives that way. A rule's own fixed category is certain and is left alone. The entry stays pending either way.
-  var payeeGuess = (guessCtx.payee && !fields.defaultCategory && !fields.exchangeLeg)
+  // A transfer whose e-mail NAMES its destination (digits or bank) is not guessed: a blank To is better than a wrong one (2026-12-02).
+  var mailNamedTo = entry.type === 'transfer' && !!(fields.toLast4 || fields.toBankName);
+  var payeeGuess = (guessCtx.payee && !fields.defaultCategory && !fields.exchangeLeg && !mailNamedTo)
     ? applyPayeeGuessToNewEntry_(entry, guessCtx.payee.hist, guessCtx.payee.lookups) : null;
   if (payeeGuess) { ensureEntriesToPaymentMethodColumn_(); guess = { categoryId: entry.type === 'investment' ? '' : entry.category_id, reason: payeeGuess.reason, quiet: payeeGuess.quiet }; }
   botCardComing_(entry.id);   // its message follows below: the bots' catch-up must not send a second one (WhatsAppBot.gs)
