@@ -600,7 +600,7 @@ function pollTelegramUpdates() {
 // handled ids and skip only those. The lock makes check-and-record atomic.
 function isDuplicateTelegramUpdate_(updateId) {
   var lock = LockService.getScriptLock();
-  lock.waitLock(10000);
+  waitLockOrBusy_(lock, 10000);   // plain words, never Google's own error (Triggers.gs)
   try {
     var props = PropertiesService.getScriptProperties();
     var key = 'TELEGRAM_RECENT_WEBHOOK_UPDATE_IDS';

@@ -180,11 +180,14 @@ function runAutomationStep_(name, failures, fn) {
 }
 
 // Takes the script-wide lock, or throws an error marked `busy` (in plain words) when someone else held it the whole time.
+// Never Google's own "lock timeout" text: that comes in the language of the phone that sent the request, not the app's (owner, 2026-12-03:
+// French on an iPhone set to French, the app in English).
 // The 15-minute run treats such an error as "skip this round", not as a failure (runAutomationStep_).
 function waitLockOrBusy_(lock, ms) {
   if (lock.tryLock(ms)) return;
   var err = new Error(tr_('notice.busy'));
   err.busy = true;
+  err.code = 'busy';   // the app recognises it by this code in any language: it waits and sends the save again (app.js, callApi)
   throw err;
 }
 
