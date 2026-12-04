@@ -8807,15 +8807,33 @@ function reviewPlanFor_(id) {
   const e = lastConfirmPendingEntry_ && lastConfirmPendingEntry_.id === id ? lastConfirmPendingEntry_ : (reviewEntries_ || []).find((x) => x.id === id);
   return e && e.plan_match && !reviewPlanOff_.has(id) ? e.plan_match : null;
 }
-async function openConfirmPendingPopup(entry) {
-  if (entrySheetBusyBehind_()) return;
+// Loading standard: the full form opens at the tap with "Loading…" while the latest copy of the item is fetched (owner, 2026-12-04:
+// it used to show nothing for seconds). Returns the window's opening number, or null when it cannot open now.
+function showConfirmPendingLoading_() {
+  if (entrySheetBusyBehind_()) return null;
   entrySheetSeq_++;
-  lastConfirmPendingEntry_ = entry;
+  entryLoadSeq_++;
   document.getElementById("edit-entry-modal-body").appendChild(document.getElementById("entry-card"));
   const backdrop = document.getElementById("edit-entry-modal-backdrop");
   bringModalToFront_(backdrop);
   backdrop.hidden = false;
   editingViaPopup = true;
+  document.getElementById("edit-entry-modal-title").textContent = tr("entry.confirmTitle");
+  setEntryLoading_("loading");
+  return entrySheetSeq_;
+}
+// `openedSeq`: the sheet is already showing "Loading…" (showConfirmPendingLoading_); it fills that same opening.
+async function openConfirmPendingPopup(entry, openedSeq) {
+  const backdrop = document.getElementById("edit-entry-modal-backdrop");
+  if (openedSeq == null) {
+    if (entrySheetBusyBehind_()) return;
+    entrySheetSeq_++;
+    document.getElementById("edit-entry-modal-body").appendChild(document.getElementById("entry-card"));
+    bringModalToFront_(backdrop);
+    backdrop.hidden = false;
+    editingViaPopup = true;
+  } else if (openedSeq !== entrySheetSeq_ || backdrop.hidden) return;   // closed (or another one opened) while it loaded
+  lastConfirmPendingEntry_ = entry;
   confirmingPendingId = entry.id;
   // Awaited (unlike the plain openEditPopup this mirrors) — startEditEntry
   // is itself async and sets the banner/button text/visibility near its
@@ -10832,7 +10850,9 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const entryWithRowEdits = async () => {
         let fresh = entry;
         try {
-          fresh = await callApi("getEntry", { id: entry.id });
+          // `details`: its splits and tags in the same answer, so the full form needs no second trip (an older server leaves them
+          // out and the form fetches them itself).
+          fresh = await callApi("getEntry", { id: entry.id, details: true });
         } catch (err) { /* offline / slow: fall back to what the row has */ }
         if (!fresh || fresh.status !== "pending") {
           showAppMessage_(tr("review.alreadyHandled"));
@@ -10866,12 +10886,23 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         const merged = await entryWithRowEdits();
         if (merged) open(merged);
       };
+      // The full form opens at the tap with "Loading…" and fills once the latest copy is here (loading standard).
+      const fullFormWithRowEdits = (after) => async () => {
+        const seq = showConfirmPendingLoading_();
+        if (seq == null) return;
+        const merged = await entryWithRowEdits();
+        const stillOpen = seq === entrySheetSeq_ && !document.getElementById("edit-entry-modal-backdrop").hidden;
+        if (!merged) { if (stillOpen) cancelEdit(); return; }
+        if (!stillOpen) return;
+        await openConfirmPendingPopup(merged, seq);
+        if (after && seq === entrySheetSeq_) after();
+      };
       // "Edit in full form" (owner, 2026-11-19; it replaces "Change type" and "Split", which opened the same form): every field of the
       // "+" form, Repeat and the transfer kinds included; saving there confirms it.
-      item.querySelector(".review-full-btn").addEventListener("click", withRowEdits((e) => openConfirmPendingPopup(e)));
+      item.querySelector(".review-full-btn").addEventListener("click", fullFormWithRowEdits(null));
       // Split by category (plan step 2): the same full form, opened with the parts already on; saving there confirms it.
       const partsBtn = item.querySelector(".review-parts-btn");
-      if (partsBtn) partsBtn.addEventListener("click", withRowEdits(async (e) => { await openConfirmPendingPopup(e); openPartsWhenReady_(); }));
+      if (partsBtn) partsBtn.addEventListener("click", fullFormWithRowEdits(() => openPartsWhenReady_()));
       const tagsBtn = item.querySelector(".review-tags-btn");
       if (tagsBtn) tagsBtn.addEventListener("click", () => openReviewTagsSheet_(entry));
       const repayBtn = item.querySelector(".review-repay-btn"); // not on a pending transfer
