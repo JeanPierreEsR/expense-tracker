@@ -151,12 +151,16 @@ test("a recorded repayment opened from Home offers the choice too, ticked as it 
   assert.match(read("docs", "strings.js"), /"settle\.chooseKeep": \{ en: "[^"]+", es: "[^"]+"/);
 });
 
-test("loans and repayments never start on a credit card (owner, 2026-11-23)", () => {
-  assert.match(app, /function avoidCardDefault_\(sel\)/);
-  assert.match(app, /if \(!loan\) avoidCardDefault_\(loanPmSelect\);/);
-  assert.match(app, /return pmIsCreditCard_\(pick\) \? \(nonCardAccount_\(select\) \|\| pick\) : pick;/);
-  assert.match(app, /if \(!keep\) avoidCardDefault_\(sel\);/);
-  assert.match(app, /const debt = entryFormIsNewEntry_\(\) && repaymentActive_\(\);/);
+test("loans, repayments and bank loan payments start on Pick the account…, never a guess (owner, 2026-12-04)", () => {
+  assert.doesNotMatch(app, /avoidCardDefault_|defaultRepaymentAccount_|lastRepaymentAccount/);
+  assert.match(app, /if \(accounts\.length\) addAccountPickLine_\(sel, ACCOUNT_PICK_\);/);
+  assert.match(app, /if \(accounts\.length\) addAccountPickLine_\(select, ACCOUNT_PICK_\);/);
+  assert.match(app, /if \(accounts\.length\) addAccountPickLine_\(select, ""\);/);
+  assert.match(app, /if \(pmPicked === ACCOUNT_PICK_ && !opening\) throw new Error/);
+  assert.match(app, /newLoan\.payment_method_id === ACCOUNT_PICK_\) \{ errEl\.textContent = tr\("error\.pickPaymentMethod"\); return; \}/);
+  assert.match(app, /bankFormAccount_\("bank-early-account", earlyErr\)/);
+  assert.match(app, /bankFormAccount_\("bank-record-account"/);
+  assert.match(app, /if \(!paymentMethodId && !editingSettlementId && accountsToPick_\("settlement-payment-method"\)\)/);
 });
 
 test("step 3A: the loan picker shows only while fixing a recorded repayment, and its choice is sent as loan_id", () => {

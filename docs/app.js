@@ -904,28 +904,19 @@ function accountShortList_(sel) {
   // The Banco de la Nación account (detracciones) always comes after the others (" " sorts above "", below any date).
   personShortList_(sel, { lastUsed: (id) => isDetractionAccount_(id) ? "" : accountLastUsed_()[id] || " ", title: () => tr("friendPick.account"), noneKey: "friendPick.noneThing" });
 }
-// Loans and repayments never START on a credit card, even the most used account (owner, 2026-11-23): the money of a loan or a
-// repayment moves through a bank account, a wallet or cash. The most recently used account that is not a card is picked instead
-// (it may sit behind More…); with only cards, the box is left as it was. The person can still pick a card by hand.
-function pmIsCreditCard_(id) {
-  const pm = id && ((meta && meta.paymentMethods) || []).find((p) => String(p.id) === String(id));
-  return !!pm && pm.type === "credit";
+// No account is ever picked for the person (owner, 2026-12-04: the most recently used account sat in a transfer's From unasked;
+// it replaces "never starts on a credit card", 2026-11-23): every new entry, loan, repayment and bank loan payment starts on
+// "Pick the account…". In the "+" form and Record repayment that line is the empty value (Save checks it); in the bank and friends'
+// loan forms, where "Outside my accounts" is already the empty value, it is ACCOUNT_PICK_, which Save refuses and never sends.
+const ACCOUNT_PICK_ = "__pick__";
+function accountsToPick_(selectId) {
+  return [...document.getElementById(selectId).options].some((o) => o.value && !o.value.startsWith("__"));
 }
-function nonCardAccount_(sel) {
-  const ids = (sel._personShort && sel._personShort.people ? sel._personShort.people.map((p) => p.id) : [...sel.options].map((o) => o.value))
-    .filter((v) => v && !v.startsWith("__") && !pmIsCreditCard_(v) && !isDetractionAccount_(v));
-  const used = accountLastUsed_();
-  return ids.map((id, i) => ({ id, i, when: used[id] || "" }))
-    .sort((a, b) => (a.when > b.when ? -1 : a.when < b.when ? 1 : a.i - b.i))
-    .map((x) => x.id)[0] || "";
-}
-// Returns true when it moved the box off a card.
-function avoidCardDefault_(sel) {
-  if (!sel || !pmIsCreditCard_(sel.value)) return false;
-  const id = nonCardAccount_(sel);
-  if (!id) return false;
-  sel.value = id;
-  return true;
+function addAccountPickLine_(sel, value) {
+  const o = document.createElement("option");
+  o.value = value;
+  o.textContent = tr("form.pickAccount");
+  sel.insertBefore(o, sel.firstChild);
 }
 // Account boxes written as text (Needs review cards, Tidy, an exchange, a trip group) mark their lines data-acct; this shortens them
 // once they are on screen. A box already shortened (it has "More…", or the same lines as last time) is left alone.
@@ -2258,6 +2249,8 @@ function populatePaymentMethodOptions() {
     opt.value = "";
     opt.textContent = tr("common.noPaymentMethods");
     select.appendChild(opt);
+  } else {
+    addAccountPickLine_(select, "");   // nothing is picked for the person (owner, 2026-12-04)
   }
 
   // Investment platforms are never a "paid with" account — they're only
@@ -2971,7 +2964,6 @@ document.getElementById("transfer-kind").addEventListener("change", (ev) => {
   }
   togglePaymentMethodVisibility();
   syncConversionAmount_();
-  syncDebtAccountDefault_();
   updateAutoTransferDescription_();   // the automatic description follows the kind (loan / repayment) and the person
 });
 
@@ -3990,25 +3982,8 @@ document.querySelectorAll("#entry-type-tabs .type-tab").forEach((tab) => {
       document.getElementById("payment_method").value = editingExchangeAccount_;
       document.getElementById("to_payment_method").value = "";
     }
-    syncDebtAccountDefault_();
   });
 });
-
-// A NEW Repayment / New loan never starts on a credit card (owner, 2026-11-23; `avoidCardDefault_`): when the form turns into one
-// while the account box sits on a card, it moves to the most recent other account, and back to the card if the person goes back
-// to an expense without touching the box. A card the person picks by hand stays (the usual "is this a card?" warning applies).
-let entryCardSwap_ = null;   // { from, to } while a swap is in force
-function syncDebtAccountDefault_() {
-  const sel = document.getElementById("payment_method");
-  const debt = entryFormIsNewEntry_() && repaymentActive_();
-  if (debt && !entryCardSwap_) {
-    const from = sel.value;
-    if (avoidCardDefault_(sel)) entryCardSwap_ = { from, to: sel.value };
-  } else if (!debt && entryCardSwap_) {
-    if (sel.value === entryCardSwap_.to) sel.value = entryCardSwap_.from;
-    entryCardSwap_ = null;
-  }
-}
 
 // ---- Paid by / payment method / friend & payment method inline add ----
 
@@ -4729,6 +4704,12 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (selectedType === "transfer" && !isRepayment && !paymentMethodId && !toPaymentMethodId) {
       throw new Error(tr("error.pickAccount"));
     }
+    // From starts empty (owner, 2026-12-04), so a forgotten From would quietly read "from outside my accounts": asked on a new one.
+    if (selectedType === "transfer" && !isRepayment && !paymentMethodId && toPaymentMethodId && entryFormIsNewEntry_() &&
+        !await askConfirmApp_(tr("transfer.confirmFromOutside"), tr("confirmBtn.yes"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
+      document.getElementById("payment_method").focus();
+      throw new Error(tr("error.pickPaymentMethod"));
+    }
     // A transfer may have only a "To" (money arriving from outside the app).
     // An account is not mandatory. When the person HAS accounts and picked none, ask once; with none set up there is nothing to ask.
     if (usesPaymentMethod && !paymentMethodId && !(selectedType === "transfer" && toPaymentMethodId) &&
@@ -5406,6 +5387,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     document.getElementById("amount").value = "";
     document.getElementById("description").value = "";
     document.getElementById("to_payment_method").value = "";
+    pickDefaultAccount_();   // each entry picks its own account (owner, 2026-12-04: it used to stay for the next one)
     if (document.getElementById("entry-opening").checked) { document.getElementById("entry-opening").checked = false; updateRepaymentUi_(); }   // each loan says for itself
     resetChargeBox_();
     // The next entry starts in the main currency again (owner, 2026-11-04: a USD expense made the next grocery entry USD too, unnoticed).
@@ -5455,7 +5437,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // returns the screen to exactly what a fresh app open looks like,
       // regardless of what type the edited entry happened to be — asked
       // for explicitly by the owner. A new entry instead stays on the
-      // same type/account/currency, so logging several in a row is fast.
+      // same type, so logging several in a row is fast.
       resetToFreshEntryScreen_();
     } else if (ICON_PICKER_TYPES.includes(selectedType)) {
       showCategoryPicker();
@@ -8588,10 +8570,9 @@ function exitEditMode() {
 // cancelling or deleting an edit left the OLD entry's values sitting in a
 // form that otherwise looked exactly like it was still being edited —
 // caught live by the owner after deleting a transfer. NOT used after a
-// successful save of a brand-NEW entry, which deliberately leaves date/
-// account as they were (the currency goes back to the main one, 2026-11-04), to make logging several in a row from
-// the same account the same day faster — see resetToFreshEntryScreen_
-// below for the "finishing an edit" case, which also resets these.
+// successful save of a brand-NEW entry, which deliberately leaves the date
+// as it was (the currency goes back to the main one, 2026-11-04; the account back to "Pick the account…", 2026-12-04) — see
+// resetToFreshEntryScreen_ below for the "finishing an edit" case, which also resets these.
 // The Banco de la Nación account of a company copy's detracciones (backend/Detractions.gs) only pays taxes: it is never an account
 // the app starts a form on, nor one that climbs the list because the app moved money into it by itself (testers 2.80.0, Diego).
 function isDetractionAccount_(id) {
@@ -8599,9 +8580,7 @@ function isDetractionAccount_(id) {
   return !!bn && String(id || "") === bn;
 }
 function pickDefaultAccount_() {
-  const select = document.getElementById("payment_method");
-  const first = Array.from(select.options).find((o) => o.value && o.value !== "__add__" && !o.value.startsWith("__") && !isDetractionAccount_(o.value));
-  select.value = first ? first.value : "";
+  document.getElementById("payment_method").value = "";   // "Pick the account…" (owner, 2026-12-04: never a guess)
 }
 
 function resetEntryFormFields_() {
@@ -8616,10 +8595,8 @@ function resetEntryFormFields_() {
   document.getElementById("to_payment_method").value = "";
   document.getElementById("entry-opening").checked = false;
   beforeAppReset_(document.getElementById("entry-opening"));
-  // Back to the first real account, as on a fresh open. An entry with no account, opened and cancelled, must not make "No account" the next default.
+  // Back to "Pick the account…", as on a fresh open (owner, 2026-12-04).
   pickDefaultAccount_();
-  // The next repayment in a row starts off a card too. (The reset can run while the app is still starting: nothing to do then.)
-  try { entryCardSwap_ = null; syncDebtAccountDefault_(); } catch (e) { /* not set up yet */ }
   setInvestmentDirection("deposit");
 }
 
@@ -8629,7 +8606,7 @@ function resetEntryFormFields_() {
 // deleting an entry or finishing an edit of an EXISTING one, per the
 // owner's explicit request ("I see the same I see as when first opening
 // the app"); NOT used after creating a brand-new entry, which keeps the
-// same type/account/currency selected on purpose (see
+// same type selected on purpose (see
 // resetEntryFormFields_ above) so logging several in a row stays fast.
 function resetToFreshEntryScreen_() {
   document.getElementById("draft-banner").hidden = true;
@@ -35841,7 +35818,7 @@ function practiceLSteps_() {
 
 function practiceKSteps_() {
   const cur = homeCur();
-  const hasAccounts = () => Array.from(document.querySelectorAll("#bank-account option")).some((o) => o.value);
+  const hasAccounts = () => Array.from(document.querySelectorAll("#bank-account option")).some((o) => o.value && o.value !== ACCOUNT_PICK_);
   const nameIt = () => { practiceMSetValue_("bank-lender", tr("spot.k.lender")); practiceMSetValue_("bank-description", tr("spot.k.name")); };
   const formOpen = () => practiceMOpen_("bank-loan-modal-backdrop");
   const rowsOk = () => !!bankDraft_ && bankDraft_.rows.length > 0 && !document.getElementById("bank-save").disabled;
@@ -35870,7 +35847,7 @@ function practiceKSteps_() {
       until: practiceMAmountDone_("#bank-amount"), ok: practiceMAmountOk_("#bank-amount"), holdsUntil: "save" },
     { key: "account", target: "#bank-account", text: (fix) => tr(fix ? "spot.k.s4fix" : "spot.k.s4"),
       visit: "#bank-account", available: hasAccounts, before: async () => hasAccounts(),
-      ok: () => !hasAccounts() || !!document.getElementById("bank-account").value, holdsUntil: "save" },
+      ok: () => !hasAccounts() || ![ "", ACCOUNT_PICK_ ].includes(document.getElementById("bank-account").value), holdsUntil: "save" },
     { key: "mode", target: () => document.querySelector('input[name="bank-mode"][value="installment"]').closest("label"), text: () => tr("spot.k.mode"),
       until: () => bankMode_() === "installment", ok: () => bankMode_() === "installment", holdsUntil: "fill",
       before: async () => {   // what the practice decides for the person: monthly, no grace, no fees, first installment one month after the loan
@@ -38782,12 +38759,8 @@ function bankRenderTotals_() {
   document.getElementById("bank-save").disabled = !ok || keepsNothing || (bankDraft_.mode === "new" && !document.getElementById("bank-lender").value.trim());
 }
 
-function bankLoanAccount_(sched) {
-  const id = String((sched && sched.loan && sched.loan.payment_method_id) || "");
-  return id && meta.paymentMethods.some((pm) => String(pm.id) === id && pm.type !== "investment" && !pmHidden_(pm)) ? id : "";
-}
-// Like the friends' loan form (owner, 2026-11-08): the accounts first, the top one picked to start, and a named LAST choice for money
-// that moved through none of them — never an empty "None" box. Investment platforms are not offered.
+// Like the friends' loan form (owner, 2026-11-08): "Pick the account…" to start (owner, 2026-12-04: never a guess), the accounts, and
+// a named LAST choice for money that moved through none of them — never an empty "None" box. Investment platforms are not offered.
 function bankPopulateAccounts_(selectId, keep) {
   const sel = document.getElementById(selectId);
   sel.innerHTML = "";
@@ -38802,9 +38775,16 @@ function bankPopulateAccounts_(selectId, keep) {
   none.value = "";
   none.textContent = tr(accounts.length ? "loanModal.noAccount" : "form.noneAccount");
   sel.appendChild(none);
-  sel.value = keep !== undefined && keep !== null && keep !== "" ? keep : (accounts.length ? accounts[0].id : "");
+  if (accounts.length) addAccountPickLine_(sel, ACCOUNT_PICK_);
+  sel.value = keep !== undefined && keep !== null && keep !== "" ? keep : (accounts.length ? ACCOUNT_PICK_ : "");
   accountShortList_(sel);
-  if (!keep) avoidCardDefault_(sel);   // never starts on a credit card (owner, 2026-11-23)
+}
+// The account a bank loan form sends, or null (and the reason shown) while it still says "Pick the account…".
+function bankFormAccount_(selectId, errEl) {
+  const v = document.getElementById(selectId).value;
+  if (v !== ACCOUNT_PICK_) return v;
+  errEl.textContent = tr("error.pickPaymentMethod");
+  return null;
 }
 
 // ---- A bank loan from before the app (owner, 2026-11-08) ----
@@ -39036,6 +39016,7 @@ document.getElementById("bank-save").addEventListener("click", () => {
     // a company copy: the person is a lender, the loan belongs to the company / project picked (Business 2, piece 3)
     ...(document.getElementById("bank-business-field").hidden ? {} : Object.assign({ lender: true }, reviewBusinessFields_(document.getElementById("bank-business").value)))
   } : null;
+  if (newLoan && !bankOpening_() && newLoan.payment_method_id === ACCOUNT_PICK_) { errEl.textContent = tr("error.pickPaymentMethod"); return; }
   if (newLoan && bankOpening_()) {
     // From before the app: only the installments still to pay, what they still owe, no account, and the bank's numbering.
     const { firstNumber } = bankOpeningKept_();
@@ -39220,7 +39201,7 @@ function bankEarlyPreview_() {
 function openBankEarly_(sched) {
   bankEarlyCtx_ = { sched };
   document.getElementById("bank-early-date").value = todayLocalISO();
-  bankPopulateAccounts_("bank-early-account", bankLoanAccount_(sched));   // the account the loan arrived in, when it still exists; else the top one
+  bankPopulateAccounts_("bank-early-account", "");   // "Pick the account…" (owner, 2026-12-04)
   document.getElementById("bank-early-principal").value = "";
   document.getElementById("bank-early-fee").value = "0";
   populateCategoryOptionsForSelect_("bank-early-category", "expense");
@@ -39249,10 +39230,12 @@ document.getElementById("bank-early-save").addEventListener("click", () => {
   const earlyErr = document.getElementById("bank-early-error");
   earlyErr.textContent = "";
   if (!(bankNum_(document.getElementById("bank-early-principal").value) > 0)) { earlyErr.textContent = tr("error.validAmount"); return; }
+  const earlyAccount = bankFormAccount_("bank-early-account", earlyErr);
+  if (earlyAccount === null) return;
   const payload = {
     loan_id: ctx.sched.loan.id,
     date: document.getElementById("bank-early-date").value,
-    payment_method_id: document.getElementById("bank-early-account").value,
+    payment_method_id: earlyAccount,
     principal: bankNum_(document.getElementById("bank-early-principal").value),
     fee: bankNum_(document.getElementById("bank-early-fee").value),
     category_id: document.getElementById("bank-early-category").value,
@@ -39305,7 +39288,7 @@ function openBankRecord_(inst, sched) {
   bankRecordCtx_ = { inst, sched };
   document.getElementById("bank-record-title").textContent = tr("bank.recordTitle", { n: inst.number, count: bankCountOf_(sched) });
   document.getElementById("bank-record-date").value = todayLocalISO();
-  bankPopulateAccounts_("bank-record-account", bankLoanAccount_(sched));   // the account the loan arrived in, when it still exists; else the top one
+  bankPopulateAccounts_("bank-record-account", "");   // "Pick the account…" (owner, 2026-12-04)
   document.getElementById("bank-record-principal").value = inst.principal;
   document.getElementById("bank-record-interest").value = inst.interest || "";
   document.getElementById("bank-record-fees").value = inst.fees || "";
@@ -39334,10 +39317,12 @@ document.getElementById("bank-record-cancel").addEventListener("click", () => { 
 document.getElementById("bank-record-save").addEventListener("click", () => {
   const ctx = bankRecordCtx_;
   document.getElementById("bank-record-error").textContent = "";
+  const recordAccount = bankFormAccount_("bank-record-account", document.getElementById("bank-record-error"));
+  if (recordAccount === null) return;
   const payload = {
     id: ctx.inst.id,
     date: document.getElementById("bank-record-date").value,
-    payment_method_id: document.getElementById("bank-record-account").value,
+    payment_method_id: recordAccount,
     principal: bankNum_(document.getElementById("bank-record-principal").value),
     interest: bankNum_(document.getElementById("bank-record-interest").value),
     fees: bankNum_(document.getElementById("bank-record-fees").value),
@@ -39644,8 +39629,8 @@ document.getElementById("loan-friend").addEventListener("change", async (e) => {
 function populateLoanPaymentMethodOptions() {
   const select = document.getElementById("loan-payment-method");
   select.innerHTML = "";
-  // Just the accounts (no platforms). A new loan starts on the top one (owner, 2026-11-05: an empty box with "Optional" was confusing); the
-  // rare loan that moved through none of them says so with a named LAST choice, never an empty box.
+  // Just the accounts (no platforms). A new loan starts on "Pick the account…" (owner, 2026-12-04; an empty box with "Optional" was
+  // confusing, 2026-11-05); the rare loan that moved through none of them says so with a named LAST choice, never an empty box.
   const accounts = meta.paymentMethods.filter((pm) => pm.type !== "investment" && !pmHidden_(pm));
   accounts.forEach((pm) => {
     const opt = document.createElement("option");
@@ -39657,6 +39642,7 @@ function populateLoanPaymentMethodOptions() {
   noneOpt.value = "";
   noneOpt.textContent = tr(accounts.length ? "loanModal.noAccount" : "form.noneAccount");
   select.appendChild(noneOpt);
+  if (accounts.length) addAccountPickLine_(select, ACCOUNT_PICK_);
   accountShortList_(select);
 }
 
@@ -39978,8 +39964,7 @@ function openLoanModal(loan, returnFriend, opts) {
   dueHint.dataset.i18n = meta && meta.settings && meta.settings.loan_due_week === "no" ? "loanModal.dueHintBlank" : "loanModal.dueHint";
   dueHint.textContent = tr(dueHint.dataset.i18n);
   const loanPmSelect = document.getElementById("loan-payment-method");
-  loanPmSelect.value = loan ? (loan.payment_method_id || "") : (loanPmSelect.options.length ? loanPmSelect.options[0].value : "");
-  if (!loan) avoidCardDefault_(loanPmSelect);   // a new loan never starts on a credit card (owner, 2026-11-23)
+  loanPmSelect.value = loan ? (loan.payment_method_id || "") : (loanPmSelect.querySelector(`option[value="${ACCOUNT_PICK_}"]`) ? ACCOUNT_PICK_ : "");
   document.getElementById("loan-description").value = loan ? (loan.description || "") : "";
   populateLoanProjectOptions_(loan ? (loan.project_id || "") : "", loan ? (loan.company_id || "") : null);
   // "From before the app": a choice for a NEW loan; an existing one shows what it is and cannot be switched.
@@ -40092,7 +40077,7 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
     const currency = document.getElementById("loan-currency").value.toUpperCase();
     const date = document.getElementById("loan-date").value;
     const dueDate = document.getElementById("loanm-due-date").value;
-    const paymentMethodId = document.getElementById("loan-payment-method").value;
+    const pmPicked = document.getElementById("loan-payment-method").value;
     const description = document.getElementById("loan-description").value.trim();
 
     if (!friendId || friendId === "__add__") {   // said right under the box, in view (it appeared off screen at the bottom)
@@ -40106,6 +40091,8 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
     if (!date) throw new Error(tr("error.dateRequired"));
     const opening = document.getElementById("loan-opening").checked;
     // (No account is now a choice the person picks by name, "Outside my accounts": no second question.)
+    if (pmPicked === ACCOUNT_PICK_ && !opening) throw new Error(tr("error.pickPaymentMethod"));
+    const paymentMethodId = pmPicked === ACCOUNT_PICK_ ? "" : pmPicked;
 
     // Opened from Home's repayment ("It pays a debt from before the app"): the debt goes back to that save, not to the server.
     if (loanModalForRepay_) {
@@ -40230,7 +40217,7 @@ let pendingOverpay = null;
 function populateSettlementPaymentMethodOptions() {
   const select = document.getElementById("settlement-payment-method");
   select.innerHTML = "";
-  // Like the new-entry form: just the accounts (no platforms), no "None" row. Only with no account at all does it say so.
+  // Like the new-entry form: "Pick the account…" then the accounts (no platforms), no "None" row. Only with no account at all does it say so.
   const accounts = meta.paymentMethods.filter((pm) => pm.type !== "investment" && !pmHidden_(pm));
   if (!accounts.length) {
     const noneOpt = document.createElement("option");
@@ -40244,6 +40231,7 @@ function populateSettlementPaymentMethodOptions() {
     opt.textContent = pmPickLabel_(pm);
     select.appendChild(opt);
   });
+  if (accounts.length) addAccountPickLine_(select, "");
   accountShortList_(select);
 }
 
@@ -40282,16 +40270,6 @@ function settlementFriendContext_() {
   return base + (who && who.bank_lender ? " " + tr("transfer.hintScheduled") : "");
 }
 
-// A new repayment starts on an account, never on "None": the one used for the last repayment recorded on this phone, else the first account.
-function defaultRepaymentAccount_() {
-  const select = document.getElementById("settlement-payment-method");
-  const ids = Array.from(select.options).map((o) => o.value).filter(Boolean);
-  let last = "";
-  try { last = localStorage.getItem("lastRepaymentAccount") || ""; } catch (e) { /* no storage */ }
-  const pick = ids.includes(last) ? last : (ids[0] || "");
-  return pmIsCreditCard_(pick) ? (nonCardAccount_(select) || pick) : pick;   // never starts on a credit card (owner, 2026-11-23)
-}
-
 // The whole balance is filled in on purpose (fewer taps, owner 2026-11-12), with two safeguards: Save names the amount it
 // records, and a Save within 3 s of the window appearing, with that amount untouched, asks for a second tap first
 // (a tap too quick to have read it). Editing a recorded repayment keeps "Save changes".
@@ -40325,7 +40303,7 @@ function resetSettlementForm_() {
   repayQuickGuard_ = { value: document.getElementById("settlement-amount").value, at: Date.now(), armed: false };
   updateRepaySaveLabel_();
   document.getElementById("settlement-date").value = todayLocalISO();
-  document.getElementById("settlement-payment-method").value = defaultRepaymentAccount_();
+  document.getElementById("settlement-payment-method").value = "";   // "Pick the account…" (owner, 2026-12-04: never a guess)
   document.getElementById("settlement-description").value = "";
   document.getElementById("settlement-form").hidden = false;
   document.getElementById("settlement-overpay-section").hidden = true;
@@ -40945,6 +40923,7 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   const description = document.getElementById("settlement-description").value.trim();
   if (!amount || amount <= 0) { errorEl.textContent = tr("error.validAmount"); return; }
   if (!date) { errorEl.textContent = tr("error.dateRequired"); return; }
+  if (!paymentMethodId && !editingSettlementId && accountsToPick_("settlement-payment-method")) { errorEl.textContent = tr("error.pickPaymentMethod"); return; }
   if (repayTooQuick_()) return;   // first tap of a too-quick Save: the button now asks for a second one
   // "Choose which loans this pays" (only when the person opened it and typed amounts): otherwise FIFO, exactly as before.
   let allocations = !editingSettlementId && !document.getElementById("settlement-choose-panel").hidden ? settlementAssignments_() : [];
@@ -40971,7 +40950,6 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   // doesn't sit and wait for the server. A failure is reported with an alert
   // (the modal is gone), and the lists are re-fetched so they show the truth.
   // Captured first: closing the modal resets the editing state.
-  if (!editingSettlementId && paymentMethodId) { try { localStorage.setItem("lastRepaymentAccount", paymentMethodId); } catch (e) { /* no storage */ } }
   const settlementId = editingSettlementId;
   const friendId = repaymentFriendId;
   const friendName = repaymentFriendName;
