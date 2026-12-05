@@ -74,7 +74,11 @@ test("an entry already linked to an item makes no second item", () => {
 });
 
 test("Past payments: linked and automatically matched entries of the item, newest first", () => {
-  const { rt, cat } = setup();
+  const { rt } = setup();
+  // A category of its own, as in the test below: the made-up data moves with today's date (on 2026-12-05 a look-alike USD
+  // payment in the borrowed category showed as a third payment).
+  rt.run(`appendRowObject('Categories', { id: 'cat-ring', name: 'Ring test', type: 'expense', icon: '', color: '#ccc', parent_id: '' });`);
+  const cat = { id: "cat-ring" };
   const item = rt.api("addRecurringExpense", { category_id: cat.id, description: "Ring app yearly", amount: 79.99, currency: "USD", frequency: "yearly", start_date: "2025-06-27", day: 27, month: 6 });
   const mk = (date, amount, desc) => rt.api("saveEntryAll", { kind: "create", fields: { type: "expense", date, amount, currency: "USD", category_id: cat.id, description: desc, paid_by: "me", client_id: uuid() } });
   const auto = mk("2026-06-28", 79.99, "ring renewal");      // one day after the due date: counted automatically
