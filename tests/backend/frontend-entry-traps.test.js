@@ -25,8 +25,14 @@ test("cancelling never makes No account the default", () => {
 });
 
 test("a refused save can be opened or thrown away, even if it no longer exists", () => {
+  // The red bar opens the "Not saved" list (2026-12-03): every failed edit has Show me (its form, or a message when it is gone) and Discard.
   const banner = /getElementById\("save-failed-banner"\)\.addEventListener[\s\S]*?\n\}\);/.exec(app)[0];
-  assert.ok(banner.includes("money.failedOpen") && banner.includes("entry.notInListFailed") && banner.includes("money.failedDiscard") && banner.includes("unqueueEntryEdit_"));
+  assert.ok(banner.includes("openNotSaved_()"));
+  const rows = /function notSavedRows_\(\) \{[\s\S]*?\n\}/.exec(app)[0];
+  assert.ok(rows.includes("showEditNotSaved_") && rows.includes("unqueueEntryEdit_"));
+  const show = /async function showEditNotSaved_\(id\) \{[\s\S]*?\n\}/.exec(app)[0];
+  assert.ok(show.includes("openEditPopup") && show.includes("entry.notInListFailed"));
+  assert.ok(/function renderNotSavedList_\(\) \{[\s\S]*?money\.failedDiscard[\s\S]*?\n\}/.test(app));
 });
 
 test("a friend added inside a split can be chosen in Paid by at once", () => {

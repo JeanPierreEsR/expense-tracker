@@ -219,7 +219,8 @@ function saveTypedEntry_(payload, source) {
   if (!fields) return { saved: false, reply: tr_('whatsapp.unreadable') };
 
   var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  // Busy the whole time (another save): the bot says so in plain words, never Google's own error (owner, 2026-12-03).
+  if (!lock.tryLock(30000)) return { saved: false, busy: true, reply: tr_('notice.busy') };
   try {
     var entries = getAllRows('Entries');
     var msgExternalId = source + '-' + sha256Hex_(msgId || text + '|' + createdAt.slice(0, 16)).slice(0, 20);

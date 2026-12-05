@@ -25,6 +25,6 @@ test("the other creating saves are marked once on both sides", () => {
     assert.match(app.slice(app.indexOf("const ONCE_ACTIONS"), app.indexOf("]);", app.indexOf("const ONCE_ACTIONS"))), new RegExp(`"${a}"`), `${a} in the app's ONCE_ACTIONS`);
   }
   // Retries reuse the ids of the first try.
-  assert.match(app, /saveRetryCtx_ = retry;/);
+  assert.match(app, /saveRetryCtx_ = job\.retry;/);
   assert.match(app, /if \(attempt === 1 && saveRetryCtx_ && ONCE_ACTIONS\.has\(action\)/);
 });

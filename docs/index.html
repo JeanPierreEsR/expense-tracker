@@ -2231,6 +2231,17 @@
 
   <!-- The one friends screen (owner, 2026-11-19): everyone by name with a search, like the currency screen; "More…" and the friend boxes open it. -->
   <!-- Split by category: one part shared with friends (owner, 2026-11-27). -->
+  <!-- Not saved (2026-12-03): every save that did not go through, from the red bar at the top (app.js § Not saved). -->
+  <div id="not-saved-backdrop" class="currency-modal-backdrop" hidden>
+    <div class="currency-modal">
+      <div class="currency-modal-header">
+        <span data-i18n="notSaved.title">Not saved</span>
+        <button type="button" id="not-saved-close" class="currency-modal-close" data-i18n-aria-label="common.close" aria-label="Close">✕</button>
+      </div>
+      <p class="hint" data-i18n="notSaved.intro">These changes were not saved. Show me takes you to each one.</p>
+      <div id="not-saved-list"></div>
+    </div>
+  </div>
   <div id="part-share-backdrop" class="currency-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
