@@ -8011,7 +8011,7 @@ async function saveRefundFromEntryForm_() {
     resetEntryFormFields_();
     if (newEntrySheetOpen_) closeNewEntrySheet_();
     clearEntryDraft_();
-    saveBehindScreen_(() => callApi("recordRefund", payload), refreshAfterRefund_, { done: "refund.savedWaiting" });
+    saveBehindScreen_(() => callApi("recordRefund", payload), refreshAfterRefund_, Object.assign({ done: "refund.savedWaiting" }, refundFail_(payload)));
     return true;
   }
   if (!date) { errorEl.textContent = tr("refund.dateNeeded"); return true; }
@@ -8035,7 +8035,7 @@ async function saveRefundFromEntryForm_() {
     updateRefundSheet_();
     return true;
   }
-  saveBehindScreen_(() => callApi("recordRefund", payload), refreshAfterRefund_, { done: "refund.saved" });
+  saveBehindScreen_(() => callApi("recordRefund", payload), refreshAfterRefund_, Object.assign({ done: "refund.saved" }, refundFail_(payload)));
   return true;
 }
 
@@ -8070,6 +8070,12 @@ function openRefundSheet_(entry, opts) {
   back.hidden = false;
 }
 // From Home: the purchase is fetched first; the window shows Loading… meanwhile (loading standard).
+// A refund that did not go through: its row names the purchase and the amount; "Show me" opens that purchase's Refund window.
+function refundFail_(payload) {
+  const p = (lastRenderedEntries_ || []).find((e) => e.id === payload.entry_id);
+  const amount = Number(payload.amount) > 0 && p ? formatAmount(Number(payload.amount), p.currency) : "";
+  return { what: nsWhat_("refund", [p && p.description, amount].filter(Boolean).join(" · ")), reopen: () => { openRefundForId_(payload.entry_id); } };
+}
 async function openRefundForId_(id, opts) {
   const back = document.getElementById("refund-backdrop");
   document.getElementById("refund-fields").hidden = true;
@@ -8296,7 +8302,8 @@ document.getElementById("refund-save").addEventListener("click", () => {
   closeRefundSheet_();
   closePurchaseWindow_(e.id);
   const behind = refundWindowBehind_();
-  saveBehindScreen_(() => callApi("recordRefund", payload), () => refreshAfterRefund_().then(() => redrawPurchaseAfterRefund_(behind)), { done: payload.waiting ? "refund.savedWaiting" : "refund.saved" });
+  saveBehindScreen_(() => callApi("recordRefund", payload), () => refreshAfterRefund_().then(() => redrawPurchaseAfterRefund_(behind)),
+    Object.assign({ done: payload.waiting ? "refund.savedWaiting" : "refund.saved" }, refundFail_(payload)));
 });
 document.getElementById("refund-wont-come").addEventListener("click", async () => {
   const c = refundCtx_;
@@ -9062,8 +9069,8 @@ function sendReviewLine_() {
         if (!queue.length) break;
         const batch = reviewBatch_(queue);
         try {
-          if (batch.length > 1) await sendReviewMany_(batch);
-          else reviewLanded_(batch[0], await sendReviewOne_(batch[0]));
+          if (batch.length > 1) await saveTurn_(() => sendReviewMany_(batch));
+          else reviewLanded_(batch[0], await saveTurn_(() => sendReviewOne_(batch[0])));
         } catch (err) {
           if (isUnreachable_(err)) {   // no connection: stays in line, in its order; tried again when the connection is back
             batch.forEach((a) => settleReview_(a.id, err));
@@ -9500,43 +9507,45 @@ async function flushEntryEdit_(id) {
       let created = null;
       let linkFailed = false;
       try {
-        if (entrySaveOne_()) {
-          // One trip to Google for the entry and everything that goes with it (backend saveEntryAll; was 2-4 trips in a row).
-          const isCreate = edit.kind === "create";
-          const withSplits = isCreate
-            ? (edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && !!(edit.splits && edit.splits.length))
-            : edit.splits !== null;
-          const out = await callApi("saveEntryAll", withThen_(isCreate
-            ? { kind: "create", fields: Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }), link_recurring_id: edit.linkRecurringId || "",
-                splits: withSplits ? (edit.splits || []) : undefined, bill: withSplits && edit.bill ? edit.bill : undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined,
-                parts: edit.parts }
-            : { kind: "update", id: edit.id, fields: edit.fields, splits: withSplits ? edit.splits : undefined, tag_ids: edit.tagIds || [], bill: edit.bill || undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined,
-                parts: edit.parts },
-          entryThenReads_(edit, withSplits)));
-          if (isCreate) { created = out; linkFailed = !!(out && out.link_failed); }
-          else if (out && out.follow) followed = out.follow;
-          if (out && out.tag_ask) askProgrammedTags_([out.tag_ask]);   // it pays a Programmed item with tags it lacks (2026-11-16)
-          if (isCreate && out && out.plan_ask && out.id) askPlanMatch_(out.id, out.plan_ask);   // "Is this your Salary for August?" (2026-11-17)
-          if (edit.repeat && out && out.repeat) { showToast_(tr("repeat.done")); refreshExpectedRecurring(); }
-        } else if (edit.kind === "create") {
-          // The same client_id answers a repeat with the entry it already made, so every step below is safe to send again.
-          created = await callApi("createEntry", Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }));
-          if (edit.linkRecurringId) {
-            try { await callApi("linkEntryToRecurring", { entryId: edit.id, recurringExpenseId: edit.linkRecurringId }); } catch (linkErr) { linkFailed = true; }
-          }
-          if ((edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && edit.splits && edit.splits.length)) {
-            await callApi("saveEntrySplits", { entryId: edit.id, splits: edit.splits || [] });
+        await saveTurn_(async () => {   // its turn in the line (§ One line for every save)
+          if (entrySaveOne_()) {
+            // One trip to Google for the entry and everything that goes with it (backend saveEntryAll; was 2-4 trips in a row).
+            const isCreate = edit.kind === "create";
+            const withSplits = isCreate
+              ? (edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && !!(edit.splits && edit.splits.length))
+              : edit.splits !== null;
+            const out = await callApi("saveEntryAll", withThen_(isCreate
+              ? { kind: "create", fields: Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }), link_recurring_id: edit.linkRecurringId || "",
+                  splits: withSplits ? (edit.splits || []) : undefined, bill: withSplits && edit.bill ? edit.bill : undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined,
+                  parts: edit.parts }
+              : { kind: "update", id: edit.id, fields: edit.fields, splits: withSplits ? edit.splits : undefined, tag_ids: edit.tagIds || [], bill: edit.bill || undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined,
+                  parts: edit.parts },
+            entryThenReads_(edit, withSplits)));
+            if (isCreate) { created = out; linkFailed = !!(out && out.link_failed); }
+            else if (out && out.follow) followed = out.follow;
+            if (out && out.tag_ask) askProgrammedTags_([out.tag_ask]);   // it pays a Programmed item with tags it lacks (2026-11-16)
+            if (isCreate && out && out.plan_ask && out.id) askPlanMatch_(out.id, out.plan_ask);   // "Is this your Salary for August?" (2026-11-17)
+            if (edit.repeat && out && out.repeat) { showToast_(tr("repeat.done")); refreshExpectedRecurring(); }
+          } else if (edit.kind === "create") {
+            // The same client_id answers a repeat with the entry it already made, so every step below is safe to send again.
+            created = await callApi("createEntry", Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }));
+            if (edit.linkRecurringId) {
+              try { await callApi("linkEntryToRecurring", { entryId: edit.id, recurringExpenseId: edit.linkRecurringId }); } catch (linkErr) { linkFailed = true; }
+            }
+            if ((edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && edit.splits && edit.splits.length)) {
+              await callApi("saveEntrySplits", { entryId: edit.id, splits: edit.splits || [] });
+              if (edit.bill) await callApi("saveEntryBill", { entryId: edit.id, bill: edit.bill });
+            }
+          } else {
+            const saved = await callApi("updateEntry", { id: edit.id, fields: edit.fields });
+            if (saved && saved.follow) followed = saved.follow;
+            if (edit.splits !== null) {
+              await callApi("saveEntrySplits", { entryId: edit.id, splits: edit.splits });
+            }
+            await callApi("saveEntryTags", { entryId: edit.id, tagIds: edit.tagIds });
             if (edit.bill) await callApi("saveEntryBill", { entryId: edit.id, bill: edit.bill });
           }
-        } else {
-          const saved = await callApi("updateEntry", { id: edit.id, fields: edit.fields });
-          if (saved && saved.follow) followed = saved.follow;
-          if (edit.splits !== null) {
-            await callApi("saveEntrySplits", { entryId: edit.id, splits: edit.splits });
-          }
-          await callApi("saveEntryTags", { entryId: edit.id, tagIds: edit.tagIds });
-          if (edit.bill) await callApi("saveEntryBill", { entryId: edit.id, bill: edit.bill });
-        }
+        });
       } catch (err) {
         if (saveMayWait_(err)) {
           markQueuedEditStatus_(id, "saving", null, true);
@@ -9618,8 +9627,9 @@ function retryWaitingSaves_() {
   // A Needs review Confirm / Discard that could not be sent goes too (Diego, 2026-11-23: after a long time offline it waited for the
   // next app open, though the message says it saves by itself when the connection is back).
   const review = getQueuedReviewActions_().length > 0;
-  if (!edits.length && !money && !review) { saveWaitingSaid_ = false; return; }
+  if (!edits.length && !money && !review && !screenJobsWaiting_.length) { saveWaitingSaid_ = false; return; }
   if (navigator.onLine === false) { noteSaveWaiting_(); return; }
+  screenJobsWaiting_.splice(0).forEach((job) => { showToast_(job.shownText, true); runScreenJob_(job); });   // the other saves, in their order
   edits.forEach((e) => flushEntryEdit_(e.id));
   flushMoneyQueue_();
   if (review) refreshReviewQueue().then(() => { refreshEntryList(); refreshHomeGlance_(true); }).catch(() => { if (!saveRetryTimer_) saveRetryTimer_ = setTimeout(() => { saveRetryTimer_ = null; retryWaitingSaves_(); }, 30000); });
@@ -9674,7 +9684,7 @@ function renderSaveFailedBanner_() {
   const failed = getQueuedEdits_().filter((e) => e.status === "failed");
   const moneyFailed = getMoneyQueue_().filter((q) => q.status === "failed");
   const moneySaving = getMoneyQueue_().filter((q) => q.status === "saving");
-  const reviewFailed = getReviewNotSaved_();
+  const reviewFailed = getReviewNotSaved_().concat(screenNotSaved_);
   if (!failed.length && !moneyFailed.length && !moneySaving.length && !reviewFailed.length) {
     banner.hidden = true;
     stackTopBanners_();
@@ -9716,7 +9726,7 @@ function setMoneyQueue_(items) {
 }
 
 function pendingSaveCount_() {
-  return getQueuedEdits_().length + getMoneyQueue_().length;
+  return getQueuedEdits_().length + getMoneyQueue_().length + getQueuedReviewActions_().length + screenJobsWaiting_.length + screenJobsInLine_;
 }
 
 // ctx: what the refresh afterwards needs ({ friendId, friendName, convert }); label: what the failed item is called.
@@ -9795,7 +9805,7 @@ async function flushMoneyQueue_() {
       if (!item) break;
       let result;
       try {
-        result = await callApi(item.action, withThen_(item.payload, moneyThenReads_(item)));
+        result = await saveTurn_(() => callApi(item.action, withThen_(item.payload, moneyThenReads_(item))));   // (its turn in the line)
       } catch (err) {
         if (saveMayWait_(err)) { noteSaveWaiting_(); break; }   // stays in line, in its order
         setMoneyItemStatus_(item.id, "failed", err.message || String(err));
@@ -9998,6 +10008,10 @@ function notSavedRows_() {
       retry: () => { setMoneyItemStatus_(q.id, "saving", null); flushMoneyQueue_(); }, drop: () => removeMoneyItem_(q.id), dropAsk: true
     });
   });
+  screenNotSaved_.forEach((n) => rows.push({
+    key: n.key, what: screenJobWhat_(n.job), error: n.error || "",
+    show: () => showScreenNotSaved_(n), retry: () => retryScreenNotSaved_(n), drop: () => dropScreenNotSaved_(n.key), dropAsk: !!n.job.snap
+  }));
   getQueuedEdits_().filter((e) => e.status === "failed").forEach((e) => rows.push({
     key: "e:" + e.id, what: tr(e.kind === "create" ? "notSaved.newWhat" : "notSaved.editWhat", { what: (e.fields && e.fields.description) || tr("confirm.thisEntry") }),
     error: e.lastError || "",
@@ -10048,6 +10062,11 @@ function renderNotSavedList_() {
     });
     box.appendChild(row);
   });
+}
+
+// A Needs review action that did not go through (turned into a transfer, a repayment…): named like its card; "Show me" lights the card.
+function reviewFail_(entry) {
+  return { what: nsWhat_("review", reviewWhatText_(reviewWhat_(entry))), reopen: () => { showReviewNotSaved_(entry.id); }, at: "entries" };
 }
 
 // "Show me" on a Needs review item: Home, Needs review open, the card opened and lit up (every card that was not saved is lit too).
@@ -10103,7 +10122,7 @@ async function showEditNotSaved_(id) {
 }
 
 document.getElementById("save-failed-banner").addEventListener("click", () => {
-  if (getQueuedEdits_().some((e) => e.status === "failed") || getMoneyQueue_().some((q) => q.status === "failed") || getReviewNotSaved_().length) openNotSaved_();
+  if (getQueuedEdits_().some((e) => e.status === "failed") || getMoneyQueue_().some((q) => q.status === "failed") || getReviewNotSaved_().length || screenNotSaved_.length) openNotSaved_();
 });
 
 // <option>s for a transfer's From/To pickers in the review queue — every
@@ -10938,14 +10957,14 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
     if (chargeBtn) chargeBtn.addEventListener("click", () => {
       item.remove();
       saveBehindScreen_(() => callApi("fillChargeFromReview", { pendingId: entry.id, entryId: entry.charge_match.entryId }),
-        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); });
+        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); }, reviewFail_(entry));
     });
 
     const refundBtn = item.querySelector(".review-refund-btn");
     if (refundBtn) refundBtn.addEventListener("click", () => {
       item.remove();
       saveBehindScreen_(() => callApi("applyRefundMatch", { pending_id: entry.id, entry_id: entry.refund_match.entry_id }),
-        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); });
+        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); }, reviewFail_(entry));
     });
 
     const waitingBtn = item.querySelector(".review-waiting-btn");
@@ -10954,7 +10973,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       item.remove();
       saveBehindScreen_(() => callApi("convertEntryToRepayment", { entry_id: entry.id, friend_id: m.friend_id, direction: "they_owe_me", amount: Math.abs(Number(entry.amount)), currency: entry.currency, date: entry.date,
         payment_method_id: entry.payment_method_id, description: entry.description, require_owed: true, overpay_pending_ok: true, allocations: [{ loan_id: m.loan_id, amount: Math.abs(Number(entry.amount)) }] }),
-        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); });
+        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); }, reviewFail_(entry));
     });
 
     confirmBtn.addEventListener("click", reviewCardOnce_(item, async () => {
@@ -11185,7 +11204,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           makeTransferBtn.disabled = false;
           refreshReviewQueue().catch(() => {});
           refreshEntryList();
-        });
+        }, reviewFail_(entry));
       });
       const loanBtn = item.querySelector(".review-loan-btn");
       if (loanBtn) loanBtn.addEventListener("click", withRowEdits((e) => openReviewTransferModal(e, "loan")));
@@ -11989,49 +12008,179 @@ document.addEventListener("click", (e) => {
   if (e.isTrusted && Date.now() < tapHoldUntil_) { e.preventDefault(); e.stopImmediatePropagation(); }
 }, true);
 
+// ---- One line for every save (owner, 2026-12-03, part 2) ----
+// Every save sent from the phone waits its turn here: the buttons that save behind the screen (saveBehindScreen_), Needs review
+// (sendReviewLine_), money saves (flushMoneyQueue_) and entry edits (flushEntryEdit_). Saves sent together used to queue for the
+// server's lock instead, and the last ones gave up after 30 s. Only the sending holds the turn (never a refresh afterwards). A turn
+// held longer than SAVE_TURN_MAX_WAIT_ (a long statement apply) lets the next one go anyway: the server's lock still keeps them apart.
+const SAVE_TURN_MAX_WAIT_ = 20000;
+let saveTurnTail_ = Promise.resolve();
+function saveTurn_(fn) {
+  const before = saveTurnTail_;
+  let release;
+  const mine = new Promise((r) => { release = r; });
+  saveTurnTail_ = before.then(() => mine);
+  return (async () => {
+    await Promise.race([before, sleep(SAVE_TURN_MAX_WAIT_)]);
+    try { return await fn(); } finally { release(); }
+  })();
+}
+
+// Where the person was when they tapped Save: "Show me" on a failed save goes back there.
+function currentPlace_() {
+  const el = [...document.querySelectorAll(".screen")].find((s) => !s.hidden);
+  return { screen: el ? el.id.replace(/^screen-/, "") : "entries", tripId: tripDetailId_ || "" };
+}
+const PLACE_NAMES_ = { entries: "nav.home", overview: "nav.overview", budgets: "nav.budgets", projections: "nav.projections", loans: "nav.loans", more: "nav.more",
+  trips: "more.trips", "trip-detail": "more.trips", recurring: "more.programmed", accounts: "more.accounts", categories: "more.categories", friends: "more.friends",
+  business: "more.business", "business-detail": "more.business", "business-igv": "more.business", "business-statement": "more.business", "business-people": "more.business",
+  "exchange-rates": "more.currencies", perf: "more.perf", "my-data": "more.myData", statements: "more.myData", export: "more.myData", tidy: "more.myData",
+  "deleted-entries": "more.myData", "bank-emails": "more.bankEmails", "my-profile": "more.myProfile", "feedback-privacy": "more.feedbackPrivacy" };
+function placeName_(place) {
+  const key = PLACE_NAMES_[place && place.screen];
+  return key ? tr(key) : "";
+}
+function goToPlace_(place) {
+  if (!place || !place.screen) return;
+  if (place.screen === "trip-detail" && place.tripId) { showTripDetail_(place.tripId); return; }
+  showScreen(place.screen);
+}
+
+// The values of a form's boxes when Save was tapped, and putting them back (a failed save's "Show me" reopens the form as typed).
+function formSnapshot_(rootId) {
+  const root = rootId && document.getElementById(rootId);
+  if (!root) return null;
+  const snap = [];
+  root.querySelectorAll("input[id], select[id], textarea[id]").forEach((el) => {
+    if (el.type === "file" || el.type === "button") return;
+    snap.push({ id: el.id, value: el.value, checked: el.checked });
+  });
+  return snap;
+}
+function formRestore_(snap) {
+  (snap || []).forEach((f) => {
+    const el = document.getElementById(f.id);
+    if (!el || el.disabled) return;
+    if (el.type === "checkbox" || el.type === "radio") { if (el.checked !== f.checked) { el.checked = f.checked; el.dispatchEvent(new Event("change", { bubbles: true })); } return; }
+    if (el.value === f.value) return;
+    el.value = f.value;
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  });
+}
+
+// opts: busy / done (the toast's words), release (rows greyed while deleting), and for a save that fails:
+//   what  — what it was, for its "Not saved" row (text, or a function returning it); default: "A change in <screen>";
+//   reopen — opens its form again (the boxes are then filled with what was typed, from `form`, the sheet's id), on screen `at` if given;
+//            default: back to the screen it was made on.
 function saveBehindScreen_(work, after, opts) {
   holdTaps_();
   // "Saving…" stays until the save AND its refresh are done (owner, 2026-11-14: a new category showed no saving status: the message
   // went away after 3.5 s while the real server was still saving, and the list changed seconds later). Then a short "Saved".
-  const busyText = opts && opts.busy ? tr(opts.busy) : "";
-  const shownText = busyText || tr("common.savingToast");
+  const o = opts || {};
+  const shownText = o.busy ? tr(o.busy) : tr("common.savingToast");
   showToast_(shownText, true);
-  (async () => {
-    let ok = true;
-    const retry = { ids: [], seq: 0 };   // the request ids of this save, kept for its retries (see saveRetryCtx_)
-    for (;;) {
-      try {
-        ok = true;
-        retry.seq = 0;
-        saveRetryCtx_ = retry;
-        let started;
-        try { started = work(); } finally { saveRetryCtx_ = null; }   // (only the calls the work starts right away share the ids)
-        await started;
-        break;
-      } catch (err) {
-        ok = false;
-        // No connection is not a refusal: what was typed is still here, so the person can send it again (a person decides, so a reply lost on its way can't silently make a second one).
-        if (!err || err.code !== "unreachable") { hideToast_(shownText); appMessage_(tr("common.notSaved", { error: err.message })); break; }
-        const text = tr("common.noConnectionRetry");
-        while (appConfirmOpen_.has(text)) await sleep(300);   // two saves at once: one question at a time, neither answered for the person
-        if (!await askConfirmApp_(text, tr("common.tryAgain"), { plain: true, cancel: tr("confirmBtn.discard") })) break;
-        showToast_(shownText, true);
-      }
-    }
-    if (!ok) realNoteFailed_();   // (a real tutorial then ends by saying it was not saved)
-    try { if (after) await after(); } catch (e) { /* the list shows its own load error */ }
-    // A bulk delete greys every ticked row ("Deleting…"): the ones that really went are gone from the list by now, the ones that were kept / hidden / not
-    // deleted come back to normal (before this, a kept or hidden friend stayed grey and untappable until the app was reloaded).
-    if (opts && opts.release) { opts.release.forEach((k) => deletingKeys_.delete(k)); paintDeleting_(); }
-    const toastEl = document.getElementById("app-toast");
-    const stillOurs = !toastEl.hidden && toastEl.dataset.msg === shownText;   // (another message since is left alone)
-    if (stillOurs) hideToast_(shownText);
-    if (ok && opts && opts.done) {
-      const text = typeof opts.done === "function" ? opts.done() : tr(opts.done);
-      if (text) showToast_(text, false, 6000);
-      else if (stillOurs) showToast_(tr("common.savedToast"), false, 1800);
-    } else if (ok && stillOurs) showToast_(tr("common.savedToast"), false, 1800);
-  })();
+  const job = { work, after, opts: o, shownText, place: currentPlace_(), snap: formSnapshot_(o.form),
+    what: typeof o.what === "function" ? safeWhat_(o.what) : o.what || "",
+    retry: { ids: [], seq: 0 } };   // the request ids of this save, kept for every later try (see saveRetryCtx_): a repeat never saves twice
+  runScreenJob_(job);
+}
+function safeWhat_(fn) { try { return fn() || ""; } catch (e) { return ""; } }
+// "Category · Pets" for a failed save's row (kind: notSaved.kind.*).
+function nsWhat_(kind, name) {
+  return name ? tr("notSaved.thing", { kind: tr("notSaved.kind." + kind), name }) : tr("notSaved.kind." + kind);
+}
+
+const screenJobsWaiting_ = [];   // saves waiting for the connection (sent again by retryWaitingSaves_)
+let screenNotSaved_ = [];        // saves that did not go through: rows of the "Not saved" list (this session only)
+let screenJobsInLine_ = 0;       // saves started and not yet answered (signing out warns about them)
+
+async function runScreenJob_(job) {
+  let ok = true, error = null;
+  screenJobsInLine_++;
+  try {
+    await saveTurn_(async () => {
+      job.retry.seq = 0;
+      saveRetryCtx_ = job.retry;
+      let started;
+      try { started = job.work(); } finally { saveRetryCtx_ = null; }   // (only the calls the work starts right away share the ids)
+      await started;
+    });
+  } catch (err) {
+    ok = false;
+    error = err;
+  } finally {
+    screenJobsInLine_--;
+  }
+  // No connection is not a failure: it waits and is sent again by itself when the connection is back (same request ids).
+  if (!ok && saveMayWait_(error)) {
+    hideToast_(job.shownText);
+    screenJobsWaiting_.push(job);
+    // Kept only while the app is open (unlike entries and money saves, kept on the phone): it says so.
+    if (!saveWaitingSaid_) { showToast_(tr("common.savingOfflineOpen"), false, 6000); saveWaitingSaid_ = true; }
+    noteSaveWaiting_();
+    return;
+  }
+  const o = job.opts;
+  // A form reopened from its "Not saved" row and saved again: that row is done with (a failed one is replaced by the new row).
+  if (o.form && screenNotSaved_.some((n) => n.reopened && n.job.opts.form === o.form)) {
+    screenNotSaved_ = screenNotSaved_.filter((n) => !(n.reopened && n.job.opts.form === o.form));
+    renderSaveFailedBanner_();
+  }
+  if (!ok) {
+    hideToast_(job.shownText);
+    realNoteFailed_();   // (a real tutorial then ends by saying it was not saved)
+    // During a practice it says so at once, as it always did; otherwise one row of "Not saved" and one note for a burst.
+    if (Spotlight.isRunning()) appMessage_(tr("common.notSaved", { error: (error && error.message) || String(error) }));
+    else addScreenNotSaved_(job, (error && error.message) || String(error));
+  }
+  try { if (job.after) await job.after(); } catch (e) { /* the list shows its own load error */ }
+  // A bulk delete greys every ticked row ("Deleting…"): the ones that really went are gone from the list by now, the ones that were kept / hidden / not
+  // deleted come back to normal (before this, a kept or hidden friend stayed grey and untappable until the app was reloaded).
+  if (o.release) { o.release.forEach((k) => deletingKeys_.delete(k)); paintDeleting_(); }
+  const toastEl = document.getElementById("app-toast");
+  const stillOurs = !toastEl.hidden && toastEl.dataset.msg === job.shownText;   // (another message since is left alone)
+  if (stillOurs) hideToast_(job.shownText);
+  if (ok && o.done) {
+    const text = typeof o.done === "function" ? o.done() : tr(o.done);
+    if (text) showToast_(text, false, 6000);
+    else if (stillOurs) showToast_(tr("common.savedToast"), false, 1800);
+  } else if (ok && stillOurs) showToast_(tr("common.savedToast"), false, 1800);
+}
+
+function addScreenNotSaved_(job, error) {
+  screenNotSaved_ = screenNotSaved_.filter((n) => n.job !== job);
+  screenNotSaved_.push({ key: "s:" + Date.now() + ":" + Math.random(), job, error });
+  renderSaveFailedBanner_();
+  if (!document.getElementById("not-saved-backdrop").hidden) renderNotSavedList_();
+  noteNotSaved_();
+}
+function dropScreenNotSaved_(key) {
+  screenNotSaved_ = screenNotSaved_.filter((n) => n.key !== key);
+  renderSaveFailedBanner_();
+}
+function screenJobWhat_(job) {
+  if (job.what) return job.what;
+  const where = placeName_(job.place);
+  return where ? tr("notSaved.changeIn", { place: where }) : tr("notSaved.aChange");
+}
+// "Show me": its form again with what was typed, or the screen it was made on.
+function showScreenNotSaved_(n) {
+  closeNotSaved_();
+  const job = n.job;
+  if (job.opts.reopen) {
+    n.reopened = true;   // saving that form again replaces this row (runScreenJob_), as a reopened money save does
+    goToPlace_(job.opts.at ? { screen: job.opts.at } : job.place);   // at: the screen its form belongs to, when the place it was made on is passing
+    try { job.opts.reopen(); } catch (e) { return; }
+    if (job.snap) setTimeout(() => formRestore_(job.snap), 50);   // after the form has drawn itself
+    return;
+  }
+  goToPlace_(job.place);
+}
+function retryScreenNotSaved_(n) {
+  dropScreenNotSaved_(n.key);
+  showToast_(n.job.shownText, true);
+  runScreenJob_(n.job);
 }
 
 // What has to refresh behind the sheet once a new entry has been saved.
@@ -16328,12 +16477,15 @@ document.getElementById("budget-save-btn").addEventListener("click", async () =>
       meta.settings.travel_annual_ask = "";
       meta.settings.travel_annual_on = fields.travel_annual ? "yes" : "no";
     }
+    const editingBudget = budgetEditingObj_;
+    const budgetFail = { what: nsWhat_("budget", fields.name || (fields.category_id ? categoryName(fields.category_id) : "")),
+      reopen: () => openBudgetModal(editingBudget), form: "budget-modal-backdrop", at: "budgets" };
     closeBudgetModal();
     closeDrilldown();
     saveBehindScreen_(
       practiceBTrack_(() => budgetId ? callApi("updateBudget", withThen_(Object.assign({ id: budgetId }, fields), [["listBudgets", projectionPeriodPayload_()]])) : callApi("addBudget", withThen_(fields, [["listBudgets", projectionPeriodPayload_()]])), fields),
       async () => { refreshBudgetsInBackground_(); },
-      startsLater ? { done: () => startsLater } : undefined);
+      startsLater ? Object.assign({ done: () => startsLater }, budgetFail) : budgetFail);
   } catch (err) {
     errorEl.textContent = err.message;
   } finally {
@@ -23319,7 +23471,8 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
       rebuildAccountPickers_();
       if (state.selectIn) { const sel = document.getElementById(state.selectIn); sel.value = saved.id; sel.dispatchEvent(new Event("change")); }
     });
-  }, { nickname, type }), nickname), () => { renderAccountsList_(); if (typeof stmtDigitsNudgeRefresh_ === "function") stmtDigitsNudgeRefresh_(); if (dueNow) balanceSavedAfter_(state.id)(); });
+  }, { nickname, type }), nickname), () => { renderAccountsList_(); if (typeof stmtDigitsNudgeRefresh_ === "function") stmtDigitsNudgeRefresh_(); if (dueNow) balanceSavedAfter_(state.id)(); },
+  { what: nsWhat_("account", nickname), reopen: () => openPmModal_(before || null), form: "pm-modal-backdrop", at: "accounts" });
 });
 
 // After a hide / show / delete the pickers are rebuilt the same way a save does it.
@@ -23980,7 +24133,8 @@ document.getElementById("tag-modal-save").addEventListener("click", () => {
   if (name === t.name) { closeTagModal_(); return; }
   if (tagNameTakenApp_(name, t.id)) { err.textContent = tr("tagsScreen.exists", { name }); return; }
   closeTagModal_();
-  saveBehindScreen_(() => callApi("renameTag", { id: t.id, name }), refreshTagsAfterChange_);
+  saveBehindScreen_(() => callApi("renameTag", { id: t.id, name }), refreshTagsAfterChange_,
+    { what: nsWhat_("tag", name), reopen: () => openTagModal_(t), form: "tag-modal-backdrop" });
 });
 document.getElementById("tag-modal-delete").addEventListener("click", () => { if (tagModalTag_) askDeleteTag_(tagModalTag_); });
 async function askDeleteTag_(t) {
@@ -24000,7 +24154,7 @@ document.getElementById("tags-add-btn").addEventListener("click", async () => {
   const name = await askName_(tr("prompt.tagName"));
   if (!name) return;
   if (tagNameTakenApp_(name)) { appMessage_(tr("tagsScreen.exists", { name })); return; }
-  saveBehindScreen_(() => callApi("addTag", { name }), refreshTagsAfterChange_);
+  saveBehindScreen_(() => callApi("addTag", { name }), refreshTagsAfterChange_, { what: nsWhat_("tag", name) });
 });
 
 // ---- "Add units" (Business 2, piece 5; company copies only) ----
@@ -24499,8 +24653,10 @@ document.getElementById("cat-save-btn").addEventListener("click", async () => {
       color: catModalState.color
     };
     if (!document.getElementById("cat-earning-wrap").hidden) payload.income_kind = document.getElementById("cat-earning").value;
+    const editingCat = catModalState.id ? meta.categories.find((c) => c.id === catModalState.id) : null;
     closeCatModal_();
-    saveBehindScreen_(() => callApi("saveCategory", payload), refreshCategoriesAfterChange_);
+    saveBehindScreen_(() => callApi("saveCategory", payload), refreshCategoriesAfterChange_,
+      { what: nsWhat_("category", payload.name.trim()), reopen: () => openCatModal_(editingCat), form: "cat-modal-backdrop" });
   } catch (err) { errorEl.textContent = err.message; }
   finally { btn.disabled = false; }
 });
@@ -25592,6 +25748,8 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
     // The server checks everything and answers in the person's language.
     const tripId = editingTripId_;
     const forEntry = tripFromEntry_ && !tripId && newEntrySheetOpen_;
+    const editingTrip = tripId ? (meta.trips || []).find((t) => t.id === tripId) : null;
+    const tripFail = { what: nsWhat_("trip", fields.name), reopen: () => openTripModal_(editingTrip), form: "trip-modal-backdrop", at: "trips" };
     closeTripModal_();
     if (forEntry) {   // made from the new-entry form: once saved, it is picked there
       saveBehindScreen_(async () => {
@@ -25600,7 +25758,7 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
         populateTripOptions_();
         const sel = document.getElementById("entry-trip");
         if (made && made.id && newEntrySheetOpen_) { sel.value = made.id; document.getElementById("trip-field").hidden = false; }
-      });
+      }, null, tripFail);
       return;
     }
     // A new trip from the Trips list: its screen opens NOW ("Loading…"), and the save's own answer brings that screen and the
@@ -25633,7 +25791,7 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
         if (!document.getElementById("screen-trip-detail").hidden) await refreshTripDetail_();
         // "In my budgets" changes the budgets: a trip saved from the Budgets tab (its bubble) shows the new figures at once.
         if (!document.getElementById("screen-budgets").hidden) refreshBudgetsInBackground_();
-      });
+      }, tripFail);
   } catch (err) {
     errorEl.textContent = err.message;
   } finally {
@@ -28122,7 +28280,8 @@ document.getElementById("person-save-btn").addEventListener("click", () => {
       : await callApi("addFriend", fromFriends ? { name, phone } : { name, role, tax_id: taxId });
     rememberPerson_(friend);
     if (fromFriends) { refreshFriendChips_(); populatePaidByOptions(); }   // the pickers show the new name
-  }, () => (fromFriends ? refreshFriendsList_() : refreshPeopleList_()));
+  }, () => (fromFriends ? refreshFriendsList_() : refreshPeopleList_()),
+  { what: nsWhat_("friend", name), reopen: () => openPersonModal_(editing, fromFriends), form: "person-modal-backdrop", at: fromFriends ? "friends" : "business-people" });
 });
 document.getElementById("person-debts-btn").addEventListener("click", () => {
   const person = editingPerson_;
@@ -41731,6 +41890,11 @@ async function openStartBalanceFor_(pmId) {
   picker.value = pmId;
   if (picker.onchange) picker.onchange();
 }
+// A balance that did not go through: named by its account; "Show me" opens that account's balance window.
+function balanceFail_(pmId) {
+  const pm = (meta.paymentMethods || []).find((m) => m.id === pmId);
+  return { what: nsWhat_("balance", pm ? pm.nickname : ""), reopen: () => { openBalanceModal(pmId); } };
+}
 async function openBalanceModal(pmId) {
   balanceOpenSeq_++;
   balanceModalPmId = pmId;
@@ -42123,7 +42287,7 @@ document.getElementById("balance-notyet-save").addEventListener("click", () => {
   closeBalanceModal();
   const due = balanceDuePending_; balanceDuePending_ = null;
   markBalanceSaving_(pmId);
-  saveBehindScreen_(() => callApi("setPaymentMethodOpeningBalance", { id: pmId, balances }).then((r) => saveBalanceDue_(due, r)), balanceSavedAfter_(pmId));
+  saveBehindScreen_(() => callApi("setPaymentMethodOpeningBalance", { id: pmId, balances }).then((r) => saveBalanceDue_(due, r)), balanceSavedAfter_(pmId), balanceFail_(pmId));
 });
 
 document.getElementById("balance-stmt-tip-btn").addEventListener("click", () => {
@@ -42185,7 +42349,7 @@ document.getElementById("balance-save-btn").addEventListener("click", async () =
       const due = balanceDuePending_; balanceDuePending_ = null;
       closeBalanceModal();
       markBalanceSaving_(pmId);
-      saveBehindScreen_(() => saveBalanceDue_(due), balanceSavedAfter_(pmId));
+      saveBehindScreen_(() => saveBalanceDue_(due), balanceSavedAfter_(pmId), balanceFail_(pmId));
       return;
     }
     const seen = new Set();
@@ -42227,7 +42391,7 @@ document.getElementById("balance-save-btn").addEventListener("click", async () =
     closeBalanceModal();
     const due = balanceDuePending_; balanceDuePending_ = null;
     markBalanceSaving_(pmId);
-    saveBehindScreen_(practiceATrackBalance_(pmId, () => callApi("setPaymentMethodOpeningBalance", { id: pmId, balances }).then((r) => saveBalanceDue_(due, r))), balanceSavedAfter_(pmId));
+    saveBehindScreen_(practiceATrackBalance_(pmId, () => callApi("setPaymentMethodOpeningBalance", { id: pmId, balances }).then((r) => saveBalanceDue_(due, r))), balanceSavedAfter_(pmId), balanceFail_(pmId));
   } catch (err) {
     errorEl.textContent = err.message;
   } finally {
