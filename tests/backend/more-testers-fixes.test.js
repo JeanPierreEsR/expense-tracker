@@ -26,10 +26,14 @@ test("banners stay under every pop-up window", () => {
   assert.match(css, /--z-update: 240;/);   // under every pop-up window (250 and up)
 });
 
-test("a lost connection offers Try again instead of losing what was typed; no phone alert in the save path", () => {
+test("a lost connection never loses the save: it waits and is sent again by itself; no phone alert in the save path", () => {
+  // Was a "Try again?" question per save; since 2026-12-03 (owner's plan, one line for every save) it waits like money saves do,
+  // with the same request ids, and a real refusal becomes a row of the "Not saved" list (Try again there).
   const body = app.slice(app.indexOf("function saveBehindScreen_"), app.indexOf("// What has to refresh behind the sheet"));
-  assert.match(body, /err\.code !== "unreachable"/);
-  assert.match(body, /common\.tryAgain/);
+  assert.match(body, /saveMayWait_\(error\)/);
+  assert.match(body, /screenJobsWaiting_\.push\(job\)/);
+  assert.match(body, /addScreenNotSaved_\(job/);
+  assert.match(app, /screenJobsWaiting_\.splice\(0\)\.forEach\(\(job\) => \{[^\n]*runScreenJob_\(job\)/);
   assert.ok(!/\balert\(/.test(body));
 });
 

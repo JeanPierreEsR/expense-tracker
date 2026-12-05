@@ -214,7 +214,7 @@ function botActionBegin_(kind, entryId, msgIds) {
   if (BOT_ACTION_) return false;
   var lock = LockService.getScriptLock(), ownsLock = false;
   try {
-    if (!lock.hasLock()) { lock.waitLock(20000); ownsLock = true; }
+    if (!lock.hasLock()) { waitLockOrBusy_(lock, 20000); ownsLock = true; }   // (a busy copy is caught below: the action runs unrecorded)
     // Several at once ("Confirm all ready", BotConfirmAll.gs): every one is part of the copy; the first names the action.
     var seed = (Array.isArray(entryId) ? entryId : [entryId]).map(function (x) { return String(x || ''); }).filter(Boolean);
     var snap = botWorld_(seed);

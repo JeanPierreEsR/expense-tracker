@@ -4614,3 +4614,12 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 /* A window gets the focus as it opens (for VoiceOver), but the window itself is not something to press: no ring round all of it
    (owner, 2026-11-28: a blue frame flashed round What's new, which opens by itself). Its buttons keep their own :focus-visible ring. */
 .currency-modal:focus { outline: none; }
+
+/* Not saved (2026-12-03): the list behind the red bar, one row per save that did not go through (app.js § Not saved). */
+.not-saved-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.not-saved-row:first-child { border-top: none; }
+.not-saved-what { font-weight: 600; overflow-wrap: anywhere; }
+.not-saved-why { color: var(--muted); font-size: 0.875rem; margin-top: 2px; overflow-wrap: anywhere; }
+.not-saved-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.not-saved-actions .add-inline + .add-inline { margin-top: 0; }
+.review-item.not-saved-flash { animation: settled-flash 2.4s ease-out; }

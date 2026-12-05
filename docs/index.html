@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="app-release" content="2.92.6"><!-- ship.sh writes the release number here -->
+  <meta name="app-release" content="2.93.0"><!-- ship.sh writes the release number here -->
   <meta name="app-channel" content="live"><!-- "live" here; ship.sh --promote writes "stable" in docs/stable/index.html -->
   <script>
   // Two channels (specs/review-telegram-email.md § Stable and live): the owner uses "live" (this file at the site root); friends use a frozen copy
@@ -46,7 +46,7 @@
   })();
   </script>
   <title data-i18n="app.title">Expense Tracker</title>
-  <link rel="stylesheet" href="style.css?v=2026-12-02T20:25:16Z">
+  <link rel="stylesheet" href="style.css?v=2026-12-05T13:16:10Z">
   <link rel="manifest" href="manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Expenses">
@@ -2231,6 +2231,17 @@
 
   <!-- The one friends screen (owner, 2026-11-19): everyone by name with a search, like the currency screen; "More…" and the friend boxes open it. -->
   <!-- Split by category: one part shared with friends (owner, 2026-11-27). -->
+  <!-- Not saved (2026-12-03): every save that did not go through, from the red bar at the top (app.js § Not saved). -->
+  <div id="not-saved-backdrop" class="currency-modal-backdrop" hidden>
+    <div class="currency-modal">
+      <div class="currency-modal-header">
+        <span data-i18n="notSaved.title">Not saved</span>
+        <button type="button" id="not-saved-close" class="currency-modal-close" data-i18n-aria-label="common.close" aria-label="Close">✕</button>
+      </div>
+      <p class="hint" data-i18n="notSaved.intro">These changes were not saved. Show me takes you to each one.</p>
+      <div id="not-saved-list"></div>
+    </div>
+  </div>
   <div id="part-share-backdrop" class="currency-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
@@ -5220,26 +5231,26 @@
     </div>
   </div>
 
-  <script src="strings.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="i18n.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="tour-scenes.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="signin-link.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="country-guess.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="rate-quotes.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="bank-sample.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="perf-share.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="spotlight.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="receipt-parse.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="receipt-fields.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="in-process.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="bill-split.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="loan-reminder.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="whats-new.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="company-invite.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="app.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="statement-sample.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="statement-table.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="statement-parsers.js?v=2026-12-02T20:25:16Z"></script>
-  <script src="statements.js?v=2026-12-02T20:25:16Z"></script>
+  <script src="strings.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="i18n.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="tour-scenes.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="signin-link.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="country-guess.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="rate-quotes.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="bank-sample.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="perf-share.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="spotlight.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="receipt-parse.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="receipt-fields.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="in-process.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="bill-split.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="loan-reminder.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="whats-new.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="company-invite.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="app.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="statement-sample.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="statement-table.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="statement-parsers.js?v=2026-12-05T13:16:10Z"></script>
+  <script src="statements.js?v=2026-12-05T13:16:10Z"></script>
 </body>
 </html>

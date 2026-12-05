@@ -103,7 +103,7 @@ function botTakeCode_(key) {
   var cache = CacheService.getScriptCache();
   var lock = LockService.getScriptLock(), owns = false;
   try {
-    if (!lock.hasLock()) { lock.waitLock(20000); owns = true; }
+    if (!lock.hasLock()) { waitLockOrBusy_(lock, 20000); owns = true; }   // plain words, never Google's own error (Triggers.gs)
     var raw = cache.get(key);
     if (raw && raw !== 'used') cache.put(key, 'used', 21600);
     return raw;

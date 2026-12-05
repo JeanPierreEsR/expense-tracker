@@ -2,7 +2,8 @@
 // An entry's amount and currency are what the account was charged, so balances, reports, budgets and statements need no change.
 // paid_amount / paid_currency say what was paid at the place (ARS on a USD card), and are optional.
 // charge_pending = '1': only what was paid is known so far. The entry stays in that currency, counted as an estimate at its monthly rate,
-// until the charge is filled in, it is kept as it is, or it is deleted. Nothing is ever filled in by itself and nothing is blocked.
+// until the charge is filled in, it is kept as it is, or it is deleted. Nothing is blocked. Filled in by itself only for an Apple Pay
+// payment whose bank e-mail fits the rate table (owner, 2026-12-04; ApplePay.gs).
 var CHARGE_REMINDER_DAYS_ = 45;   // so a statement has time to show the charge first (owner, 2026-11-06)
 
 function ensureEntriesChargeColumns_() {
@@ -77,7 +78,7 @@ function chargeMatchForReview_(pending, all) {
   var day = function (d) { return Math.round(new Date(String(d).slice(0, 10) + 'T00:00:00Z') / 86400000); };
   var pd = day(pending.date), best = null;
   all.forEach(function (e) {
-    if (!isChargePending_(e) || e.payment_method_id !== pending.payment_method_id || e.currency === pending.currency) return;
+    if (!(isChargePending_(e) || applePayAwaitsCharge_(e)) || e.id === pending.id || e.payment_method_id !== pending.payment_method_id || e.currency === pending.currency) return;
     var dd = Math.abs(day(e.date) - pd);
     if (dd > STMT_CHARGE_WINDOW_DAYS) return;
     var expected = chargeExpectedRatio_(e.currency, pending.currency, e.date);
@@ -96,6 +97,12 @@ function fillChargeFromReview(payload) {
   var entry = getEntryById_(payload.entryId);
   if (!entry || String(entry.charge_pending || '') !== '1') throw new Error(tr_('sa.notPendingCharge'));
   fillEntryCharge({ id: entry.id, amount: Math.abs(Number(pending.amount)), currency: pending.currency });
+  // An Apple Pay payment that takes its bank e-mail's charge is joined with it, so the e-mail scan never reads it in again (ApplePay.gs).
+  if (entry.source === 'shortcut' && String(entry[APPLE_PAY_COLUMN_] || '') === 'wait' && pending.source === 'email' && pending.external_id) {
+    var joined = {};
+    joined[APPLE_PAY_COLUMN_] = 'joined|' + pending.external_id;
+    updateRowFields_('Entries', entry.id, joined);
+  }
   discardEntryWithRepayments_(pending.id);
   return { done: true };
 }

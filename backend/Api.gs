@@ -207,6 +207,7 @@ var ONCE_ACTIONS_ = {
   addLoan: 1, addFriend: 1, addRecurringExpense: 1,
   assignUnknownFriend: 1,   // may create a friend (testers 2.68.2, C22)
   saveEntryAll: 1,   // may create an entry (the lock also keeps a resend from running next to the first)
+  saveEntryAllMany: 1,   // several Needs review confirms in one trip: a resend gets the first one's answer
   exportData: 1,   // a resend must not email the same files twice
   // The two long statement writes: the app waits at most 150 s for them, but a resend that does arrive must not run a second copy
   // next to the first (the lock below makes it wait, then get the first one's answer).
@@ -318,7 +319,7 @@ function routeActionOnce_(action, payload) {
   var id = payload && payload._requestId;
   if (!id || !ONCE_ACTIONS_[action]) return routeAction(action, payload);
   var lock = LockService.getScriptLock();
-  lock.waitLock(30000);
+  waitLockOrBusy_(lock, 30000);   // plain words + code 'busy' when another save held it the whole time (Triggers.gs)
   try {
     var cache = CacheService.getScriptCache();
     var key = 'req:' + id;
@@ -381,6 +382,7 @@ function routeActionSwitch_(action, payload) {
     case 'getStartupBundle': return getStartupBundle(payload);
     case 'createEntry': return createEntry(payload);
     case 'saveEntryAll': return saveEntryAll(payload);
+    case 'saveEntryAllMany': return saveEntryAllMany(payload);
     case 'listEntries': return listEntries(payload);
     case 'listPeriodFlows': return listPeriodFlows(payload);
     case 'listLoanMovements': return listLoanMovements(payload);
@@ -769,7 +771,7 @@ function routeActionSwitch_(action, payload) {
     case 'listStartBalanceCandidates': return listStartBalanceCandidates(payload);
     case 'assignEntryAccounts': return assignEntryAccounts(payload);
     case 'undoEntryAccounts': return undoEntryAccounts(payload);
-    case 'getEntry': return getEntryById_(payload.id);
+    case 'getEntry': return getEntryForApi_(payload);
     case 'recordCurrencyExchange': return recordCurrencyExchange(payload);
     case 'updateCurrencyExchange': return updateCurrencyExchange(payload);
     case 'listExchangeLinkCandidates': return listExchangeLinkCandidates(payload);
@@ -1743,6 +1745,28 @@ function saveEntryAllInner_(payload) {
   return out;
 }
 
+// Several Needs review confirms in ONE trip (owner, 2026-12-03: ten quick Confirms reached the server together, waited for each other
+// and the last ones gave up). Each item is what saveEntryAll takes for kind "confirm"; each runs on its own, so one refused leaves the
+// others saved. Answers { results: [{ id, ok, out } | { id, ok: false, error, code }] } in the order sent. At most
+// SAVE_MANY_MAX_ items (the phone sends no more), so a batch stays well inside the app's wait.
+var SAVE_MANY_MAX_ = 10;
+function saveEntryAllMany(payload) {
+  var items = Array.isArray(payload && payload.items) ? payload.items : [];
+  if (items.length > SAVE_MANY_MAX_) throw new Error(tr_('err.badRequest'));
+  return withSaveMemo_(function () { return {   // the items share one read of each sheet (a write drops that sheet's copy)
+    results: items.map(function (it) {
+      var id = String((it && it.id) || '');
+      try {
+        if (!id) throw new Error(tr_('err.badRequest'));
+        return { id: id, ok: true, out: saveEntryAll(Object.assign({}, it, { kind: 'confirm' })) };
+      } catch (err) {
+        var plain = err && (err.name === 'TypeError' || err.name === 'RangeError' || err.name === 'ReferenceError');
+        return { id: id, ok: false, error: plain ? tr_('err.badRequest') : String((err && err.message) || err), code: (err && err.code) || undefined };
+      }
+    })
+  }; });
+}
+
 // entry id -> its tag ids, from one read of the Entry Tags tab.
 function tagIdsByEntry_() {
   var byEntry = {};
@@ -1750,6 +1774,17 @@ function tagIdsByEntry_() {
     (byEntry[et.entry_id] = byEntry[et.entry_id] || []).push(et.tag_id);
   });
   return byEntry;
+}
+
+// One entry by id. With `details` (the full form opened from Needs review), its splits and tags come in the same answer, so the
+// form opens after ONE trip to the server instead of two (owner, 2026-12-04: "Edit in full form" took too long).
+function getEntryForApi_(payload) {
+  var entry = getEntryById_(payload.id);
+  if (!entry || !payload.details) return entry;
+  var out = Object.assign({}, entry);
+  out.splits = typeCanSplit_(out.type) ? getEntrySplits(out.id) : [];
+  out.tagIds = getEntryTags({ entryId: out.id });
+  return out;
 }
 
 function getEntryTags(payload) {
@@ -2276,7 +2311,7 @@ function listPendingEntries() {
   if (entries.length) stmtCollapsePurchases_(all).forEach(function (o) {
     var k = twinGroupKey_(o);
     (twinGroups[k] || (twinGroups[k] = [])).push(o);
-    if (isChargePending_(o)) chargePending.push(o);
+    if (isChargePending_(o) || applePayAwaitsCharge_(o)) chargePending.push(o);   // an Apple Pay payment still waiting counts too (ApplePay.gs)
   });
   var planLists = null;   // Programmed items and their splits, read once for every waiting entry (planMatchFor_)
   entries.forEach(function (entry) {
