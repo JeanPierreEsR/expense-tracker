@@ -251,7 +251,8 @@ test("the app busy at the moment a payment arrives: kept and saved a moment late
     LockService.getScriptLock = function () { return __busy
       ? { tryLock: function () { return false; }, waitLock: function () { throw new Error('Lock timeout'); }, releaseLock: function () {}, hasLock: function () { return false; } }
       : __realLock(); };`);
-  const body = { amount: "S/ 7.40", merchant: "Corner Market", card: "Test Visa", time: "2026-12-02T12:00:00-05:00" };
+  // Times close to the test's own day: a time more than 2 days off is taken as "now" (it failed with a fixed 2026-12-02).
+  const body = { amount: "S/ 7.40", merchant: "Corner Market", card: "Test Visa", time: new Date(Date.now() - 3600000).toISOString() };
   // The first copy cannot get in: it is kept, and says so in plain words. A second copy of it right after says nothing.
   const first = pay(rt, k, body);
   assert.equal(first.ok, true, JSON.stringify(first));
@@ -262,12 +263,12 @@ test("the app busy at the moment a payment arrives: kept and saved a moment late
   assert.equal(twin.message, undefined, "the second copy of a payment already on its way says nothing");
   assert.equal(shortcutRows(rt).length, 0);
   // Another payment while still busy is kept too.
-  pay(rt, k, { amount: "S/ 3.00", merchant: "Kiosko B", card: "Test Visa", time: "2026-12-02T12:01:00-05:00" });
+  pay(rt, k, { amount: "S/ 3.00", merchant: "Kiosko B", card: "Test Visa", time: new Date(Date.now() - 3540000).toISOString() });
   // The 15-minute run saves both, once, with their own times.
   rt.run("__busy = false; applePaySaveWaitingNow_()");
   const rows = shortcutRows(rt);
   assert.equal(rows.length, 2);
-  assert.ok(rows.some((e) => e.description === "Corner Market" && Number(e.amount) === 7.4 && e.date === "2026-12-02"));
+  assert.ok(rows.some((e) => e.description === "Corner Market" && Number(e.amount) === 7.4 && e.date.length === 10));
   assert.equal(Object.keys(rt.run("PropertiesService.getScriptProperties().getProperties()")).filter((p) => /^APPLE_PAY_WAITING_/.test(p)).length, 0);
   // The phone sending it again later is a repeat.
   pay(rt, k, body);

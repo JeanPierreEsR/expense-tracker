@@ -175,7 +175,9 @@ test("1.25: a payment linked by hand in the item's 'match past entries' list fol
 test("the forecast counts a typed salary twice before the link, and once after it", () => {
   const { today } = require("./helpers");
   const day = Number(today().slice(8, 10));
-  if (day <= 3) return;   // (the plan's day must already have passed this month; true on all but the first 3 days)
+  // The plan's day (the 3rd) must have passed, and today must be outside its matching window (± RECURRING_MATCH_DAY_WINDOW = 5 days),
+  // or the typed salary is counted by the plan on its own and nothing is asked (it failed on the 4th).
+  if (day <= 3 + 5) return;
   const rt = setup();
   const income = () => rt.api("getProjections", { displayPeriodType: "month", anchorDate: today() }).income;
   const before = income();
