@@ -2311,7 +2311,7 @@ function listPendingEntries() {
   if (entries.length) stmtCollapsePurchases_(all).forEach(function (o) {
     var k = twinGroupKey_(o);
     (twinGroups[k] || (twinGroups[k] = [])).push(o);
-    if (isChargePending_(o)) chargePending.push(o);
+    if (isChargePending_(o) || applePayAwaitsCharge_(o)) chargePending.push(o);   // an Apple Pay payment still waiting counts too (ApplePay.gs)
   });
   var planLists = null;   // Programmed items and their splits, read once for every waiting entry (planMatchFor_)
   entries.forEach(function (entry) {
