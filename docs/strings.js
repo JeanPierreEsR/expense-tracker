@@ -1451,6 +1451,8 @@
 
     // ---- form ----
     "form.pickPlatform": { en: "Pick a platform…", es: "Elige una plataforma…" },
+    "form.pickAccount": { en: "Pick the account…", es: "Elige la cuenta…" },
+    "transfer.confirmFromOutside": { en: "No account is picked under From. Did this money come from outside your accounts?", es: "No elegiste una cuenta en Desde. ¿Este dinero vino de fuera de tus cuentas?" },
     "form.noneAccount": { en: "None", es: "Ninguna" },
     "form.noAccountChoice": { en: "No account", es: "Sin cuenta" },
     "form.noneFromOutside": { en: "Outside my accounts", es: "Fuera de mis cuentas" },
@@ -4042,7 +4044,7 @@
     "rt.bank.amountFix": { en: "The loan needs an amount. Type it here.", es: "El préstamo necesita un monto. Escríbelo aquí." },
     "rt.bank.money": { en: "Check the currency and the day you received the money.", es: "Revisa la moneda y el día en que recibiste el dinero." },
     "rt.bank.nextNumber": { en: "Type the number of the next installment you will pay, so the numbers match your bank's.", es: "Escribe el número de la próxima cuota que pagarás, para que coincida con tu banco." },
-    "rt.bank.account": { en: "This is the account where the money arrived. Its balance goes up by this amount.", es: "Esta es la cuenta donde llegó el dinero. Su saldo sube en este monto." },
+    "rt.bank.account": { en: "Pick the account where the money arrived. Its balance goes up by this amount.", es: "Elige la cuenta donde llegó el dinero. Su saldo sube en este monto." },
     "rt.bank.mode": { en: "Pick what you have at hand: the interest rate, the installment you pay, or the bank's full schedule to copy row by row.", es: "Elige lo que tengas a la mano: la tasa de interés, la cuota que pagas, o el cronograma del banco para copiarlo fila por fila." },
     "rt.bank.count": { en: "How many installments does the loan have?", es: "¿Cuántas cuotas tiene el préstamo?" },
     "rt.bank.countFix": { en: "The schedule needs the number of installments. Type it here.", es: "El cronograma necesita el número de cuotas. Escríbelo aquí." },

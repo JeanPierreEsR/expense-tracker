@@ -18,10 +18,14 @@ test("the next entry after a Programmed item starts clean", () => {
   assert.match(app, /if \(entryFormLeftOpen_\) \{[\s\S]*?showCategoryPicker\(\);/);
 });
 
-test("cancelling never makes No account the default", () => {
+test("every new entry starts on Pick the account…, also after a save (owner, 2026-12-04)", () => {
   const reset = /function resetEntryFormFields_\(\) \{[\s\S]*?\n\}/.exec(app)[0];
-  assert.ok(reset.includes("pickDefaultAccount_()") && !reset.includes('getElementById("payment_method").value = ""'));
+  assert.ok(reset.includes("pickDefaultAccount_()"));
+  assert.match(app, /function pickDefaultAccount_\(\) \{\s*document\.getElementById\("payment_method"\)\.value = "";/);
+  assert.match(app, /addAccountPickLine_\(select, ""\);   \/\/ nothing is picked for the person/);
+  assert.match(app, /pickDefaultAccount_\(\);   \/\/ each entry picks its own account/);
   assert.match(app, /picked here once it is saved\.\s*pickDefaultAccount_\(\);/);
+  assert.match(app, /tr\("transfer\.confirmFromOutside"\)/);
 });
 
 test("a refused save can be opened or thrown away, even if it no longer exists", () => {
