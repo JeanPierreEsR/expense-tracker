@@ -769,7 +769,7 @@ function routeActionSwitch_(action, payload) {
     case 'listStartBalanceCandidates': return listStartBalanceCandidates(payload);
     case 'assignEntryAccounts': return assignEntryAccounts(payload);
     case 'undoEntryAccounts': return undoEntryAccounts(payload);
-    case 'getEntry': return getEntryById_(payload.id);
+    case 'getEntry': return getEntryForApi_(payload);
     case 'recordCurrencyExchange': return recordCurrencyExchange(payload);
     case 'updateCurrencyExchange': return updateCurrencyExchange(payload);
     case 'listExchangeLinkCandidates': return listExchangeLinkCandidates(payload);
@@ -1750,6 +1750,17 @@ function tagIdsByEntry_() {
     (byEntry[et.entry_id] = byEntry[et.entry_id] || []).push(et.tag_id);
   });
   return byEntry;
+}
+
+// One entry by id. With `details` (the full form opened from Needs review), its splits and tags come in the same answer, so the
+// form opens after ONE trip to the server instead of two (owner, 2026-12-04: "Edit in full form" took too long).
+function getEntryForApi_(payload) {
+  var entry = getEntryById_(payload.id);
+  if (!entry || !payload.details) return entry;
+  var out = Object.assign({}, entry);
+  out.splits = typeCanSplit_(out.type) ? getEntrySplits(out.id) : [];
+  out.tagIds = getEntryTags({ entryId: out.id });
+  return out;
 }
 
 function getEntryTags(payload) {
