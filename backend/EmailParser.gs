@@ -1238,8 +1238,11 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
   // The same purchase paid with Apple Pay may already be waiting from the iPhone's shortcut (ApplePay.gs): this e-mail only tells
   // which account paid, and no second entry is made.
   var applePayTwin = rule.bank ? findApplePayTwin_(fields, createdAt, paymentMethod) : null;
-  if (applePayTwin) {
-    joinApplePayTwin_(applePayTwin, externalId, rule.cardIsDestination ? null : paymentMethod);
+  // Paid in another currency (colones), charged in the card's (dollars): this e-mail is that payment's charge (ApplePay.gs).
+  var applePayForeign = !applePayTwin && rule.bank && !rule.cardIsDestination ? findApplePayForeignTwin_(fields, createdAt, paymentMethod) : null;
+  if (applePayForeign) joinApplePayForeignTwin_(applePayForeign, fields, externalId, paymentMethod);
+  if (applePayTwin) joinApplePayTwin_(applePayTwin, externalId, rule.cardIsDestination ? null : paymentMethod);
+  if (applePayTwin || applePayForeign) {
     results.duplicates++;
     results.joined = (results.joined || 0) + 1;
     try { noteBankMailSeen_(rule.bank, dateStr); } catch (err) { console.error('noteBankMailSeen_: ' + err); }

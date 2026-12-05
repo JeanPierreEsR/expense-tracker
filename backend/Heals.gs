@@ -53,7 +53,10 @@ var HEALS_ = [
   // The Sheet's tabs in six groups, coloured; the app's logs hidden; header rows frozen; an empty "Sheet1" removed (owner, 2026-11-28,
   // every copy). Order, colour and hiding only: no name, column or cell changes (SheetTabs.gs). Done in pieces (it took ~45 s at once):
   // by the 15-minute timer where there is one, else a short piece per app open; `run` answers false until it is finished.
-  { id: 'tidy-sheet-tabs', owner: true, run: function () { return tidySheetTabsAtOpen_(); } }
+  { id: 'tidy-sheet-tabs', owner: true, run: function () { return tidySheetTabsAtOpen_(); } },
+  // An Apple Pay payment in another currency (colones) and its bank e-mail (dollars) waiting as two entries become one (owner's Costa
+  // Rica trip, 2026-12-04; ApplePay.gs healApplePayForeignPairs_). Waiting entries only.
+  { id: 'applepay-foreign-pairs', owner: true, run: function () { healApplePayForeignPairs_(); } }
 ];
 
 function healIsDone_(id) {
