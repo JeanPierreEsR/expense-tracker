@@ -97,7 +97,10 @@ var APPLE_PAY_NO_CENTS_ = ['JPY', 'KRW', 'CLP', 'ISK', 'VND', 'PYG', 'UGX', 'HUF
 // Signs that name one currency whatever the phone's region. Longest first (so "US$" is never read as "$").
 var APPLE_PAY_SIGNS_ = [
   ['S/.', 'PEN'], ['S/', 'PEN'], ['US$', 'USD'], ['U$S', 'USD'], ['USD$', 'USD'], ['MX$', 'MXN'], ['CA$', 'CAD'], ['AU$', 'AUD'],
-  ['A$', 'AUD'], ['NZ$', 'NZD'], ['HK$', 'HKD'], ['R$', 'BRL'], ['RD$', 'DOP'], ['COL$', 'COP'], ['CLP$', 'CLP'], ['$U', 'UYU'],
+  ['A$', 'AUD'], ['NZ$', 'NZD'], ['HK$', 'HKD'], ['R$', 'BRL'], ['RD$', 'DOP'], ['COL$', 'COP'], ['CLP$', 'CLP'],
+  // French writes the country AFTER the sign ("1 000,00 $US", Canada "$ US"; owner 2026-12-04: "$US" was read as Uruguay's "$U").
+  ['$ US', 'USD'], ['$US', 'USD'], ['$ CA', 'CAD'], ['$CA', 'CAD'], ['$ AU', 'AUD'], ['$AU', 'AUD'], ['$ NZ', 'NZD'], ['$NZ', 'NZD'],
+  ['$ HK', 'HKD'], ['$HK', 'HKD'], ['$ SG', 'SGD'], ['$SG', 'SGD'], ['$U', 'UYU'],
   ['Bs.', 'BOB'], ['Bs', 'BOB'], ['€', 'EUR'], ['£', 'GBP'], ['¥', 'JPY'], ['₩', 'KRW'], ['₹', 'INR'], ['₡', 'CRC'], ['₲', 'PYG'],
   ['₺', 'TRY'], ['₪', 'ILS'], ['฿', 'THB'], ['₱', 'PHP'], ['₫', 'VND'], ['zł', 'PLN'], ['Fr.', 'CHF'], ['Q', 'GTQ']
 ];
