@@ -216,6 +216,8 @@
               <p class="hint repayment-nothing-owed" id="repayment-nothing-owed" hidden></p>
               <!-- "Choose which loans this pays" on a new repayment, like Loans → Record repayment (owner, 2026-11-14). -->
               <p class="hint choose-loading" id="entry-repay-choose-loading" role="status" aria-live="polite"></p>
+              <!-- Said instead of nothing (owner, 2026-12-05): the loans could not be looked up, or none to pay in this currency and direction. -->
+              <p class="hint" id="entry-repay-note" role="status" hidden></p>
               <div id="entry-repay-choose" hidden>
                 <button type="button" class="add-inline" id="entry-repay-choose-btn" data-i18n="settle.chooseLoans">Choose which loans this pays</button>
                 <div id="entry-repay-choose-panel" hidden>

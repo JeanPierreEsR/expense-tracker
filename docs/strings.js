@@ -3470,6 +3470,7 @@
     "bx.hint": { en: "Payments clients still owe you, due this month or overdue. Kept apart from your personal figures; it only becomes income when the money arrives.", es: "Pagos que los clientes aún te deben, con vencimiento este mes o ya vencidos. Aparte de tus cifras personales; solo es ingreso cuando llega el dinero." },
     "bx.row": { en: "{project} · {when}", es: "{project} · {when}" },
     "settle.loansLoading": { en: "Looking up their loans…", es: "Buscando sus préstamos…" },
+    "settle.loansFailed": { en: "Couldn't look up their loans.", es: "No se pudieron buscar sus préstamos." },
     "settle.forgiveSummary": { en: "{amount} left will be forgiven", es: "se perdonarán los {amount} que quedan" },
     "settle.forgiveRest": { en: "Forgive the {amount} left", es: "Perdonar los {amount} que quedan" },
     "repay.forgivenRest": { en: "Saved. The {cur} {amount} left was forgiven: that loan is closed.", es: "Guardado. Se perdonaron los {cur} {amount} que quedaban: ese préstamo está cerrado." },
