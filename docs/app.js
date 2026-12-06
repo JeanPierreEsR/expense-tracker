@@ -2774,10 +2774,10 @@ function updateRepaymentUi_() {
   syncExchangeInline_();
   applyExchangeLegLayout_(kind);
   syncPartnerEntryBlock_();
-  if (partnerEntryKind_()) { document.getElementById("repayment-detail").hidden = true; syncEntryOpening_(false); return; }
+  if (partnerEntryKind_()) { document.getElementById("repayment-detail").hidden = true; syncEntryOpening_(false); syncRepayOverpayBlock_(); return; }
   const plain = kind === "between" || kind === "exchange" || kind === "unloan" || kind === "xleg" || kind === "unexchange";
   document.getElementById("repayment-detail").hidden = plain;
-  if (plain) { syncEntryOpening_(false); return; }
+  if (plain) { syncEntryOpening_(false); syncRepayOverpayBlock_(); return; }
 
   const isLoan = kind === "loan";
   const iPaid = repaymentDirectionChoice === "i_owe_them";
@@ -2847,7 +2847,9 @@ let nothingOwedFetching_ = false;
 // about an extra on every small repayment). Unknown balance: hidden; an extra then waits in Needs review ("decide later").
 function syncRepayOverpayBlock_() {
   const block = document.getElementById("repayment-overpay-block");
-  if (transferKind_() !== "repayment" || keptDebtEdit_()) { block.hidden = true; return; }
+  // Under the Amount since 2026-12-06 (outside the repayment part of the form): hidden whenever that part is not showing.
+  const partShown = !document.getElementById("repayment-field").hidden && !document.getElementById("repayment-detail").hidden;
+  if (!partShown || transferKind_() !== "repayment" || keptDebtEdit_()) { block.hidden = true; return; }
   const friendId = document.getElementById("repayment-friend").value;
   const currency = document.getElementById("currency").value.toUpperCase();
   const amount = parseFloat(sanitizeAmountInputValue(document.getElementById("amount").value)) || 0;
@@ -4798,7 +4800,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           throw new Error(tr(editingInvestmentLeft_ ? (isLoanKind ? "convert.depositIsLent" : "convert.depositIsPaid") : (isLoanKind ? "convert.withdrawalIsBorrowed" : "convert.withdrawalIsReceived")));
         }
       }
-      const overpayCategoryId = document.getElementById("repayment-overpay-category").value;
+      const overpayCategoryId = document.getElementById("repayment-overpay-block").hidden ? "" : document.getElementById("repayment-overpay-category").value;
       const fields = {
         friend_id: friendId,
         direction,
@@ -9799,7 +9801,9 @@ async function flushMoneyQueue_() {
       try { await afterMoneySaved_(item); } catch (e) { /* the screen shows its own load error */ }
       if (loanDetailAutoClosed_ !== settledBefore && loanDetailAutoClosed_) { /* its "All settled" toast stands */ }
       else if (item.action === "recordRepayment" && result && result.overpaid > 0.004) {
-        showToast_(tr(item.payload && item.payload.limit ? "money.repaidLimited" : "money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
+        const extraCat = item.payload && item.payload.overpay_category_id && (meta.categories || []).find((c) => c.id === item.payload.overpay_category_id);
+        showToast_(extraCat ? tr("money.repaidExtraRecorded", { cur: result.currency, amount: moneyFmt(result.overpaid), category: extraCat.name })
+          : tr(item.payload && item.payload.limit ? "money.repaidLimited" : "money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
       } else if (item.action === "recordRepayment" && result && result.forgiven && result.forgiven.length) {
         showToast_(tr("repay.forgivenRest", { cur: result.currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       } else {
@@ -40308,6 +40312,7 @@ function resetSettlementForm_() {
   document.getElementById("settlement-form").hidden = false;
   document.getElementById("settlement-overpay-section").hidden = true;
   pendingOverpay = null;
+  settlementOverpayType_ = "";   // the extra's category starts on "Decide later" again
   editingSettlementLoanId_ = "";
   document.getElementById("settlement-loan-field").hidden = true;
   renderSettlementChoose_();
@@ -40454,7 +40459,8 @@ function settlementAssignments_() { return chooseAssignments_(CHOOSE_SHEET_); }
 
 function renderChooseSummary_(ctx) {
   if (ctx === CHOOSE_SHEET_) updateRepaySaveLabel_();
-  if (ctx === CHOOSE_REVIEW_) syncReviewOverpay_();   // the extra's category follows the loans ticked   // the Save button names what it does: no "settle everything" while limited
+  if (ctx === CHOOSE_REVIEW_) syncReviewOverpay_();   // the extra's category follows the loans ticked
+  if (ctx === CHOOSE_SHEET_) updateSettlementOverpayNote_();   // (the Loans sheet's too)   // the Save button names what it does: no "settle everything" while limited
   const paid = ctx.amount();
   const assignments = chooseAssignments_(ctx);
   const assigned = assignments.reduce((n, a) => n + a.amount, 0);
@@ -40822,10 +40828,41 @@ function updateSettlementOverpayNote_() {
   const paid = parseFloat(sanitizeAmountInputValue(document.getElementById("settlement-amount").value)) || 0;
   const extra = paid - owed;
   note.hidden = !!editingSettlementId || extra <= 0.004;
+  syncSettlementOverpayBlock_(paid);
   if (note.hidden) return;
-  const parts = { name: repaymentFriendName, cur: repaymentCurrency, owed: moneyFmt(owed), extra: moneyFmt(extra) };
-  note.textContent = tr(repaymentDirection === "they_owe_me" ? "settle.overpayNoteTheyOwe" : "settle.overpayNoteIOwe", parts);
+  const cat = settlementOverpayCat_();
+  const parts = { name: repaymentFriendName, cur: repaymentCurrency, owed: moneyFmt(owed), extra: moneyFmt(extra), category: cat ? cat.name : "" };
+  note.textContent = tr((repaymentDirection === "they_owe_me" ? "settle.overpayNoteTheyOwe" : "settle.overpayNoteIOwe") + (cat ? "Cat" : ""), parts);
 }
+// The extra's category in Loans → Record repayment, under the amount as in the other windows (owner, 2026-12-06): picked before
+// saving instead of in Needs review afterwards. Shown with the note (more than is owed) or, with "Pay only the selected loans", when the
+// ticked loans take less than the payment. "Decide later" is the default: the extra then waits in Needs review, as before.
+let settlementOverpayType_ = "";
+function syncSettlementOverpayBlock_(paid) {
+  const block = document.getElementById("settlement-overpay-block");
+  if (!block) return;
+  const type = repaymentDirection === "they_owe_me" ? "income" : "expense";
+  if (type !== settlementOverpayType_) {   // the list follows the way the money moved; a pick is kept otherwise
+    settlementOverpayType_ = type;
+    populateCategoryOptionsForSelect_("settlement-overpay-pick", type);
+    const later = document.createElement("option");
+    later.value = "";
+    later.textContent = tr("reassign.limitLater");
+    const sel = document.getElementById("settlement-overpay-pick");
+    sel.prepend(later);
+    sel.value = "";
+    document.getElementById("settlement-overpay-pick-label").textContent = tr(type === "income" ? "transfer.overpayCategoryTheyPaid" : "transfer.overpayCategoryIPaid");
+  }
+  const chosen = !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_) ? settlementAssignments_() : [];
+  const gap = chosen.length ? paid - chosen.reduce((n, a) => n + a.amount, 0) : 0;
+  block.hidden = !!editingSettlementId || (document.getElementById("settlement-overpay-note").hidden && !(gap > 0.004));
+}
+function settlementOverpayCat_() {
+  const block = document.getElementById("settlement-overpay-block");
+  const id = block && !block.hidden ? document.getElementById("settlement-overpay-pick").value : "";
+  return id ? (meta.categories || []).find((c) => c.id === id) || null : null;
+}
+document.getElementById("settlement-overpay-pick").addEventListener("change", updateSettlementOverpayNote_);
 
 function loadSettlementIntoForm_(s) {
   editingSettlementId = s.id;
@@ -41003,6 +41040,7 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   // (the modal is gone), and the lists are re-fetched so they show the truth.
   // Captured first: closing the modal resets the editing state.
   const settlementId = editingSettlementId;
+  const overpayCat = settlementId ? null : settlementOverpayCat_();   // the extra's category, picked in the sheet (null = Decide later)
   const friendId = repaymentFriendId;
   const friendName = repaymentFriendName;
   const direction = repaymentDirection;
@@ -41040,7 +41078,8 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
         project_id: repaymentProjectId_ || undefined,
         allocations: allocations.length ? allocations : undefined,
         limit: limit || undefined,   // only the loans ticked; the rest is the extra
-        forgive_rest: forgiveRest || undefined
+        forgive_rest: forgiveRest || undefined,
+        overpay_category_id: overpayCat ? overpayCat.id : undefined   // the extra, saved in this category (else it waits in Needs review)
       }, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`, { friendId, friendName });
       return;
     }
@@ -41056,7 +41095,8 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
       project_id: repaymentProjectId_ || undefined,   // only that project's debts are paid down (Loans.gs)
       allocations: allocations.length ? allocations : undefined,   // the loans the person chose; none = oldest first
       limit: limit || undefined,
-      forgive_rest: forgiveRest || undefined
+      forgive_rest: forgiveRest || undefined,
+      overpay_category_id: overpayCat ? overpayCat.id : undefined
     });
 
     refreshEntriesInBackground_();
@@ -41064,7 +41104,9 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
     await openLoanDetail(friendId, friendName);
     if (!(result.overpaid > 0.004)) closeLoanDetailIfSettled_(friendId, friendName);   // an extra asks its category on this screen first
 
-    if (result.overpaid > 0.004) {
+    if (result.overpaid > 0.004 && overpayCat) {
+      showToast_(tr("money.repaidExtraRecorded", { cur: result.currency, amount: moneyFmt(result.overpaid), category: overpayCat.name }));
+    } else if (result.overpaid > 0.004) {
       // Mirror images: they overpaying YOU is your income; YOU overpaying
       // them is your expense (paid_by: "me", no split — see
       // createOverpaymentEntry_ in Loans.gs). Needs the owner's category
