@@ -40712,15 +40712,64 @@ function entryRepayReassign_() {
   const same = Object.keys(plan).length === Object.keys(now).length && Object.keys(plan).every((id) => Math.abs(plan[id] - (now[id] || 0)) < 0.005);
   return same ? null : { id: line.id, loan_ids: ticked };
 }
+// Never nothing under the person (owner, 2026-12-05: an income from Needs review turned into a repayment in the full form showed no
+// loans and no word; reopening the app fixed it). A line says why there is no list: their loans could not be looked up ("Try again"),
+// or, on an entry being converted (the "+" form's own line, syncNothingOwedLine_, is for new entries), nothing is owed in this
+// currency and direction, with the switch when it is owed the other way. Never fills the amount: a converted entry keeps its own.
+const entryRepayFailed_ = new Set();   // friend ids whose loans could not be looked up (a repayment's history: "h:" + id)
+function entryRepayNote_(what, friendId) {
+  const note = document.getElementById("entry-repay-note");
+  if (!note) return;
+  note.innerHTML = "";
+  note.hidden = !what;
+  if (!what) return;
+  const f = (meta.friends || []).find((x) => x.id === friendId);
+  const friend = f ? f.name : "";
+  const button = (label, onClick) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.className = "add-inline owed-switch";
+    b.textContent = label;
+    b.addEventListener("click", onClick);
+    note.appendChild(b);
+  };
+  if (what === "failed") {
+    note.textContent = tr("settle.loansFailed") + " ";
+    button(tr("common.tryAgain"), () => {
+      entryRepayFailed_.delete(friendId);
+      entryRepayFailed_.delete("h:" + friendId);
+      entryRepayNote_("", friendId);
+      syncEntryRepayChoose_();
+    });
+    return;
+  }
+  // "none": nothing owed this way in this currency; owed the other way = the same switch as the "+" form's line.
+  const dir = repaymentDirectionChoice, cur = CHOOSE_ENTRY_.cur();
+  const other = dir === "they_owe_me" ? "i_owe_them" : "they_owe_me";
+  const otherAmt = Math.round((entryRepayLoans_.get(friendId) || [])
+    .filter((l) => l.direction === other && String(l.currency).toUpperCase() === cur && l.status !== "forgiven" && l.remaining > 0.004)
+    .reduce((n, l) => n + Number(l.remaining), 0) * 100) / 100;
+  if (otherAmt > 0.004) {
+    note.textContent = tr(other === "they_owe_me" ? "owed.otherTheyOwe" : "owed.otherIOwe", { friend, amount: formatAmount(otherAmt, cur) }) + " ";
+    button(tr(other === "they_owe_me" ? "owed.switchTheyPaid" : "owed.switchIPaid"), () => {
+      const tab = document.querySelector(`#repayment-direction-tabs .type-tab[data-direction="${other}"]`);
+      if (tab) tab.click();
+    });
+    return;
+  }
+  note.textContent = tr(dir === "they_owe_me" ? "owed.lineTheyOwe" : "owed.lineIOwe", { friend, cur });
+}
 function syncEntryRepayChoose_() {
   const wrap = document.getElementById("entry-repay-choose");
   if (!wrap) return;
   if (entryRepayEditOn_()) {
     const fid = editingRepayment_.friend_id;
+    if (entryRepayFailed_.has("h:" + fid)) { chooseLoading_(CHOOSE_ENTRY_, false); resetChoose_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; entryRepayNote_("failed", fid); return; }
+    entryRepayNote_("", fid);
     if (!entryRepayHistory_.has(fid)) {
       entryRepayHistory_.set(fid, null);
       callApi("getFriendRepaymentHistory", { friendId: fid }).then((h) => { entryRepayHistory_.set(fid, h || { loans: [], repayments: [] }); syncEntryRepayChoose_(); })
-        .catch(() => { entryRepayHistory_.delete(fid); chooseLoading_(CHOOSE_ENTRY_, false); });
+        .catch(() => { entryRepayHistory_.delete(fid); entryRepayFailed_.add("h:" + fid); syncEntryRepayChoose_(); });
     }
     const waiting = entryRepayHistory_.get(fid) === null;
     chooseLoading_(CHOOSE_ENTRY_, waiting);
@@ -40734,15 +40783,17 @@ function syncEntryRepayChoose_() {
   if (entryRepayKey_.startsWith("edit|")) { resetChoose_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; }
   const friendId = document.getElementById("repayment-friend").value;
   const on = repaymentActive_() && transferKind_() === "repayment" && (entryFormIsNewEntry_() || entryConvertCanChoose_(friendId)) && !entryOpeningOn_() && friendId && friendId !== "__add__";
-  if (!on) { resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; return; }
+  if (!on) { resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; entryRepayNote_("", friendId); return; }
   const key = `${friendId}|${repaymentDirectionChoice}|${CHOOSE_ENTRY_.cur()}`;
+  if (entryRepayFailed_.has(friendId)) { resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, false); entryRepayKey_ = ""; entryRepayNote_("failed", friendId); return; }
   if (!entryRepayLoans_.has(friendId)) {
     entryRepayLoans_.set(friendId, null);
     callApi("getFriendLoanDetail", { friendId }).then((loans) => { entryRepayLoans_.set(friendId, loans || []); syncEntryRepayChoose_(); })
-      .catch(() => { entryRepayLoans_.delete(friendId); if (document.getElementById("repayment-friend").value === friendId) chooseLoading_(CHOOSE_ENTRY_, false); });
+      .catch(() => { entryRepayLoans_.delete(friendId); entryRepayFailed_.add(friendId); syncEntryRepayChoose_(); });
   }
-  if (entryRepayLoans_.get(friendId) === null) { resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, true); return; }
+  if (entryRepayLoans_.get(friendId) === null) { resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, true); entryRepayNote_("", friendId); return; }
   chooseLoading_(CHOOSE_ENTRY_, false);
+  entryRepayNote_(!entryFormIsNewEntry_() && !CHOOSE_ENTRY_.loans().length ? "none" : "", friendId);
   if (key === entryRepayKey_) return;   // same person, direction and currency: keep what was ticked
   entryRepayKey_ = key;
   resetChoose_(CHOOSE_ENTRY_, CHOOSE_ENTRY_.loans().length >= 2);
@@ -40763,7 +40814,7 @@ function entryConvertCanChoose_(friendId) {
 // Each new entry starts with a fresh list (the loans change after a repayment) and nothing ticked. Called by the form's reset, which
 // can run while the app is still starting, before these lines have run: then there is nothing to reset yet.
 function resetEntryRepayChoose_() {
-  try { entryRepayLoans_.clear(); entryRepayHistory_.clear(); entryRepayKey_ = ""; resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, false); } catch (e) { /* not set up yet */ }
+  try { entryRepayLoans_.clear(); entryRepayHistory_.clear(); entryRepayFailed_.clear(); entryRepayNote_("", ""); entryRepayKey_ = ""; resetChoose_(CHOOSE_ENTRY_, false); chooseLoading_(CHOOSE_ENTRY_, false); } catch (e) { /* not set up yet */ }
 }
 // "Pay only the selected loans" on in the "+" form's list (open, with its switch on). Remembered at save time for the message after it.
 function entryRepayLimit_() {
