@@ -303,6 +303,130 @@ function applePayJoinedId_(value) {
   return parts[0] === 'joined' && parts[1] ? parts.slice(1).join('|') : '';
 }
 
+// ---- paid in another currency (owner, 2026-12-04: a trip to Costa Rica) ----
+// Apple Pay says what was paid at the shop (colones); the card charges another currency (dollars), and the bank e-mail says that.
+// When the two fit the month's exchange rate (within 10%) and only one purchase fits, they become ONE entry by themselves: the
+// e-mail's amount is what the card charged (amount / currency) and the Apple Pay amount what was paid (paid_amount / paid_currency,
+// Charges.gs). Unclear (no rate on file, a rate further off, two purchases that fit) = no join: the Apple Pay entry waits for its
+// charge (charge_pending) and the e-mail's card in Needs review asks "Is this the charge of …?" (chargeMatchForReview_).
+var APPLE_PAY_RATE_SLACK_ = 0.10;
+
+// A currency the account does not use (colones on a soles/dollars card): the card will charge something else.
+function applePayForeignOn_(currency, pm) {
+  var own = applePayAccountCurrencies_(pm);
+  return own.length > 0 && own.indexOf(currency) < 0;
+}
+
+function applePayPmsById_() {
+  var byId = {};
+  withoutPracticeAccounts_(getAllRows('Payment Methods')).forEach(function (pm) { byId[pm.id] = pm; });
+  return byId;
+}
+
+// A bank e-mail's entry that can still take what was paid at the shop.
+function applePayForeignMailOk_(e) {
+  return e.source === 'email' && e.type === 'expense' && !String(e[APPLE_PAY_COLUMN_] || '') && (e.status === 'pending' || e.status === 'confirmed') &&
+    !String(e.paid_amount || '') && String(e.charge_pending || '') !== '1';
+}
+
+// An Apple Pay entry that can still take what the card charged.
+function applePayForeignApOk_(e) {
+  return e.source === 'shortcut' && String(e[APPLE_PAY_COLUMN_] || '') === 'wait' && (e.status === 'pending' || e.status === 'confirmed') &&
+    !String(e.paid_amount || '');
+}
+
+// The Apple Pay side `ap` ({ amount, currency, pmId, at, date }) and the e-mail side `mail` ({ amount, currency, payment_method_id,
+// created_at }) are one purchase in two currencies: same account (or one side has none yet), a currency the account does not use,
+// at most APPLE_PAY_JOIN_HOURS_ apart, and the two amounts within 10% of the rate table.
+function applePayForeignPair_(ap, mail, pmsById) {
+  var charged = Math.abs(Number(mail.amount));
+  if (!(ap.amount > 0) || !(charged > 0) || !mail.currency || ap.currency === mail.currency) return false;
+  if (ap.pmId && mail.payment_method_id && String(ap.pmId) !== String(mail.payment_method_id)) return false;
+  var pm = pmsById[ap.pmId || mail.payment_method_id];
+  if (!pm || !applePayForeignOn_(ap.currency, pm)) return false;
+  var t = applePayTime_(mail.created_at);
+  if (t === null || ap.at === null || Math.abs(t - ap.at) > APPLE_PAY_JOIN_HOURS_ * 3600000) return false;
+  var ratio = chargeExpectedRatio_(ap.currency, mail.currency, ap.date);
+  return !!ratio && Math.abs(charged / ap.amount / ratio - 1) <= APPLE_PAY_RATE_SLACK_;
+}
+
+function applePaySideOf_(e) {
+  return { amount: Math.abs(Number(e.amount)), currency: e.currency, pmId: e.payment_method_id || '', at: applePayTime_(e.created_at), date: String(e.date).slice(0, 10) };
+}
+
+// A waiting Apple Pay payment in a currency its card does not use: the e-mail's card in Needs review may ask "Is this the charge of
+// …?" about it (listPendingEntries), like a confirmed purchase whose charge was left to fill in (isChargePending_, Charges.gs).
+function applePayAwaitsCharge_(e) {
+  return !!e && e.status === 'pending' && e.type === 'expense' && e.source === 'shortcut' && String(e.charge_pending || '') === '1';
+}
+
+// Apple Pay came second: the ONE bank e-mail entry it fits, else null.
+function findApplePayForeignMailTwin_(entries, ap, pmsById) {
+  var found = entries.filter(function (e) { return applePayForeignMailOk_(e) && applePayForeignPair_(ap, e, pmsById); });
+  return found.length === 1 ? found[0] : null;
+}
+
+// The bank e-mail came second (EmailParser.gs, before it makes an entry): the ONE Apple Pay entry it is the charge of, else null.
+function findApplePayForeignTwin_(fields, createdAt, paymentMethod) {
+  if (!fields || fields.type !== 'expense' || fields.exchangeLeg) return null;
+  var mail = { amount: fields.amount, currency: fields.currency, payment_method_id: paymentMethod ? paymentMethod.id : '', created_at: createdAt };
+  var pmsById = applePayPmsById_();
+  var found = getAllRows('Entries').filter(function (e) { return applePayForeignApOk_(e) && applePayForeignPair_(applePaySideOf_(e), mail, pmsById); });
+  return found.length === 1 ? found[0] : null;
+}
+
+// The bank e-mail came second: the Apple Pay entry takes the card's charge (its own amount becomes what was paid) and the account.
+function joinApplePayForeignTwin_(twin, fields, externalId, paymentMethod) {
+  ensureEntriesChargeColumns_();
+  if (String(twin.charge_pending || '') !== '1') updateRowFields_('Entries', twin.id, { charge_pending: '1' });
+  fillEntryCharge({ id: twin.id, amount: Math.abs(Number(fields.amount)), currency: fields.currency });
+  var change = {};
+  change[APPLE_PAY_COLUMN_] = 'joined|' + externalId;
+  if (paymentMethod && !twin.payment_method_id) change.payment_method_id = paymentMethod.id;
+  updateRowFields_('Entries', twin.id, change);
+}
+
+// Apple Pay came second (or the heal below): the e-mail's entry keeps what the card charged and takes what was paid, the shop's
+// name and category (while still waiting), the Wallet card, and the account if it had none.
+// ap: { externalId, card, description, merchant, categoryId, amount, currency, pmId }
+function joinApplePayForeignIntoMail_(mail, ap) {
+  ensureEntriesChargeColumns_();
+  var change = { paid_amount: ap.amount, paid_currency: ap.currency };
+  change[APPLE_PAY_COLUMN_] = 'joined|' + ap.externalId;
+  if (!String(mail[APPLE_PAY_CARD_COLUMN_] || '') && ap.card) change[APPLE_PAY_CARD_COLUMN_] = ap.card;
+  if (mail.status === 'pending') {
+    if (ap.description) { change.description = ap.description; change.merchant = ap.merchant || mail.merchant || ''; }
+    if (!mail.category_id && ap.categoryId) change.category_id = ap.categoryId;
+  }
+  if (!mail.payment_method_id && ap.pmId) change.payment_method_id = ap.pmId;
+  updateRowFields_('Entries', mail.id, change);
+}
+
+// Heal (Heals.gs, every copy): purchases already waiting in Needs review twice, in two currencies (the owner's Costa Rica trip,
+// 2026-12-04, before this was built). A pair where each fits only the other becomes one entry, kept on the e-mail's side; a foreign
+// Apple Pay payment with no such pair starts waiting for its charge, so its e-mail's card asks "Is this the charge of …?".
+// Only entries that are both still waiting; nothing confirmed is touched.
+function healApplePayForeignPairs_() {
+  var entries = getAllRows('Entries');
+  var aps = entries.filter(function (e) { return e.status === 'pending' && applePayForeignApOk_(e) && String(e.charge_pending || '') !== '1'; });
+  if (!aps.length) return;
+  var pmsById = applePayPmsById_();
+  var mails = entries.filter(function (e) { return e.status === 'pending' && applePayForeignMailOk_(e); });
+  var fits = function (ap, m) { return applePayForeignPair_(applePaySideOf_(ap), m, pmsById); };
+  ensureEntriesChargeColumns_();
+  aps.forEach(function (ap) {
+    var mine = mails.filter(function (m) { return fits(ap, m); });
+    var only = mine.length === 1 && aps.filter(function (other) { return fits(other, mine[0]); }).length === 1 ? mine[0] : null;
+    if (only) {
+      joinApplePayForeignIntoMail_(only, { externalId: ap.external_id, card: ap[APPLE_PAY_CARD_COLUMN_], description: ap.description,
+        merchant: ap.merchant, categoryId: ap.category_id, amount: Math.abs(Number(ap.amount)), currency: ap.currency, pmId: ap.payment_method_id });
+      discardEntryWithRepayments_(ap.id);
+    } else if (applePayForeignOn_(ap.currency, pmsById[ap.payment_method_id])) {
+      updateRowFields_('Entries', ap.id, { charge_pending: '1' });
+    }
+  });
+}
+
 // ---- repeats and the limit per link (owner, 2026-11-29) ----
 
 var APPLE_PAY_REPEAT_MINUTES_ = 3;
@@ -317,7 +441,9 @@ function applePayRecentRepeat_(entries, card, amount, currency, merchant, at) {
   return entries.some(function (e) {
     var fromShortcut = e.source === 'shortcut' || /^joined\|applepay-/.test(String(e[APPLE_PAY_COLUMN_] || ''));
     if (!fromShortcut || applePayCardKey_(e[APPLE_PAY_CARD_COLUMN_]) !== cardKey) return false;
-    if (e.currency !== currency || Math.abs(Number(e.amount)).toFixed(2) !== Number(amount).toFixed(2)) return false;
+    // A payment joined with the card's charge in another currency keeps its own amount as what was paid.
+    var same = function (cur, amt) { return cur === currency && Math.abs(Number(amt)).toFixed(2) === Number(amount).toFixed(2); };
+    if (!same(e.currency, e.amount) && !same(e.paid_currency, e.paid_amount)) return false;
     var was = plain(e.description);
     if (was !== shop && was.indexOf(shop + ' (') !== 0) return false;   // an unsure one's description is "<shop> (check …)"
     var t = applePayTime_(e.created_at);
@@ -432,6 +558,16 @@ function captureApplePay_(payload, opts) {
       updateRowFields_('Entries', twin.id, change);
       return { saved: true, joined: true, message: tr_('applepay.saved', { amount: formatAmountText_(amount, cur.currency), shop: shop }) };
     }
+    // Paid in a currency the card does not use, and the bank's e-mail with the card's charge came first: one entry, both amounts.
+    var pmsById = {};
+    paymentMethods.forEach(function (p) { pmsById[p.id] = p; });
+    var mailTwin = unsure ? null : findApplePayForeignMailTwin_(entries,
+      { amount: amount, currency: cur.currency, pmId: pm ? pm.id : '', at: applePayTime_(createdAt), date: dateStr }, pmsById);
+    if (mailTwin) {
+      joinApplePayForeignIntoMail_(mailTwin, { externalId: externalId, card: card, description: merchant, merchant: normalizeMerchant_(merchant),
+        categoryId: guess.categoryId, amount: amount, currency: cur.currency, pmId: pm ? pm.id : '' });
+      return { saved: true, joined: true, message: tr_('applepay.saved', { amount: formatAmountText_(amount, cur.currency), shop: shop }) };
+    }
 
     var entry = {
       id: Utilities.getUuid(),
@@ -452,6 +588,8 @@ function captureApplePay_(payload, opts) {
     };
     entry[APPLE_PAY_COLUMN_] = unsure ? 'check' : 'wait';
     entry[APPLE_PAY_CARD_COLUMN_] = card;
+    // A currency the card does not use: it waits for what the card charged (its bank e-mail joins it, or the person fills it in).
+    if (!unsure && pm && applePayForeignOn_(cur.currency, pm)) { ensureEntriesChargeColumns_(); entry.charge_pending = '1'; }
     var payeeGuess = applyPayeeGuessToNewEntry_(entry, buildPayeeHistory_(), payeeLookups_());
     if (payeeGuess) guess = { categoryId: entry.type === 'investment' ? '' : entry.category_id, reason: payeeGuess.reason, quiet: payeeGuess.quiet };
     botCardComing_(entry.id);   // its message follows below: the bots' catch-up must not send a second one (WhatsAppBot.gs)
