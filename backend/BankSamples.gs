@@ -61,7 +61,8 @@ function bankSampleCandidates_(sender, shape) {
   var wanted = String(shape || '').toLowerCase().trim().slice(0, 60);
   if (!wanted) return gmailSearchMessages_('from:' + sender + ' newer_than:180d', { max: 15 });
   return gmailSearchMessages_('from:' + sender + ' newer_than:180d', { max: 100 }).filter(function (m) {
-    return unreadSubjectShape_(m.getSubject()) === wanted;
+    // A row logged before names were dropped (2026-12-06) still holds the name: either wording finds its e-mails.
+    return unreadSubjectShape_(m.getSubject(), m.getPlainBody()) === wanted || String(m.getSubject() || '').toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60) === wanted;
   });
 }
 

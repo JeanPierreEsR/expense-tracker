@@ -216,9 +216,30 @@ function ensureUnreadEmailsSheet_() {
   ensureStatementSheet_('Unread Emails', UNREAD_COLUMNS_, ['id', 'first_seen', 'last_seen']);
 }
 
-// "Realizaste un consumo 123" -> "realizaste un consumo #": the wording of the email, without the numbers that vary.
-function unreadSubjectShape_(subject) {
-  return String(subject || '').toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60);
+// "Realizaste un consumo 123" -> "realizaste un consumo #": the wording of the email, without the numbers that vary, and without the
+// person's name (2026-12-06: Banco Falabella's "Rosa has realizado una transferencia" kept a first name, and the screen promises none).
+// The names dropped: the one the e-mail greets ("¡Hola, Eva Ram*!", when the body is given) and the person's own names (My names).
+function unreadSubjectShape_(subject, body) {
+  var names = unreadNamesFor_(body);
+  var fold = function (w) { return String(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, ''); };
+  var words = String(subject || '').split(/\s+/).filter(function (w) { return !names[fold(w)]; });
+  return words.join(' ').replace(/^[\s,;:.!¡-]+/, '').toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+// Pure-ish: the words (3+ letters, accents and case folded) of the greeted name and of the person's own names.
+function unreadNamesFor_(body) {
+  var out = {};
+  var add = function (text) {
+    String(text || '').split(/\s+/).forEach(function (w) {
+      var f = w.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, '');
+      if (f.length >= 3) out[f] = true;
+    });
+  };
+  // A capitalised name right after "Hola" / "Estimado(a)" (case matters: "Hola, aquí tienes…" greets nobody).
+  var m = String(body || '').slice(0, 3000).match(/(?:Hola|HOLA|Estimad[oa])\s*,?\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)?)/);
+  if (m) add(m[1]);
+  try { ownerNamesList_().forEach(add); } catch (e) { /* no Settings (a test, a fresh copy): the greeting is enough */ }
+  return out;
 }
 
 // Bank e-mails that are not a payment, so "couldn't read" would mislead (owner, 2026-11-05): a statement the Statements inbox already reads
@@ -245,7 +266,7 @@ function logUnreadEmail_(sender, subject, kind, dateStr, message) {
   if (unreadIsNotPayment_(sender, subject)) return;
   try {
     ensureUnreadEmailsSheet_();
-    var shape = unreadSubjectShape_(subject);
+    var shape = unreadSubjectShape_(subject, message && message.getPlainBody ? message.getPlainBody() : '');
     var id = [String(sender).toLowerCase(), shape, kind].join('|');
     var row = getAllRows('Unread Emails').filter(function (r) { return String(r.id) === id; })[0];
     if (row) {

@@ -502,7 +502,9 @@ var EMAIL_RULES = [
     extract: function (subject, body) {
       var amt = extractAmount_(body);
       if (!amt) return null;
-      var recipientMatch = body.match(/Yapeaste\s+\S+\s+a\s+([^\n]+?)\.\s*Has hecho/i);
+      // Line breaks count as spaces and the name starts after the first word "a", so "US$ 10.11", a name on its own
+      // line or no full stop still read (2026-12-06: the newer "comprobante por yapeo dólares" e-mails); the pack twin reads it the same way.
+      var recipientMatch = body.replace(/\s+/g, ' ').match(/Yapeaste\s+.+?\s+a\s+(.+?)\.?\s*Has hecho/i);
       var recipient = recipientMatch ? cleanText_(recipientMatch[1]) : null;
       return {
         type: 'expense', needsReview: true,

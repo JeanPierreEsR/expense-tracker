@@ -146,7 +146,7 @@ function emailCoverageReport_(payload) {
     row.emails++;
     if (looksLikeTransaction_(message.getSubject(), message.getPlainBody())) {
       row.looksLikePayment++;
-      if (dateStr >= row.last) { row.last = dateStr; row.example = unreadSubjectShape_(message.getSubject()); }
+      if (dateStr >= row.last) { row.last = dateStr; row.example = unreadSubjectShape_(message.getSubject(), message.getPlainBody()); }
     }
   });
   report.unknownSenders = Object.keys(bySender).map(function (k) { return bySender[k]; })

@@ -107,12 +107,19 @@ test("an older backend, which does not know the new words, skips only the seven 
   assert.equal(kept.length, PACK.rules.length - WAVE2.length, "every other rule still loads");
 });
 
-test("the new words are checked: a wrong rail, a negative skipWords or a link in a category are refused", () => {
+test("the new words are checked: a wrong rail, a negative skipWords, an afterWord of two words or a link in a category are refused", () => {
   const { rt } = freshApp({ small: true });
   const base = twin("yape-enviado-dolares");
-  const bad = [{ rail: "paypal" }, { recipient: Object.assign({}, base.recipient, { skipWords: -1 }) }, { category: { name: "see https://example.com" } }];
+  const bad = [{ rail: "paypal" }, { recipient: Object.assign({}, base.recipient, { skipWords: -1 }) }, { recipient: Object.assign({}, base.recipient, { afterWord: "two words" }) }, { category: { name: "see https://example.com" } }];
   for (const change of bad) {
     const v = plain(rt.run(`rulePackValidate_(${js(js({ version: 1, rules: [Object.assign({}, base, change)] }))}, { strict: true })`));
     assert.equal(v.ok, false, js(change));
   }
+});
+
+test("the twin check shows a differing text only by its shape: letters x, digits 0", () => {
+  const { rt } = freshApp({ small: true });
+  assert.equal(plain(rt.run(`rulePackShape_("Yape a Rosa Lo*")`)), "xxxx x xxxx xx*");
+  assert.equal(plain(rt.run(`rulePackShape_("Pago 1234")`)), "xxxx 0000");
+  assert.equal(plain(rt.run(`rulePackShape_(null)`)), null);
 });
