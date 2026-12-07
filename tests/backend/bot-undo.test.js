@@ -419,6 +419,6 @@ test("a bot Confirm that crosses a budget alerts at once, and its 'deshacer' tak
   const sentBefore = a.sent.length;
   a.text("deshacer");
   assert.equal(open().length, already, "the notice went with the undo");
-  const again = a.sent.slice(sentBefore).map((m) => (m.text && m.text.body) || "").filter((t) => /🚨|⚠️/.test(t));
+  const again = a.sent.slice(sentBefore).map((m) => (m.text && m.text.body) || "").filter((t) => /🚨|⚠️|💡/.test(t));
   assert.deepEqual(again, [], "the undo sends no alert again");
 });

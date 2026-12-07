@@ -742,6 +742,10 @@ input[type="date"] {
   color: white;
   border-color: var(--accent);
 }
+/* The built-in "Annual" tag has its own amber outline wherever tags show (owner, 2026-12-07): it is the one tag that changes how
+   budgets count, so it stands apart from the person's own tags. Picked, it keeps the amber ring round the blue. */
+.tag-chip.tag-annual, .entry-tag.tag-annual { border-color: var(--warn); }
+.tag-chip.tag-annual.selected { border-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
 
 .split-row {
   display: flex;
@@ -3322,6 +3326,8 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .notices-list li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); }
 .notices-list li:first-child { border-top: 0; }
 .notice-body { flex: 1; min-width: 0; }
+button.notice-open { display: block; text-align: left; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; min-height: 44px; }   /* a budget alert opens its budget */
+button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 .notice-text { overflow-wrap: anywhere; }
 .notice-date { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
 .notice-x { border: 0; background: transparent; font-size: 1.125rem; line-height: 1; padding: 0; min-width: 44px; min-height: 44px; margin: -10px -10px -10px 0; display: flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer; }   /* 44px to tap (1.76.1), the row keeps its height */
@@ -4129,6 +4135,10 @@ body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px
 
 /* The floating "+" never covers content: while it shows, the page ends with its height + 14px gap + 16px of room. */
 body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-inset-bottom, 0px)); }
+/* ...and the rows it floats over keep their end free (testers 2.94.2: it covered a Needs review card's Confirm and the "Getting
+   started" text while the page scrolled under it): the right end of these rows stops before the "+" column (58px + its 16px
+   margin + 8px gap, less what the card's own margins already leave, 46px). */
+body.fab-room #screen-entries .review-quick, body.fab-room #screen-entries .first-step-body { padding-right: 36px; }
 
 /* Error lines under forms and lists (they carried their red inline; design review batch 2). */
 .error-text, .hint.error-text { color: var(--danger); }

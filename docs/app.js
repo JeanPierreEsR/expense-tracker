@@ -2367,7 +2367,7 @@ function renderTagChips_(box, opts) {
     .concat(tags.filter((t) => !opts.selected.has(t.id)).sort((a, b) => String(used[b.id] || "").localeCompare(String(used[a.id] || "")) || name(a, b)));
   order.forEach((tag) => {
     const chip = document.createElement("div");
-    chip.className = "tag-chip" + (opts.selected.has(tag.id) ? " selected" : "");
+    chip.className = "tag-chip" + (opts.selected.has(tag.id) ? " selected" : "") + (tag.id === "system-annual" ? " tag-annual" : "");
     chip.setAttribute("role", "button");
     chip.setAttribute("aria-pressed", String(opts.selected.has(tag.id)));
     chip.textContent = tag.name;
@@ -5771,7 +5771,7 @@ function entryMetaHtml_(entry, headline) {
   const pills = tripPill + (Array.isArray(entry.tagIds) ? entry.tagIds : [])
     .map((id) => meta.tags.find((t) => t.id === id))
     .filter(Boolean)
-    .map((t) => `<span class="entry-tag">${escapeHtml(t.name)}</span>`)
+    .map((t) => `<span class="entry-tag${t.id === "system-annual" ? " tag-annual" : ""}">${escapeHtml(t.name)}</span>`)
     .join("");
   const pendingNote = String(entry.charge_pending || "") === "1" ? " · " + escapeHtml(tr("charge.pending")) : "";
   return `${listDate_(entry.date)}${headline.meta ? " · " + headline.meta : ""}${pendingNote}${pills ? ` <span class="entry-tags">${pills}</span>` : ""}`;
@@ -17130,8 +17130,14 @@ function renderNotices_() {
   document.getElementById("notices-dismiss-all").hidden = !noticesOpen_;
   notices_.forEach((n) => {
     const li = document.createElement("li");
-    const body = document.createElement("div");
+    // A budget alert opens that budget (owner, 2026-12-07): the whole text is the button.
+    const body = document.createElement(n.budget_id ? "button" : "div");
     body.className = "notice-body";
+    if (n.budget_id) {
+      body.type = "button";
+      body.classList.add("notice-open");
+      body.addEventListener("click", () => openBudgetFromNotice_(String(n.budget_id)));
+    }
     const text = document.createElement("span");
     text.className = "notice-text";
     // Already written by the server; may hold a person's or a category's name. A date in it is shown in words here, old alerts included.
@@ -17157,6 +17163,16 @@ function renderNotices_() {
   const more = document.getElementById("notices-more");
   more.hidden = !noticesMore_ || !noticesOpen_;
   if (noticesMore_) more.textContent = tr("notices.more", { n: noticesMore_ });
+}
+// Budgets tab, then that budget's screen once the list has it (a budget deleted since: the tab is where it would have been).
+async function openBudgetFromNotice_(id) {
+  showScreen("budgets");
+  for (let i = 0; i < 150; i++) {
+    const b = (budgetsLoaded_ || []).find((x) => String(x.id) === id);
+    if (b && !document.getElementById("screen-budgets").hidden) { openBudgetDrilldown(b); return; }
+    if (document.getElementById("screen-budgets").hidden) return;   // the person went elsewhere meanwhile
+    await sleep(100);
+  }
 }
 async function dismissNotices_(payload) {
   // Gone from the screen at once; the server catches up (and if it cannot, the next load brings them back).
@@ -17941,7 +17957,20 @@ function showWhatsNew_(list) {
     el("dots").hidden = list.length < 2;
     el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
     el("dots").innerHTML = list.map((x, j) => `<button type="button" class="whats-new-dot${j === i ? " on" : ""}" data-i="${j}"${j === i ? ' aria-current="step"' : ""} aria-label="${escapeHtml(tr("whatsNew.step", { n: j + 1, total: list.length }))}"></button>`).join("");
-    if (typeof TourScenes !== "undefined") TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_());
+    if (typeof TourScenes !== "undefined") { el("stage").style.width = ""; el("go").style.width = ""; TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_()); fitStage(n); }
+  };
+  // With large text (150%, testers 2.94.2) the title, sentence and button grow and "Show me" was cut at the bottom: the animation
+  // (as tall as it is wide) shrinks by what does not fit, so the button always shows. One measure per slide, then drawn again at
+  // that size (in the same moment, before the screen paints).
+  const fitStage = (n) => {
+    const modal = backdrop.querySelector(".whats-new-modal"), stage = el("stage"), vp = backdrop.querySelector(".whats-new-viewport");
+    const over = Math.max(modal.scrollHeight - modal.clientHeight, vp.scrollHeight - vp.clientHeight);   // (the slides' box clips what overflows)
+    if (over <= 1) return;
+    const w = Math.max(120, stage.offsetWidth - over - 4);
+    stage.style.width = w + "px";
+    stage.style.minHeight = "";
+    el("go").style.width = Math.max(w, 200) + "px";
+    TourScenes.play("new." + n.id, stage, tourSceneCtx_());
   };
   // Moves the slide to x px (and fades it), gliding unless `instant`; `done` runs once it is there.
   const place = (x, instant, done) => {
@@ -18017,7 +18046,7 @@ const WHATS_NEW_GO_ = {
       const make = document.getElementById("apple-pay-make-btn"), add = document.getElementById("apple-pay-add-btn");
       return make && !make.hidden && make.getClientRects().length ? make : add;
     },
-    above: true   // below it sit step 2 and "Add the shortcut", the next thing to tap
+    below: true   // under the button: above it sits the sentence that explains the link (testers 2.94.2: "above" covered it)
   },
   // Overview's Balances card, accounts shown: what moves at once after a save.
   balances: {
@@ -18096,7 +18125,7 @@ async function whatsNewPoint_(g, n) {
   el.classList.add("whats-new-pulse");
   setTimeout(() => el.classList.remove("whats-new-pulse"), 2600);
   await sleep(450);   // the scroll settles before the bubble measures where the button is
-  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, above: !!g.above, text: tr("whatsNew." + n.id + ".here") }, el);
+  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, above: !!g.above, below: !!g.below, text: tr("whatsNew." + n.id + ".here") }, el);
 }
 
 // Paired screens: remember which backend this phone is on (the channel script at the top of index.html reads it to pick the matching screens), and a frozen
@@ -30063,7 +30092,7 @@ async function maybeAskAnnualItems_() {
 // An item's tags as the small pills entries show.
 function recurringTagPillsHtml_(re) {
   const pills = (re.tag_ids || []).map((id) => meta.tags.find((t) => t.id === id)).filter(Boolean)
-    .map((t) => `<span class="entry-tag">${escapeHtml(t.name)}</span>`).join("");
+    .map((t) => `<span class="entry-tag${t.id === "system-annual" ? " tag-annual" : ""}">${escapeHtml(t.name)}</span>`).join("");
   return pills ? ` <span class="entry-tags">${pills}</span>` : "";
 }
 
@@ -33383,7 +33412,21 @@ function popTipShowNow_(tip, el) {
   document.addEventListener("pointercancel", outsideCancel, true);
   document.addEventListener("focusin", typing, true);
   popOpen_ = { close };
+  if (tip.below) popRoomBelow_(el, b);
   follow();
+}
+// tip.below: the bubble sits UNDER what it points at, never over the rows above it (testers 2.94.2: the Tags bubble covered More
+// details and Paid by; What's new "Show me" covered the sentence above "Make my link"). When the screen is too short below, the
+// box that scrolls is moved up just enough, once; at the very end of a list that cannot scroll further it still goes above.
+function popRoomBelow_(el, b) {
+  const viewH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const need = Math.ceil(popTargetRect_(el).bottom + 12 + b.offsetHeight - (viewH - 12));   // Spotlight's GAP and EDGE
+  if (need <= 0) return;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) { p.scrollTop += need; return; }
+  }
+  window.scrollBy(0, need);
 }
 function popTipClose_() { if (popOpen_) popOpen_.close(); }
 
@@ -33640,6 +33683,7 @@ function splitHowText_() {
 function watchTagsTip_() {
   popTipWatch_({
     key: "tags", place: "entryForm", text: () => foldedNote_(document.getElementById("tags-field"), tr("pop.tags")), struggle: () => popStruggling_("tags"),
+    below: true,   // under the field: above it sit More details and Paid by (testers 2.94.2)
     // Never on an entry that belongs to a trip or event (owner, 2026-11-12: trips & events are for that, not tags); judged as the form
     // changes, so moving the date out of a trip lets it show.
     target: () => {
