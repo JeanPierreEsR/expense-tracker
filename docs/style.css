@@ -4016,6 +4016,12 @@ input[type="radio"] { -webkit-appearance: radio; appearance: auto; width: 20px; 
 #app-confirm-backdrop .budget-modal-body { overflow-y: auto; }
 #app-confirm-backdrop .budget-modal-body > #app-confirm-text { flex: none; }   /* the whole window scrolls, the text is never cut (testers 2.68.2: clipped at large text sizes) */
 #app-confirm-backdrop .budget-modal-body > [hidden] { display: none; }
+/* The question has no title: its ✕ sits beside the text, not on an empty header row above it (testers 2.94.2, Wilmer: an empty
+   header and a big blank area before the text). The header keeps only the grab bar; the text leaves room for the ✕. */
+#app-confirm-backdrop .currency-modal-header { height: 0; margin-bottom: 0; }
+#app-confirm-backdrop .currency-modal-header > .currency-modal-close { position: absolute; right: -10px; top: -6px; z-index: 1; }
+#app-confirm-backdrop .budget-modal-body { margin-top: 6px; }
+#app-confirm-backdrop .app-confirm-text { padding-right: 36px; }
 /* More answers than yes / no (which trip, when two cover a day): stacked under the first, same look. */
 #app-confirm-choices .primary { display: block; width: 100%; margin-top: 8px; }
 

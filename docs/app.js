@@ -941,6 +941,26 @@ const ACCOUNT_PICK_ = "__pick__";
 function accountsToPick_(selectId) {
   return [...document.getElementById(selectId).options].some((o) => o.value && !o.value.startsWith("__"));
 }
+// The "+" form's From / To lists: "Pick the account…" and "Outside my accounts" both mean no account (value ""), but only the second
+// was chosen on purpose. The line marked data-none is that choice (a transfer's lists only).
+function accountOutsidePicked_(selectId) {
+  const o = document.getElementById(selectId).selectedOptions[0];
+  return !!(o && o.dataset.none);
+}
+function pickAccountOutside_(selectId) {
+  const o = document.getElementById(selectId).querySelector("option[data-none]");
+  if (o) o.selected = true;
+}
+// "Pick an account" answered to a save's question: the account box turns red with the reason under it, comes into view and is
+// focused (its list opens where the phone allows it). Returns the error that stops the save quietly (the reason is at the box).
+function pickAccountAsked_(selectId) {
+  const sel = document.getElementById(selectId);
+  if (moreDetailsFolded_() && sel.closest("#more-details-body")) setMoreDetailsOpen_(true);
+  showFieldError_(sel, tr("error.pickPaymentMethod"));
+  sel.focus({ preventScroll: true });
+  try { if (sel.showPicker) sel.showPicker(); } catch (e) { /* not every phone lets a page open the list itself */ }
+  return new Error("");
+}
 function addAccountPickLine_(sel, value) {
   const o = document.createElement("option");
   o.value = value;
@@ -1956,6 +1976,7 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
   // not change what is already chosen there — it once flipped a pending card
   // entry's payment method to the first account in the list.
   const keptPicks = ["paid_by", "payment_method"].map((id) => document.getElementById(id).value);
+  const keptOutside = accountOutsidePicked_("payment_method");
   populateCategoryOptions();
   populateCategoryPicker();
   populatePaidByOptions();
@@ -1964,7 +1985,8 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
     const sel = document.getElementById(id);
     if (keptPicks[k] && (Array.from(sel.options).some((o) => o.value === keptPicks[k]) || hasPersonPick_(sel, keptPicks[k]))) sel.value = keptPicks[k];
   });
-  togglePaymentMethodVisibility();   // paid by may have been restored: show/hide the payment method to match
+  togglePaymentMethodVisibility();
+  if (keptOutside && !keptPicks[1]) pickAccountOutside_("payment_method");   // paid by may have been restored: show/hide the payment method to match
   populateToPaymentMethodOptions();
   populateTags();
   populateTripOptions_();
@@ -2296,6 +2318,7 @@ function populatePaymentMethodOptions() {
   addOpt.textContent = tr("common.addPaymentMethod");
   select.appendChild(addOpt);
   accountShortList_(select);
+  updateFromNoneOption_();   // a transfer's "Outside my accounts" (a rebuilt list keeps it)
 }
 
 // Transfers only: "To" is the account the money lands in (see
@@ -2305,11 +2328,15 @@ function populatePaymentMethodOptions() {
 function populateToPaymentMethodOptions() {
   const select = document.getElementById("to_payment_method");
   const previous = select.value;
+  const wasOutside = accountOutsidePicked_("to_payment_method");
   select.innerHTML = "";
   const noneOpt = document.createElement("option");
   noneOpt.value = "";
   const anyPlatform = meta.paymentMethods.some((pm) => pm.type === "investment" && !pmHidden_(pm));
-  noneOpt.textContent = selectedType === "investment" ? tr(anyPlatform ? "form.pickPlatform" : "form.noPlatforms") : tr(selectedType === "transfer" ? "form.noneToOutside" : "form.noneAccount");
+  // A transfer's To starts on "Pick the account…" like its From; "Outside my accounts" is a choice after the accounts (testers 2.94.2).
+  const transferAccounts = selectedType === "transfer" && meta.paymentMethods.some((pm) => pm.type !== "investment" && !pmHidden_(pm));
+  noneOpt.textContent = selectedType === "investment" ? tr(anyPlatform ? "form.pickPlatform" : "form.noPlatforms")
+    : transferAccounts ? tr("form.pickAccount") : tr(selectedType === "transfer" ? "form.noneToOutside" : "form.noneAccount");
   select.appendChild(noneOpt);
   // An investment's "To" is a platform; a transfer's is a real account.
   const wantPlatforms = selectedType === "investment";
@@ -2326,9 +2353,11 @@ function populateToPaymentMethodOptions() {
     add.textContent = tr("form.addPlatform");
     select.appendChild(add);
   }
+  if (transferAccounts) select.appendChild(outsideOption_("form.noneToOutside"));
   select.value = previous;
   if (select.value !== previous) select.value = "";
   accountShortList_(select);
+  if (wasOutside && !previous) pickAccountOutside_("to_payment_method");
 }
 document.getElementById("to_payment_method").addEventListener("change", (e) => {
   if (e.target.value !== "__add__") return;
@@ -2563,32 +2592,30 @@ document.getElementById("to_payment_method").addEventListener("change", updateAu
 
 // A transfer may have no "From" (money arriving from outside the app, e.g.
 // the USD side of a currency exchange: the PEN leaves one account as its own
-// entry, the USD arrives here as another). Only transfers get the extra
-// "None" choice; it sits after the accounts so the default stays the first
-// account.
+// entry, the USD arrives here as another). Only a transfer's lists get the
+// "Outside my accounts" choice, after the accounts; both start on "Pick the
+// account…". An expense or income has no "No account" line any more (testers
+// 2.94.2: "Pick the account…", "No account" and Cash read as three kinds of no
+// account): Save asks, and "Save without account" is that choice.
 function updateFromNoneOption_() {
   const select = document.getElementById("payment_method");
   const none = select.querySelector("option[data-none]");
   // With no account set up the select already holds one blank choice ("No accounts or cards yet"); nothing more to add.
   const hasAccounts = Array.from(select.options).some((o) => o.value && o.value !== "__add__");
-  if (!hasAccounts) { if (none) none.remove(); return; }
-  // An account is never mandatory (a person may be trying the app before entering every account): a blank choice always follows
-  // the accounts. For a transfer it means money from outside the app; for anything else, "No account" (saving it asks once).
-  const label = tr(selectedType === "transfer" ? "form.noneFromOutside" : "form.noAccountChoice");
-  if (none) {
-    // Leaving a transfer while "someone else's account" was showing: back to the first account, as before.
-    if (none.dataset.kind === "transfer" && selectedType !== "transfer" && select.value === "" && select.options.length) select.selectedIndex = 0;
-    none.dataset.kind = selectedType === "transfer" ? "transfer" : "other";
-    none.textContent = label;
+  if (!hasAccounts || selectedType !== "transfer") {
+    if (none) { const was = none.selected; none.remove(); if (was) select.value = ""; }
     return;
   }
+  if (none) { none.textContent = tr("form.noneFromOutside"); return; }
+  const addOpt = Array.from(select.options).find((o) => o.value === "__add__");
+  select.insertBefore(outsideOption_("form.noneFromOutside"), addOpt || null);
+}
+function outsideOption_(key) {
   const opt = document.createElement("option");
   opt.value = "";
   opt.dataset.none = "1";
-  opt.dataset.kind = selectedType === "transfer" ? "transfer" : "other";
-  opt.textContent = label;
-  const addOpt = Array.from(select.options).find((o) => o.value === "__add__");
-  select.insertBefore(opt, addOpt || null);
+  opt.textContent = tr(key);
+  return opt;
 }
 
 function togglePaymentMethodVisibilityBase_() {
@@ -4735,18 +4762,24 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (selectedType === "transfer" && !isRepayment && !paymentMethodId && !toPaymentMethodId) {
       throw new Error(tr("error.pickAccount"));
     }
-    // From starts empty (owner, 2026-12-04), so a forgotten From would quietly read "from outside my accounts": asked on a new one.
-    if (selectedType === "transfer" && !isRepayment && !paymentMethodId && toPaymentMethodId && entryFormIsNewEntry_() &&
+    // From and To both start on "Pick the account…" (owner, 2026-12-04; To since testers 2.94.2, Rosa): a side left there would
+    // quietly read "outside my accounts", so on a new transfer it is asked. "Outside my accounts" picked on purpose is not asked.
+    const betweenNew = selectedType === "transfer" && !isRepayment && !legKind && entryFormIsNewEntry_();
+    if (betweenNew && !paymentMethodId && toPaymentMethodId && !accountOutsidePicked_("payment_method") &&
         !await askConfirmApp_(tr("transfer.confirmFromOutside"), tr("confirmBtn.yes"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
-      document.getElementById("payment_method").focus();
-      throw new Error(tr("error.pickPaymentMethod"));
+      throw pickAccountAsked_("payment_method");
+    }
+    if (betweenNew && paymentMethodId && !toPaymentMethodId && !accountOutsidePicked_("to_payment_method") &&
+        !await askConfirmApp_(tr("transfer.confirmToOutside"), tr("confirmBtn.yes"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
+      throw pickAccountAsked_("to_payment_method");
     }
     // A transfer may have only a "To" (money arriving from outside the app).
     // An account is not mandatory. When the person HAS accounts and picked none, ask once; with none set up there is nothing to ask.
+    // The buttons name what happens (testers 2.94.2: "Yes" / "Cancel"); "Pick an account" goes to the account box.
     if (usesPaymentMethod && !paymentMethodId && !(selectedType === "transfer" && toPaymentMethodId) &&
-        Array.from(document.getElementById("payment_method").options).some((o) => o.value && o.value !== "__add__") &&
-        !await askConfirmApp_(tr("entry.confirmNoAccount"), tr("confirmBtn.yes"), { plain: true })) {
-      throw new Error(tr("error.pickPaymentMethod"));
+        accountsToPick_("payment_method") &&
+        !await askConfirmApp_(tr("entry.confirmNoAccount"), tr("confirmBtn.saveNoAccount"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
+      throw pickAccountAsked_("payment_method");
     }
     // Split by category: [{ id, category_id, amount, splits }], the first part being this entry itself (null = one category).
     const parts = !isRepayment ? partsForSave_() : null;
@@ -7415,6 +7448,7 @@ function captureEntryDraft_() {
     paidBy: document.getElementById("paid_by").value,
     paymentMethodId: document.getElementById("payment_method").value,
     toPaymentMethodId: document.getElementById("to_payment_method").value,
+    outside: ["payment_method", "to_payment_method"].map(accountOutsidePicked_),   // "Outside my accounts" chosen on purpose
     date: entryDateTouched_ ? document.getElementById("date").value : "",
     tagIds: [...selectedTagIds],
     tripId: document.getElementById("entry-trip").value,
@@ -7585,6 +7619,7 @@ function applyEntryDraft_(d) {
   // A transfer's "From" may legitimately be None (blank).
   if (d.paymentMethodId || d.type === "transfer") setAccountPick_("payment_method", d.paymentMethodId || "");
   setAccountPick_("to_payment_method", d.toPaymentMethodId || "");
+  (d.outside || []).forEach((on, k) => { const id = ["payment_method", "to_payment_method"][k]; if (on && !document.getElementById(id).value) pickAccountOutside_(id); });
   selectedTagIds.clear();
   (d.tagIds || []).forEach((id) => selectedTagIds.add(id));
   populateTags();
@@ -8452,6 +8487,11 @@ async function startEditEntry(entry) {
   }
   keepHiddenAccountOption_("to_payment_method", entry.to_payment_method_id);
   document.getElementById("to_payment_method").value = entry.to_payment_method_id || "";
+  // A saved transfer with one side empty was saved as "Outside my accounts": it opens saying so, not "Pick the account…".
+  if (entry.type === "transfer" && entry.status !== "pending" && !editingExchangeLeg_ && transferKind_() === "between" && (entry.payment_method_id || entry.to_payment_method_id)) {
+    if (!entry.payment_method_id) pickAccountOutside_("payment_method");
+    if (!entry.to_payment_method_id) pickAccountOutside_("to_payment_method");
+  }
 
   // Tags are per-entry (Entry Tags), not a column on Entries — loaded
   // fresh for whichever entry is being edited, same reasoning as the
@@ -23516,11 +23556,13 @@ function refreshAccountPickers_() {
 }
 function rebuildAccountPickers_() {
   const keep = ["payment_method", "to_payment_method"].map((id) => document.getElementById(id).value);
+  const outside = ["payment_method", "to_payment_method"].map(accountOutsidePicked_);
   populatePaymentMethodOptions();
   populateToPaymentMethodOptions();
   ["payment_method", "to_payment_method"].forEach((id, k) => {
     const sel = document.getElementById(id);
     if (keep[k] && hasPersonPick_(sel, keep[k])) sel.value = keep[k];
+    else if (outside[k]) pickAccountOutside_(id);
   });
 }
 
