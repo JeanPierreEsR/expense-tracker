@@ -840,10 +840,10 @@ function renderFriendQuickChips_(opts) {
   const quick = new Set(first.concat(friendQuickIds_(rest, FRIEND_QUICK_, opts.lastUsed)));
   items.forEach((x) => { if (opts.selected.has(x.id)) quick.add(x.id); });
   const order = first.concat(friendQuickIds_(rest, rest.length, opts.lastUsed)).filter((id) => quick.has(id));
+  // Real buttons that say whether they are picked (testers 2.94.2, Paola: plain blocks a screen reader could not use).
   const chips = order.map((id) => {
     const item = items.find((x) => x.id === id);
-    const chip = document.createElement("div");
-    chip.className = "tag-chip" + (opts.selected.has(id) ? " selected" : "");
+    const chip = chipButton_("tag-chip" + (opts.selected.has(id) ? " selected" : ""), opts.selected.has(id));
     chip.textContent = item.label;
     chip.dataset.id = id;
     chip.addEventListener("click", () => opts.onToggle(id));
@@ -852,13 +852,20 @@ function renderFriendQuickChips_(opts) {
     return { item, chip };
   });
   if (items.length > chips.length) {
-    const more = document.createElement("div");
-    more.className = "tag-chip more-chip";
+    const more = chipButton_("tag-chip more-chip");
     more.textContent = tr("common.more");
     more.addEventListener("click", () => opts.onMore());
     box.appendChild(more);
   }
   return chips;
+}
+// A chip that is a real button; `pressed` (true / false) for one that is picked or not, left out for one that only does something.
+function chipButton_(className, pressed) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  if (pressed !== undefined) b.setAttribute("aria-pressed", String(!!pressed));
+  return b;
 }
 
 // One rule for every dropdown that picks ONE person (owner, 2026-11-19): the five used most recently (or the list's own top five),
@@ -32906,6 +32913,7 @@ const LINK_ICON_RULES_ = [
   [/^(it's a loan|es préstamo)$/i, "swap"],
   [/^(create units|crear unidades)/i, "plus"],   // a project's Add units sheet (testers 2.68.2)
   [/^(add|agregar|añadir)\b|^\+ /i, "plus"],
+  [/^(discount on the whole bill|descuento a toda la boleta|extra charge|cargo adicional)$/i, "plus"],   // Split by items' "+ …" (real buttons since 2.94.2)
   [/^(copy|copiar)\b/i, "copy"],
   [/^(make my link|crear mi enlace)/i, "plus"],
   [/^(make a new link|crear un enlace nuevo)/i, "refresh"],
@@ -35413,7 +35421,7 @@ function billGuideSteps_(ctx) {
   const el = (id) => document.getElementById(id);
   const items = () => (billState && billState.items ? billState.items.length : 0);
   const total = () => parseFloat(el("bill-total").value);
-  const applyOff = () => el("bill-apply").disabled;
+  const applyOff = () => el("bill-apply").getAttribute("aria-disabled") === "true";
   const modal = () => el("bill-apply").closest(".currency-modal");
   const fromForm = confirmingPendingId;
   return [
@@ -42779,6 +42787,7 @@ async function openBillModal() {
   }
   if (!billState) {
     billState = newBillState_();
+    billPeopleFromForm_();
     document.getElementById("bill-photo-status").hidden = true;
     document.getElementById("bill-photo-raw").hidden = true;
     const known = receiptFormText_ ? ReceiptParse.parseReceipt(receiptFormText_) : null;
@@ -42790,6 +42799,9 @@ async function openBillModal() {
       billPhotoSay_(tr("bill.fromFormPhoto", { n: dishes }) + (known.warnings.length ? " " + known.warnings.join(" ") : ""), known.warnings.length > 0);
     }
   }
+  // A bill typed before any friend was chosen takes the form's friends too (nothing to undo: it had nobody).
+  if (!billFromSaved_ && !billState.people.size) billPeopleFromForm_();
+  billApplyTried_ = false;   // its reasons are grey until "Use this split" is tapped (testers 2.94.2, Diego: red before typing)
   document.getElementById("bill-photo-again").hidden = !receiptFormFile_;
   document.getElementById("bill-currency").textContent = (document.getElementById("currency").value || homeCur()).toUpperCase();
   document.getElementById("bill-total").value = billState.total;
@@ -42805,6 +42817,15 @@ async function openBillModal() {
   bringModalToFront_(back);
   back.hidden = false;
 }
+
+// The friends the form's split already has (testers 2.94.2, Diego: the bill opened with only "Everyone" and "Me", so it could be
+// split with yourself only). Plain friends only: a trip group or a payer is not someone at the table.
+function billPeopleFromForm_() {
+  if (!document.getElementById("split-toggle").checked) return;
+  const plain = new Set(plainFriends_().map((f) => f.id));
+  splitFriendIds.forEach((id) => { if (plain.has(id)) billState.people.add(id); });
+}
+let billApplyTried_ = false;   // "Use this split" was tapped while something was missing: the reasons turn red
 
 function closeBillModal() {
   document.getElementById("bill-modal-backdrop").hidden = true;
@@ -42842,7 +42863,7 @@ function renderBillTipCustom_() {
     input.inputMode = "decimal";
     input.placeholder = "0.00";
     input.dataset.key = k;
-    input.setAttribute("aria-label", billFriendName_(k));
+    input.setAttribute("aria-label", k === "me" ? tr("bill.tipForMe") : tr("bill.tipFor", { name: billFriendName_(k) }));
     input.value = billState.tip.custom[k] || "";
     input.addEventListener("input", () => {
       const clean = sanitizeAmountInputValue(input.value);
@@ -42889,6 +42910,7 @@ function renderBillItems_() {
     name.type = "text";
     name.className = "bill-item-name";
     name.placeholder = tr("bill.placeholderItem");
+    name.setAttribute("aria-label", tr(it.discount ? "bill.discountNameLabel" : "bill.itemNameLabel"));
     name.value = it.name;
     name.addEventListener("input", () => { it.name = name.value; billItemsEdited = true; });
     const price = document.createElement("input");
@@ -42896,6 +42918,7 @@ function renderBillItems_() {
     price.inputMode = "decimal";
     price.className = "bill-item-price";
     price.placeholder = "0.00";
+    price.setAttribute("aria-label", tr("bill.itemPriceLabel"));
     price.value = it.price;
     price.addEventListener("input", (e) => {
       const clean = sanitizeAmountInputValue(e.target.value);
@@ -42908,6 +42931,7 @@ function renderBillItems_() {
     del.type = "button";
     del.className = "bill-item-remove";
     del.textContent = "✕";
+    del.setAttribute("aria-label", tr("bill.removeItem"));
     del.addEventListener("click", () => {
       billState.items = billState.items.filter((x) => x !== it);
       billItemsEdited = true;
@@ -42932,8 +42956,7 @@ function renderBillItems_() {
       chips.appendChild(note);
     } else {
       const everyone = keys.every((k) => it.people.has(k));
-      const all = document.createElement("div");
-      all.className = "tag-chip" + (everyone ? " selected" : "");
+      const all = chipButton_("tag-chip" + (everyone ? " selected" : ""), everyone);
       all.textContent = tr("bill.everyone");
       all.addEventListener("click", () => {
         if (everyone) it.people.clear(); else keys.forEach((k) => it.people.add(k));
@@ -42942,8 +42965,7 @@ function renderBillItems_() {
       });
       chips.appendChild(all);
       keys.forEach((k) => {
-        const chip = document.createElement("div");
-        chip.className = "tag-chip" + (it.people.has(k) ? " selected" : "");
+        const chip = chipButton_("tag-chip" + (it.people.has(k) ? " selected" : ""), it.people.has(k));
         chip.textContent = billFriendName_(k);
         chip.addEventListener("click", () => {
           if (it.people.has(k)) it.people.delete(k); else it.people.add(k);
@@ -42954,8 +42976,7 @@ function renderBillItems_() {
       });
     }
     // The number pad has no minus key, so a line is marked as a discount here.
-    const disc = document.createElement("div");
-    disc.className = "tag-chip bill-discount-toggle" + (it.discount ? " selected" : "");
+    const disc = chipButton_("tag-chip bill-discount-toggle" + (it.discount ? " selected" : ""), !!it.discount);
     disc.textContent = tr("bill.discountLine");
     disc.addEventListener("click", () => {
       it.discount = !it.discount;
@@ -42966,8 +42987,7 @@ function renderBillItems_() {
     chips.appendChild(disc);
     // A new line right under this one — order matters, because a discount line
     // comes off the item above it.
-    const ins = document.createElement("div");
-    ins.className = "tag-chip bill-insert-chip";
+    const ins = chipButton_("tag-chip bill-insert-chip");
     ins.textContent = tr("bill.insertLine");
     ins.addEventListener("click", () => {
       const at = billState.items.indexOf(it) + 1;
@@ -43007,6 +43027,7 @@ function renderBillAdjs_() {
     name.type = "text";
     name.className = "bill-item-name";
     name.placeholder = a.kind === "discount" ? tr("bill.placeholderDiscount") : tr("bill.placeholderCharge");
+    name.setAttribute("aria-label", tr(a.kind === "discount" ? "bill.discountNameLabel" : "bill.chargeNameLabel"));
     name.value = a.name;
     name.addEventListener("input", () => { a.name = name.value; billItemsEdited = true; });
     const amt = document.createElement("input");
@@ -43014,6 +43035,7 @@ function renderBillAdjs_() {
     amt.inputMode = "decimal";
     amt.className = "bill-item-price";
     amt.placeholder = "0.00";
+    amt.setAttribute("aria-label", tr("bill.adjAmountLabel"));
     amt.value = a.amount;
     amt.addEventListener("input", (e) => {
       const clean = sanitizeAmountInputValue(e.target.value);
@@ -43026,6 +43048,7 @@ function renderBillAdjs_() {
     del.type = "button";
     del.className = "bill-item-remove";
     del.textContent = "✕";
+    del.setAttribute("aria-label", tr(a.kind === "discount" ? "bill.removeDiscount" : "bill.removeCharge"));
     del.addEventListener("click", () => {
       billState.adjs = billState.adjs.filter((x) => x !== a);
       billItemsEdited = true;
@@ -43037,8 +43060,7 @@ function renderBillAdjs_() {
     const tabs = document.createElement("div");
     tabs.className = "type-tabs budget-period-tabs";
     [["proportional", tr("bill.byOrdered")], ["equal", tr("split.equal")]].forEach(([v, label]) => {
-      const t = document.createElement("div");
-      t.className = "type-tab" + (a.mode === v ? " active" : "");
+      const t = chipButton_("type-tab" + (a.mode === v ? " active" : ""), a.mode === v);
       t.textContent = label;
       t.addEventListener("click", () => {
         a.mode = v;
@@ -43139,16 +43161,24 @@ function recomputeBill_() {
     }
   }
   const err = document.getElementById("bill-error");
-  // Only the blocking reasons that aren't already visible above.
+  // Only the blocking reasons that aren't already visible above: grey (what is still missing) until "Use this split" is tapped,
+  // then red. The button stays tappable for that, looking off (testers 2.94.2: it was greyed with no reason, the reason red at once).
   err.textContent = res.ok ? "" : res.errors.filter((e) => e !== tr("bill.err.dontAddUp") && e !== tr("bill.err.tipCustom")).join(" ");
-  document.getElementById("bill-apply").disabled = !res.ok;
+  err.classList.toggle("error-text", billApplyTried_);
+  err.setAttribute("role", billApplyTried_ ? "alert" : "status");
+  document.getElementById("bill-apply").setAttribute("aria-disabled", String(!res.ok));
   if (entryFormIsNewEntry_()) scheduleEntryDraftSave_();   // the bill sits outside the form: its typing keeps the draft too
   return res;
 }
 
 function applyBillToForm_() {
+  billApplyTried_ = true;
   const res = recomputeBill_();
-  if (!res.ok) return;
+  if (!res.ok) {
+    const err = document.getElementById("bill-error");
+    if (err.textContent) err.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
   const amountEl = document.getElementById("amount");
   amountEl.value = (res.grandCents / 100).toFixed(2);
   amountEl.dispatchEvent(new Event("input"));

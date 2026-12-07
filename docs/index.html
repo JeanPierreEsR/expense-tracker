@@ -162,7 +162,7 @@
         <div id="category-picker" class="category-grid" hidden></div>
 
         <div id="edit-mode-banner" class="edit-mode-banner" hidden data-i18n="entry.editing">✏️ Editing entry</div>
-        <p id="entry-load-msg" class="status-msg" hidden></p>
+        <p id="entry-load-msg" class="status-msg" role="status" hidden></p>
 
         <form id="entry-form" novalidate hidden>   <!-- novalidate: the app checks amount, category and date itself, in its own words (the phone's "Please fill out this field" bubble spoke the phone's language) -->
           <div id="selected-category-banner" class="category-banner" hidden>
@@ -2427,32 +2427,32 @@
 
         <label data-i18n="bill.who">Who is splitting (you are always in)</label>
         <div class="tags-list" id="bill-people-chips"></div>
-        <div class="add-inline" id="bill-add-friend" data-i18n="common.addFriend">+ Add friend…</div>
+        <button type="button" class="add-inline" id="bill-add-friend" data-i18n="common.addFriend">+ Add friend…</button>
 
         <label data-i18n="bill.items">Items</label>
         <div id="bill-items"></div>
-        <div class="add-inline" id="bill-add-item" data-i18n="bill.addItem">+ Add item</div>
+        <button type="button" class="add-inline" id="bill-add-item" data-i18n="bill.addItem">+ Add item</button>
 
         <label data-i18n="bill.adjs">Discounts &amp; extra charges</label>
         <p class="hint" data-i18n="bill.adjsHint">A promo, a voucher, a service fee that isn't a dish. Choose how it is shared.</p>
         <div id="bill-adjs"></div>
         <div class="bill-add-row">
-          <div class="add-inline" id="bill-add-discount" data-i18n="bill.addDiscount">+ Discount</div>
-          <div class="add-inline" id="bill-add-charge" data-i18n="bill.addCharge">+ Extra charge</div>
+          <button type="button" class="add-inline" id="bill-add-discount" data-i18n="bill.addDiscount">+ Discount</button>
+          <button type="button" class="add-inline" id="bill-add-charge" data-i18n="bill.addCharge">+ Extra charge</button>
         </div>
 
         <label data-i18n="bill.tip">Tip</label>
         <div class="type-tabs budget-period-tabs bill-tabs" id="bill-tip-type-tabs">
-          <div class="type-tab active" data-v="percent" data-i18n="bill.tipPercentTab">Percent</div>
-          <div class="type-tab" data-v="amount" data-i18n="bill.tipAmountTab">Fixed amount</div>
+          <button type="button" class="type-tab active" data-v="percent" data-i18n="bill.tipPercentTab">Percent</button>
+          <button type="button" class="type-tab" data-v="amount" data-i18n="bill.tipAmountTab">Fixed amount</button>
         </div>
         <label for="bill-tip-value" id="bill-tip-label" data-i18n="bill.tipPercentLabel">Tip percent (%)</label>
         <input type="text" id="bill-tip-value" data-amount-kind="rate" class="bill-tip-input" inputmode="decimal" data-i18n-placeholder="bill.tipPercentPlaceholder" placeholder="e.g. 10" autocomplete="off">
         <p class="hint" id="bill-tip-preview"></p>
         <div class="type-tabs budget-period-tabs bill-tabs" id="bill-tip-mode-tabs">
-          <div class="type-tab active" data-v="proportional" data-i18n="bill.byOrdered">By what each ordered</div>
-          <div class="type-tab" data-v="equal" data-i18n="split.equal">Equal</div>
-          <div class="type-tab" data-v="custom" data-i18n="split.custom">Custom</div>
+          <button type="button" class="type-tab active" data-v="proportional" data-i18n="bill.byOrdered">By what each ordered</button>
+          <button type="button" class="type-tab" data-v="equal" data-i18n="split.equal">Equal</button>
+          <button type="button" class="type-tab" data-v="custom" data-i18n="split.custom">Custom</button>
         </div>
         <div id="bill-tip-custom" hidden>
           <p class="hint" data-i18n="bill.tipCustomHint">Type each person's part of the tip. Leave one box empty and it takes what is left.</p>
@@ -2463,7 +2463,7 @@
         <p class="hint" id="bill-check"></p>
         <div id="bill-result"></div>
       </div>
-      <p class="hint error-text" id="bill-error"></p>
+      <p class="hint" id="bill-error" role="status"></p>
       <button type="button" class="primary" id="bill-apply" data-i18n="bill.apply">Use this split</button>
     </div>
   </div>

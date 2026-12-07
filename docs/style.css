@@ -4633,3 +4633,11 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 .not-saved-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
 .not-saved-actions .add-inline + .add-inline { margin-top: 0; }
 .review-item.not-saved-flash { animation: settled-flash 2.4s ease-out; }
+
+/* Chips and "+ Add…" links that are real buttons (testers 2.94.2, Paola: Split by items' chips were plain blocks): they look as
+   before. :where() keeps these at no weight, so each chip's own colour (selected, dashed, muted) still wins. */
+:where(button.tag-chip) { font: inherit; font-size: 0.8125rem; color: var(--text); margin: 0; }
+:where(button.add-inline) { font-family: inherit; }
+/* "Use this split" while something is missing: tappable (it turns the grey reasons red), looking off but readable (it was half
+   see-through white on blue). */
+#bill-apply[aria-disabled="true"] { background: var(--border-strong); color: var(--text); }
