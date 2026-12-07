@@ -140,6 +140,19 @@ button.update-banner {
 .save-failed-banner {
   background: var(--expense);
 }
+/* Its ⚠️ is drawn white like its words, not amber (S10: the amber icon on red was hard to see). */
+.save-failed-banner .ico { color: inherit; }
+
+/* Saves waiting for the connection (M7, owner's choice): a slim amber bar, like the red one, that stays until they are sent.
+   Only information: nothing to tap. */
+.save-waiting-banner {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-bottom: 1px solid var(--warn-border);
+  padding-top: calc(6px + env(safe-area-inset-top, 0px));
+  padding-bottom: 6px;
+  cursor: default;
+}
 
 /* Back from the update page (Safari): the app still holds what it read before, until the person pulls down. */
 button.pull-update-hint {
@@ -4050,6 +4063,11 @@ body:has(#app-confirm-backdrop:not([hidden])) #app-toast { visibility: hidden; }
 body:has(#app-confirm-backdrop:not([hidden])) #app-undo-toast { visibility: hidden; }
 body:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
 body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px + env(safe-area-inset-bottom, 0px)); }
+/* While a window (sheet) is open, messages sit at the very bottom of the screen, never over the window's title (O7, Nico: a late
+   "Saved … Undo" covered the next window's header). The plain one sits above the one with Undo. */
+body:has(.currency-modal-backdrop:not([hidden])) #app-toast,
+body:has(.currency-modal-backdrop:not([hidden])) #app-undo-toast { bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important; }
+body:has(.currency-modal-backdrop:not([hidden])):has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important; }
 /* WhatsApp number: country on the left, number on the right, one row. */
 .phone-row { display: flex; gap: 8px; align-items: stretch; }
 .phone-row select { flex: 0 0 44%; min-width: 0; width: 44%; margin: 0; }
@@ -4074,6 +4092,8 @@ body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px
 /* A tracked account moving in a currency with no starting balance of its own (owner, 2026-11-11). */
 .balance-row-missing { font-size: 0.8125rem; color: var(--warn-text); margin-top: 2px; font-weight: 400; }
 .balance-row-saving { font-size: 0.75rem; color: var(--muted); margin-top: 2px; font-weight: 600; }   /* its save is still on its way (2026-11-18) */
+/* Balances drawn from the phone's memory, until the fresh ones arrive (S13, Marta and Andrés): a small grey word by the heading. */
+.balances-updating { font-size: 0.75rem; font-weight: 400; color: var(--muted); margin-left: 6px; white-space: nowrap; }
 .balances-missing { display: block; width: 100%; text-align: left; background: var(--warn-bg); color: var(--warn-text); border: none; border-radius: var(--r-md); padding: 10px 12px; margin: 8px 0; font-size: 0.875rem; line-height: 1.35; cursor: pointer; }
 
 /* "Already in / Not yet" when saving a starting balance (owner, 2026-11-11). */

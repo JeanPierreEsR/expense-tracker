@@ -30,7 +30,7 @@ test("the bar has its markup, a real close button and the stacking of all the to
   assert.match(html, /id="backend-update-banner"[^>]*hidden/);
   assert.match(html, /id="backend-update-open"/);
   assert.match(html, /id="backend-update-close"/);
-  assert.match(app, /\["update-banner", "backend-update-banner", "save-failed-banner", "pull-update-hint"\]/);
+  assert.match(app, /\["update-banner", "backend-update-banner", "save-failed-banner", "save-waiting-banner", "pull-update-hint"\]/);
 });
 
 test("the update link carries the id of the server this phone uses", () => {

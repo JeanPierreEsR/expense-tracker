@@ -1084,6 +1084,24 @@ function clearLocalSignIn_() {
   localStorage.removeItem(HOME_GLANCE_CACHE_KEY);   // the Home summary holds the person's own numbers
   localStorage.removeItem(BALANCES_CACHE_KEY);   // the account balances too
   clearSearchCache_();
+  clearWaitingSaves_();
+}
+
+// Signing out (or Delete everything, or a session ended elsewhere) empties every save still waiting on this phone and every
+// "Not saved" row (Carlos, testers 2.94.2: they stayed, with amounts and friends' names, and went to the next copy signed in,
+// even to a NEW Sheet after Delete everything). The sign-out question says so first (it offers to wait and send them).
+function clearWaitingSaves_() {
+  [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY, OTHER_COPY_KEY_].forEach((k) => {
+    try { localStorage.removeItem(k); } catch (e) { /* private mode: nothing kept anyway */ }
+  });
+  try {
+    screenJobsWaiting_.length = 0;
+    screenNotSaved_ = [];
+    reviewWaitingNet_ = false;
+    balanceEstimates_.clear();
+    balanceSaving_.clear();
+    renderSaveFailedBanner_();
+  } catch (e) { /* (the app's memory is gone with the sign-out screen's reload anyway) */ }
 }
 
 function showSignedOutScreen_(message) {
@@ -1799,6 +1817,7 @@ async function useSigninText_(text) {
     const res = await callApi("login", { code: link.code, deviceName: deviceName_() });
     setSessionToken(res.sessionToken);
     localStorage.removeItem("accessCode");
+    dropOtherCopySaves_(true);   // a save left from before signing out (an older app kept them) is never sent to this copy
     errorEl.textContent = "";
     // The "Help me improve the app" choice made on the setup page comes along with the sign-in: this phone keeps it and does not ask again.
     const carried = PerfShare.stateFromSignin(link.share, perfShareState_(), perfIsOwnerCopy_());
@@ -5880,7 +5899,7 @@ function buildEntryRow_(entry) {
   const statusLine = deletingEntryIds_.has(entry.id)
     ? `<div class="entry-queue-status">${tr("entry.deleting")}</div>`
     : entry._queueStatus === "saving"
-    ? `<div class="entry-queue-status">${tr("entry.saving")}</div>`
+    ? `<div class="entry-queue-status">${tr(entry._queueWaiting || navigator.onLine === false ? "entry.waitingNet" : "entry.saving")}</div>`
     : entry._queueStatus === "failed"
       ? `<div class="entry-queue-status entry-queue-failed">${tr("entry.saveFailedRetry")}</div>`
       : "";
@@ -9003,7 +9022,8 @@ function queueReviewAction_(id, action, fields, extra) {
   dropReviewNotSaved_(id);   // confirmed or discarded again: an earlier "Not saved" note for it is done with
   actions.push({ id, action, fields: fields || null, what: shown ? reviewWhat_(shown, fields) : null, practice: !!(shown && isPracticeReviewEntry_(shown)), splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, repeat: extra && extra.repeat ? extra.repeat : null,
     split: extra && extra.split ? extra.split : null,   // split: a project split's percentages (Business 2, piece 6)
-    parts: extra && extra.parts ? extra.parts : null });   // split by category: the other parts of the purchase
+    parts: extra && extra.parts ? extra.parts : null,   // split by category: the other parts of the purchase
+    copy: saveCopy_() });   // the copy of the app it is for
   setQueuedReviewActions_(actions);
   reviewGoneAt_.set(id, Date.now());
   syncReviewTwins_(id, action === "discard" ? null : "confirmed");
@@ -9070,11 +9090,12 @@ function settleReview_(id, err, value) {
 
 function sendReviewLine_() {
   if (reviewSending_) return reviewSending_;
+  dropOtherCopySaves_();
   reviewSending_ = (async () => {
     try {
       for (;;) {
         const queue = getQueuedReviewActions_();
-        if (!queue.length) break;
+        if (!queue.length) { if (reviewWaitingNet_) { reviewWaitingNet_ = false; renderSaveFailedBanner_(); } break; }
         const batch = reviewBatch_(queue);
         try {
           if (batch.length > 1) await saveTurn_(() => sendReviewMany_(batch));
@@ -9082,7 +9103,7 @@ function sendReviewLine_() {
         } catch (err) {
           if (isUnreachable_(err)) {   // no connection: stays in line, in its order; tried again when the connection is back
             batch.forEach((a) => settleReview_(a.id, err));
-            if (!Spotlight.isRunning()) noteSaveWaiting_();
+            if (!Spotlight.isRunning()) { reviewWaitingNet_ = true; noteSaveWaiting_(); }
             break;
           }
           batch.forEach((a) => reviewItemFailed_(a, err));   // the call itself was refused: every item in it
@@ -9262,6 +9283,7 @@ function queueEntryEdit_(id, fields, splits, tagIds, bill, extra) {
     loan: !!(extra && extra.loan) || !!(previous && previous.loan),
     groupSize: (extra && extra.groupSize) || (previous && previous.groupSize) || null,
     parts: extra && extra.parts !== undefined ? extra.parts : (previous ? previous.parts : undefined),   // split by category: the other parts
+    copy: saveCopy_(),   // the copy of the app it is for (never sent to another: dropOtherCopySaves_)
     status: "saving", lastError: null, queuedAt: Date.now()
   });
   if (kind === "create") estimateBalance_(id, fields, { loan: !!(extra && extra.loan), splits, parts: edits[edits.length - 1].parts });
@@ -9343,6 +9365,7 @@ function syntheticEntryFromQueued_(q) {
   applyBillMark_(merged, q);
   merged._queueStatus = q.status;
   merged._queueError = q.lastError;
+  merged._queueWaiting = !!q.waitingNet;   // waiting for the connection, not on its way (M7)
   return merged;
 }
 
@@ -9395,6 +9418,7 @@ function applyQueuedEditOverlay_(entries) {
     applyBillMark_(merged, q);
     merged._queueStatus = q.status;
     merged._queueError = q.lastError;
+    merged._queueWaiting = !!q.waitingNet;
     return merged;
   }), movedIds), queued);
 }
@@ -9419,7 +9443,7 @@ function overlayPurchaseParts_(entries, queued) {
         e.amount_pen = isNaN(rate) ? null : Number(p.amount) * rate;
         e.own_share_pen = isNaN(rate) ? null : e.own_share * rate;
       }
-      if (q.status) { e._queueStatus = q.status; e._queueError = q.lastError; } else { delete e._queueStatus; delete e._queueError; }
+      if (q.status) { e._queueStatus = q.status; e._queueError = q.lastError; e._queueWaiting = !!q.waitingNet; } else { delete e._queueStatus; delete e._queueError; delete e._queueWaiting; }
       return e;
     });
     const total = Math.round((Number(main.amount) + q.parts.reduce((sum, p) => sum + Number(p.amount), 0)) * 100) / 100;
@@ -9510,7 +9534,8 @@ async function flushEntryEdit_(id) {
     for (;;) {
       const edit = findQueuedEdit_(id);
       if (!edit) break;
-      markQueuedEditStatus_(id, "saving", null);
+      if (edit.copy && edit.copy !== saveCopy_()) { dropOtherCopySaves_(); break; }   // made for another copy: never sent here
+      markQueuedEditStatus_(id, "saving", null, !!edit.waitingNet);   // (a save waiting for the connection says so until it lands)
       redrawEntriesSafely_();
       let created = null;
       let linkFailed = false;
@@ -9620,23 +9645,44 @@ async function flushEntryEdit_(id) {
 // itself when the connection or the app comes back, when Home opens, and every 30 s meanwhile (an iPhone doesn't always announce the connection
 // coming back). One message only. "Couldn't save" is kept for a real refusal. Repeats are safe: new saves carry client_id, edits are the same edit.
 // During a practice it still fails at once: a practice can't wait, and stops plainly (practiceSaveFailed_).
-let saveWaitingSaid_ = false;
+// What says so (M7, testers 2.94.2; owner's choice): a slim amber bar at the top, "2 entries waiting for the connection", that stays
+// until they are sent (renderSaveWaitingBanner_), and "Waiting for connection" on their Home rows. It replaced a toast shown once per
+// burst (gone in 3-4 s, or never shown when an earlier one had already set the shared flag; "keep the app open" was skipped too).
 let saveRetryTimer_ = null;
+let reviewWaitingNet_ = false;   // the Needs review line stopped on a lost connection (its items wait, in order)
 function saveMayWait_(err) { return isUnreachable_(err) && !Spotlight.isRunning(); }
 function noteSaveWaiting_() {
-  if (!saveWaitingSaid_) showToast_(tr("entry.savingOffline"));
-  saveWaitingSaid_ = true;
+  renderSaveFailedBanner_();
   if (!saveRetryTimer_) saveRetryTimer_ = setTimeout(() => { saveRetryTimer_ = null; retryWaitingSaves_(); }, 30000);
 }
+// The saves waiting for a connection: marked so by their last try, or any save on its way while the phone says it is offline.
+function waitingSaves_() {
+  const off = navigator.onLine === false;
+  const edits = getQueuedEdits_().filter((e) => e.status === "saving" && (e.waitingNet || off)).length;
+  const money = getMoneyQueue_().filter((q) => q.status === "saving" && (q.waitingNet || off)).length;
+  const review = reviewWaitingNet_ || off ? getQueuedReviewActions_().length : 0;
+  const screen = screenJobsWaiting_.length;
+  return { n: edits + money + review + screen, entriesOnly: !money && !screen, keepOpen: screen > 0 };
+}
+function renderSaveWaitingBanner_() {
+  const bar = document.getElementById("save-waiting-banner");
+  if (!bar) return;
+  const w = Spotlight.isRunning() ? { n: 0 } : waitingSaves_();
+  const text = !w.n ? "" : tr(w.keepOpen ? "banner.waitingKeepOpen" : w.entriesOnly ? "banner.waitingEntries" : "banner.waitingSaves", { n: w.n });
+  if (bar.dataset.msg !== text) { bar.textContent = text; bar.dataset.msg = text; }   // (re-set only when it changes: a screen reader reads each change)
+  bar.hidden = !w.n;
+}
+["offline", "online"].forEach((ev) => window.addEventListener(ev, () => { renderSaveFailedBanner_(); redrawEntriesSafely_(); }));
 function retryWaitingSaves_() {
   if (!(meta && meta.categories)) return;
+  dropOtherCopySaves_();
   const edits = getQueuedEdits_().filter((e) => e.waitingNet);
   const money = getMoneyQueue_().some((q) => q.status === "saving");
   // A Needs review Confirm / Discard that could not be sent goes too (Diego, 2026-11-23: after a long time offline it waited for the
   // next app open, though the message says it saves by itself when the connection is back).
   const review = getQueuedReviewActions_().length > 0;
-  if (!edits.length && !money && !review && !screenJobsWaiting_.length) { saveWaitingSaid_ = false; return; }
-  if (navigator.onLine === false) { noteSaveWaiting_(); return; }
+  if (!edits.length && !money && !review && !screenJobsWaiting_.length) { renderSaveFailedBanner_(); return; }
+  if (navigator.onLine === false) { noteSaveWaiting_(); redrawEntriesSafely_(); return; }
   screenJobsWaiting_.splice(0).forEach((job) => { showToast_(job.shownText, true); runScreenJob_(job); });   // the other saves, in their order
   edits.forEach((e) => flushEntryEdit_(e.id));
   flushMoneyQueue_();
@@ -9663,6 +9709,7 @@ document.addEventListener("visibilitychange", () => {
 // landing before the app was last closed gets retried now, instead of
 // silently waiting for the owner to notice and re-open that entry.
 function flushAllQueuedEdits_() {
+  dropOtherCopySaves_();
   getQueuedEdits_().forEach((e) => flushEntryEdit_(e.id));
 }
 
@@ -9688,19 +9735,31 @@ document.addEventListener("visibilitychange", () => {
 // away unnoticed. Called every time the queue changes, above.
 function renderSaveFailedBanner_() {
   renderMoneyQueueStrips_();
+  renderSaveWaitingBanner_();
   const banner = document.getElementById("save-failed-banner");
   const failed = getQueuedEdits_().filter((e) => e.status === "failed");
   const moneyFailed = getMoneyQueue_().filter((q) => q.status === "failed");
-  const moneySaving = getMoneyQueue_().filter((q) => q.status === "saving");
-  const reviewFailed = getReviewNotSaved_().concat(screenNotSaved_);
+  const off = navigator.onLine === false;
+  const moneySaving = getMoneyQueue_().filter((q) => q.status === "saving" && !q.waitingNet && !off);   // (waiting ones: the amber bar)
+  const reviewFailed = getReviewNotSaved_().concat(screenNotSaved_, getOtherCopyNotSaved_());
   if (!failed.length && !moneyFailed.length && !moneySaving.length && !reviewFailed.length) {
     banner.hidden = true;
+    banner.dataset.said = "";
     stackTopBanners_();
     return;
   }
-  if (moneyFailed.length || reviewFailed.length) banner.textContent = tr("banner.saveFailedMoney", { n: failed.length + moneyFailed.length + reviewFailed.length });
+  const nFailed = failed.length + moneyFailed.length + reviewFailed.length;
+  if (moneyFailed.length || reviewFailed.length) banner.textContent = tr("banner.saveFailedMoney", { n: nFailed });
   else if (failed.length) banner.textContent = tr("banner.saveFailed", { n: failed.length });
   else banner.textContent = tr("banner.moneySaving", { n: moneySaving.length });
+  // A real button with a spoken name, announced when it appears or its count changes (S9, Paola: VoiceOver could not reach the list).
+  const spoken = nFailed ? tr("banner.saveFailedAria", { n: nFailed }) : banner.textContent.replace(/^\W+\s*/u, "");
+  banner.setAttribute("aria-label", spoken);
+  if (nFailed && banner.dataset.said !== spoken) {
+    const live = document.getElementById("save-banner-live");
+    if (live) { live.textContent = ""; setTimeout(() => { live.textContent = spoken; }, 50); }
+  }
+  banner.dataset.said = nFailed ? spoken : "";
   banner.hidden = false;
   // Stacks below the other top bars rather than overlapping them (all are position:fixed/top:0).
   stackTopBanners_();
@@ -9736,13 +9795,17 @@ function setMoneyQueue_(items) {
 function pendingSaveCount_() {
   return getQueuedEdits_().length + getMoneyQueue_().length + getQueuedReviewActions_().length + screenJobsWaiting_.length + screenJobsInLine_;
 }
+// What signing out would throw away: the saves on their way or waiting, and the "Not saved" rows not already counted above (S15).
+function unsentSaveCount_() {
+  return pendingSaveCount_() + getReviewNotSaved_().length + screenNotSaved_.length + getOtherCopyNotSaved_().length;
+}
 
 // ctx: what the refresh afterwards needs ({ friendId, friendName, convert }); label: what the failed item is called.
 // replaces: the id of a failed item this save is the corrected version of (it is dropped as the new one is queued).
 function queueMoneyAction_(action, payload, label, ctx, replaces) {
   const id = newClientEntryId_();
   const items = getMoneyQueue_().filter((q) => q.id !== replaces);
-  items.push({ id, action, payload: Object.assign({}, payload, { client_id: id }), label, ctx: ctx || {}, status: "saving", lastError: null, queuedAt: Date.now() });
+  items.push({ id, action, payload: Object.assign({}, payload, { client_id: id }), label, ctx: ctx || {}, status: "saving", lastError: null, queuedAt: Date.now(), copy: saveCopy_() });
   setMoneyQueue_(items);
   renderSaveFailedBanner_();
   showToast_(tr("common.savingToast"));
@@ -9751,12 +9814,13 @@ function queueMoneyAction_(action, payload, label, ctx, replaces) {
   return id;
 }
 
-function setMoneyItemStatus_(id, status, error) {
+function setMoneyItemStatus_(id, status, error, waitingNet) {
   const items = getMoneyQueue_();
   const item = items.find((q) => q.id === id);
   if (!item) return;
   item.status = status;
   item.lastError = error || null;
+  item.waitingNet = !!waitingNet;   // it waits for a connection (the amber bar counts it)
   setMoneyQueue_(items);
   renderSaveFailedBanner_();
 }
@@ -9806,6 +9870,7 @@ let moneyFlushing_ = false;
 // One at a time, in the order saved. Called after every save, at startup, and when a failed one is retried.
 async function flushMoneyQueue_() {
   if (moneyFlushing_) return;
+  dropOtherCopySaves_();
   moneyFlushing_ = true;
   try {
     for (;;) {
@@ -9815,7 +9880,7 @@ async function flushMoneyQueue_() {
       try {
         result = await saveTurn_(() => callApi(item.action, withThen_(item.payload, moneyThenReads_(item))));   // (its turn in the line)
       } catch (err) {
-        if (saveMayWait_(err)) { noteSaveWaiting_(); break; }   // stays in line, in its order
+        if (saveMayWait_(err)) { setMoneyItemStatus_(item.id, "saving", null, true); noteSaveWaiting_(); break; }   // stays in line, in its order
         setMoneyItemStatus_(item.id, "failed", err.message || String(err));
         noteNotSaved_();
         if (guided_ && guided_.moneyId === item.id) realNoteFailed_();
@@ -9933,7 +9998,7 @@ function renderMoneyQueueStrips_() {
     list.forEach((q) => {
       const row = document.createElement("div");
       row.className = "money-queue-row" + (q.status === "failed" ? " money-queue-failed" : "");
-      row.textContent = tr(q.status === "failed" ? "money.rowFailed" : "money.rowSaving", { what: q.label });
+      row.textContent = tr(q.status === "failed" ? "money.rowFailed" : q.waitingNet || navigator.onLine === false ? "money.rowWaiting" : "money.rowSaving", { what: q.label });
       if (q.status === "failed") row.addEventListener("click", () => handleMoneyFailure_(q.id));
       el.appendChild(row);
     });
@@ -9990,15 +10055,70 @@ function reviewWhatText_(w) {
   return [w.description || tr("confirm.thisEntry"), formatAmount(w.amount, w.currency, w.sign), w.date ? listDate_(w.date) : ""].filter(Boolean).join(" · ");
 }
 
+// ---- Which copy of the app a waiting save belongs to (M2, testers 2.94.2) ----
+// Every save kept on the phone (entries, money saves, Needs review actions) carries the address of the backend it was made for
+// (`copy`). One made for another copy is never sent: it leaves its line and becomes a "Not saved" row that can only be discarded.
+// An item with no `copy` (saved by an older app) belongs to the copy in use, except at a sign-in (`strict`): the phone was signed
+// out, so it is what an older app left behind when signing out.
+const OTHER_COPY_KEY_ = "otherCopyNotSaved";
+function saveCopy_() { return getApiUrl(); }
+function getOtherCopyNotSaved_() {
+  try { return JSON.parse(localStorage.getItem(OTHER_COPY_KEY_) || "[]"); } catch (err) { return []; }
+}
+function setOtherCopyNotSaved_(list) {
+  try { localStorage.setItem(OTHER_COPY_KEY_, JSON.stringify(list.slice(-50))); } catch (err) { /* storage full: only the note is lost */ }
+}
+function dropOtherCopySaves_(strict) {
+  const here = saveCopy_();
+  if (!here) return;
+  const foreign = (x) => !!x && (x.copy ? x.copy !== here : !!strict);
+  const rows = [];
+  const edits = getQueuedEdits_();
+  if (edits.some(foreign)) {
+    edits.filter(foreign).forEach((e) => rows.push({ key: "o:" + e.id, kind: e.kind === "create" ? "new" : "edit", what: (e.fields && e.fields.description) || "" }));
+    setQueuedEdits_(edits.filter((e) => !foreign(e)));
+  }
+  const money = getMoneyQueue_();
+  if (money.some(foreign)) {
+    money.filter(foreign).forEach((q) => rows.push({ key: "o:" + q.id, kind: "money", what: q.label || "" }));
+    setMoneyQueue_(money.filter((q) => !foreign(q)));
+  }
+  const review = getQueuedReviewActions_();
+  if (review.some(foreign)) {
+    review.filter(foreign).forEach((a) => rows.push({ key: "o:" + a.id, kind: a.action, what: a.what || null }));
+    setQueuedReviewActions_(review.filter((a) => !foreign(a)));
+  }
+  const noted = getReviewNotSaved_();
+  if (noted.some((n) => foreign(n.action))) {
+    noted.filter((n) => foreign(n.action)).forEach((n) => rows.push({ key: "o:" + n.id, kind: n.kind, what: n.what || null }));
+    try { localStorage.setItem(REVIEW_NOT_SAVED_KEY, JSON.stringify(noted.filter((n) => !foreign(n.action)))); } catch (err) { /* storage full */ }
+  }
+  if (!rows.length) return;
+  const keys = new Set(rows.map((r) => r.key));
+  setOtherCopyNotSaved_(getOtherCopyNotSaved_().filter((o) => !keys.has(o.key)).concat(rows.map((r) => Object.assign(r, { at: Date.now() }))));
+  renderSaveFailedBanner_();
+  noteNotSaved_();
+}
+function otherCopyWhat_(o) {
+  if (o.kind === "money") return o.what || tr("notSaved.aChange");
+  if (o.kind === "new" || o.kind === "edit") return tr(o.kind === "new" ? "notSaved.newWhat" : "notSaved.editWhat", { what: o.what || tr("confirm.thisEntry") });
+  return tr(o.kind === "discard" ? "notSaved.discardWhat" : "notSaved.confirmWhat", { what: reviewWhatText_(o.what) });
+}
+function dropOtherCopyNotSaved_(key) {
+  setOtherCopyNotSaved_(getOtherCopyNotSaved_().filter((o) => o.key !== key));
+  renderSaveFailedBanner_();
+}
+
 // Several failures close together: one note, once they have all arrived.
-let notSavedBurst_ = 0, notSavedTimer_ = null;
+let notSavedBurst_ = 0, notSavedTimer_ = null, notSavedNoteShown_ = "";
 function noteNotSaved_() {
   if (Spotlight.isRunning()) return;   // a practice says it itself, and stops
   notSavedBurst_++;
   clearTimeout(notSavedTimer_);
   notSavedTimer_ = setTimeout(() => {
-    showToast_(tr("notSaved.note", { n: notSavedBurst_ }), false, 6000);
+    notSavedNoteShown_ = tr("notSaved.note", { n: notSavedBurst_ });
     notSavedBurst_ = 0;
+    if (document.getElementById("not-saved-backdrop").hidden) showToast_(notSavedNoteShown_, false, 6000);   // (the open list already shows them)
   }, 1500);
 }
 
@@ -10027,12 +10147,20 @@ function notSavedRows_() {
     error: e.lastError || "",
     show: () => showEditNotSaved_(e.id), retry: () => { flushEntryEdit_(e.id); }, drop: () => { unqueueEntryEdit_(e.id); renderEntryListFromCache_(); renderSaveFailedBanner_(); }, dropAsk: true
   }));
+  // Made for another copy of the app (M2): never sent here, so it can only be discarded.
+  getOtherCopyNotSaved_().forEach((o) => rows.push({
+    key: o.key, what: otherCopyWhat_(o), error: tr("notSaved.otherCopy"), show: null, retry: null, drop: () => dropOtherCopyNotSaved_(o.key), dropAsk: false
+  }));
   return rows;
 }
 
 function openNotSaved_() {
   renderNotSavedList_();
   document.getElementById("not-saved-backdrop").hidden = false;
+  // The list says it all: its "N changes weren't saved" note goes (S11, Tomás and Paola: it covered the first row and its buttons).
+  clearTimeout(notSavedTimer_);
+  notSavedBurst_ = 0;
+  if (notSavedNoteShown_) hideToast_(notSavedNoteShown_);
 }
 function closeNotSaved_() {
   document.getElementById("not-saved-backdrop").hidden = true;
@@ -10063,7 +10191,7 @@ function renderNotSavedList_() {
       actions.appendChild(b);
     };
     if (r.show) button(tr("notSaved.show"), () => r.show());
-    button(tr("common.tryAgain"), () => { r.retry(); renderNotSavedList_(); renderSaveFailedBanner_(); });
+    if (r.retry) button(tr("common.tryAgain"), () => { r.retry(); renderNotSavedList_(); renderSaveFailedBanner_(); });
     button(tr("confirmBtn.discard"), async () => {
       if (r.dropAsk && !await askConfirmApp_(tr("money.failedDiscard", { what: r.what }), tr("confirmBtn.discard"))) return;
       r.drop();
@@ -10132,7 +10260,7 @@ async function showEditNotSaved_(id) {
 }
 
 document.getElementById("save-failed-banner").addEventListener("click", () => {
-  if (getQueuedEdits_().some((e) => e.status === "failed") || getMoneyQueue_().some((q) => q.status === "failed") || getReviewNotSaved_().length || screenNotSaved_.length) openNotSaved_();
+  if (notSavedRows_().length) openNotSaved_();
 });
 
 // <option>s for a transfer's From/To pickers in the review queue — every
@@ -12126,8 +12254,7 @@ async function runScreenJob_(job) {
   if (!ok && saveMayWait_(error)) {
     hideToast_(job.shownText);
     screenJobsWaiting_.push(job);
-    // Kept only while the app is open (unlike entries and money saves, kept on the phone): it says so.
-    if (!saveWaitingSaid_) { showToast_(tr("common.savingOfflineOpen"), false, 6000); saveWaitingSaid_ = true; }
+    // Kept only while the app is open (unlike entries and money saves, kept on the phone): the amber bar says so ("keep the app open").
     noteSaveWaiting_();
     return;
   }
@@ -12865,7 +12992,7 @@ function showScreen(name) {
     ensurePeriodSelectorIn("overview");
     refreshOverview();
     trackOverviewLoad_(refreshMonthsHistory_());
-    refreshBalances().catch(() => {});
+    refreshBalances({ updating: true }).catch(() => {});
     popTipVisit_("overview"); watchOverviewTips_();
   }
   if (name === "budgets") {
@@ -17481,7 +17608,8 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
       loadNotices_(true);
       await refreshExpectedRecurring();
       if (!document.getElementById("screen-overview").hidden) {
-        await refreshOverview();
+        // The balances too (M1, Ingrid: a row typed by hand in the Sheet never reached Balances after a pull: they were not asked).
+        await Promise.all([refreshOverview(), refreshBalances({ updating: true })]);
       }
       if (!document.getElementById("screen-budgets").hidden) {
         await refreshBudgets();
@@ -17549,10 +17677,16 @@ window.addEventListener("online", finishPendingLogout_);
 finishPendingLogout_();
 
 document.getElementById("more-signout-btn").addEventListener("click", async () => {
-  if (!await askConfirmApp_(tr("signin.confirmSignOut"), tr("devices.signOut"))) return;
-  // A save that has not reached the server yet is kept on this phone only: signing out would throw it away.
-  const unsaved = pendingSaveCount_();
-  if (unsaved && !await askConfirmApp_(tr("signin.pendingSaves", { n: unsaved }), tr("devices.signOut"))) return;
+  // A save that has not reached the server yet (waiting, or a row of the "Not saved" list) is kept on this phone only: signing out
+  // throws it away (M2, testers 2.94.2). Then one question: wait and send them (stay signed in), or sign out and discard them.
+  const unsaved = unsentSaveCount_();
+  if (unsaved) {
+    if (!await askConfirmApp_(tr("signin.pendingSaves", { n: unsaved }), tr("signin.discardSaves", { n: unsaved }), { cancel: tr("signin.waitSaves", { n: unsaved }) })) {
+      retryWaitingSaves_();
+      if (notSavedRows_().length) openNotSaved_();   // a refused save does not go by itself: the list shows it, with Try again
+      return;
+    }
+  } else if (!await askConfirmApp_(tr("signin.confirmSignOut"), tr("devices.signOut"))) return;
   await signOutThisDevice_();
 });
 
@@ -17804,7 +17938,7 @@ function updateBarClosed_() {
 // Stacks the fixed bars at the top (all are position:fixed): the new-screens bar, the server-update bar, the failed-save bar.
 function stackTopBanners_() {
   let top = 0;
-  ["update-banner", "backend-update-banner", "save-failed-banner", "pull-update-hint"].forEach((id) => {
+  ["update-banner", "backend-update-banner", "save-failed-banner", "save-waiting-banner", "pull-update-hint"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el || el.hidden) return;
     el.style.top = top + "px";
@@ -41777,7 +41911,15 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
 let balanceModalPmId = null;
 let balanceModalData = null;
 
-function refreshBalances() { return trackOverviewLoad_(refreshBalancesInner_()); }
+// opts.updating: the figures on screen may be old (Overview opened, a pull to refresh): "Updating…" by the heading until the new ones
+// arrive (S13). Figures drawn from the phone's memory always say so. Not after a save (its row says "Saving…" itself).
+function refreshBalances(opts) { return trackOverviewLoad_(refreshBalancesInner_(opts)); }
+let balancesUpdating_ = 0;   // refreshes on their way that show "Updating…"
+function setBalancesUpdating_(delta) {
+  balancesUpdating_ = Math.max(0, balancesUpdating_ + delta);
+  const el = document.getElementById("balances-updating");
+  if (el) el.hidden = !(balancesUpdating_ && balancesPainted_);
+}
 
 // Balances fetched once after the app opens, so Overview's card is already filled when its tab is tapped (owner, 2026-11-18: it was the
 // slow part of Overview). It never gets in the way: it waits until no call has been on its way for 1.5 s, the app is on screen and no
@@ -41813,22 +41955,24 @@ function markBalanceSaving_(id) {
 }
 // The save's "after": the mark is dropped and the list reloaded; the row keeps the line on screen until that new list is drawn.
 function balanceSavedAfter_(id) { return () => { balanceSaving_.delete(id); return refreshBalances(); }; }
-async function refreshBalancesInner_() {
+async function refreshBalancesInner_(opts) {
   // "right now (Nov 8, 2026)": the date the balances are worked out for (owner, 2026-11-08).
   document.getElementById("balances-hint").textContent = tr("balances.hint", { date: I18n.fmtDateMedium(new Date()) });
   // First load: the card shows only "Loading…", like the period cards around it (loading standard); a later refresh keeps what it shows.
   const card = document.getElementById("balances-card");
   // The figures of the last visit, kept on the phone, are drawn at once and replaced when the new ones arrive (speed check,
   // 2026-11-29: people waited 3-6 s on "Loading…" at every open). Only a phone with nothing kept shows "Loading…".
+  let updating = !!(opts && opts.updating);
   if (!balancesLoaded_ && !balancesPainted_) {
     const kept = balancesKept_();
-    if (kept) { balancesCache = kept; renderBalances_(kept); }
+    if (kept) { balancesCache = kept; renderBalances_(kept); updating = true; }
     else { card.dataset.loading = tr("common.loading"); card.classList.add("ov-loading"); }
-  }
+  } else if (!balancesLoaded_) updating = true;   // still the remembered figures on screen
+  if (updating) setBalancesUpdating_(1);
   let rows;
   const askedAt = Date.now();
   try { rows = await callApi("listPaymentMethodBalances", {}); }
-  finally { card.classList.remove("ov-loading"); }
+  finally { card.classList.remove("ov-loading"); if (updating) setBalancesUpdating_(-1); }
   balancesLoaded_ = true;
   balancesCache = rows;
   try { localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify({ cur: homeCur(), rows })); } catch (e) { /* only a convenience */ }
@@ -41875,17 +42019,30 @@ function withBalanceEstimates_(rows) {
   return copy;
 }
 function balanceEstimatedPm_(id) {
-  for (const est of balanceEstimates_.values()) if (est.effects.some((x) => x.pm === id)) return true;
+  for (const est of balanceEstimates_.values()) if (est.effects.some((x) => x.pm === id) || (est.pms || []).includes(id)) return true;
   return false;
+}
+// The accounts a save moves when the phone cannot work out by how much (a shared or split expense, a loan, a card charge still
+// waiting…): their rows say "Saving…" until the server's figure arrives, and their figures do not move early (O10, Elena: a shared
+// save showed nothing on its account's row for 20 s).
+function balanceTouchedPms_(f) {
+  if (!f || (window.Spotlight && Spotlight.isRunning())) return [];
+  const pms = [];
+  if ((f.type === "expense" && (!f.paid_by || f.paid_by === "me")) || f.type === "income" || f.type === "transfer") {
+    if (f.payment_method_id) pms.push(f.payment_method_id);
+  }
+  if (f.type === "transfer" && f.to_payment_method_id) pms.push(f.to_payment_method_id);
+  return pms.filter((pm, i) => pms.indexOf(pm) === i && (balancesCache || []).some((r) => r.id === pm && !r.statement_closed));
 }
 function redrawBalancesWithEstimates_() {
   if (balancesPainted_) { try { renderBalances_(withBalanceEstimates_(balancesCache || [])); } catch (e) { /* the next refresh draws it */ } }
 }
 function estimateBalance_(id, fields, extra) {
   const effects = balanceEffects_(fields, extra);
+  const pms = effects.length ? [] : balanceTouchedPms_(fields);   // no quick figure: only "Saving…" on its accounts' rows
   const had = balanceEstimates_.delete(id);
-  if (effects.length) balanceEstimates_.set(id, { effects, landedAt: 0 });
-  if (effects.length || had) redrawBalancesWithEstimates_();
+  if (effects.length || pms.length) balanceEstimates_.set(id, { effects, pms, landedAt: 0 });
+  if (effects.length || pms.length || had) redrawBalancesWithEstimates_();
 }
 function balanceEstimateLanded_(id) {
   const est = balanceEstimates_.get(id);

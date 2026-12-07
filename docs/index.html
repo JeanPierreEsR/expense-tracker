@@ -57,7 +57,9 @@
     <button type="button" id="backend-update-open" class="backend-update-open"></button>
     <button type="button" id="backend-update-close" class="backend-update-close">✕</button>
   </div>
-  <div id="save-failed-banner" class="update-banner save-failed-banner" hidden></div>
+  <button type="button" id="save-failed-banner" class="update-banner save-failed-banner" hidden></button>
+  <div id="save-banner-live" class="sr-only" role="status" aria-live="polite"></div>
+  <div id="save-waiting-banner" class="update-banner save-waiting-banner" role="status" aria-live="polite" hidden></div>
   <button type="button" id="pull-update-hint" class="update-banner pull-update-hint" aria-live="polite" hidden data-i18n="banner.pullAfterUpdate">Back from updating? Pull down from the top of the screen to load the new version.</button>
 
   <div id="pull-refresh-indicator" class="pull-refresh-indicator">
@@ -786,7 +788,7 @@
 
       <div class="card" id="balances-card">
         <div class="budgets-header">
-          <h2><span data-i18n="balances.title">Balances</span><button type="button" class="info-btn" data-info="balances" data-i18n-aria-label="info.balances.name" aria-label="About Balances" aria-expanded="false"></button></h2>
+          <h2><span data-i18n="balances.title">Balances</span><button type="button" class="info-btn" data-info="balances" data-i18n-aria-label="info.balances.name" aria-label="About Balances" aria-expanded="false"></button><span id="balances-updating" class="balances-updating" data-i18n="balances.updating" hidden>Updating…</span></h2>
           <button type="button" class="icon-btn" id="add-balance-btn" data-i18n-aria-label="balances.addAria" aria-label="Add balance"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
         <p class="hint" id="balances-hint"></p>
