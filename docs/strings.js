@@ -1509,7 +1509,7 @@
     "owed.lineTheyOweElse": { en: "{friend} owes you nothing in {cur}; they owe you {amounts}.", es: "{friend} no te debe nada en {cur}; te debe {amounts}." },
     "owed.lineIOweElse": { en: "You owe {friend} nothing in {cur}; you owe them {amounts}.", es: "No le debes nada a {friend} en {cur}; le debes {amounts}." },
     "owed.lineTheyOweRev": { en: "{friend} owes you nothing in {cur}; you owe them {amounts}.", es: "{friend} no te debe nada en {cur}; tú le debes {amounts}." },
-    "owed.lineIOweRev": { en: "You owe {friend} nothing in {cur}; they owe you {amounts}.", es: "No le debes nada a {friend} en {cur}; {friend} te debe {amounts}." },
+    "owed.lineIOweRev": { en: "You owe {friend} nothing in {cur}; they owe you {amounts}.", es: "No le debes nada a {friend} en {cur}; te debe {amounts}." },
     "owed.lineOwesYou": { en: "Owes you {amount}", es: "Te debe {amount}" },
     "owed.lineYouOwe": { en: "You owe them {amount}", es: "Le debes {amount}" },
     "owed.otherTheyOwe": { en: "{friend} owes you {amount}. Did you mean “They paid me”?", es: "{friend} te debe {amount}. ¿Quisiste decir “Me pagó”?" },
