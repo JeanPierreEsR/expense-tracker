@@ -56,7 +56,10 @@ var HEALS_ = [
   { id: 'tidy-sheet-tabs', owner: true, run: function () { return tidySheetTabsAtOpen_(); } },
   // An Apple Pay payment in another currency (colones) and its bank e-mail (dollars) waiting as two entries become one (owner's Costa
   // Rica trip, 2026-12-04; ApplePay.gs healApplePayForeignPairs_). Waiting entries only.
-  { id: 'applepay-foreign-pairs', owner: true, run: function () { healApplePayForeignPairs_(); } }
+  { id: 'applepay-foreign-pairs', owner: true, run: function () { healApplePayForeignPairs_(); } },
+  // Purchases confirmed from Needs review in a currency their card does not charge in never waited for the charge (owner's Costa Rica
+  // trip, 2026-12-06). DELIBERATE EXCEPTION to "a heal never rewrites data" (owner's OK): the last 30 days' get the waiting mark only.
+  { id: 'charges-waiting-recent', ownerOnly: true, run: function () { healChargesWaitingRecent_(); } }
 ];
 
 function healIsDone_(id) {

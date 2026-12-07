@@ -905,6 +905,7 @@ function confirmEntryWithLearning_(entryId, opts) {
   // through here (one, several, Telegram), so no source escapes.
   companyDefaultOnConfirm_(entry, opts && opts.personal);
   clearRepayIntent_(entry);   // confirmed as what it is: no longer a repayment waiting for its loans (RepayIntent.gs)
+  markChargeWaitingOnConfirm_(entry);   // in a currency its card does not charge in: it joins "Charges to fill in" (Charges.gs)
   setEntryField_(entryId, 'status', 'confirmed');
 }
 
