@@ -18319,7 +18319,11 @@ const WHATS_NEW_GO_ = {
       if (kind && kind.value !== "repayment") { kind.value = "repayment"; kind.dispatchEvent(new Event("change", { bubbles: true })); }
     },
     target: "#repayment-friend"
-  }
+  },
+  // The + form, More details open: "Split with friends" (then By items holds the tip parts and the bill).
+  bill: { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("expense"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
+  // The + form's account box, which starts on "Pick the account…".
+  account: { open: () => whatsNewNewEntry_("expense"), target: "#payment_method" }
 };
 function whatsNewNewEntry_(type) {
   const fab = document.getElementById("fab-new-entry");

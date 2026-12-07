@@ -25,6 +25,11 @@
     // Not announced to friends (owner, 2026-11-29): paying only the chosen loans existed before; this note only explained it better.
     // Balances move at once after a save (2026-11-30): wording approved by the owner the same day.
     { id: "balances-now", rank: 4, added: "2026-11-30", go: "balances", needs: "fastSaves", ok: true },
-    { id: "pay-selected", rank: 5, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: false }
+    { id: "pay-selected", rank: 5, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: false },
+    // Drafts for the promote of 2.95 (owner chose these three, 2026-12-07; wording waits for his OK). The split-by-items note needs a
+    // server that keeps the bill with the entry; friends' servers only come from a promote, so the newest capability (saveMany) implies it.
+    { id: "bill-tip", rank: 5, added: "2026-12-07", go: "bill", needs: "saveMany", ok: false },
+    { id: "repay-rest", rank: 6, added: "2026-12-07", go: "repay", needs: "repayLimit", ok: false },
+    { id: "pick-account", rank: 7, added: "2026-12-07", go: "account", needs: "entrySaveOne", ok: false }
   ];
 })(typeof window !== "undefined" ? window : globalThis);
