@@ -151,7 +151,7 @@ test("Telegram: the same button and words", () => {
   assert.ok(answer, "the answer lists them");
   // A budget alert came after the answer (the Transport budget above is exceeded): it is now the bot's last message, and a plain
   // "deshacer" still undoes what set it off.
-  assert.ok(/budget/.test(sentIds[sentIds.length - 1].text), "an alert came last");
+  assert.ok(/(^|\n)(🚨|💡) /.test(sentIds[sentIds.length - 1].text), "an alert came last");
   say("deshacer");
   mine.forEach((e) => assert.equal(rt.rows("Entries").find((x) => x.id === e.id).status, "pending"));
 });

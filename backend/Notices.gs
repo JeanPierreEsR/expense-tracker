@@ -234,7 +234,12 @@ function listNotices() {
   var open = getAllRows('Notices').filter(function (r) { return String(r.seen) !== 'yes'; });
   open.sort(function (a, b) { return String(b.created_at).localeCompare(String(a.created_at)); });
   return {
-    notices: open.slice(0, NOTICE_MAX_SHOWN_).map(function (r) { return { id: r.id, kind: r.kind, text: r.text, created_at: r.created_at }; }),
+    // budget_id: a budget alert opens that budget when tapped (owner, 2026-12-07); its key is 'budget|<id>|<period>'.
+    notices: open.slice(0, NOTICE_MAX_SHOWN_).map(function (r) {
+      var out = { id: r.id, kind: r.kind, text: r.text, created_at: r.created_at };
+      if (r.kind === 'budget' && /^budget\|/.test(String(r.key || ''))) out.budget_id = String(r.key).split('|')[1];
+      return out;
+    }),
     more: Math.max(0, open.length - NOTICE_MAX_SHOWN_)
   };
 }

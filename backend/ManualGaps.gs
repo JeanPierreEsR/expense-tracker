@@ -204,7 +204,7 @@ function saveGapReason(p) {
 }
 
 // ---- Bank emails the app could not read (tab "Unread Emails") ----
-// One row per (sender, subject shape, kind) with a running count, never one per email: no amounts, no names, no body text.
+// One row per (sender, subject shape, kind) with a running count, never one per email: no amounts and no body text; the greeted name and the person's own names are removed, but other names in a subject (a payee) may remain (the screen says so).
 // kind 'no_rule' = a known bank sender whose email matches none of our rules; 'unreadable' = a rule matched but the fields
 // could not be read (the bank probably changed its wording).
 

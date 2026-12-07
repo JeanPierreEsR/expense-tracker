@@ -124,7 +124,30 @@ test("a trip budget alert becomes a notice", () => {
   const mine = notices(rt).filter((n) => n.kind === "trip");
   assert.equal(mine.length, 1);
   assert.match(mine[0].text, /Cusco/);
-  assert.match(mine[0].text, /12\d%/);
+  assert.match(mine[0].text, /🚨 .*PEN 20\.00 over its PEN 100\.00 budget/);
+});
+
+// Gentler budget alerts, same facts (owner, 2026-12-07; testers 2.94.2, Marta: every alert read 🚨 and "Te pasaste"): before the
+// limit 💡 with what is used and what is left; past it 🚨 with by how much; and the notice names its budget so a tap opens it.
+test("budget alerts: 💡 and what is left before the limit, 🚨 and by how much past it; the notice names its budget", () => {
+  const { rt, data } = freshApp();
+  const { budget, cat, spendMore } = budgetOver(rt, data, { amount: 200, spend: 158, thresholds: "75,100", index: 21 });
+  rt.run("checkBudgets()");
+  let list = notices(rt);
+  assert.equal(list.length, 1);
+  assert.equal(list[0].text, `💡 ${cat.name}: 79% used, PEN 42.00 left this month.`);
+  assert.equal(list[0].budget_id, budget.id, "a tap on the notice opens this budget");
+  spendMore(1236, "More");   // 1,394 of 200
+  rt.run("checkBudgets()");
+  list = notices(rt);
+  assert.equal(list[0].text, `🚨 ${cat.name}: PEN 1,194.00 over this month's PEN 200.00.`, "thousands separators, no percentage");
+  rt.api("setLanguage", { lang: "es" });
+  assert.equal(rt.run(`budgetAlertText_({ amount: 200, currency: 'PEN', period_type: 'monthly' }, 'Salud', { percent: 79, spent: 158 })`),
+    "💡 Salud: 79% usado, quedan PEN 42.00 este mes.");
+  assert.equal(rt.run(`budgetAlertText_({ amount: 213.62, currency: 'PEN', period_type: 'monthly' }, 'Salud', { percent: 378, spent: 807.62 })`),
+    "🚨 Salud: presupuesto de este mes (PEN 213.62) superado por PEN 594.00.");
+  assert.match(rt.run(`budgetAlertText_({ amount: 100, currency: 'PEN', period_type: 'monthly' }, 'Salud', { percent: 100, spent: 100 })`),
+    /^💡 .*100% usado, quedan PEN 0\.00/, "exactly at the limit is not over");
 });
 
 test("dismissing: by id, or all; listing never creates the tab", () => {

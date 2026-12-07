@@ -516,19 +516,34 @@ function sendTelegramBudgetAlert_(budget, categoryDisplayName, threshold, progre
   return !!(res && res.ok);
 }
 
-// The words of a budget alert (also the in-app notice, Notices.gs).
+// The words of a budget alert (also the in-app notice, Notices.gs). Gentle, same facts (owner, 2026-12-07, testers 2.94.2: every
+// alert read 🚨 and "Te pasaste"): up to the limit it says what is used and what is LEFT (💡); only past the limit 🚨 and by how much.
 function budgetAlertText_(budget, categoryDisplayName, progress) {
-  var periodLabel = tr_(budget.period_type === 'yearly' ? 'bot.thisYear' : budget.period_type === 'weekly' ? 'bot.thisWeek' : 'bot.thisMonth');
-  var emoji = progress.percent >= 100 ? '🚨' : '⚠️';
-  var spentStr = progress.spent != null ? moneyFmt_(progress.spent) : '?';
+  var yearly = budget.period_type === 'yearly', weekly = budget.period_type === 'weekly';
+  var periodLabel = tr_(yearly ? 'bot.thisYear' : weekly ? 'bot.thisWeek' : 'bot.thisMonth');
+  var over = budgetAlertOver_(progress.percent, progress.spent, budget.amount);
   var amountStr = moneyFmt_(budget.amount);
   // The threshold (e.g. 75%) is only what triggered this check, not what
   // to report — by the time it's actually noticed and sent, real spend
   // has usually already moved past it (e.g. 77%), so the message says
   // where things actually stand, not the round number that tripped it.
   var actualPercent = Math.round(progress.percent);
-  return tr_('bot.budgetAlert', { emoji: emoji, category: categoryDisplayName, percent: actualPercent, cur: budget.currency,
-    amount: amountStr, spent: spentStr, period: periodLabel });
+  if (progress.spent == null) {   // (spend unknown: the plain percentage, as before)
+    return tr_('bot.budgetAlert', { emoji: over ? '🚨' : '💡', category: categoryDisplayName, percent: actualPercent, cur: budget.currency,
+      amount: amountStr, spent: '?', period: periodLabel });
+  }
+  if (over) {
+    return tr_('bot.budgetOverBy', { category: categoryDisplayName, cur: budget.currency, amount: amountStr,
+      over: moneyFmt_(Number(progress.spent) - Number(budget.amount)),
+      periodOf: tr_(yearly ? 'bot.periodOfYear' : weekly ? 'bot.periodOfWeek' : 'bot.periodOfMonth') });
+  }
+  return tr_('bot.budgetLeft', { category: categoryDisplayName, percent: actualPercent, cur: budget.currency,
+    left: moneyFmt_(Math.max(0, Number(budget.amount) - Number(progress.spent))), period: periodLabel });
+}
+// Past the limit = spent more than the budget (100% exactly is "PEN 0.00 left", not over).
+function budgetAlertOver_(percent, spent, amount) {
+  if (spent != null && Number(amount) > 0) return Number(spent) > Number(amount) + 0.004;
+  return Number(percent) > 100;
 }
 
 // A trip/event budget alert — same contract as sendTelegramBudgetAlert_ (false = not configured, retry later).
@@ -543,10 +558,12 @@ function sendTelegramTripBudgetAlert_(trip, percent) {
 }
 
 function tripBudgetAlertText_(trip, percent) {
-  return tr_('bot.tripBudgetAlert', {
-    emoji: percent >= 100 ? '🚨' : '⚠️', name: tripDisplayName_(trip), percent: Math.round(percent),
-    cur: tripCurrency_(trip), amount: moneyFmt_(trip.budget_amount), spent: moneyFmt_(trip.budgetSpent)
-  });
+  var amount = Number(trip.budget_amount), spent = Number(trip.budgetSpent);
+  if (budgetAlertOver_(percent, trip.budgetSpent, amount)) {
+    return tr_('bot.tripBudgetOverBy', { name: tripDisplayName_(trip), cur: tripCurrency_(trip), amount: moneyFmt_(amount), over: moneyFmt_(spent - amount) });
+  }
+  return tr_('bot.tripBudgetLeft', { name: tripDisplayName_(trip), percent: Math.round(percent), cur: tripCurrency_(trip),
+    left: moneyFmt_(Math.max(0, amount - spent)) });
 }
 
 // Phase 5.6: loan due-date alerts, same bot, same "false means not
