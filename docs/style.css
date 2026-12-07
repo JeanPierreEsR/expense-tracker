@@ -3953,6 +3953,10 @@ html.kb-open .currency-modal-backdrop { padding-bottom: calc(var(--kb-gap, 0px) 
 html.kb-open .currency-modal-backdrop .currency-modal { max-height: calc(var(--vv-h, 100dvh) - 16px + var(--kb-peek)) !important; padding-bottom: calc(16px + var(--kb-peek)); }
 html.kb-open .currency-modal-backdrop .currency-modal:has(> :is(.budget-modal-body, .edit-entry-modal-body, #drilldown-scroll-area, .bill-scroll, .pace-screen-body, .currency-option-list):last-child:not([hidden])) { padding-bottom: 0; }
 html.kb-open .currency-modal-backdrop .currency-modal > :is(.budget-modal-body, .edit-entry-modal-body, #drilldown-scroll-area, .bill-scroll, .pace-screen-body, .currency-option-list):last-child:not([hidden]) { padding-bottom: calc(16px + var(--kb-peek)); }
+/* The edit form's save button sticks to the bottom of that extra room's EDGE, not the visible bottom, so with the keyboard up it floated
+   high and fields scrolled through the gap under it (owner's screenshot, 2026-12-06). It now reaches the sheet's real bottom, its white
+   filling the strip behind iPhone's see-through bar, so the button sits just above that bar with nothing showing under it. */
+html.kb-open .edit-entry-modal-body .entry-save-bar { bottom: calc(-16px - var(--kb-peek)); padding-bottom: calc(6px + var(--kb-peek)); }
 html.kb-open #entries-bulk-go, html.kb-open #entries-bulk-cat-go, html.kb-open #entries-bulk-trip-go { bottom: var(--kb-peek); }
 
 /* A currency exchange on Home: what left above, what arrived below (buildExchangePairRow_). */

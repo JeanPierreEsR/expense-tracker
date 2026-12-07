@@ -115,7 +115,18 @@ function bringModalToFront_(backdropEl) {
     root.classList.toggle("kb-open", open);
     root.style.setProperty("--kb-gap", open ? `${hidden}px` : "0px");
     root.style.setProperty("--vv-h", `${Math.round(vv.height)}px`);
+    // Lifting the sheet moves the text box that has the focus, and iPhone keeps drawing its blinking line at the old height (owner's
+    // screenshot, 2026-12-06: the line sat below the text). Setting the same cursor position again, once the sheet has moved, redraws it.
+    const key = `${open}|${hidden}|${Math.round(vv.height)}`;
+    if (key === lastKey) return;
+    lastKey = key;
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const el = document.activeElement;
+      if (!el || !el.closest || !el.closest(".currency-modal") || typeof el.setSelectionRange !== "function") return;
+      try { const s = el.selectionStart, e = el.selectionEnd; if (s != null) el.setSelectionRange(s, e); } catch (_) { /* a box with no cursor (number, date) */ }
+    }));
   };
+  let lastKey = "";
   vv.addEventListener("resize", update);
   vv.addEventListener("scroll", update);
   update();
