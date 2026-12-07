@@ -322,7 +322,7 @@ function routeActionOnce_(action, payload) {
   waitLockOrBusy_(lock, 30000);   // plain words + code 'busy' when another save held it the whole time (Triggers.gs)
   try {
     var cache = CacheService.getScriptCache();
-    var key = 'req:' + id;
+    var key = 'req:' + action + ':' + id;   // one action's answer is never handed to another that reused its id (testers 2.94.2)
     var seen = cache.get(key);
     if (seen !== null) return JSON.parse(seen);
     var result = routeAction(action, payload);
@@ -363,7 +363,7 @@ function routeActionSwitch_(action, payload) {
     case 'makeApplePayKey': return makeApplePayKey(payload);
     case 'revokeSession': return revokeSession(payload);
     case 'revokeOtherSessions': return revokeOtherSessions();
-    case 'getMeta': applyPhoneTimeZone_(payload && payload.tz); ensureEntriesEditTrigger_(); return getMeta();
+    case 'getMeta': applyPhoneTimeZone_(payload && payload.tz); ensureEntriesEditTrigger_(); ensureSheetChangeTrigger_(); return getMeta();
     case 'setTimeZone': return setTimeZone(payload);   // the phone is in another zone now (PersonDefaults.gs)
     case 'setTravelAnnual': return setTravelAnnual(payload);   // once per copy: manual Sheet edits keep loans / repayments in step (EditSync.gs)
     case 'setLanguage': return setLanguage(payload);
@@ -1748,16 +1748,20 @@ function saveEntryAllInner_(payload) {
 // Several Needs review confirms in ONE trip (owner, 2026-12-03: ten quick Confirms reached the server together, waited for each other
 // and the last ones gave up). Each item is what saveEntryAll takes for kind "confirm"; each runs on its own, so one refused leaves the
 // others saved. Answers { results: [{ id, ok, out } | { id, ok: false, error, code }] } in the order sent. At most
-// SAVE_MANY_MAX_ items (the phone sends no more), so a batch stays well inside the app's wait.
-var SAVE_MANY_MAX_ = 10;
+// SAVE_MANY_MAX_ items (the phone's REVIEW_MANY_MAX_ in app.js, the same 5), so a batch stays well inside the app's wait.
+// The same entry twice in one batch: the second is refused with its reason, never silently dropped (testers 2.94.2).
+var SAVE_MANY_MAX_ = 5;
 function saveEntryAllMany(payload) {
   var items = Array.isArray(payload && payload.items) ? payload.items : [];
   if (items.length > SAVE_MANY_MAX_) throw new Error(tr_('err.badRequest'));
+  var seen = {};
   return withSaveMemo_(function () { return {   // the items share one read of each sheet (a write drops that sheet's copy)
     results: items.map(function (it) {
       var id = String((it && it.id) || '');
       try {
         if (!id) throw new Error(tr_('err.badRequest'));
+        if (seen[id]) throw new Error(tr_('err.sameEntryTwice'));
+        seen[id] = true;
         return { id: id, ok: true, out: saveEntryAll(Object.assign({}, it, { kind: 'confirm' })) };
       } catch (err) {
         var plain = err && (err.name === 'TypeError' || err.name === 'RangeError' || err.name === 'ReferenceError');

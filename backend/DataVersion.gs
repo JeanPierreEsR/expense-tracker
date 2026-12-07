@@ -22,6 +22,7 @@
  * writers that touch sheets directly call bumpStructureVersion_() instead.
  * Not covered: edits typed by hand into the Google Sheet — the phone's copy
  * is force-refreshed every 24 h (and on demand, "↻") for exactly that.
+ * (A hand edit DOES move the change counter below, so the start's ready answers are never older than it: noteHandEdit_.)
  */
 
 // Sheets whose contents feed entries' search text / PEN amounts.
@@ -67,6 +68,40 @@ function noteDataChange_() {
   if (DATA_CHANGE_ONCE_ === 'on') DATA_CHANGE_ONCE_ = 'done';
   bumpVersion_(DATA_CHANGE_KEY_);
 }
+// A hand edit in the Sheet (testers 2.94.2: a row typed by hand stayed out of Balances and an account's movements for up to 6 hours,
+// the ready answers' life). Two doors, both never throwing: the simple onEdit (AutoId.gs) for a cell typed, pasted or cleared in ANY
+// tab, on every copy with no set-up; and an installable on-change trigger (onSheetChange_) for what is not a cell edit (a row or a
+// tab added or removed by hand). Script properties work in a simple trigger (no authorization needed). The log tabs above are not
+// a change; a format change is not either.
+function noteHandEdit_(e) {
+  try {
+    var name = e && e.range && e.range.getSheet ? e.range.getSheet().getName() : '';
+    if (name && DATA_CHANGE_IGNORED_TABS_.indexOf(name) !== -1) return;
+    noteDataChange_();
+  } catch (err) { /* a hand edit must never be disturbed */ }
+}
+
+var SHEET_CHANGE_TRIGGER_FN_ = 'onSheetChange_';
+var SHEET_CHANGE_TRIGGER_FLAG_ = 'SHEET_CHANGE_TRIGGER';
+function onSheetChange_(e) {
+  try {
+    if (e && (e.changeType === 'FORMAT' || e.changeType === 'EDIT')) return;   // a cell edit: the simple onEdit already counted it
+    noteDataChange_();
+  } catch (err) { /* never disturbs the person's change */ }
+}
+// Installed once per copy, like the Entries edit trigger (EditSync.gs), when the app opens (getMeta). A failure is tried again later.
+function ensureSheetChangeTrigger_() {
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty(SHEET_CHANGE_TRIGGER_FLAG_) === '1') return;
+  try {
+    var has = ScriptApp.getProjectTriggers().some(function (t) { return t.getHandlerFunction() === SHEET_CHANGE_TRIGGER_FN_; });
+    if (!has) ScriptApp.newTrigger(SHEET_CHANGE_TRIGGER_FN_).forSpreadsheet(SpreadsheetApp.getActiveSpreadsheet()).onChange().create();
+    props.setProperty(SHEET_CHANGE_TRIGGER_FLAG_, '1');
+  } catch (err) {
+    console.error('sheet change trigger: ' + err);
+  }
+}
+
 function dataChangeVersion_() { return getVersion_(DATA_CHANGE_KEY_); }
 function dataChangeRequestStart_() { DATA_CHANGE_ONCE_ = 'on'; }
 function dataChangeRequestEnd_() { DATA_CHANGE_ONCE_ = null; }

@@ -337,6 +337,7 @@ function whatsappNewPurchase_(text, p) {
   botTourNote_('newEntry', r.entry.id);
   var cardId = card && card.ok ? card.result.message_id : '';
   if (r.editMessage) botText_(r.editMessage, cardId || p.id);
+  if (r.askFriend) whatsappFriendList_(r.entry.id, 'l', 0, cardId || p.id, tr_('bot.unknownFriendWhich', { name: r.askFriend.name }));
   if (telegramTagAskAfter_) { sendTelegramTagAsk_(WA_CHAT_ID_, telegramTagAskAfter_, cardId || null); sendTelegramPlanAsk_(WA_CHAT_ID_, telegramTagAskAfter_, cardId || null); }
   telegramTagAskAfter_ = '';
 }
@@ -688,7 +689,8 @@ function whatsappFriendChoices_(entry, kind) {
   });
 }
 
-function whatsappFriendList_(entryId, kind, page, replyTo) {
+// `title`: the list's heading when it is not the plain "Loan — who with?" (a typed name no friend has, TypedEntry.gs).
+function whatsappFriendList_(entryId, kind, page, replyTo, title) {
   var entry = getEntryById_(entryId);
   if (!entry) return botText_(tr_('bot.entryGone'), replyTo);
   var items = whatsappFriendChoices_(entry, kind);
@@ -700,7 +702,7 @@ function whatsappFriendList_(entryId, kind, page, replyTo) {
   });
   if (items.length > start + size) rows.push({ id: 'wafp:' + entryId + ':' + kind + ':' + (page + 1), title: tr_('whatsapp.more') });
   rows.push({ id: 'wacvx:' + entryId, title: tr_('whatsapp.someoneElse') });
-  botChoices_(tr_('whatsapp.pickFriend', { kind: tr_(kind === 'r' ? 'whatsapp.f.repayment' : 'whatsapp.f.loan') }), rows, replyTo);
+  botChoices_(title || tr_('whatsapp.pickFriend', { kind: tr_(kind === 'r' ? 'whatsapp.f.repayment' : 'whatsapp.f.loan') }), rows, replyTo);
 }
 
 // Straight away, like the reply words (owner, 2026-11-16): the engine's own conversion and its own answer.

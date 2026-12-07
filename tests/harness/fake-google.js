@@ -509,6 +509,7 @@ function buildServices(state) {
           everyMinutes: (n) => { t.every = n; return b; },
           forSpreadsheet: () => b,
           onEdit: () => { t.kind = "ON_EDIT"; return b; },
+          onChange: () => { t.kind = "ON_CHANGE"; return b; },
           create: () => { triggers.push(t); return t; }
         };
         return b;
