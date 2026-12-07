@@ -512,7 +512,7 @@
     "whatsNew.applepay.body": { en: "Each Apple Pay payment arrives in Needs review by itself.", es: "Cada pago con Apple Pay llega solo a Por revisar." },
     "whatsNew.applepay.here": { en: "Start here to connect Apple Pay.", es: "Empieza aquí para conectar Apple Pay." },
     "whatsNew.balances-now.title": { en: "Balances update at once", es: "Saldos al instante" },
-    "whatsNew.balances-now.body": { en: "Save an expense or income and its account's balance changes right away.", es: "Guarda un gasto o ingreso y el saldo de su cuenta cambia al momento." },
+    "whatsNew.balances-now.body": { en: "Save an expense or income and its account's balance changes right away.", es: "Guarda un gasto o ingreso y su cuenta se actualiza al momento." },
     "whatsNew.balances-now.here": { en: "Your accounts' balances: they change as soon as you save.", es: "Los saldos de tus cuentas: cambian apenas guardas." },
     "whatsNew.refunds.title": { en: "Record a refund", es: "Anota un reembolso" },
     "whatsNew.refunds.body": { en: "Open a purchase and tap “Refund…” under the amount.", es: "Abre una compra y toca “Reembolso…” debajo del monto." },
