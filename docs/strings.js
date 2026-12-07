@@ -4837,6 +4837,8 @@
     "wa.last4Hint": { en: "They help the app recognize your bank emails. Never the full number.", es: "Ayudan a la app a reconocer los correos de tu banco. Nunca el número completo." },
     "wa.showLast4": { en: "Show the last 4 digits in the name", es: "Mostrar los últimos 4 dígitos en el nombre" },
     "wa.preview": { en: "Name: {name}", es: "Nombre: {name}" },
+    "wa.added": { en: "✅ {name} added", es: "✅ Se agregó {name}" },
+    "wa.updated": { en: "✅ {name} saved", es: "✅ Se guardó {name}" },
     "wa.saveAccount": { en: "Save account", es: "Guardar cuenta" },
     "wa.remove": { en: "Remove", es: "Quitar" },
     "wa.errLast4": { en: "The last 4 digits must be exactly 4 numbers, or leave them empty.", es: "Los últimos 4 dígitos deben ser exactamente 4 números, o déjalos vacíos." },

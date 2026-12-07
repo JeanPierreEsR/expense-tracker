@@ -2927,6 +2927,7 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 
 /* Welcome step 2: bank accounts (and the Yape / Plin card in Accounts & cards) */
 .wa-banks { display: flex; flex-direction: column; gap: 8px; }
+.wa-added { color: var(--income); margin: -2px 0 2px 4px; }   /* "BCP Soles added", under its bank, after Save account */
 .wa-bank { display: flex; justify-content: space-between; align-items: center; text-align: left; padding: 14px 16px; border: 2px solid var(--border, var(--border-warm)); border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; width: 100%; }
 .wa-bank.has { border-color: var(--income); background: rgba(46, 158, 91, 0.08); }
 .wa-bank-count { color: var(--muted); font-size: 0.875em; font-weight: 600; }

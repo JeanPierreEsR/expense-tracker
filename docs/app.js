@@ -19282,6 +19282,7 @@ function renderWelcomeAccounts_() {
       btn.type = "button";
       const n = count(b.name);
       btn.className = "wa-bank" + (n ? " has" : "");
+      btn.dataset.bank = b.name;
       const nm = document.createElement("span");
       const nmText = document.createElement("span"); nmText.textContent = b.name; nm.appendChild(nmText);
       const ticks = bankTicks_(b.name);
@@ -19536,8 +19537,22 @@ waEl_("wa-save-account-btn").addEventListener("click", () => {
     if (slots.includes(k) && f.wallets.includes(k)) welcome_.links[k] = cid;
     else if (welcome_.links[k] === cid) welcome_.links[k] = "";
   });
+  // Back to the bank list by itself, with a green line under that bank naming what was added (testers 2.94.2, Wilmer: the window
+  // stayed on the bank's page with no sign it was saved, and the way back was a small arrow).
+  const bank = welcome_.bankOpen;
+  const added = tr(f.cid ? "wa.updated" : "wa.added", { name: waDisplayNames_()[cid] });
   welcome_.form = null;
-  renderWaBank_();
+  welcome_.bankOpen = null;
+  renderWelcomeAccounts_();
+  const btn = [...document.querySelectorAll("#wa-main-banks .wa-bank, #wa-other-banks .wa-bank")].find((b) => b.dataset.bank === bank);
+  if (btn) {
+    const line = document.createElement("p");
+    line.className = "hint wa-added";
+    line.setAttribute("role", "status");
+    line.textContent = added;
+    btn.after(line);
+    btn.scrollIntoView({ block: "center" });
+  }
 });
 waEl_("wa-bank-back").addEventListener("click", () => { welcome_.bankOpen = null; welcome_.form = null; renderWelcomeAccounts_(); });
 waEl_("wa-add-bank-btn").addEventListener("click", async () => {
