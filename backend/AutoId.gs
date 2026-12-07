@@ -12,6 +12,7 @@ var ID_TABLES = ['Entries', 'Entry Splits', 'Categories', 'Tags',
 
 // Simple trigger — fires automatically on every manual edit to the Sheet.
 function onEdit(e) {
+  noteHandEdit_(e);   // first, and on its own: a hand edit in ANY tab must reach the change counter (DataVersion.gs)
   try {
     var range = e.range;
     var sheet = range.getSheet();

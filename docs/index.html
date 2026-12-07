@@ -57,7 +57,9 @@
     <button type="button" id="backend-update-open" class="backend-update-open"></button>
     <button type="button" id="backend-update-close" class="backend-update-close">✕</button>
   </div>
-  <div id="save-failed-banner" class="update-banner save-failed-banner" hidden></div>
+  <button type="button" id="save-failed-banner" class="update-banner save-failed-banner" hidden></button>
+  <div id="save-banner-live" class="sr-only" role="status" aria-live="polite"></div>
+  <div id="save-waiting-banner" class="update-banner save-waiting-banner" role="status" aria-live="polite" hidden></div>
   <button type="button" id="pull-update-hint" class="update-banner pull-update-hint" aria-live="polite" hidden data-i18n="banner.pullAfterUpdate">Back from updating? Pull down from the top of the screen to load the new version.</button>
 
   <div id="pull-refresh-indicator" class="pull-refresh-indicator">
@@ -162,7 +164,7 @@
         <div id="category-picker" class="category-grid" hidden></div>
 
         <div id="edit-mode-banner" class="edit-mode-banner" hidden data-i18n="entry.editing">✏️ Editing entry</div>
-        <p id="entry-load-msg" class="status-msg" hidden></p>
+        <p id="entry-load-msg" class="status-msg" role="status" hidden></p>
 
         <form id="entry-form" novalidate hidden>   <!-- novalidate: the app checks amount, category and date itself, in its own words (the phone's "Please fill out this field" bubble spoke the phone's language) -->
           <div id="selected-category-banner" class="category-banner" hidden>
@@ -786,7 +788,7 @@
 
       <div class="card" id="balances-card">
         <div class="budgets-header">
-          <h2><span data-i18n="balances.title">Balances</span><button type="button" class="info-btn" data-info="balances" data-i18n-aria-label="info.balances.name" aria-label="About Balances" aria-expanded="false"></button></h2>
+          <h2><span data-i18n="balances.title">Balances</span><button type="button" class="info-btn" data-info="balances" data-i18n-aria-label="info.balances.name" aria-label="About Balances" aria-expanded="false"></button><span id="balances-updating" class="balances-updating" data-i18n="balances.updating" hidden>Updating…</span></h2>
           <button type="button" class="icon-btn" id="add-balance-btn" data-i18n-aria-label="balances.addAria" aria-label="Add balance"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
         </div>
         <p class="hint" id="balances-hint"></p>
@@ -1970,6 +1972,7 @@
         <p class="hint" data-i18n="privacy.readsMail">Your bank emails, only if you turned that on. Your app reads them (it can never send, change or delete an email) and turns each payment into an entry that waits for your OK. Those emails stay between your Gmail and your app.</p>
         <p class="hint" data-i18n="privacy.deletedCopy">Entries you delete several at a time, and an account's old name, digits and history after you move it to another account, stay in your Google Sheet for 30 days in Recently deleted, so you can bring them back. Deleting them for good there, or Delete everything, removes them.</p>
         <p class="hint" data-i18n="privacy.botCopy">If you use the WhatsApp or Telegram bot, your Google Sheet keeps a copy of what each bot action changed for 30 days, so “undo” can put it back. Deleting an entry for good in Recently deleted, or Delete everything, removes it.</p>
+        <p class="hint" data-i18n="privacy.applePay">Apple Pay, only if you set up its shortcut.</p>
         <p class="hint" data-i18n="privacy.readsFiles">Receipt photos and bank statement PDFs are read on your phone. The file is not uploaded and not kept.</p>
 
         <p class="hint"><strong data-i18n="privacy.agreeTitle">What can reach JP if you agree</strong></p>
@@ -2427,32 +2430,32 @@
 
         <label data-i18n="bill.who">Who is splitting (you are always in)</label>
         <div class="tags-list" id="bill-people-chips"></div>
-        <div class="add-inline" id="bill-add-friend" data-i18n="common.addFriend">+ Add friend…</div>
+        <button type="button" class="add-inline" id="bill-add-friend" data-i18n="common.addFriend">+ Add friend…</button>
 
         <label data-i18n="bill.items">Items</label>
         <div id="bill-items"></div>
-        <div class="add-inline" id="bill-add-item" data-i18n="bill.addItem">+ Add item</div>
+        <button type="button" class="add-inline" id="bill-add-item" data-i18n="bill.addItem">+ Add item</button>
 
         <label data-i18n="bill.adjs">Discounts &amp; extra charges</label>
         <p class="hint" data-i18n="bill.adjsHint">A promo, a voucher, a service fee that isn't a dish. Choose how it is shared.</p>
         <div id="bill-adjs"></div>
         <div class="bill-add-row">
-          <div class="add-inline" id="bill-add-discount" data-i18n="bill.addDiscount">+ Discount</div>
-          <div class="add-inline" id="bill-add-charge" data-i18n="bill.addCharge">+ Extra charge</div>
+          <button type="button" class="add-inline" id="bill-add-discount" data-i18n="bill.addDiscount">+ Discount</button>
+          <button type="button" class="add-inline" id="bill-add-charge" data-i18n="bill.addCharge">+ Extra charge</button>
         </div>
 
         <label data-i18n="bill.tip">Tip</label>
         <div class="type-tabs budget-period-tabs bill-tabs" id="bill-tip-type-tabs">
-          <div class="type-tab active" data-v="percent" data-i18n="bill.tipPercentTab">Percent</div>
-          <div class="type-tab" data-v="amount" data-i18n="bill.tipAmountTab">Fixed amount</div>
+          <button type="button" class="type-tab active" data-v="percent" data-i18n="bill.tipPercentTab">Percent</button>
+          <button type="button" class="type-tab" data-v="amount" data-i18n="bill.tipAmountTab">Fixed amount</button>
         </div>
         <label for="bill-tip-value" id="bill-tip-label" data-i18n="bill.tipPercentLabel">Tip percent (%)</label>
         <input type="text" id="bill-tip-value" data-amount-kind="rate" class="bill-tip-input" inputmode="decimal" data-i18n-placeholder="bill.tipPercentPlaceholder" placeholder="e.g. 10" autocomplete="off">
         <p class="hint" id="bill-tip-preview"></p>
         <div class="type-tabs budget-period-tabs bill-tabs" id="bill-tip-mode-tabs">
-          <div class="type-tab active" data-v="proportional" data-i18n="bill.byOrdered">By what each ordered</div>
-          <div class="type-tab" data-v="equal" data-i18n="split.equal">Equal</div>
-          <div class="type-tab" data-v="custom" data-i18n="split.custom">Custom</div>
+          <button type="button" class="type-tab active" data-v="proportional" data-i18n="bill.byOrdered">By what each ordered</button>
+          <button type="button" class="type-tab" data-v="equal" data-i18n="split.equal">Equal</button>
+          <button type="button" class="type-tab" data-v="custom" data-i18n="split.custom">Custom</button>
         </div>
         <div id="bill-tip-custom" hidden>
           <p class="hint" data-i18n="bill.tipCustomHint">Type each person's part of the tip. Leave one box empty and it takes what is left.</p>
@@ -2463,7 +2466,7 @@
         <p class="hint" id="bill-check"></p>
         <div id="bill-result"></div>
       </div>
-      <p class="hint error-text" id="bill-error"></p>
+      <p class="hint" id="bill-error" role="status"></p>
       <button type="button" class="primary" id="bill-apply" data-i18n="bill.apply">Use this split</button>
     </div>
   </div>
@@ -3783,7 +3786,7 @@
           <p class="hint" data-i18n="erase.intro">This removes the app from your Google account for good. All of this will be deleted:</p>
           <ul class="hint">
             <li data-i18n="erase.item1">Your Google Sheet “Expense Tracker”, with all your expenses, accounts, budgets and loans.</li>
-            <li data-i18n="erase.item2">Your app and its timers.</li>
+            <li data-i18n="erase.item2">Your app, its timers and your Apple Pay link.</li>
             <li data-i18n="erase.item3">The permissions your app and the setup page have in your Google account.</li>
             <li data-i18n="erase.item4">Your sign-in on every device.</li>
           </ul>
@@ -4095,6 +4098,8 @@
 
         <label for="review-transfer-friend" data-i18n="common.friend">Friend</label>
         <select id="review-transfer-friend"></select>
+        <!-- Nothing to repay with this person in this currency and direction: said here, and Save stays off (testers 2.94.2). -->
+        <p class="hint" id="review-transfer-owed-note" role="status" hidden></p>
 
         <label for="review-transfer-amount" data-i18n="field.amount">Amount</label>
         <input type="text" inputmode="decimal" id="review-transfer-amount" placeholder="0.00">

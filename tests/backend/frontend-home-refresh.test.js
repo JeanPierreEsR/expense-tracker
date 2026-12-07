@@ -21,7 +21,7 @@ test("a forced refresh during one on its way runs again when that one lands", ()
 
 test("a lost connection keeps a save waiting; a refusal still fails; a practice still stops", () => {
   assert.match(between("async function flushEntryEdit_", "function flushAllQueuedEdits_"), /if \(saveMayWait_\(err\)\) \{\s*markQueuedEditStatus_\(id, "saving", null, true\);[\s\S]*?else \{\s*markQueuedEditStatus_\(id, "failed", err\.message\);/);
-  assert.match(between("async function flushMoneyQueue_", "Tapping the banner"), /if \(saveMayWait_\(err\)\) \{ noteSaveWaiting_\(\); break; \}[^\n]*\s*setMoneyItemStatus_\(item\.id, "failed"/);
+  assert.match(between("async function flushMoneyQueue_", "Tapping the banner"), /if \(saveMayWait_\(err\)\) \{ setMoneyItemStatus_\(item\.id, "saving", null, true\); noteSaveWaiting_\(\); break; \}[^\n]*\s*setMoneyItemStatus_\(item\.id, "failed"/);
   assert.match(app, /function saveMayWait_\(err\) \{ return isUnreachable_\(err\) && !Spotlight\.isRunning\(\); \}/);
 });
 

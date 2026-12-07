@@ -840,10 +840,10 @@ function renderFriendQuickChips_(opts) {
   const quick = new Set(first.concat(friendQuickIds_(rest, FRIEND_QUICK_, opts.lastUsed)));
   items.forEach((x) => { if (opts.selected.has(x.id)) quick.add(x.id); });
   const order = first.concat(friendQuickIds_(rest, rest.length, opts.lastUsed)).filter((id) => quick.has(id));
+  // Real buttons that say whether they are picked (testers 2.94.2, Paola: plain blocks a screen reader could not use).
   const chips = order.map((id) => {
     const item = items.find((x) => x.id === id);
-    const chip = document.createElement("div");
-    chip.className = "tag-chip" + (opts.selected.has(id) ? " selected" : "");
+    const chip = chipButton_("tag-chip" + (opts.selected.has(id) ? " selected" : ""), opts.selected.has(id));
     chip.textContent = item.label;
     chip.dataset.id = id;
     chip.addEventListener("click", () => opts.onToggle(id));
@@ -852,13 +852,20 @@ function renderFriendQuickChips_(opts) {
     return { item, chip };
   });
   if (items.length > chips.length) {
-    const more = document.createElement("div");
-    more.className = "tag-chip more-chip";
+    const more = chipButton_("tag-chip more-chip");
     more.textContent = tr("common.more");
     more.addEventListener("click", () => opts.onMore());
     box.appendChild(more);
   }
   return chips;
+}
+// A chip that is a real button; `pressed` (true / false) for one that is picked or not, left out for one that only does something.
+function chipButton_(className, pressed) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  if (pressed !== undefined) b.setAttribute("aria-pressed", String(!!pressed));
+  return b;
 }
 
 // One rule for every dropdown that picks ONE person (owner, 2026-11-19): the five used most recently (or the list's own top five),
@@ -940,6 +947,26 @@ function accountShortList_(sel) {
 const ACCOUNT_PICK_ = "__pick__";
 function accountsToPick_(selectId) {
   return [...document.getElementById(selectId).options].some((o) => o.value && !o.value.startsWith("__"));
+}
+// The "+" form's From / To lists: "Pick the account…" and "Outside my accounts" both mean no account (value ""), but only the second
+// was chosen on purpose. The line marked data-none is that choice (a transfer's lists only).
+function accountOutsidePicked_(selectId) {
+  const o = document.getElementById(selectId).selectedOptions[0];
+  return !!(o && o.dataset.none);
+}
+function pickAccountOutside_(selectId) {
+  const o = document.getElementById(selectId).querySelector("option[data-none]");
+  if (o) o.selected = true;
+}
+// "Pick an account" answered to a save's question: the account box turns red with the reason under it, comes into view and is
+// focused (its list opens where the phone allows it). Returns the error that stops the save quietly (the reason is at the box).
+function pickAccountAsked_(selectId) {
+  const sel = document.getElementById(selectId);
+  if (moreDetailsFolded_() && sel.closest("#more-details-body")) setMoreDetailsOpen_(true);
+  showFieldError_(sel, tr("error.pickPaymentMethod"));
+  sel.focus({ preventScroll: true });
+  try { if (sel.showPicker) sel.showPicker(); } catch (e) { /* not every phone lets a page open the list itself */ }
+  return new Error("");
 }
 function addAccountPickLine_(sel, value) {
   const o = document.createElement("option");
@@ -1084,6 +1111,24 @@ function clearLocalSignIn_() {
   localStorage.removeItem(HOME_GLANCE_CACHE_KEY);   // the Home summary holds the person's own numbers
   localStorage.removeItem(BALANCES_CACHE_KEY);   // the account balances too
   clearSearchCache_();
+  clearWaitingSaves_();
+}
+
+// Signing out (or Delete everything, or a session ended elsewhere) empties every save still waiting on this phone and every
+// "Not saved" row (Carlos, testers 2.94.2: they stayed, with amounts and friends' names, and went to the next copy signed in,
+// even to a NEW Sheet after Delete everything). The sign-out question says so first (it offers to wait and send them).
+function clearWaitingSaves_() {
+  [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY, OTHER_COPY_KEY_].forEach((k) => {
+    try { localStorage.removeItem(k); } catch (e) { /* private mode: nothing kept anyway */ }
+  });
+  try {
+    screenJobsWaiting_.length = 0;
+    screenNotSaved_ = [];
+    reviewWaitingNet_ = false;
+    balanceEstimates_.clear();
+    balanceSaving_.clear();
+    renderSaveFailedBanner_();
+  } catch (e) { /* (the app's memory is gone with the sign-out screen's reload anyway) */ }
 }
 
 function showSignedOutScreen_(message) {
@@ -1799,6 +1844,7 @@ async function useSigninText_(text) {
     const res = await callApi("login", { code: link.code, deviceName: deviceName_() });
     setSessionToken(res.sessionToken);
     localStorage.removeItem("accessCode");
+    dropOtherCopySaves_(true);   // a save left from before signing out (an older app kept them) is never sent to this copy
     errorEl.textContent = "";
     // The "Help me improve the app" choice made on the setup page comes along with the sign-in: this phone keeps it and does not ask again.
     const carried = PerfShare.stateFromSignin(link.share, perfShareState_(), perfIsOwnerCopy_());
@@ -1956,6 +2002,7 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
   // not change what is already chosen there — it once flipped a pending card
   // entry's payment method to the first account in the list.
   const keptPicks = ["paid_by", "payment_method"].map((id) => document.getElementById(id).value);
+  const keptOutside = accountOutsidePicked_("payment_method");
   populateCategoryOptions();
   populateCategoryPicker();
   populatePaidByOptions();
@@ -1964,7 +2011,8 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
     const sel = document.getElementById(id);
     if (keptPicks[k] && (Array.from(sel.options).some((o) => o.value === keptPicks[k]) || hasPersonPick_(sel, keptPicks[k]))) sel.value = keptPicks[k];
   });
-  togglePaymentMethodVisibility();   // paid by may have been restored: show/hide the payment method to match
+  togglePaymentMethodVisibility();
+  if (keptOutside && !keptPicks[1]) pickAccountOutside_("payment_method");   // paid by may have been restored: show/hide the payment method to match
   populateToPaymentMethodOptions();
   populateTags();
   populateTripOptions_();
@@ -2296,6 +2344,7 @@ function populatePaymentMethodOptions() {
   addOpt.textContent = tr("common.addPaymentMethod");
   select.appendChild(addOpt);
   accountShortList_(select);
+  updateFromNoneOption_();   // a transfer's "Outside my accounts" (a rebuilt list keeps it)
 }
 
 // Transfers only: "To" is the account the money lands in (see
@@ -2305,11 +2354,15 @@ function populatePaymentMethodOptions() {
 function populateToPaymentMethodOptions() {
   const select = document.getElementById("to_payment_method");
   const previous = select.value;
+  const wasOutside = accountOutsidePicked_("to_payment_method");
   select.innerHTML = "";
   const noneOpt = document.createElement("option");
   noneOpt.value = "";
   const anyPlatform = meta.paymentMethods.some((pm) => pm.type === "investment" && !pmHidden_(pm));
-  noneOpt.textContent = selectedType === "investment" ? tr(anyPlatform ? "form.pickPlatform" : "form.noPlatforms") : tr(selectedType === "transfer" ? "form.noneToOutside" : "form.noneAccount");
+  // A transfer's To starts on "Pick the account…" like its From; "Outside my accounts" is a choice after the accounts (testers 2.94.2).
+  const transferAccounts = selectedType === "transfer" && meta.paymentMethods.some((pm) => pm.type !== "investment" && !pmHidden_(pm));
+  noneOpt.textContent = selectedType === "investment" ? tr(anyPlatform ? "form.pickPlatform" : "form.noPlatforms")
+    : transferAccounts ? tr("form.pickAccount") : tr(selectedType === "transfer" ? "form.noneToOutside" : "form.noneAccount");
   select.appendChild(noneOpt);
   // An investment's "To" is a platform; a transfer's is a real account.
   const wantPlatforms = selectedType === "investment";
@@ -2326,9 +2379,11 @@ function populateToPaymentMethodOptions() {
     add.textContent = tr("form.addPlatform");
     select.appendChild(add);
   }
+  if (transferAccounts) select.appendChild(outsideOption_("form.noneToOutside"));
   select.value = previous;
   if (select.value !== previous) select.value = "";
   accountShortList_(select);
+  if (wasOutside && !previous) pickAccountOutside_("to_payment_method");
 }
 document.getElementById("to_payment_method").addEventListener("change", (e) => {
   if (e.target.value !== "__add__") return;
@@ -2367,7 +2422,7 @@ function renderTagChips_(box, opts) {
     .concat(tags.filter((t) => !opts.selected.has(t.id)).sort((a, b) => String(used[b.id] || "").localeCompare(String(used[a.id] || "")) || name(a, b)));
   order.forEach((tag) => {
     const chip = document.createElement("div");
-    chip.className = "tag-chip" + (opts.selected.has(tag.id) ? " selected" : "");
+    chip.className = "tag-chip" + (opts.selected.has(tag.id) ? " selected" : "") + (tag.id === "system-annual" ? " tag-annual" : "");
     chip.setAttribute("role", "button");
     chip.setAttribute("aria-pressed", String(opts.selected.has(tag.id)));
     chip.textContent = tag.name;
@@ -2563,32 +2618,30 @@ document.getElementById("to_payment_method").addEventListener("change", updateAu
 
 // A transfer may have no "From" (money arriving from outside the app, e.g.
 // the USD side of a currency exchange: the PEN leaves one account as its own
-// entry, the USD arrives here as another). Only transfers get the extra
-// "None" choice; it sits after the accounts so the default stays the first
-// account.
+// entry, the USD arrives here as another). Only a transfer's lists get the
+// "Outside my accounts" choice, after the accounts; both start on "Pick the
+// account…". An expense or income has no "No account" line any more (testers
+// 2.94.2: "Pick the account…", "No account" and Cash read as three kinds of no
+// account): Save asks, and "Save without account" is that choice.
 function updateFromNoneOption_() {
   const select = document.getElementById("payment_method");
   const none = select.querySelector("option[data-none]");
   // With no account set up the select already holds one blank choice ("No accounts or cards yet"); nothing more to add.
   const hasAccounts = Array.from(select.options).some((o) => o.value && o.value !== "__add__");
-  if (!hasAccounts) { if (none) none.remove(); return; }
-  // An account is never mandatory (a person may be trying the app before entering every account): a blank choice always follows
-  // the accounts. For a transfer it means money from outside the app; for anything else, "No account" (saving it asks once).
-  const label = tr(selectedType === "transfer" ? "form.noneFromOutside" : "form.noAccountChoice");
-  if (none) {
-    // Leaving a transfer while "someone else's account" was showing: back to the first account, as before.
-    if (none.dataset.kind === "transfer" && selectedType !== "transfer" && select.value === "" && select.options.length) select.selectedIndex = 0;
-    none.dataset.kind = selectedType === "transfer" ? "transfer" : "other";
-    none.textContent = label;
+  if (!hasAccounts || selectedType !== "transfer") {
+    if (none) { const was = none.selected; none.remove(); if (was) select.value = ""; }
     return;
   }
+  if (none) { none.textContent = tr("form.noneFromOutside"); return; }
+  const addOpt = Array.from(select.options).find((o) => o.value === "__add__");
+  select.insertBefore(outsideOption_("form.noneFromOutside"), addOpt || null);
+}
+function outsideOption_(key) {
   const opt = document.createElement("option");
   opt.value = "";
   opt.dataset.none = "1";
-  opt.dataset.kind = selectedType === "transfer" ? "transfer" : "other";
-  opt.textContent = label;
-  const addOpt = Array.from(select.options).find((o) => o.value === "__add__");
-  select.insertBefore(opt, addOpt || null);
+  opt.textContent = tr(key);
+  return opt;
 }
 
 function togglePaymentMethodVisibilityBase_() {
@@ -2890,6 +2943,39 @@ function syncRepayOverpayBlock_() {
 }
 document.getElementById("amount").addEventListener("input", () => { if (repaymentActive_()) syncRepayOverpayBlock_(); });
 
+// The line that says nothing is owed in this currency and direction also names what IS owed (testers 2.94.2: "Beto owes you nothing
+// in PEN." and no word of the USD 80.00 he owed): first the same way in other currencies, else the other way. `open` =
+// { they_owe_me: { CUR: n }, i_owe_them: { CUR: n } }. Plain "owes you nothing in {cur}" when nothing is owed at all.
+function owedElsewhereText_(friend, cur, dir, open) {
+  const other = dir === "they_owe_me" ? "i_owe_them" : "they_owe_me";
+  const list = (way) => Object.keys(open[way] || {}).filter((c) => Number(open[way][c]) > 0.004 && !(way === dir && c === cur)).sort()
+    .map((c) => formatAmount(Math.round(Number(open[way][c]) * 100) / 100, c));
+  const join = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + tr("common.and") + xs[xs.length - 1] : xs[0]);
+  const same = list(dir), rev = list(other);
+  if (same.length) return tr(dir === "they_owe_me" ? "owed.lineTheyOweElse" : "owed.lineIOweElse", { friend, cur, amounts: join(same) });
+  if (rev.length) return tr(dir === "they_owe_me" ? "owed.lineTheyOweRev" : "owed.lineIOweRev", { friend, cur, amounts: join(rev) });
+  return tr(dir === "they_owe_me" ? "owed.lineTheyOwe" : "owed.lineIOwe", { friend, cur });
+}
+// The same totals from a person's loans (getFriendLoanDetail) or from their Loans-tab balance rows (listLoanBalances).
+function owedOpenFromLoans_(loans) {
+  const open = { they_owe_me: {}, i_owe_them: {} };
+  (loans || []).filter((l) => l.status !== "forgiven" && Number(l.remaining) > 0.004 && open[l.direction]).forEach((l) => {
+    const c = String(l.currency).toUpperCase();
+    open[l.direction][c] = (open[l.direction][c] || 0) + Number(l.remaining);
+  });
+  return open;
+}
+function owedOpenFromBalances_(rows) {
+  const open = { they_owe_me: {}, i_owe_them: {} };
+  (rows || []).forEach((r) => {
+    const c = String(r.currency).toUpperCase();
+    if (r.open) { open.they_owe_me[c] = Number(r.open.they_owe_me || 0); open.i_owe_them[c] = Number(r.open.i_owe_them || 0); }
+    else if (Number(r.net) > 0) open.they_owe_me[c] = Number(r.net);
+    else open.i_owe_them[c] = -Number(r.net || 0);
+  });
+  return open;
+}
+
 function syncNothingOwedLine_() {
   const line = document.getElementById("repayment-nothing-owed");
   const friendId = document.getElementById("repayment-friend").value;
@@ -2926,7 +3012,7 @@ function syncNothingOwedLine_() {
   line.hidden = false;
   line.classList.toggle("owed-some", owed);
   if (!owed) {
-    line.textContent = tr(dir === "they_owe_me" ? "owed.lineTheyOwe" : "owed.lineIOwe", { friend: f ? f.name : "", cur: currency });
+    line.textContent = owedElsewhereText_(f ? f.name : "", currency, dir, owedOpenFromBalances_(b && b.balances));
     // Owed the OTHER way: say so, with a one-tap switch (Lucho, 2026-11-18: "I paid them" for a friend who owed him, and nothing hinted).
     const other = dir === "they_owe_me" ? "i_owe_them" : "they_owe_me";
     const otherAmt = row && row.open ? Number(row.open[other] || 0) : row ? Math.max(0, (other === "they_owe_me" ? row.net : -row.net)) : 0;
@@ -2962,8 +3048,11 @@ function fillRepaymentAmount_(amount) {
   const mine = entryRepayFill_ && box.value === entryRepayFill_.value;
   if (box.value.trim() && !mine) return;   // the person typed their own amount
   if (amount > 0.004) {
-    box.value = amount.toFixed(2);
-    entryRepayFill_ = { value: box.value, at: Date.now(), armed: false };
+    // Loans ticked in "Choose which loans this pays" while the amount is still the app's: it stays their total (S4, testers 2.94.2).
+    let ticked = 0;
+    try { ticked = chooseTickedTotal_(CHOOSE_ENTRY_); } catch (e) { /* the app is still starting: no list yet */ }
+    box.value = (ticked > 0.004 ? ticked : amount).toFixed(2);
+    entryRepayFill_ = { value: box.value, base: amount, at: Date.now(), armed: false };
   } else if (mine) {
     box.value = "";
     entryRepayFill_ = null;
@@ -4735,18 +4824,24 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (selectedType === "transfer" && !isRepayment && !paymentMethodId && !toPaymentMethodId) {
       throw new Error(tr("error.pickAccount"));
     }
-    // From starts empty (owner, 2026-12-04), so a forgotten From would quietly read "from outside my accounts": asked on a new one.
-    if (selectedType === "transfer" && !isRepayment && !paymentMethodId && toPaymentMethodId && entryFormIsNewEntry_() &&
+    // From and To both start on "Pick the account…" (owner, 2026-12-04; To since testers 2.94.2, Rosa): a side left there would
+    // quietly read "outside my accounts", so on a new transfer it is asked. "Outside my accounts" picked on purpose is not asked.
+    const betweenNew = selectedType === "transfer" && !isRepayment && !legKind && entryFormIsNewEntry_();
+    if (betweenNew && !paymentMethodId && toPaymentMethodId && !accountOutsidePicked_("payment_method") &&
         !await askConfirmApp_(tr("transfer.confirmFromOutside"), tr("confirmBtn.yes"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
-      document.getElementById("payment_method").focus();
-      throw new Error(tr("error.pickPaymentMethod"));
+      throw pickAccountAsked_("payment_method");
+    }
+    if (betweenNew && paymentMethodId && !toPaymentMethodId && !accountOutsidePicked_("to_payment_method") &&
+        !await askConfirmApp_(tr("transfer.confirmToOutside"), tr("confirmBtn.yes"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
+      throw pickAccountAsked_("to_payment_method");
     }
     // A transfer may have only a "To" (money arriving from outside the app).
     // An account is not mandatory. When the person HAS accounts and picked none, ask once; with none set up there is nothing to ask.
+    // The buttons name what happens (testers 2.94.2: "Yes" / "Cancel"); "Pick an account" goes to the account box.
     if (usesPaymentMethod && !paymentMethodId && !(selectedType === "transfer" && toPaymentMethodId) &&
-        Array.from(document.getElementById("payment_method").options).some((o) => o.value && o.value !== "__add__") &&
-        !await askConfirmApp_(tr("entry.confirmNoAccount"), tr("confirmBtn.yes"), { plain: true })) {
-      throw new Error(tr("error.pickPaymentMethod"));
+        accountsToPick_("payment_method") &&
+        !await askConfirmApp_(tr("entry.confirmNoAccount"), tr("confirmBtn.saveNoAccount"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
+      throw pickAccountAsked_("payment_method");
     }
     // Split by category: [{ id, category_id, amount, splits }], the first part being this entry itself (null = one category).
     const parts = !isRepayment ? partsForSave_() : null;
@@ -5771,7 +5866,7 @@ function entryMetaHtml_(entry, headline) {
   const pills = tripPill + (Array.isArray(entry.tagIds) ? entry.tagIds : [])
     .map((id) => meta.tags.find((t) => t.id === id))
     .filter(Boolean)
-    .map((t) => `<span class="entry-tag">${escapeHtml(t.name)}</span>`)
+    .map((t) => `<span class="entry-tag${t.id === "system-annual" ? " tag-annual" : ""}">${escapeHtml(t.name)}</span>`)
     .join("");
   const pendingNote = String(entry.charge_pending || "") === "1" ? " · " + escapeHtml(tr("charge.pending")) : "";
   return `${listDate_(entry.date)}${headline.meta ? " · " + headline.meta : ""}${pendingNote}${pills ? ` <span class="entry-tags">${pills}</span>` : ""}`;
@@ -5880,7 +5975,7 @@ function buildEntryRow_(entry) {
   const statusLine = deletingEntryIds_.has(entry.id)
     ? `<div class="entry-queue-status">${tr("entry.deleting")}</div>`
     : entry._queueStatus === "saving"
-    ? `<div class="entry-queue-status">${tr("entry.saving")}</div>`
+    ? `<div class="entry-queue-status">${tr(entry._queueWaiting || navigator.onLine === false ? "entry.waitingNet" : "entry.saving")}</div>`
     : entry._queueStatus === "failed"
       ? `<div class="entry-queue-status entry-queue-failed">${tr("entry.saveFailedRetry")}</div>`
       : "";
@@ -7415,6 +7510,7 @@ function captureEntryDraft_() {
     paidBy: document.getElementById("paid_by").value,
     paymentMethodId: document.getElementById("payment_method").value,
     toPaymentMethodId: document.getElementById("to_payment_method").value,
+    outside: ["payment_method", "to_payment_method"].map(accountOutsidePicked_),   // "Outside my accounts" chosen on purpose
     date: entryDateTouched_ ? document.getElementById("date").value : "",
     tagIds: [...selectedTagIds],
     tripId: document.getElementById("entry-trip").value,
@@ -7585,6 +7681,7 @@ function applyEntryDraft_(d) {
   // A transfer's "From" may legitimately be None (blank).
   if (d.paymentMethodId || d.type === "transfer") setAccountPick_("payment_method", d.paymentMethodId || "");
   setAccountPick_("to_payment_method", d.toPaymentMethodId || "");
+  (d.outside || []).forEach((on, k) => { const id = ["payment_method", "to_payment_method"][k]; if (on && !document.getElementById(id).value) pickAccountOutside_(id); });
   selectedTagIds.clear();
   (d.tagIds || []).forEach((id) => selectedTagIds.add(id));
   populateTags();
@@ -8452,6 +8549,11 @@ async function startEditEntry(entry) {
   }
   keepHiddenAccountOption_("to_payment_method", entry.to_payment_method_id);
   document.getElementById("to_payment_method").value = entry.to_payment_method_id || "";
+  // A saved transfer with one side empty was saved as "Outside my accounts": it opens saying so, not "Pick the account…".
+  if (entry.type === "transfer" && entry.status !== "pending" && !editingExchangeLeg_ && transferKind_() === "between" && (entry.payment_method_id || entry.to_payment_method_id)) {
+    if (!entry.payment_method_id) pickAccountOutside_("payment_method");
+    if (!entry.to_payment_method_id) pickAccountOutside_("to_payment_method");
+  }
 
   // Tags are per-entry (Entry Tags), not a column on Entries — loaded
   // fresh for whichever entry is being edited, same reasoning as the
@@ -9003,7 +9105,8 @@ function queueReviewAction_(id, action, fields, extra) {
   dropReviewNotSaved_(id);   // confirmed or discarded again: an earlier "Not saved" note for it is done with
   actions.push({ id, action, fields: fields || null, what: shown ? reviewWhat_(shown, fields) : null, practice: !!(shown && isPracticeReviewEntry_(shown)), splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, repeat: extra && extra.repeat ? extra.repeat : null,
     split: extra && extra.split ? extra.split : null,   // split: a project split's percentages (Business 2, piece 6)
-    parts: extra && extra.parts ? extra.parts : null });   // split by category: the other parts of the purchase
+    parts: extra && extra.parts ? extra.parts : null,   // split by category: the other parts of the purchase
+    copy: saveCopy_() });   // the copy of the app it is for
   setQueuedReviewActions_(actions);
   reviewGoneAt_.set(id, Date.now());
   syncReviewTwins_(id, action === "discard" ? null : "confirmed");
@@ -9070,11 +9173,12 @@ function settleReview_(id, err, value) {
 
 function sendReviewLine_() {
   if (reviewSending_) return reviewSending_;
+  dropOtherCopySaves_();
   reviewSending_ = (async () => {
     try {
       for (;;) {
         const queue = getQueuedReviewActions_();
-        if (!queue.length) break;
+        if (!queue.length) { if (reviewWaitingNet_) { reviewWaitingNet_ = false; renderSaveFailedBanner_(); } break; }
         const batch = reviewBatch_(queue);
         try {
           if (batch.length > 1) await saveTurn_(() => sendReviewMany_(batch));
@@ -9082,7 +9186,7 @@ function sendReviewLine_() {
         } catch (err) {
           if (isUnreachable_(err)) {   // no connection: stays in line, in its order; tried again when the connection is back
             batch.forEach((a) => settleReview_(a.id, err));
-            if (!Spotlight.isRunning()) noteSaveWaiting_();
+            if (!Spotlight.isRunning()) { reviewWaitingNet_ = true; noteSaveWaiting_(); }
             break;
           }
           batch.forEach((a) => reviewItemFailed_(a, err));   // the call itself was refused: every item in it
@@ -9262,6 +9366,7 @@ function queueEntryEdit_(id, fields, splits, tagIds, bill, extra) {
     loan: !!(extra && extra.loan) || !!(previous && previous.loan),
     groupSize: (extra && extra.groupSize) || (previous && previous.groupSize) || null,
     parts: extra && extra.parts !== undefined ? extra.parts : (previous ? previous.parts : undefined),   // split by category: the other parts
+    copy: saveCopy_(),   // the copy of the app it is for (never sent to another: dropOtherCopySaves_)
     status: "saving", lastError: null, queuedAt: Date.now()
   });
   if (kind === "create") estimateBalance_(id, fields, { loan: !!(extra && extra.loan), splits, parts: edits[edits.length - 1].parts });
@@ -9343,6 +9448,7 @@ function syntheticEntryFromQueued_(q) {
   applyBillMark_(merged, q);
   merged._queueStatus = q.status;
   merged._queueError = q.lastError;
+  merged._queueWaiting = !!q.waitingNet;   // waiting for the connection, not on its way (M7)
   return merged;
 }
 
@@ -9395,6 +9501,7 @@ function applyQueuedEditOverlay_(entries) {
     applyBillMark_(merged, q);
     merged._queueStatus = q.status;
     merged._queueError = q.lastError;
+    merged._queueWaiting = !!q.waitingNet;
     return merged;
   }), movedIds), queued);
 }
@@ -9419,7 +9526,7 @@ function overlayPurchaseParts_(entries, queued) {
         e.amount_pen = isNaN(rate) ? null : Number(p.amount) * rate;
         e.own_share_pen = isNaN(rate) ? null : e.own_share * rate;
       }
-      if (q.status) { e._queueStatus = q.status; e._queueError = q.lastError; } else { delete e._queueStatus; delete e._queueError; }
+      if (q.status) { e._queueStatus = q.status; e._queueError = q.lastError; e._queueWaiting = !!q.waitingNet; } else { delete e._queueStatus; delete e._queueError; delete e._queueWaiting; }
       return e;
     });
     const total = Math.round((Number(main.amount) + q.parts.reduce((sum, p) => sum + Number(p.amount), 0)) * 100) / 100;
@@ -9510,7 +9617,8 @@ async function flushEntryEdit_(id) {
     for (;;) {
       const edit = findQueuedEdit_(id);
       if (!edit) break;
-      markQueuedEditStatus_(id, "saving", null);
+      if (edit.copy && edit.copy !== saveCopy_()) { dropOtherCopySaves_(); break; }   // made for another copy: never sent here
+      markQueuedEditStatus_(id, "saving", null, !!edit.waitingNet);   // (a save waiting for the connection says so until it lands)
       redrawEntriesSafely_();
       let created = null;
       let linkFailed = false;
@@ -9620,23 +9728,44 @@ async function flushEntryEdit_(id) {
 // itself when the connection or the app comes back, when Home opens, and every 30 s meanwhile (an iPhone doesn't always announce the connection
 // coming back). One message only. "Couldn't save" is kept for a real refusal. Repeats are safe: new saves carry client_id, edits are the same edit.
 // During a practice it still fails at once: a practice can't wait, and stops plainly (practiceSaveFailed_).
-let saveWaitingSaid_ = false;
+// What says so (M7, testers 2.94.2; owner's choice): a slim amber bar at the top, "2 entries waiting for the connection", that stays
+// until they are sent (renderSaveWaitingBanner_), and "Waiting for connection" on their Home rows. It replaced a toast shown once per
+// burst (gone in 3-4 s, or never shown when an earlier one had already set the shared flag; "keep the app open" was skipped too).
 let saveRetryTimer_ = null;
+let reviewWaitingNet_ = false;   // the Needs review line stopped on a lost connection (its items wait, in order)
 function saveMayWait_(err) { return isUnreachable_(err) && !Spotlight.isRunning(); }
 function noteSaveWaiting_() {
-  if (!saveWaitingSaid_) showToast_(tr("entry.savingOffline"));
-  saveWaitingSaid_ = true;
+  renderSaveFailedBanner_();
   if (!saveRetryTimer_) saveRetryTimer_ = setTimeout(() => { saveRetryTimer_ = null; retryWaitingSaves_(); }, 30000);
 }
+// The saves waiting for a connection: marked so by their last try, or any save on its way while the phone says it is offline.
+function waitingSaves_() {
+  const off = navigator.onLine === false;
+  const edits = getQueuedEdits_().filter((e) => e.status === "saving" && (e.waitingNet || off)).length;
+  const money = getMoneyQueue_().filter((q) => q.status === "saving" && (q.waitingNet || off)).length;
+  const review = reviewWaitingNet_ || off ? getQueuedReviewActions_().length : 0;
+  const screen = screenJobsWaiting_.length;
+  return { n: edits + money + review + screen, entriesOnly: !money && !screen, keepOpen: screen > 0 };
+}
+function renderSaveWaitingBanner_() {
+  const bar = document.getElementById("save-waiting-banner");
+  if (!bar) return;
+  const w = Spotlight.isRunning() ? { n: 0 } : waitingSaves_();
+  const text = !w.n ? "" : tr(w.keepOpen ? "banner.waitingKeepOpen" : w.entriesOnly ? "banner.waitingEntries" : "banner.waitingSaves", { n: w.n });
+  if (bar.dataset.msg !== text) { bar.textContent = text; bar.dataset.msg = text; }   // (re-set only when it changes: a screen reader reads each change)
+  bar.hidden = !w.n;
+}
+["offline", "online"].forEach((ev) => window.addEventListener(ev, () => { renderSaveFailedBanner_(); redrawEntriesSafely_(); }));
 function retryWaitingSaves_() {
   if (!(meta && meta.categories)) return;
+  dropOtherCopySaves_();
   const edits = getQueuedEdits_().filter((e) => e.waitingNet);
   const money = getMoneyQueue_().some((q) => q.status === "saving");
   // A Needs review Confirm / Discard that could not be sent goes too (Diego, 2026-11-23: after a long time offline it waited for the
   // next app open, though the message says it saves by itself when the connection is back).
   const review = getQueuedReviewActions_().length > 0;
-  if (!edits.length && !money && !review && !screenJobsWaiting_.length) { saveWaitingSaid_ = false; return; }
-  if (navigator.onLine === false) { noteSaveWaiting_(); return; }
+  if (!edits.length && !money && !review && !screenJobsWaiting_.length) { renderSaveFailedBanner_(); return; }
+  if (navigator.onLine === false) { noteSaveWaiting_(); redrawEntriesSafely_(); return; }
   screenJobsWaiting_.splice(0).forEach((job) => { showToast_(job.shownText, true); runScreenJob_(job); });   // the other saves, in their order
   edits.forEach((e) => flushEntryEdit_(e.id));
   flushMoneyQueue_();
@@ -9663,6 +9792,7 @@ document.addEventListener("visibilitychange", () => {
 // landing before the app was last closed gets retried now, instead of
 // silently waiting for the owner to notice and re-open that entry.
 function flushAllQueuedEdits_() {
+  dropOtherCopySaves_();
   getQueuedEdits_().forEach((e) => flushEntryEdit_(e.id));
 }
 
@@ -9688,19 +9818,31 @@ document.addEventListener("visibilitychange", () => {
 // away unnoticed. Called every time the queue changes, above.
 function renderSaveFailedBanner_() {
   renderMoneyQueueStrips_();
+  renderSaveWaitingBanner_();
   const banner = document.getElementById("save-failed-banner");
   const failed = getQueuedEdits_().filter((e) => e.status === "failed");
   const moneyFailed = getMoneyQueue_().filter((q) => q.status === "failed");
-  const moneySaving = getMoneyQueue_().filter((q) => q.status === "saving");
-  const reviewFailed = getReviewNotSaved_().concat(screenNotSaved_);
+  const off = navigator.onLine === false;
+  const moneySaving = getMoneyQueue_().filter((q) => q.status === "saving" && !q.waitingNet && !off);   // (waiting ones: the amber bar)
+  const reviewFailed = getReviewNotSaved_().concat(screenNotSaved_, getOtherCopyNotSaved_());
   if (!failed.length && !moneyFailed.length && !moneySaving.length && !reviewFailed.length) {
     banner.hidden = true;
+    banner.dataset.said = "";
     stackTopBanners_();
     return;
   }
-  if (moneyFailed.length || reviewFailed.length) banner.textContent = tr("banner.saveFailedMoney", { n: failed.length + moneyFailed.length + reviewFailed.length });
+  const nFailed = failed.length + moneyFailed.length + reviewFailed.length;
+  if (moneyFailed.length || reviewFailed.length) banner.textContent = tr("banner.saveFailedMoney", { n: nFailed });
   else if (failed.length) banner.textContent = tr("banner.saveFailed", { n: failed.length });
   else banner.textContent = tr("banner.moneySaving", { n: moneySaving.length });
+  // A real button with a spoken name, announced when it appears or its count changes (S9, Paola: VoiceOver could not reach the list).
+  const spoken = nFailed ? tr("banner.saveFailedAria", { n: nFailed }) : banner.textContent.replace(/^\W+\s*/u, "");
+  banner.setAttribute("aria-label", spoken);
+  if (nFailed && banner.dataset.said !== spoken) {
+    const live = document.getElementById("save-banner-live");
+    if (live) { live.textContent = ""; setTimeout(() => { live.textContent = spoken; }, 50); }
+  }
+  banner.dataset.said = nFailed ? spoken : "";
   banner.hidden = false;
   // Stacks below the other top bars rather than overlapping them (all are position:fixed/top:0).
   stackTopBanners_();
@@ -9736,13 +9878,17 @@ function setMoneyQueue_(items) {
 function pendingSaveCount_() {
   return getQueuedEdits_().length + getMoneyQueue_().length + getQueuedReviewActions_().length + screenJobsWaiting_.length + screenJobsInLine_;
 }
+// What signing out would throw away: the saves on their way or waiting, and the "Not saved" rows not already counted above (S15).
+function unsentSaveCount_() {
+  return pendingSaveCount_() + getReviewNotSaved_().length + screenNotSaved_.length + getOtherCopyNotSaved_().length;
+}
 
 // ctx: what the refresh afterwards needs ({ friendId, friendName, convert }); label: what the failed item is called.
 // replaces: the id of a failed item this save is the corrected version of (it is dropped as the new one is queued).
 function queueMoneyAction_(action, payload, label, ctx, replaces) {
   const id = newClientEntryId_();
   const items = getMoneyQueue_().filter((q) => q.id !== replaces);
-  items.push({ id, action, payload: Object.assign({}, payload, { client_id: id }), label, ctx: ctx || {}, status: "saving", lastError: null, queuedAt: Date.now() });
+  items.push({ id, action, payload: Object.assign({}, payload, { client_id: id }), label, ctx: ctx || {}, status: "saving", lastError: null, queuedAt: Date.now(), copy: saveCopy_() });
   setMoneyQueue_(items);
   renderSaveFailedBanner_();
   showToast_(tr("common.savingToast"));
@@ -9751,12 +9897,13 @@ function queueMoneyAction_(action, payload, label, ctx, replaces) {
   return id;
 }
 
-function setMoneyItemStatus_(id, status, error) {
+function setMoneyItemStatus_(id, status, error, waitingNet) {
   const items = getMoneyQueue_();
   const item = items.find((q) => q.id === id);
   if (!item) return;
   item.status = status;
   item.lastError = error || null;
+  item.waitingNet = !!waitingNet;   // it waits for a connection (the amber bar counts it)
   setMoneyQueue_(items);
   renderSaveFailedBanner_();
 }
@@ -9776,7 +9923,7 @@ async function afterMoneySaved_(item) {
     const detailOpen = !document.getElementById("loan-detail-modal-backdrop").hidden;
     if (detailOpen && ctx.friendId && loanDetailScope_.friendId === ctx.friendId) {
       await openLoanDetail(ctx.friendId, ctx.friendName);
-      if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid);
+      if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
     }
     if (ctx.convert) await refreshEntryList();
     if (item.action === "recordRepayment") refreshReviewQueue().catch(() => {});
@@ -9806,6 +9953,7 @@ let moneyFlushing_ = false;
 // One at a time, in the order saved. Called after every save, at startup, and when a failed one is retried.
 async function flushMoneyQueue_() {
   if (moneyFlushing_) return;
+  dropOtherCopySaves_();
   moneyFlushing_ = true;
   try {
     for (;;) {
@@ -9815,7 +9963,7 @@ async function flushMoneyQueue_() {
       try {
         result = await saveTurn_(() => callApi(item.action, withThen_(item.payload, moneyThenReads_(item))));   // (its turn in the line)
       } catch (err) {
-        if (saveMayWait_(err)) { noteSaveWaiting_(); break; }   // stays in line, in its order
+        if (saveMayWait_(err)) { setMoneyItemStatus_(item.id, "saving", null, true); noteSaveWaiting_(); break; }   // stays in line, in its order
         setMoneyItemStatus_(item.id, "failed", err.message || String(err));
         noteNotSaved_();
         if (guided_ && guided_.moneyId === item.id) realNoteFailed_();
@@ -9823,7 +9971,12 @@ async function flushMoneyQueue_() {
       }
       removeMoneyItem_(item.id);
       if (guided_ && guided_.moneyId === item.id) guided_.moneyLanded = { overpaid: (result && result.overpaid) || 0 };
-      if (item.action === "recordRepayment") item.overpaid = (result && result.overpaid) || 0;   // the closing toast mentions the extra
+      if (item.action === "recordRepayment") {   // the closing toast names the extra: its amount, and its category when one was picked
+        const pl = item.payload || {};
+        const cat = pl.overpay_category_id && (meta.categories || []).find((c) => c.id === pl.overpay_category_id);
+        item.overpaid = (result && result.overpaid) || 0;
+        item.overpaidInfo = { cur: (result && result.currency) || pl.currency, category: cat ? cat.name : "", income: pl.direction === "they_owe_me" };
+      }
       // "Saving…" stays until the refresh after the save is done too (CLAUDE.md § Saving standard; testers 2.68.2: "Saved" came
       // ~4 s before the friend's screen caught up). A friend's screen that closes because all is settled says its own toast.
       const settledBefore = loanDetailAutoClosed_;
@@ -9933,7 +10086,7 @@ function renderMoneyQueueStrips_() {
     list.forEach((q) => {
       const row = document.createElement("div");
       row.className = "money-queue-row" + (q.status === "failed" ? " money-queue-failed" : "");
-      row.textContent = tr(q.status === "failed" ? "money.rowFailed" : "money.rowSaving", { what: q.label });
+      row.textContent = tr(q.status === "failed" ? "money.rowFailed" : q.waitingNet || navigator.onLine === false ? "money.rowWaiting" : "money.rowSaving", { what: q.label });
       if (q.status === "failed") row.addEventListener("click", () => handleMoneyFailure_(q.id));
       el.appendChild(row);
     });
@@ -9990,15 +10143,70 @@ function reviewWhatText_(w) {
   return [w.description || tr("confirm.thisEntry"), formatAmount(w.amount, w.currency, w.sign), w.date ? listDate_(w.date) : ""].filter(Boolean).join(" · ");
 }
 
+// ---- Which copy of the app a waiting save belongs to (M2, testers 2.94.2) ----
+// Every save kept on the phone (entries, money saves, Needs review actions) carries the address of the backend it was made for
+// (`copy`). One made for another copy is never sent: it leaves its line and becomes a "Not saved" row that can only be discarded.
+// An item with no `copy` (saved by an older app) belongs to the copy in use, except at a sign-in (`strict`): the phone was signed
+// out, so it is what an older app left behind when signing out.
+const OTHER_COPY_KEY_ = "otherCopyNotSaved";
+function saveCopy_() { return getApiUrl(); }
+function getOtherCopyNotSaved_() {
+  try { return JSON.parse(localStorage.getItem(OTHER_COPY_KEY_) || "[]"); } catch (err) { return []; }
+}
+function setOtherCopyNotSaved_(list) {
+  try { localStorage.setItem(OTHER_COPY_KEY_, JSON.stringify(list.slice(-50))); } catch (err) { /* storage full: only the note is lost */ }
+}
+function dropOtherCopySaves_(strict) {
+  const here = saveCopy_();
+  if (!here) return;
+  const foreign = (x) => !!x && (x.copy ? x.copy !== here : !!strict);
+  const rows = [];
+  const edits = getQueuedEdits_();
+  if (edits.some(foreign)) {
+    edits.filter(foreign).forEach((e) => rows.push({ key: "o:" + e.id, kind: e.kind === "create" ? "new" : "edit", what: (e.fields && e.fields.description) || "" }));
+    setQueuedEdits_(edits.filter((e) => !foreign(e)));
+  }
+  const money = getMoneyQueue_();
+  if (money.some(foreign)) {
+    money.filter(foreign).forEach((q) => rows.push({ key: "o:" + q.id, kind: "money", what: q.label || "" }));
+    setMoneyQueue_(money.filter((q) => !foreign(q)));
+  }
+  const review = getQueuedReviewActions_();
+  if (review.some(foreign)) {
+    review.filter(foreign).forEach((a) => rows.push({ key: "o:" + a.id, kind: a.action, what: a.what || null }));
+    setQueuedReviewActions_(review.filter((a) => !foreign(a)));
+  }
+  const noted = getReviewNotSaved_();
+  if (noted.some((n) => foreign(n.action))) {
+    noted.filter((n) => foreign(n.action)).forEach((n) => rows.push({ key: "o:" + n.id, kind: n.kind, what: n.what || null }));
+    try { localStorage.setItem(REVIEW_NOT_SAVED_KEY, JSON.stringify(noted.filter((n) => !foreign(n.action)))); } catch (err) { /* storage full */ }
+  }
+  if (!rows.length) return;
+  const keys = new Set(rows.map((r) => r.key));
+  setOtherCopyNotSaved_(getOtherCopyNotSaved_().filter((o) => !keys.has(o.key)).concat(rows.map((r) => Object.assign(r, { at: Date.now() }))));
+  renderSaveFailedBanner_();
+  noteNotSaved_();
+}
+function otherCopyWhat_(o) {
+  if (o.kind === "money") return o.what || tr("notSaved.aChange");
+  if (o.kind === "new" || o.kind === "edit") return tr(o.kind === "new" ? "notSaved.newWhat" : "notSaved.editWhat", { what: o.what || tr("confirm.thisEntry") });
+  return tr(o.kind === "discard" ? "notSaved.discardWhat" : "notSaved.confirmWhat", { what: reviewWhatText_(o.what) });
+}
+function dropOtherCopyNotSaved_(key) {
+  setOtherCopyNotSaved_(getOtherCopyNotSaved_().filter((o) => o.key !== key));
+  renderSaveFailedBanner_();
+}
+
 // Several failures close together: one note, once they have all arrived.
-let notSavedBurst_ = 0, notSavedTimer_ = null;
+let notSavedBurst_ = 0, notSavedTimer_ = null, notSavedNoteShown_ = "";
 function noteNotSaved_() {
   if (Spotlight.isRunning()) return;   // a practice says it itself, and stops
   notSavedBurst_++;
   clearTimeout(notSavedTimer_);
   notSavedTimer_ = setTimeout(() => {
-    showToast_(tr("notSaved.note", { n: notSavedBurst_ }), false, 6000);
+    notSavedNoteShown_ = tr("notSaved.note", { n: notSavedBurst_ });
     notSavedBurst_ = 0;
+    if (document.getElementById("not-saved-backdrop").hidden) showToast_(notSavedNoteShown_, false, 6000);   // (the open list already shows them)
   }, 1500);
 }
 
@@ -10027,12 +10235,20 @@ function notSavedRows_() {
     error: e.lastError || "",
     show: () => showEditNotSaved_(e.id), retry: () => { flushEntryEdit_(e.id); }, drop: () => { unqueueEntryEdit_(e.id); renderEntryListFromCache_(); renderSaveFailedBanner_(); }, dropAsk: true
   }));
+  // Made for another copy of the app (M2): never sent here, so it can only be discarded.
+  getOtherCopyNotSaved_().forEach((o) => rows.push({
+    key: o.key, what: otherCopyWhat_(o), error: tr("notSaved.otherCopy"), show: null, retry: null, drop: () => dropOtherCopyNotSaved_(o.key), dropAsk: false
+  }));
   return rows;
 }
 
 function openNotSaved_() {
   renderNotSavedList_();
   document.getElementById("not-saved-backdrop").hidden = false;
+  // The list says it all: its "N changes weren't saved" note goes (S11, Tomás and Paola: it covered the first row and its buttons).
+  clearTimeout(notSavedTimer_);
+  notSavedBurst_ = 0;
+  if (notSavedNoteShown_) hideToast_(notSavedNoteShown_);
 }
 function closeNotSaved_() {
   document.getElementById("not-saved-backdrop").hidden = true;
@@ -10063,7 +10279,7 @@ function renderNotSavedList_() {
       actions.appendChild(b);
     };
     if (r.show) button(tr("notSaved.show"), () => r.show());
-    button(tr("common.tryAgain"), () => { r.retry(); renderNotSavedList_(); renderSaveFailedBanner_(); });
+    if (r.retry) button(tr("common.tryAgain"), () => { r.retry(); renderNotSavedList_(); renderSaveFailedBanner_(); });
     button(tr("confirmBtn.discard"), async () => {
       if (r.dropAsk && !await askConfirmApp_(tr("money.failedDiscard", { what: r.what }), tr("confirmBtn.discard"))) return;
       r.drop();
@@ -10132,7 +10348,7 @@ async function showEditNotSaved_(id) {
 }
 
 document.getElementById("save-failed-banner").addEventListener("click", () => {
-  if (getQueuedEdits_().some((e) => e.status === "failed") || getMoneyQueue_().some((q) => q.status === "failed") || getReviewNotSaved_().length || screenNotSaved_.length) openNotSaved_();
+  if (notSavedRows_().length) openNotSaved_();
 });
 
 // <option>s for a transfer's From/To pickers in the review queue — every
@@ -10940,7 +11156,12 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const tripEl = item.querySelector(".review-trip");
       const suggested = entry.type === "expense" && !entry.trip_id && entry.suggested_trip_id && tripEl && tripEl.value === entry.suggested_trip_id
         ? (meta.trips || []).find((t) => t.id === entry.suggested_trip_id) : null;
-      if (suggested && !Spotlight.isRunning() && !isPracticeReviewEntry_(entry)) {
+      // What Confirm would refuse is said first (testers 2.94.2, Valeria: the trip question came before "Pick a category first", so the
+      // person answered it and then learnt nothing was saved). With something missing, Confirm opens the card with its message.
+      const catEl = item.querySelector(".review-category");
+      const amt = parseFloat(amountInput.value.trim());
+      const missing = (entry.type !== "investment" && !(catEl && catEl.value)) || isNaN(amt) || amt <= 0;
+      if (suggested && !missing && !Spotlight.isRunning() && !isPracticeReviewEntry_(entry)) {
         const answer = await askConfirmApp_(tr("reviewBulk.tripAsk", { n: 1, trip: tripLabel_(suggested), list: reviewListText_([entry]) }),
           tr("reviewBulk.tripAdd"), { plain: true, cancel: tr("reviewBulk.tripLeave"), closeValue: null });
         if (answer === null) return;   // the X: nothing confirmed
@@ -11230,6 +11451,18 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
 
     reviewPutBackRowEdits_(item, rowEdits.get(entry.id));
     list.appendChild(item);
+  });
+  tieLabels_(list);
+}
+// Each label of a Needs review card names its box for a screen reader (testers 2.94.2, Paola: the boxes had no name): a label not
+// tied to anything is tied to the box right after it.
+let tieLabelSeq_ = 0;
+function tieLabels_(root) {
+  root.querySelectorAll("label:not([for])").forEach((lab) => {
+    const box = lab.nextElementSibling;
+    if (!box || !/^(SELECT|INPUT|TEXTAREA)$/.test(box.tagName) || lab.querySelector("input, select, textarea")) return;
+    if (!box.id) box.id = "tied-box-" + (++tieLabelSeq_);
+    lab.htmlFor = box.id;
   });
 }
 
@@ -12126,8 +12359,7 @@ async function runScreenJob_(job) {
   if (!ok && saveMayWait_(error)) {
     hideToast_(job.shownText);
     screenJobsWaiting_.push(job);
-    // Kept only while the app is open (unlike entries and money saves, kept on the phone): it says so.
-    if (!saveWaitingSaid_) { showToast_(tr("common.savingOfflineOpen"), false, 6000); saveWaitingSaid_ = true; }
+    // Kept only while the app is open (unlike entries and money saves, kept on the phone): the amber bar says so ("keep the app open").
     noteSaveWaiting_();
     return;
   }
@@ -12865,7 +13097,7 @@ function showScreen(name) {
     ensurePeriodSelectorIn("overview");
     refreshOverview();
     trackOverviewLoad_(refreshMonthsHistory_());
-    refreshBalances().catch(() => {});
+    refreshBalances({ updating: true }).catch(() => {});
     popTipVisit_("overview"); watchOverviewTips_();
   }
   if (name === "budgets") {
@@ -17130,8 +17362,14 @@ function renderNotices_() {
   document.getElementById("notices-dismiss-all").hidden = !noticesOpen_;
   notices_.forEach((n) => {
     const li = document.createElement("li");
-    const body = document.createElement("div");
+    // A budget alert opens that budget (owner, 2026-12-07): the whole text is the button.
+    const body = document.createElement(n.budget_id ? "button" : "div");
     body.className = "notice-body";
+    if (n.budget_id) {
+      body.type = "button";
+      body.classList.add("notice-open");
+      body.addEventListener("click", () => openBudgetFromNotice_(String(n.budget_id)));
+    }
     const text = document.createElement("span");
     text.className = "notice-text";
     // Already written by the server; may hold a person's or a category's name. A date in it is shown in words here, old alerts included.
@@ -17157,6 +17395,16 @@ function renderNotices_() {
   const more = document.getElementById("notices-more");
   more.hidden = !noticesMore_ || !noticesOpen_;
   if (noticesMore_) more.textContent = tr("notices.more", { n: noticesMore_ });
+}
+// Budgets tab, then that budget's screen once the list has it (a budget deleted since: the tab is where it would have been).
+async function openBudgetFromNotice_(id) {
+  showScreen("budgets");
+  for (let i = 0; i < 150; i++) {
+    const b = (budgetsLoaded_ || []).find((x) => String(x.id) === id);
+    if (b && !document.getElementById("screen-budgets").hidden) { openBudgetDrilldown(b); return; }
+    if (document.getElementById("screen-budgets").hidden) return;   // the person went elsewhere meanwhile
+    await sleep(100);
+  }
 }
 async function dismissNotices_(payload) {
   // Gone from the screen at once; the server catches up (and if it cannot, the next load brings them back).
@@ -17481,7 +17729,8 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
       loadNotices_(true);
       await refreshExpectedRecurring();
       if (!document.getElementById("screen-overview").hidden) {
-        await refreshOverview();
+        // The balances too (M1, Ingrid: a row typed by hand in the Sheet never reached Balances after a pull: they were not asked).
+        await Promise.all([refreshOverview(), refreshBalances({ updating: true })]);
       }
       if (!document.getElementById("screen-budgets").hidden) {
         await refreshBudgets();
@@ -17549,10 +17798,16 @@ window.addEventListener("online", finishPendingLogout_);
 finishPendingLogout_();
 
 document.getElementById("more-signout-btn").addEventListener("click", async () => {
-  if (!await askConfirmApp_(tr("signin.confirmSignOut"), tr("devices.signOut"))) return;
-  // A save that has not reached the server yet is kept on this phone only: signing out would throw it away.
-  const unsaved = pendingSaveCount_();
-  if (unsaved && !await askConfirmApp_(tr("signin.pendingSaves", { n: unsaved }), tr("devices.signOut"))) return;
+  // A save that has not reached the server yet (waiting, or a row of the "Not saved" list) is kept on this phone only: signing out
+  // throws it away (M2, testers 2.94.2). Then one question: wait and send them (stay signed in), or sign out and discard them.
+  const unsaved = unsentSaveCount_();
+  if (unsaved) {
+    if (!await askConfirmApp_(tr("signin.pendingSaves", { n: unsaved }), tr("signin.discardSaves", { n: unsaved }), { cancel: tr("signin.waitSaves", { n: unsaved }) })) {
+      retryWaitingSaves_();
+      if (notSavedRows_().length) openNotSaved_();   // a refused save does not go by itself: the list shows it, with Try again
+      return;
+    }
+  } else if (!await askConfirmApp_(tr("signin.confirmSignOut"), tr("devices.signOut"))) return;
   await signOutThisDevice_();
 });
 
@@ -17804,7 +18059,7 @@ function updateBarClosed_() {
 // Stacks the fixed bars at the top (all are position:fixed): the new-screens bar, the server-update bar, the failed-save bar.
 function stackTopBanners_() {
   let top = 0;
-  ["update-banner", "backend-update-banner", "save-failed-banner", "pull-update-hint"].forEach((id) => {
+  ["update-banner", "backend-update-banner", "save-failed-banner", "save-waiting-banner", "pull-update-hint"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el || el.hidden) return;
     el.style.top = top + "px";
@@ -17941,7 +18196,20 @@ function showWhatsNew_(list) {
     el("dots").hidden = list.length < 2;
     el("dots").setAttribute("aria-label", tr("whatsNew.step", { n: i + 1, total: list.length }));
     el("dots").innerHTML = list.map((x, j) => `<button type="button" class="whats-new-dot${j === i ? " on" : ""}" data-i="${j}"${j === i ? ' aria-current="step"' : ""} aria-label="${escapeHtml(tr("whatsNew.step", { n: j + 1, total: list.length }))}"></button>`).join("");
-    if (typeof TourScenes !== "undefined") TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_());
+    if (typeof TourScenes !== "undefined") { el("stage").style.width = ""; el("go").style.width = ""; TourScenes.play("new." + n.id, el("stage"), tourSceneCtx_()); fitStage(n); }
+  };
+  // With large text (150%, testers 2.94.2) the title, sentence and button grow and "Show me" was cut at the bottom: the animation
+  // (as tall as it is wide) shrinks by what does not fit, so the button always shows. One measure per slide, then drawn again at
+  // that size (in the same moment, before the screen paints).
+  const fitStage = (n) => {
+    const modal = backdrop.querySelector(".whats-new-modal"), stage = el("stage"), vp = backdrop.querySelector(".whats-new-viewport");
+    const over = Math.max(modal.scrollHeight - modal.clientHeight, vp.scrollHeight - vp.clientHeight);   // (the slides' box clips what overflows)
+    if (over <= 1) return;
+    const w = Math.max(120, stage.offsetWidth - over - 4);
+    stage.style.width = w + "px";
+    stage.style.minHeight = "";
+    el("go").style.width = Math.max(w, 200) + "px";
+    TourScenes.play("new." + n.id, stage, tourSceneCtx_());
   };
   // Moves the slide to x px (and fades it), gliding unless `instant`; `done` runs once it is there.
   const place = (x, instant, done) => {
@@ -18017,7 +18285,7 @@ const WHATS_NEW_GO_ = {
       const make = document.getElementById("apple-pay-make-btn"), add = document.getElementById("apple-pay-add-btn");
       return make && !make.hidden && make.getClientRects().length ? make : add;
     },
-    above: true   // below it sit step 2 and "Add the shortcut", the next thing to tap
+    below: true   // under the button: above it sits the sentence that explains the link (testers 2.94.2: "above" covered it)
   },
   // Overview's Balances card, accounts shown: what moves at once after a save.
   balances: {
@@ -18096,7 +18364,7 @@ async function whatsNewPoint_(g, n) {
   el.classList.add("whats-new-pulse");
   setTimeout(() => el.classList.remove("whats-new-pulse"), 2600);
   await sleep(450);   // the scroll settles before the bubble measures where the button is
-  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, above: !!g.above, text: tr("whatsNew." + n.id + ".here") }, el);
+  popTipShow_({ key: "whatsNew." + n.id, cont: true, target: g.target, above: !!g.above, below: !!g.below, text: tr("whatsNew." + n.id + ".here") }, el);
 }
 
 // Paired screens: remember which backend this phone is on (the channel script at the top of index.html reads it to pick the matching screens), and a frozen
@@ -19218,6 +19486,7 @@ function renderWelcomeAccounts_() {
       btn.type = "button";
       const n = count(b.name);
       btn.className = "wa-bank" + (n ? " has" : "");
+      btn.dataset.bank = b.name;
       const nm = document.createElement("span");
       const nmText = document.createElement("span"); nmText.textContent = b.name; nm.appendChild(nmText);
       const ticks = bankTicks_(b.name);
@@ -19472,8 +19741,22 @@ waEl_("wa-save-account-btn").addEventListener("click", () => {
     if (slots.includes(k) && f.wallets.includes(k)) welcome_.links[k] = cid;
     else if (welcome_.links[k] === cid) welcome_.links[k] = "";
   });
+  // Back to the bank list by itself, with a green line under that bank naming what was added (testers 2.94.2, Wilmer: the window
+  // stayed on the bank's page with no sign it was saved, and the way back was a small arrow).
+  const bank = welcome_.bankOpen;
+  const added = tr(f.cid ? "wa.updated" : "wa.added", { name: waDisplayNames_()[cid] });
   welcome_.form = null;
-  renderWaBank_();
+  welcome_.bankOpen = null;
+  renderWelcomeAccounts_();
+  const btn = [...document.querySelectorAll("#wa-main-banks .wa-bank, #wa-other-banks .wa-bank")].find((b) => b.dataset.bank === bank);
+  if (btn) {
+    const line = document.createElement("p");
+    line.className = "hint wa-added";
+    line.setAttribute("role", "status");
+    line.textContent = added;
+    btn.after(line);
+    btn.scrollIntoView({ block: "center" });
+  }
 });
 waEl_("wa-bank-back").addEventListener("click", () => { welcome_.bankOpen = null; welcome_.form = null; renderWelcomeAccounts_(); });
 waEl_("wa-add-bank-btn").addEventListener("click", async () => {
@@ -23511,11 +23794,13 @@ function refreshAccountPickers_() {
 }
 function rebuildAccountPickers_() {
   const keep = ["payment_method", "to_payment_method"].map((id) => document.getElementById(id).value);
+  const outside = ["payment_method", "to_payment_method"].map(accountOutsidePicked_);
   populatePaymentMethodOptions();
   populateToPaymentMethodOptions();
   ["payment_method", "to_payment_method"].forEach((id, k) => {
     const sel = document.getElementById(id);
     if (keep[k] && hasPersonPick_(sel, keep[k])) sel.value = keep[k];
+    else if (outside[k]) pickAccountOutside_(id);
   });
 }
 
@@ -30063,7 +30348,7 @@ async function maybeAskAnnualItems_() {
 // An item's tags as the small pills entries show.
 function recurringTagPillsHtml_(re) {
   const pills = (re.tag_ids || []).map((id) => meta.tags.find((t) => t.id === id)).filter(Boolean)
-    .map((t) => `<span class="entry-tag">${escapeHtml(t.name)}</span>`).join("");
+    .map((t) => `<span class="entry-tag${t.id === "system-annual" ? " tag-annual" : ""}">${escapeHtml(t.name)}</span>`).join("");
   return pills ? ` <span class="entry-tags">${pills}</span>` : "";
 }
 
@@ -30524,7 +30809,11 @@ document.getElementById("recurring-save-btn").addEventListener("click", async ()
     // A changing amount is recognised by its words: checked here so the form stays open with what was typed (Lucía, 2026-11-15;
     // the server's rule: a word of 3+ letters that is not only digits).
     if (fields.variable && !fields.match_words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).some((w) => w.length >= 3 && !/^\d+$/.test(w))) {
-      document.getElementById("recurring-match-words").focus();
+      // The reason sits under the box, in view (testers 2.94.2, Lucía: only the line by Save said it, below the screen's edge).
+      const words = document.getElementById("recurring-match-words");
+      showFieldError_(words, tr("recModal.needsWords"));
+      words.addEventListener("input", () => words.dispatchEvent(new Event("change")), { once: true });   // typing clears it
+      words.focus({ preventScroll: true });
       throw new Error(tr("recModal.needsWords"));
     }
     if (recurringFrequency === "once") {
@@ -32859,6 +33148,7 @@ const LINK_ICON_RULES_ = [
   [/^(it's a loan|es préstamo)$/i, "swap"],
   [/^(create units|crear unidades)/i, "plus"],   // a project's Add units sheet (testers 2.68.2)
   [/^(add|agregar|añadir)\b|^\+ /i, "plus"],
+  [/^(discount on the whole bill|descuento a toda la boleta|extra charge|cargo adicional)$/i, "plus"],   // Split by items' "+ …" (real buttons since 2.94.2)
   [/^(copy|copiar)\b/i, "copy"],
   [/^(make my link|crear mi enlace)/i, "plus"],
   [/^(make a new link|crear un enlace nuevo)/i, "refresh"],
@@ -33383,7 +33673,21 @@ function popTipShowNow_(tip, el) {
   document.addEventListener("pointercancel", outsideCancel, true);
   document.addEventListener("focusin", typing, true);
   popOpen_ = { close };
+  if (tip.below) popRoomBelow_(el, b);
   follow();
+}
+// tip.below: the bubble sits UNDER what it points at, never over the rows above it (testers 2.94.2: the Tags bubble covered More
+// details and Paid by; What's new "Show me" covered the sentence above "Make my link"). When the screen is too short below, the
+// box that scrolls is moved up just enough, once; at the very end of a list that cannot scroll further it still goes above.
+function popRoomBelow_(el, b) {
+  const viewH = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  const need = Math.ceil(popTargetRect_(el).bottom + 12 + b.offsetHeight - (viewH - 12));   // Spotlight's GAP and EDGE
+  if (need <= 0) return;
+  for (let p = el.parentElement; p && p !== document.body; p = p.parentElement) {
+    const oy = getComputedStyle(p).overflowY;
+    if ((oy === "auto" || oy === "scroll") && p.scrollHeight > p.clientHeight) { p.scrollTop += need; return; }
+  }
+  window.scrollBy(0, need);
 }
 function popTipClose_() { if (popOpen_) popOpen_.close(); }
 
@@ -33640,6 +33944,7 @@ function splitHowText_() {
 function watchTagsTip_() {
   popTipWatch_({
     key: "tags", place: "entryForm", text: () => foldedNote_(document.getElementById("tags-field"), tr("pop.tags")), struggle: () => popStruggling_("tags"),
+    below: true,   // under the field: above it sit More details and Paid by (testers 2.94.2)
     // Never on an entry that belongs to a trip or event (owner, 2026-11-12: trips & events are for that, not tags); judged as the form
     // changes, so moving the date out of a trip lets it show.
     target: () => {
@@ -35366,7 +35671,7 @@ function billGuideSteps_(ctx) {
   const el = (id) => document.getElementById(id);
   const items = () => (billState && billState.items ? billState.items.length : 0);
   const total = () => parseFloat(el("bill-total").value);
-  const applyOff = () => el("bill-apply").disabled;
+  const applyOff = () => el("bill-apply").getAttribute("aria-disabled") === "true";
   const modal = () => el("bill-apply").closest(".currency-modal");
   const fromForm = confirmingPendingId;
   return [
@@ -35436,7 +35741,9 @@ function settleGuideSteps_(ctx) {
   const only = (cond, step) => { const before = step.before; step.available = cond; step.before = async () => (cond() ? (before ? before() : true) : false); return step; };
   let done = null;   // what was sent: { name, cur, owed, paid, theyOwe }
   guided_.watchMoney = "recordRepayment";
-  ctx.capture = () => { loanDetailAutoClosed_ = null; done = { id: repaymentFriendId, name: repaymentFriendName, cur: repaymentCurrency, owed: Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0), paid: amountNow(), theyOwe: theyOwe() }; };
+  ctx.capture = () => { loanDetailAutoClosed_ = null; const cat = settlementOverpayCat_(); done = { id: repaymentFriendId, name: repaymentFriendName, cur: repaymentCurrency, owed: Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0), paid: amountNow(), theyOwe: theyOwe(), category: cat ? cat.name : "" }; };
+  // The extra recorded in a category picked under the amount is said as such (testers 2.94.2: it said "waits in Needs review").
+  const overKey = (base) => (done && done.category ? base + "Cat" + (done.theyOwe ? "Income" : "Expense") : base);
   const landed = () => !!(guided_ && guided_.moneyLanded);
   // Nothing left owed either way: the friend's screen closed by itself (closeLoanDetailIfSettled_), so the ending shows where they went.
   const closed = () => !!(done && loanDetailAutoClosed_ && loanDetailAutoClosed_.friendId === done.id);
@@ -35444,9 +35751,9 @@ function settleGuideSteps_(ctx) {
     ? document.querySelector(`#loans-settled-list .balance-row[data-friend-id="${CSS.escape(done.id)}"]`) : null);
   const doneText = () => {
     if (!done) return tr("rt.repay.done");
-    if (closed()) return tr(done.paid > done.owed + 0.004 ? "rt.settle.doneClosedOver" : "rt.settle.doneClosed", { name: done.name, cur: done.cur, extra: moneyFmt(done.paid - done.owed) });
-    const left = Math.max(0, done.owed - done.paid), p = { name: done.name, cur: done.cur, left: moneyFmt(left), extra: moneyFmt(done.paid - done.owed) };
-    if (done.paid > done.owed + 0.004) return tr("rt.settle.doneOver", p);
+    if (closed()) return tr(done.paid > done.owed + 0.004 ? overKey("rt.settle.doneClosedOver") : "rt.settle.doneClosed", { name: done.name, cur: done.cur, extra: moneyFmt(done.paid - done.owed), category: done.category });
+    const left = Math.max(0, done.owed - done.paid), p = { name: done.name, cur: done.cur, left: moneyFmt(left), extra: moneyFmt(done.paid - done.owed), category: done.category };
+    if (done.paid > done.owed + 0.004) return tr(overKey("rt.settle.doneOver"), p);
     if (left < 0.005) return tr(done.theyOwe ? "rt.settle.doneAllTheyOwe" : "rt.settle.doneAllIOwe", p);
     return tr(done.theyOwe ? "rt.settle.donePartTheyOwe" : "rt.settle.donePartIOwe", p);
   };
@@ -35464,7 +35771,7 @@ function settleGuideSteps_(ctx) {
     only(() => realShown_("settlement-currency-chips"), { target: "#settlement-currency-chips", text: () => tr("rt.settle.currency"), tap: "#settlement-currency-chips", button: realNext_ }),
     { key: "amount", field: "amount", target: "#settlement-amount", text: (fix) => tr(fix ? "spot.g.amountFix" : "rt.settle.amount"), blurTap: true, visit: "#settlement-amount", button: realNext_,
       ok: () => ctx.saving() || amountNow() > 0, holdsUntil: "save" },
-    only(() => realShown_("settlement-overpay-note"), { target: () => [el("settlement-amount"), el("settlement-overpay-note")], text: () => tr("rt.settle.over"), button: realNext_ }),
+    only(() => realShown_("settlement-overpay-note"), { target: () => [el("settlement-amount"), el("settlement-overpay-note")], text: () => { const c = settlementOverpayCat_(); return c ? tr(theyOwe() ? "rt.settle.overCatIncome" : "rt.settle.overCatExpense", { category: c.name }) : tr("rt.settle.over"); }, button: realNext_ }),
     only(() => !fieldsKnown_().includes("date"), { field: "date", target: "#settlement-date", text: () => tr("rt.settle.date"), visit: "#settlement-date", button: realNext_ }),
     { field: "account", target: "#settlement-payment-method", text: () => tr(theyOwe() ? "rt.settle.accIn" : "rt.settle.accOut"), visit: "#settlement-payment-method", button: realNext_ },
     only(() => realShown_("settlement-choose"), { target: "#settlement-choose", text: () => tr("rt.repay.choose"), button: realNext_ }),
@@ -39084,7 +39391,9 @@ document.getElementById("bank-save").addEventListener("click", () => {
 
 // The loan's schedule: every installment, paid or not; a tap on an unpaid one records it.
 let bankScheduleCtx_ = null;
-async function openBankSchedule_(loanId, friend) {
+// `raise`: after an installment or an early payment was saved. The person's loan screen under the schedule was just drawn again and
+// came to the front (openLoanDetail); the schedule they were using goes back on top (Lucía, testers 2.94.2).
+async function openBankSchedule_(loanId, friend, raise) {
   bankScheduleCtx_ = { loanId, friend, sched: null };
   const backdrop = document.getElementById("bank-schedule-modal-backdrop");
   const loadingEl = document.getElementById("bank-schedule-loading");
@@ -39092,7 +39401,7 @@ async function openBankSchedule_(loanId, friend) {
   loadingEl.textContent = tr("common.loading");
   loadingEl.hidden = false;
   contentEl.hidden = true;
-  if (backdrop.hidden) {
+  if (backdrop.hidden || raise) {
     bringModalToFront_(backdrop);
     backdrop.hidden = false;
   }
@@ -39282,7 +39591,7 @@ document.getElementById("bank-early-save").addEventListener("click", () => {
     refreshReviewQueue().catch(() => {});
     await refreshLoans();
     await bankLoanDetailRefresh_(friend);
-    await openBankSchedule_(ctx.sched.loan.id, friend);
+    await openBankSchedule_(ctx.sched.loan.id, friend, true);
   });
 });
 
@@ -39372,7 +39681,7 @@ document.getElementById("bank-record-save").addEventListener("click", () => {
     refreshReviewQueue().catch(() => {});
     await refreshLoans();
     await bankLoanDetailRefresh_(friend);
-    await openBankSchedule_(ctx.sched.loan.id, friend);
+    await openBankSchedule_(ctx.sched.loan.id, friend, true);
   }, ctx.sched.loan.description, "recorded");   // the first-use practice follows its own installment
   saveBehindScreen_(tracked.work, tracked.after);
 });
@@ -39565,7 +39874,8 @@ document.getElementById("loan-remind-copy").addEventListener("click", async () =
 // to do, so it closes by itself and a toast says so; the person is then under "Settled people" on the Loans tab. Not during a
 // practice tutorial (its steps go on on that screen); a real tutorial gets the Loans tab so its last step can show where they went.
 // Call it right after the screen was drawn again with the server's answer. True when it closed.
-function closeLoanDetailIfSettled_(friendId, friendName, overpaid) {
+// `extra` ({ cur, category, income }) names the extra in the toast: recorded in its category, or waiting in Needs review (testers 2.94.2).
+function closeLoanDetailIfSettled_(friendId, friendName, overpaid, extra) {
   if (document.getElementById("loan-detail-modal-backdrop").hidden || loanDetailScope_.friendId !== friendId || loanDetailOwes_) return false;
   if (Spotlight.isRunning() && !guided_) return false;
   closeLoanDetail();
@@ -39574,7 +39884,11 @@ function closeLoanDetailIfSettled_(friendId, friendName, overpaid) {
   settledReveal_ = { friendId, until: Date.now() + 15000 };
   revealSettledPerson_();
   if (guided_ && Spotlight.isRunning()) return true;   // the tutorial's last step says it, pointing at where they went
-  showToast_(overpaid > 0.004 ? tr("loanDetail.closedSettledExtra", { name: friendName }) : tr("loanDetail.closedSettled", { name: friendName }), false, 5000);
+  const x = extra || {};
+  showToast_(overpaid > 0.004
+    ? tr(x.category ? (x.income ? "loanDetail.closedSettledExtraIncome" : "loanDetail.closedSettledExtraExpense") : "loanDetail.closedSettledExtra",
+      { name: friendName, cur: x.cur || "", amount: moneyFmt(overpaid), category: x.category || "" })
+    : tr("loanDetail.closedSettled", { name: friendName }), false, 5000);
   return true;
 }
 
@@ -40319,7 +40633,14 @@ function updateRepaySaveLabel_() {
   // (testers 2.89, #3: the line said the rest becomes income while the button still promised to settle everything).
   const limited = !document.getElementById("settlement-choose").hidden && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_);
   const all = !limited && v > 0 && owed > 0.004 && Math.abs(v - owed) < 0.005;
-  btn.textContent = v > 0 ? tr(all ? "settle.recordSettleAll" : "settle.recordAmount", { amount: formatAmount(v, repaymentCurrency) }) : tr("settle.save");
+  // More than the loans take (all that is owed, or the ticked loans with "Pay only the selected loans"): the button names the extra,
+  // "Record PEN 40.00 (PEN 6.70 extra)" (testers 2.94.2: an amount above the ticked loans booked income nobody received).
+  const ticked = limited ? chooseTickedTotal_(CHOOSE_SHEET_) : 0;
+  const covered = limited && ticked > 0.004 ? ticked : owed;
+  const extra = Math.round((v - covered) * 100) / 100;
+  btn.textContent = !(v > 0) ? tr("settle.save")
+    : extra > 0.004 && covered > 0.004 ? tr("settle.recordAmountExtra", { amount: formatAmount(v, repaymentCurrency), extra: formatAmount(extra, repaymentCurrency) })
+    : tr(all ? "settle.recordSettleAll" : "settle.recordAmount", { amount: formatAmount(v, repaymentCurrency) });
 }
 // True when this tap should only arm the second-tap safeguard.
 function repayTooQuick_() { return false; }   // one tap since 2.69 (owner, 2026-11-24): the button already names the amount and "settle everything"
@@ -40333,6 +40654,7 @@ function resetSettlementForm_() {
   document.getElementById("settlement-delete-btn").hidden = true;
   document.getElementById("settlement-form-error").textContent = "";
   document.getElementById("settlement-amount").value = Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0).toFixed(2);
+  CHOOSE_SHEET_.typed = false;   // filled in by the app: ticking loans makes it their total (chooseFollowAmount_)
   repayQuickGuard_ = { value: document.getElementById("settlement-amount").value, at: Date.now(), armed: false };
   updateRepaySaveLabel_();
   document.getElementById("settlement-date").value = todayLocalISO();
@@ -40395,6 +40717,13 @@ const CHOOSE_SHEET_ = {
   id: "settlement",
   loans: () => settlementChoosableLoans_(),
   amount: () => parseFloat(document.getElementById("settlement-amount").value) || 0,
+  // The amount follows the ticked loans only while it is the one the app filled in (the whole debt): see chooseFollowAmount_.
+  appAmount: () => (editingSettlementId || CHOOSE_SHEET_.typed ? null : Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0)),
+  setAmount: (v) => {
+    document.getElementById("settlement-amount").value = v.toFixed(2);
+    syncOneForgive_(CHOOSE_SHEET_);
+    updateSettlementOverpayNote_();
+  },
   cur: () => repaymentCurrency,
   dir: () => repaymentDirection,
   pool: () => repaymentLoans_
@@ -40577,9 +40906,27 @@ function chooseFollowTicks_(ctx) {
   }
   ctx.tickCount = n;
 }
+// What the ticked loans still owe, added up exactly and rounded once (0 when none is ticked or the list is closed).
+function chooseTickedTotal_(ctx) {
+  const list = chooseEl_(ctx, "list"), panel = chooseEl_(ctx, "panel");
+  if (!list || !panel || panel.hidden) return 0;
+  const ids = new Set([...list.querySelectorAll("input[data-loan]")].filter((x) => x.checked).map((x) => x.dataset.loan));
+  if (!ids.size) return 0;
+  return Math.round(ctx.loans().filter((l) => ids.has(l.id)).reduce((n, l) => n + Number(l.remaining || 0), 0) * 100) / 100;
+}
+// An amount the APP filled in follows the loans ticked: their total, or (none ticked, list closed) the amount it first filled in.
+// An amount the person typed is never changed (testers 2.94.2, Lucho: one loan of 33.30 ticked, the amount stayed 153.30 and 120.00
+// became income). Needs review → Mark as repayment has no appAmount: its amount is the bank's, the money that really moved.
+function chooseFollowAmount_(ctx) {
+  const base = ctx.appAmount ? ctx.appAmount() : null;
+  if (base === null || !ctx.setAmount) return;
+  const ticked = chooseTickedTotal_(ctx);
+  const want = ticked > 0.004 ? ticked : base;
+  if (want > 0.004 && Math.abs(want - ctx.amount()) > 0.004) ctx.setAmount(want);
+}
 function chooseOpenOrClose_(ctx) {
   const panel = chooseEl_(ctx, "panel");
-  if (!panel.hidden) { resetChoose_(ctx, true); ctx.looked = true; return; }   // "Back to oldest first": chosen on purpose, Save asks nothing
+  if (!panel.hidden) { resetChoose_(ctx, true); ctx.looked = true; chooseFollowAmount_(ctx); if (ctx === CHOOSE_SHEET_) updateRepaySaveLabel_(); return; }   // "Back to oldest first": chosen on purpose, Save asks nothing
   const list = chooseEl_(ctx, "list");
   list.innerHTML = "";
   ctx.loans().forEach((l) => {
@@ -40590,7 +40937,7 @@ function chooseOpenOrClose_(ctx) {
     const input = document.createElement("input");
     input.type = "checkbox";
     input.dataset.loan = l.id;
-    input.addEventListener("change", () => { chooseFollowTicks_(ctx); renderChooseSummary_(ctx); });
+    input.addEventListener("change", () => { chooseFollowTicks_(ctx); chooseFollowAmount_(ctx); renderChooseSummary_(ctx); });
     const assignedEl = document.createElement("span");
     assignedEl.className = "settle-choose-assigned";
     assignedEl.setAttribute("aria-hidden", "true");   // the summary line says it (aria-live); here it repeated the row's own amount (testers 2.68.2)
@@ -40678,6 +41025,18 @@ const CHOOSE_ENTRY_ = {
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   },
   amount: () => parseFloat(document.getElementById("amount").value) || 0,
+  // A new repayment whose amount the form filled in (fillRepaymentAmount_), untouched since: it follows the ticked loans.
+  appAmount: () => {
+    const box = document.getElementById("amount");
+    return entryFormIsNewEntry_() && entryRepayFill_ && box.value === entryRepayFill_.value ? Number(entryRepayFill_.base) || 0 : null;
+  },
+  setAmount: (v) => {
+    const box = document.getElementById("amount");
+    box.value = v.toFixed(2);
+    if (entryRepayFill_) entryRepayFill_.value = box.value;
+    syncOneForgive_(CHOOSE_ENTRY_);
+    syncRepayOverpayBlock_();
+  },
   cur: () => document.getElementById("currency").value.toUpperCase(),
   dir: () => repaymentDirectionChoice,
   pool: () => entryRepayLoans_.get(document.getElementById("repayment-friend").value) || []
@@ -40771,7 +41130,7 @@ function entryRepayNote_(what, friendId) {
     });
     return;
   }
-  note.textContent = tr(dir === "they_owe_me" ? "owed.lineTheyOwe" : "owed.lineIOwe", { friend, cur });
+  note.textContent = owedElsewhereText_(friend, cur, dir, owedOpenFromLoans_(entryRepayLoans_.get(friendId)));
 }
 function syncEntryRepayChoose_() {
   const wrap = document.getElementById("entry-repay-choose");
@@ -40843,6 +41202,7 @@ function entryRepayAllocations_() {
 document.getElementById("entry-repay-choose-btn").addEventListener("click", () => chooseOpenOrClose_(CHOOSE_ENTRY_));
 document.getElementById("amount").addEventListener("input", () => { if (!document.getElementById("entry-repay-choose-panel").hidden) renderChooseSummary_(CHOOSE_ENTRY_); syncOneForgive_(CHOOSE_ENTRY_); });
 document.getElementById("settlement-amount").addEventListener("input", () => {
+  CHOOSE_SHEET_.typed = true;   // the person's own amount: never changed by ticking loans
   if (repayQuickGuard_) repayQuickGuard_.armed = false;
   updateRepaySaveLabel_();
   if (!document.getElementById("settlement-choose-panel").hidden) renderSettlementChooseSummary_();
@@ -41533,11 +41893,26 @@ const CHOOSE_REVIEW_ = {
   dir: () => (reviewTransferEntry && reviewEntryArrived_(reviewTransferEntry) ? "they_owe_me" : "i_owe_them"),
   pool: () => reviewRepayLoans_.get(document.getElementById("review-transfer-friend").value) || []
 };
+// Nothing this person can be repaid for in this currency and direction (no open loan that way): the line under the person says so and
+// names what IS owed, and Save stays off until something can be repaid (testers 2.94.2: nothing showed, Save was on, and the save
+// came back refused in the "Not saved" list). Only once their loans are here; a loan (mode "loan") never.
+function syncReviewOwedNote_(friendId) {
+  const note = document.getElementById("review-transfer-owed-note");
+  const save = document.getElementById("review-transfer-save-btn");
+  const loans = friendId ? reviewRepayLoans_.get(friendId) : null;
+  const none = reviewTransferMode === "repay" && !!reviewTransferEntry && Array.isArray(loans) && !CHOOSE_REVIEW_.loans().length;
+  note.hidden = !none;
+  save.disabled = none;
+  if (!none) { note.textContent = ""; return; }
+  const f = (meta.friends || []).find((x) => x.id === friendId);
+  note.textContent = owedElsewhereText_(f ? f.name : "", CHOOSE_REVIEW_.cur(), CHOOSE_REVIEW_.dir(), owedOpenFromLoans_(loans));
+}
 function syncReviewRepayChoose_() {
   const friendId = document.getElementById("review-transfer-friend").value;
   const on = reviewTransferMode === "repay" && !!reviewTransferEntry && friendId && friendId !== "__add__" &&
     !!((meta && meta.capabilities) || {}).convertAllocations;
   syncReviewOverpay_();
+  syncReviewOwedNote_(on ? friendId : "");
   if (!on) { resetChoose_(CHOOSE_REVIEW_, false); chooseLoading_(CHOOSE_REVIEW_, false); reviewRepayKey_ = ""; return; }
   if (!reviewRepayLoans_.has(friendId)) {
     reviewRepayLoans_.set(friendId, null);
@@ -41546,6 +41921,7 @@ function syncReviewRepayChoose_() {
   }
   if (reviewRepayLoans_.get(friendId) === null) { resetChoose_(CHOOSE_REVIEW_, false); chooseLoading_(CHOOSE_REVIEW_, true); return; }
   chooseLoading_(CHOOSE_REVIEW_, false);
+  syncReviewOwedNote_(friendId);
   if (friendId === reviewRepayKey_) return;   // same person: keep what was ticked
   reviewRepayKey_ = friendId;
   resetChoose_(CHOOSE_REVIEW_, CHOOSE_REVIEW_.loans().length >= 2);
@@ -41562,8 +41938,8 @@ function reviewOverpayExtra_() {
   const friendId = document.getElementById("review-transfer-friend").value;
   if (reviewTransferMode !== "repay" || !reviewTransferEntry || !friendId || !Array.isArray(reviewRepayLoans_.get(friendId))) return 0;
   const amount = CHOOSE_REVIEW_.amount();
-  // Money that arrived when nothing is owed this way is refused by the server (require_owed): no extra to ask about.
-  if (CHOOSE_REVIEW_.dir() === "they_owe_me" && !CHOOSE_REVIEW_.loans().length) return 0;
+  // Nothing owed this way: Save stays off (syncReviewOwedNote_), so there is no extra to ask about.
+  if (!CHOOSE_REVIEW_.loans().length) return 0;
   const panelOpen = !document.getElementById("review-transfer-choose").hidden && !document.getElementById("review-transfer-choose-panel").hidden;
   const chosen = panelOpen ? chooseAssignments_(CHOOSE_REVIEW_) : [];
   const covered = panelOpen && chooseLimitOn_(CHOOSE_REVIEW_) && chosen.length
@@ -41766,7 +42142,7 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
     refreshEntriesInBackground_();
     await refreshReviewQueue();
     refreshLoans().catch(() => {});
-  });
+  }, { what: nsWhat_(mode === "repay" ? "repayment" : "loan", friendName), reopen: () => { showReviewNotSaved_(entryId); }, at: "entries" });   // "Repayment · Beto", not "A change in Home"
 });
 
 // ---- Account balances (Overview) ----
@@ -41777,7 +42153,15 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
 let balanceModalPmId = null;
 let balanceModalData = null;
 
-function refreshBalances() { return trackOverviewLoad_(refreshBalancesInner_()); }
+// opts.updating: the figures on screen may be old (Overview opened, a pull to refresh): "Updating…" by the heading until the new ones
+// arrive (S13). Figures drawn from the phone's memory always say so. Not after a save (its row says "Saving…" itself).
+function refreshBalances(opts) { return trackOverviewLoad_(refreshBalancesInner_(opts)); }
+let balancesUpdating_ = 0;   // refreshes on their way that show "Updating…"
+function setBalancesUpdating_(delta) {
+  balancesUpdating_ = Math.max(0, balancesUpdating_ + delta);
+  const el = document.getElementById("balances-updating");
+  if (el) el.hidden = !(balancesUpdating_ && balancesPainted_);
+}
 
 // Balances fetched once after the app opens, so Overview's card is already filled when its tab is tapped (owner, 2026-11-18: it was the
 // slow part of Overview). It never gets in the way: it waits until no call has been on its way for 1.5 s, the app is on screen and no
@@ -41813,22 +42197,24 @@ function markBalanceSaving_(id) {
 }
 // The save's "after": the mark is dropped and the list reloaded; the row keeps the line on screen until that new list is drawn.
 function balanceSavedAfter_(id) { return () => { balanceSaving_.delete(id); return refreshBalances(); }; }
-async function refreshBalancesInner_() {
+async function refreshBalancesInner_(opts) {
   // "right now (Nov 8, 2026)": the date the balances are worked out for (owner, 2026-11-08).
   document.getElementById("balances-hint").textContent = tr("balances.hint", { date: I18n.fmtDateMedium(new Date()) });
   // First load: the card shows only "Loading…", like the period cards around it (loading standard); a later refresh keeps what it shows.
   const card = document.getElementById("balances-card");
   // The figures of the last visit, kept on the phone, are drawn at once and replaced when the new ones arrive (speed check,
   // 2026-11-29: people waited 3-6 s on "Loading…" at every open). Only a phone with nothing kept shows "Loading…".
+  let updating = !!(opts && opts.updating);
   if (!balancesLoaded_ && !balancesPainted_) {
     const kept = balancesKept_();
-    if (kept) { balancesCache = kept; renderBalances_(kept); }
+    if (kept) { balancesCache = kept; renderBalances_(kept); updating = true; }
     else { card.dataset.loading = tr("common.loading"); card.classList.add("ov-loading"); }
-  }
+  } else if (!balancesLoaded_) updating = true;   // still the remembered figures on screen
+  if (updating) setBalancesUpdating_(1);
   let rows;
   const askedAt = Date.now();
   try { rows = await callApi("listPaymentMethodBalances", {}); }
-  finally { card.classList.remove("ov-loading"); }
+  finally { card.classList.remove("ov-loading"); if (updating) setBalancesUpdating_(-1); }
   balancesLoaded_ = true;
   balancesCache = rows;
   try { localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify({ cur: homeCur(), rows })); } catch (e) { /* only a convenience */ }
@@ -41875,17 +42261,30 @@ function withBalanceEstimates_(rows) {
   return copy;
 }
 function balanceEstimatedPm_(id) {
-  for (const est of balanceEstimates_.values()) if (est.effects.some((x) => x.pm === id)) return true;
+  for (const est of balanceEstimates_.values()) if (est.effects.some((x) => x.pm === id) || (est.pms || []).includes(id)) return true;
   return false;
+}
+// The accounts a save moves when the phone cannot work out by how much (a shared or split expense, a loan, a card charge still
+// waiting…): their rows say "Saving…" until the server's figure arrives, and their figures do not move early (O10, Elena: a shared
+// save showed nothing on its account's row for 20 s).
+function balanceTouchedPms_(f) {
+  if (!f || (window.Spotlight && Spotlight.isRunning())) return [];
+  const pms = [];
+  if ((f.type === "expense" && (!f.paid_by || f.paid_by === "me")) || f.type === "income" || f.type === "transfer") {
+    if (f.payment_method_id) pms.push(f.payment_method_id);
+  }
+  if (f.type === "transfer" && f.to_payment_method_id) pms.push(f.to_payment_method_id);
+  return pms.filter((pm, i) => pms.indexOf(pm) === i && (balancesCache || []).some((r) => r.id === pm && !r.statement_closed));
 }
 function redrawBalancesWithEstimates_() {
   if (balancesPainted_) { try { renderBalances_(withBalanceEstimates_(balancesCache || [])); } catch (e) { /* the next refresh draws it */ } }
 }
 function estimateBalance_(id, fields, extra) {
   const effects = balanceEffects_(fields, extra);
+  const pms = effects.length ? [] : balanceTouchedPms_(fields);   // no quick figure: only "Saving…" on its accounts' rows
   const had = balanceEstimates_.delete(id);
-  if (effects.length) balanceEstimates_.set(id, { effects, landedAt: 0 });
-  if (effects.length || had) redrawBalancesWithEstimates_();
+  if (effects.length || pms.length) balanceEstimates_.set(id, { effects, pms, landedAt: 0 });
+  if (effects.length || pms.length || had) redrawBalancesWithEstimates_();
 }
 function balanceEstimateLanded_(id) {
   const est = balanceEstimates_.get(id);
@@ -42732,6 +43131,7 @@ async function openBillModal() {
   }
   if (!billState) {
     billState = newBillState_();
+    billPeopleFromForm_();
     document.getElementById("bill-photo-status").hidden = true;
     document.getElementById("bill-photo-raw").hidden = true;
     const known = receiptFormText_ ? ReceiptParse.parseReceipt(receiptFormText_) : null;
@@ -42743,6 +43143,9 @@ async function openBillModal() {
       billPhotoSay_(tr("bill.fromFormPhoto", { n: dishes }) + (known.warnings.length ? " " + known.warnings.join(" ") : ""), known.warnings.length > 0);
     }
   }
+  // A bill typed before any friend was chosen takes the form's friends too (nothing to undo: it had nobody).
+  if (!billFromSaved_ && !billState.people.size) billPeopleFromForm_();
+  billApplyTried_ = false;   // its reasons are grey until "Use this split" is tapped (testers 2.94.2, Diego: red before typing)
   document.getElementById("bill-photo-again").hidden = !receiptFormFile_;
   document.getElementById("bill-currency").textContent = (document.getElementById("currency").value || homeCur()).toUpperCase();
   document.getElementById("bill-total").value = billState.total;
@@ -42758,6 +43161,15 @@ async function openBillModal() {
   bringModalToFront_(back);
   back.hidden = false;
 }
+
+// The friends the form's split already has (testers 2.94.2, Diego: the bill opened with only "Everyone" and "Me", so it could be
+// split with yourself only). Plain friends only: a trip group or a payer is not someone at the table.
+function billPeopleFromForm_() {
+  if (!document.getElementById("split-toggle").checked) return;
+  const plain = new Set(plainFriends_().map((f) => f.id));
+  splitFriendIds.forEach((id) => { if (plain.has(id)) billState.people.add(id); });
+}
+let billApplyTried_ = false;   // "Use this split" was tapped while something was missing: the reasons turn red
 
 function closeBillModal() {
   document.getElementById("bill-modal-backdrop").hidden = true;
@@ -42795,7 +43207,7 @@ function renderBillTipCustom_() {
     input.inputMode = "decimal";
     input.placeholder = "0.00";
     input.dataset.key = k;
-    input.setAttribute("aria-label", billFriendName_(k));
+    input.setAttribute("aria-label", k === "me" ? tr("bill.tipForMe") : tr("bill.tipFor", { name: billFriendName_(k) }));
     input.value = billState.tip.custom[k] || "";
     input.addEventListener("input", () => {
       const clean = sanitizeAmountInputValue(input.value);
@@ -42842,6 +43254,7 @@ function renderBillItems_() {
     name.type = "text";
     name.className = "bill-item-name";
     name.placeholder = tr("bill.placeholderItem");
+    name.setAttribute("aria-label", tr(it.discount ? "bill.discountNameLabel" : "bill.itemNameLabel"));
     name.value = it.name;
     name.addEventListener("input", () => { it.name = name.value; billItemsEdited = true; });
     const price = document.createElement("input");
@@ -42849,6 +43262,7 @@ function renderBillItems_() {
     price.inputMode = "decimal";
     price.className = "bill-item-price";
     price.placeholder = "0.00";
+    price.setAttribute("aria-label", tr("bill.itemPriceLabel"));
     price.value = it.price;
     price.addEventListener("input", (e) => {
       const clean = sanitizeAmountInputValue(e.target.value);
@@ -42861,6 +43275,7 @@ function renderBillItems_() {
     del.type = "button";
     del.className = "bill-item-remove";
     del.textContent = "✕";
+    del.setAttribute("aria-label", tr("bill.removeItem"));
     del.addEventListener("click", () => {
       billState.items = billState.items.filter((x) => x !== it);
       billItemsEdited = true;
@@ -42885,8 +43300,7 @@ function renderBillItems_() {
       chips.appendChild(note);
     } else {
       const everyone = keys.every((k) => it.people.has(k));
-      const all = document.createElement("div");
-      all.className = "tag-chip" + (everyone ? " selected" : "");
+      const all = chipButton_("tag-chip" + (everyone ? " selected" : ""), everyone);
       all.textContent = tr("bill.everyone");
       all.addEventListener("click", () => {
         if (everyone) it.people.clear(); else keys.forEach((k) => it.people.add(k));
@@ -42895,8 +43309,7 @@ function renderBillItems_() {
       });
       chips.appendChild(all);
       keys.forEach((k) => {
-        const chip = document.createElement("div");
-        chip.className = "tag-chip" + (it.people.has(k) ? " selected" : "");
+        const chip = chipButton_("tag-chip" + (it.people.has(k) ? " selected" : ""), it.people.has(k));
         chip.textContent = billFriendName_(k);
         chip.addEventListener("click", () => {
           if (it.people.has(k)) it.people.delete(k); else it.people.add(k);
@@ -42907,8 +43320,7 @@ function renderBillItems_() {
       });
     }
     // The number pad has no minus key, so a line is marked as a discount here.
-    const disc = document.createElement("div");
-    disc.className = "tag-chip bill-discount-toggle" + (it.discount ? " selected" : "");
+    const disc = chipButton_("tag-chip bill-discount-toggle" + (it.discount ? " selected" : ""), !!it.discount);
     disc.textContent = tr("bill.discountLine");
     disc.addEventListener("click", () => {
       it.discount = !it.discount;
@@ -42919,8 +43331,7 @@ function renderBillItems_() {
     chips.appendChild(disc);
     // A new line right under this one — order matters, because a discount line
     // comes off the item above it.
-    const ins = document.createElement("div");
-    ins.className = "tag-chip bill-insert-chip";
+    const ins = chipButton_("tag-chip bill-insert-chip");
     ins.textContent = tr("bill.insertLine");
     ins.addEventListener("click", () => {
       const at = billState.items.indexOf(it) + 1;
@@ -42960,6 +43371,7 @@ function renderBillAdjs_() {
     name.type = "text";
     name.className = "bill-item-name";
     name.placeholder = a.kind === "discount" ? tr("bill.placeholderDiscount") : tr("bill.placeholderCharge");
+    name.setAttribute("aria-label", tr(a.kind === "discount" ? "bill.discountNameLabel" : "bill.chargeNameLabel"));
     name.value = a.name;
     name.addEventListener("input", () => { a.name = name.value; billItemsEdited = true; });
     const amt = document.createElement("input");
@@ -42967,6 +43379,7 @@ function renderBillAdjs_() {
     amt.inputMode = "decimal";
     amt.className = "bill-item-price";
     amt.placeholder = "0.00";
+    amt.setAttribute("aria-label", tr("bill.adjAmountLabel"));
     amt.value = a.amount;
     amt.addEventListener("input", (e) => {
       const clean = sanitizeAmountInputValue(e.target.value);
@@ -42979,6 +43392,7 @@ function renderBillAdjs_() {
     del.type = "button";
     del.className = "bill-item-remove";
     del.textContent = "✕";
+    del.setAttribute("aria-label", tr(a.kind === "discount" ? "bill.removeDiscount" : "bill.removeCharge"));
     del.addEventListener("click", () => {
       billState.adjs = billState.adjs.filter((x) => x !== a);
       billItemsEdited = true;
@@ -42990,8 +43404,7 @@ function renderBillAdjs_() {
     const tabs = document.createElement("div");
     tabs.className = "type-tabs budget-period-tabs";
     [["proportional", tr("bill.byOrdered")], ["equal", tr("split.equal")]].forEach(([v, label]) => {
-      const t = document.createElement("div");
-      t.className = "type-tab" + (a.mode === v ? " active" : "");
+      const t = chipButton_("type-tab" + (a.mode === v ? " active" : ""), a.mode === v);
       t.textContent = label;
       t.addEventListener("click", () => {
         a.mode = v;
@@ -43092,16 +43505,24 @@ function recomputeBill_() {
     }
   }
   const err = document.getElementById("bill-error");
-  // Only the blocking reasons that aren't already visible above.
+  // Only the blocking reasons that aren't already visible above: grey (what is still missing) until "Use this split" is tapped,
+  // then red. The button stays tappable for that, looking off (testers 2.94.2: it was greyed with no reason, the reason red at once).
   err.textContent = res.ok ? "" : res.errors.filter((e) => e !== tr("bill.err.dontAddUp") && e !== tr("bill.err.tipCustom")).join(" ");
-  document.getElementById("bill-apply").disabled = !res.ok;
+  err.classList.toggle("error-text", billApplyTried_);
+  err.setAttribute("role", billApplyTried_ ? "alert" : "status");
+  document.getElementById("bill-apply").setAttribute("aria-disabled", String(!res.ok));
   if (entryFormIsNewEntry_()) scheduleEntryDraftSave_();   // the bill sits outside the form: its typing keeps the draft too
   return res;
 }
 
 function applyBillToForm_() {
+  billApplyTried_ = true;
   const res = recomputeBill_();
-  if (!res.ok) return;
+  if (!res.ok) {
+    const err = document.getElementById("bill-error");
+    if (err.textContent) err.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
   const amountEl = document.getElementById("amount");
   amountEl.value = (res.grandCents / 100).toFixed(2);
   amountEl.dispatchEvent(new Event("input"));

@@ -516,19 +516,34 @@ function sendTelegramBudgetAlert_(budget, categoryDisplayName, threshold, progre
   return !!(res && res.ok);
 }
 
-// The words of a budget alert (also the in-app notice, Notices.gs).
+// The words of a budget alert (also the in-app notice, Notices.gs). Gentle, same facts (owner, 2026-12-07, testers 2.94.2: every
+// alert read 🚨 and "Te pasaste"): up to the limit it says what is used and what is LEFT (💡); only past the limit 🚨 and by how much.
 function budgetAlertText_(budget, categoryDisplayName, progress) {
-  var periodLabel = tr_(budget.period_type === 'yearly' ? 'bot.thisYear' : budget.period_type === 'weekly' ? 'bot.thisWeek' : 'bot.thisMonth');
-  var emoji = progress.percent >= 100 ? '🚨' : '⚠️';
-  var spentStr = progress.spent != null ? moneyFmt_(progress.spent) : '?';
+  var yearly = budget.period_type === 'yearly', weekly = budget.period_type === 'weekly';
+  var periodLabel = tr_(yearly ? 'bot.thisYear' : weekly ? 'bot.thisWeek' : 'bot.thisMonth');
+  var over = budgetAlertOver_(progress.percent, progress.spent, budget.amount);
   var amountStr = moneyFmt_(budget.amount);
   // The threshold (e.g. 75%) is only what triggered this check, not what
   // to report — by the time it's actually noticed and sent, real spend
   // has usually already moved past it (e.g. 77%), so the message says
   // where things actually stand, not the round number that tripped it.
   var actualPercent = Math.round(progress.percent);
-  return tr_('bot.budgetAlert', { emoji: emoji, category: categoryDisplayName, percent: actualPercent, cur: budget.currency,
-    amount: amountStr, spent: spentStr, period: periodLabel });
+  if (progress.spent == null) {   // (spend unknown: the plain percentage, as before)
+    return tr_('bot.budgetAlert', { emoji: over ? '🚨' : '💡', category: categoryDisplayName, percent: actualPercent, cur: budget.currency,
+      amount: amountStr, spent: '?', period: periodLabel });
+  }
+  if (over) {
+    return tr_('bot.budgetOverBy', { category: categoryDisplayName, cur: budget.currency, amount: amountStr,
+      over: moneyFmt_(Number(progress.spent) - Number(budget.amount)),
+      periodOf: tr_(yearly ? 'bot.periodOfYear' : weekly ? 'bot.periodOfWeek' : 'bot.periodOfMonth') });
+  }
+  return tr_('bot.budgetLeft', { category: categoryDisplayName, percent: actualPercent, cur: budget.currency,
+    left: moneyFmt_(Math.max(0, Number(budget.amount) - Number(progress.spent))), period: periodLabel });
+}
+// Past the limit = spent more than the budget (100% exactly is "PEN 0.00 left", not over).
+function budgetAlertOver_(percent, spent, amount) {
+  if (spent != null && Number(amount) > 0) return Number(spent) > Number(amount) + 0.004;
+  return Number(percent) > 100;
 }
 
 // A trip/event budget alert — same contract as sendTelegramBudgetAlert_ (false = not configured, retry later).
@@ -543,10 +558,12 @@ function sendTelegramTripBudgetAlert_(trip, percent) {
 }
 
 function tripBudgetAlertText_(trip, percent) {
-  return tr_('bot.tripBudgetAlert', {
-    emoji: percent >= 100 ? '🚨' : '⚠️', name: tripDisplayName_(trip), percent: Math.round(percent),
-    cur: tripCurrency_(trip), amount: moneyFmt_(trip.budget_amount), spent: moneyFmt_(trip.budgetSpent)
-  });
+  var amount = Number(trip.budget_amount), spent = Number(trip.budgetSpent);
+  if (budgetAlertOver_(percent, trip.budgetSpent, amount)) {
+    return tr_('bot.tripBudgetOverBy', { name: tripDisplayName_(trip), cur: tripCurrency_(trip), amount: moneyFmt_(amount), over: moneyFmt_(spent - amount) });
+  }
+  return tr_('bot.tripBudgetLeft', { name: tripDisplayName_(trip), percent: Math.round(percent), cur: tripCurrency_(trip),
+    left: moneyFmt_(Math.max(0, amount - spent)) });
 }
 
 // Phase 5.6: loan due-date alerts, same bot, same "false means not
@@ -1038,6 +1055,7 @@ function telegramNewTypedEntry_(msg, text) {
   if (r.editMessage) {
     telegramApi_('sendMessage', { chat_id: msg.chat.id, text: r.editMessage, reply_to_message_id: cardId || msg.message_id, allow_sending_without_reply: true });
   }
+  if (r.askFriend) whatsappFriendList_(r.entry.id, 'l', 0, cardId || msg.message_id, tr_('bot.unknownFriendWhich', { name: r.askFriend.name }));
   if (telegramTagAskAfter_) { sendTelegramTagAsk_(msg.chat.id, telegramTagAskAfter_, cardId || msg.message_id); sendTelegramPlanAsk_(msg.chat.id, telegramTagAskAfter_, cardId || msg.message_id); }
   telegramTagAskAfter_ = '';
 }
@@ -1192,7 +1210,8 @@ function parseTypedAmount_(raw) {
 
 var EDIT_COMMAND_PATTERNS = [
   { field: 'category', re: /^(?:category|categor[ií]a)\s+(.+)/i },
-  { field: 'amount', re: /^(?:amount|monto)\s+([\d.,]+)/i },
+  // The whole word after it: "amount 1e12" must not read as 1 (testers 2.94.2); parseTypedAmount_ refuses anything not a plain number.
+  { field: 'amount', re: /^(?:amount|monto)\s+(\d\S*)/i },
   { field: 'description', re: /^(?:description|descripci[oó]n)\s+(.+)/i },
   { field: 'paid by', re: /^(?:paid\s*by|pagado\s*por)\s+(.+)/i },
   // The code must be a whole word: "moneda extranjera" must not read as EXT.
@@ -1543,8 +1562,8 @@ function applyOneEditSegment_(sheet, headers, rowIndex, entryId, text) {
     if (!cat) return null;
     setCellByRow_(sheet, headers, rowIndex, 'category_id', cat.id);
   } else if (field === 'amount') {
-    var amt = parseTypedAmount_(value);
-    if (isNaN(amt) || amt <= 0) return null;
+    var amt = parseTypedAmount_(value.replace(/[.,]+$/, ''));
+    if (isNaN(amt) || amt <= 0 || amt > MAX_AMOUNT_) return null;
     // A withdrawal stays negative however its amount is retyped.
     setCellByRow_(sheet, headers, rowIndex, 'amount', entry.type === 'investment' && Number(entry.amount) < 0 ? -amt : amt);
   } else if (field === 'description') {
@@ -1928,15 +1947,19 @@ function normalizeName_(s) {
 // Eva Ray), that's null — reported back as "couldn't apply" —
 // instead of silently picking whichever is first in the sheet, since a
 // wrong pick here means a debt or an expense on the wrong person/category.
+// One or two letters typed ("loan o 10") only ever match a name that is exactly that (testers 2.94.2: "o" made a loan to
+// Omar at once); otherwise nothing, and the caller says it doesn't know that name.
 function pickByName_(items, text, nameOf) {
   var q = normalizeName_(text);
   if (!q) return null;
+  var exactOnly = q.replace(/ /g, '').length <= 2;
   var padded = ' ' + q + ' ';
   var tiers = [[], [], [], []];
   items.forEach(function (item) {
     var n = normalizeName_(nameOf(item));
     if (!n) return;
     if (n === q) tiers[0].push(item);
+    else if (exactOnly) return;
     else if (n.indexOf(q) === 0) tiers[1].push(item);
     else if ((' ' + n).indexOf(' ' + q) !== -1) tiers[2].push(item);
     else if (padded.indexOf(' ' + n + ' ') !== -1) tiers[3].push(item);

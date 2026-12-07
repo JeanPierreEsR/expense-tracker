@@ -89,11 +89,11 @@ test("trip budget alert: warns once per threshold crossed, quotes the live perce
   assert.equal(rt.run("checkTripBudgets()").alertsSent, 0, "40% crosses nothing");
   add("b", 150);                                                // 55%
   assert.equal(rt.run("checkTripBudgets()").alertsSent, 1);
-  assert.match(sent(), /Budgeted: 55% of its PEN 1,000\.00 budget/);
+  assert.match(sent(), /💡 .*Budgeted: 55% of its budget used, PEN 450\.00 left/);
   assert.equal(rt.run("checkTripBudgets()").alertsSent, 0, "the same threshold is not repeated");
   add("c", 500);                                                // 105%: crosses 100
   assert.equal(rt.run("checkTripBudgets()").alertsSent, 1);
-  assert.match(sent(), /🚨 .*Budgeted: 105%/);
+  assert.match(sent(), /🚨 .*Budgeted: PEN 50\.00 over its PEN 1,000\.00 budget/);
 
   rt.run("deleteEntry_('c');");                                 // falls back below 100 -> forgotten
   rt.run("checkTripBudgets()");

@@ -87,6 +87,9 @@ function typedLoanFinish_(r, loan, edits) {
   }
   var who = typedLoanFriend_(r.entry.description);
   var res = who.text || who.friend ? applyTerminalReviewAction_(r.entry.id, 'loan', who.text, who.friend) : { message: tr_('bot.needFriend') };
+  // A name no friend has ("loan o 10"): a bot that can show buttons asks "Which one?" with the friend list under the card
+  // (askFriend; testers 2.94.2). r.reply keeps the plain words for a door with no buttons (WhatsApp capture only).
+  if (!who.friend && who.text && !res.removed && res.message === tr_('bot.unknownFriend', { name: String(who.text).trim() })) r.askFriend = { name: String(who.text).trim() };
   if (res.removed) {
     r.entry = null;
     r.converted = true;
@@ -94,6 +97,10 @@ function typedLoanFinish_(r, loan, edits) {
     return r;
   }
   r.entry = getEntryById_(r.entry.id) || r.entry;
+  if (r.askFriend) {   // the friend list's own heading says it; the plain words stay in the one-line reply
+    r.reply += '\n\n' + [r.editMessage, res.message || ''].filter(function (m) { return m; }).join('\n\n');
+    return r;
+  }
   r.editMessage = [r.editMessage, res.message || ''].filter(function (m) { return m; }).join('\n\n');
   if (r.editMessage) r.reply += '\n\n' + r.editMessage;
   return r;
@@ -169,6 +176,7 @@ function typedReadLine_(text, home) {
   var amount = parseTypedAmount_(token);
   if (!(amount > 0)) return null;
   var before = s.slice(0, num.index), after = s.slice(num.index + num[0].length);
+  if (typedOddAmount_(amount, before, after)) return { odd: true };
   var currency = '';
   // A sign or code right before the number ("S/ 25", "US$10", "USD 10")…
   var pre = /(S\/\.?|US\$|\$|€|£|\b[A-Za-z]{3})\s*$/.exec(before);
@@ -190,6 +198,21 @@ function typedReadLine_(text, home) {
   var description = (before + ' ' + after).replace(/\s+/g, ' ').replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '');
   if (description) description = description.charAt(0).toUpperCase() + description.slice(1);
   return { type: type, amount: Math.round(amount * 100) / 100, currency: currency || home, description: description.slice(0, 120) };
+}
+
+// The amount is not a plain number (testers 2.94.2: "loan Zed 1e12" saved PEN 1.00, "1e12" read as 1): letters glued to it
+// ("1e12", "12abc") that are not a currency ("10usd", "25soles"), or more than the app's largest amount (MAX_AMOUNT_, Api.gs).
+// The caller answers typed.oddAmount and saves nothing. A code glued before it ("USD10") is fine; any other letter is not.
+function typedOddAmount_(amount, before, after) {
+  if (!isFinite(amount) || amount > MAX_AMOUNT_) return true;
+  var glued = /^[A-Za-zÀ-ÿ]+/.exec(after);
+  if (glued) {
+    var w = glued[0].toLowerCase(), code = glued[0].toUpperCase();
+    if (!TYPED_CURRENCY_WORDS_[w] && !(code.length === 3 && KNOWN_CURRENCY_CODES_.indexOf(code) >= 0)) return true;
+  }
+  var pre = /([A-Za-zÀ-ÿ]+)$/.exec(before);
+  if (pre && !(pre[1].length === 3 && KNOWN_CURRENCY_CODES_.indexOf(pre[1].toUpperCase()) >= 0)) return true;
+  return false;
 }
 
 // ---- saving ----
@@ -217,6 +240,7 @@ function saveTypedEntry_(payload, source) {
   if (co && co.askUnit) return { saved: false, reply: tr_('coBot.whichProject', { unit: co.askUnit.unit, list: co.askUnit.projects.join(tr_('coBot.or')) }) };
   var fields = read ? read.fields : (co || typedReadLine_(text, home));
   if (!fields) return { saved: false, reply: tr_('whatsapp.unreadable') };
+  if (fields.odd) return { saved: false, reply: tr_('typed.oddAmount') };
 
   var lock = LockService.getScriptLock();
   // Busy the whole time (another save): the bot says so in plain words, never Google's own error (owner, 2026-12-03).

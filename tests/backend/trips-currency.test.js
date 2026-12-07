@@ -107,5 +107,5 @@ test("the Telegram budget alert quotes the trip's currency", () => {
   rt.svc.props.set("TELEGRAM_CHAT_ID", "555");
   const res = rt.run("checkTripBudgets()");
   assert.equal(res.alertsSent, 1);
-  assert.match(rt.svc.fetchLog.map((f) => String(f.options.payload)).join("\n"), /120% of its USD 100\.00 budget \(USD 120\.00/);
+  assert.match(rt.svc.fetchLog.map((f) => String(f.options.payload)).join("\n"), /USD 20\.00 over its USD 100\.00 budget/);
 });
