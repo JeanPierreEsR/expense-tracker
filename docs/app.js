@@ -10940,7 +10940,12 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const tripEl = item.querySelector(".review-trip");
       const suggested = entry.type === "expense" && !entry.trip_id && entry.suggested_trip_id && tripEl && tripEl.value === entry.suggested_trip_id
         ? (meta.trips || []).find((t) => t.id === entry.suggested_trip_id) : null;
-      if (suggested && !Spotlight.isRunning() && !isPracticeReviewEntry_(entry)) {
+      // What Confirm would refuse is said first (testers 2.94.2, Valeria: the trip question came before "Pick a category first", so the
+      // person answered it and then learnt nothing was saved). With something missing, Confirm opens the card with its message.
+      const catEl = item.querySelector(".review-category");
+      const amt = parseFloat(amountInput.value.trim());
+      const missing = (entry.type !== "investment" && !(catEl && catEl.value)) || isNaN(amt) || amt <= 0;
+      if (suggested && !missing && !Spotlight.isRunning() && !isPracticeReviewEntry_(entry)) {
         const answer = await askConfirmApp_(tr("reviewBulk.tripAsk", { n: 1, trip: tripLabel_(suggested), list: reviewListText_([entry]) }),
           tr("reviewBulk.tripAdd"), { plain: true, cancel: tr("reviewBulk.tripLeave"), closeValue: null });
         if (answer === null) return;   // the X: nothing confirmed
