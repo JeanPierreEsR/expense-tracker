@@ -14,6 +14,37 @@ function isChargePending_(e) {
   return !!e && e.status === 'confirmed' && e.type === 'expense' && String(e.charge_pending || '') === '1' && !isPracticeEntry_(e);
 }
 
+// A purchase paid from a card or account in a currency it does not charge in, with no charge known: it waits for the charge, as when the
+// "+" form's "What did the card charge?" is left empty. Used when a waiting entry is confirmed (a bot's message, a bank e-mail in colones:
+// Needs review's Confirm never asked; owner's Costa Rica trip, 2026-12-06) and by the one-time catch-up below.
+function chargeShouldWait_(e, pm) {
+  if (!e || e.type !== 'expense' || (e.paid_by && e.paid_by !== 'me') || !(Number(e.amount) > 0) || isPracticeEntry_(e)) return false;
+  if (String(e.charge_pending || '') === '1' || Number(e.paid_amount) > 0 || e.paid_currency || e.refund_of) return false;
+  return !!pm && applePayForeignOn_(String(e.currency || '').toUpperCase(), pm);
+}
+function markChargeWaitingOnConfirm_(e) {
+  if (!e || !e.payment_method_id) return;
+  var pm = getAllRows('Payment Methods').filter(function (p) { return String(p.id) === String(e.payment_method_id); })[0];
+  if (!chargeShouldWait_(e, pm)) return;
+  ensureEntriesChargeColumns_();
+  updateRowFields_('Entries', e.id, { charge_pending: '1' });
+}
+
+// One-time catch-up on the owner's copy (owner's OK, 2026-12-06): the purchases of the last 30 days confirmed before the rule above
+// join "Charges to fill in". Only the waiting mark is added; amount, currency and splits stay. One kept in its currency before cannot be
+// told apart from one never asked about, so it may come back once ("Keep in …" again).
+function healChargesWaitingRecent_() {
+  var since = formatCalendarDate_(new Date(Date.now() - 30 * 86400000));
+  var pms = rowsById_(getAllRows('Payment Methods'));
+  var due = getAllRows('Entries').filter(function (e) {
+    return e.status === 'confirmed' && String(e.date).slice(0, 10) >= since && chargeShouldWait_(e, pms[e.payment_method_id]);
+  });
+  if (!due.length) return 0;
+  ensureEntriesChargeColumns_();
+  due.forEach(function (e) { updateRowFields_('Entries', e.id, { charge_pending: '1' }); });
+  return due.length;
+}
+
 // Whole days from a date (yyyy-MM-dd) to today.
 function chargeDaysWaiting_(date, today) {
   return Math.round((new Date(today + 'T00:00:00Z') - new Date(String(date).slice(0, 10) + 'T00:00:00Z')) / 86400000);
