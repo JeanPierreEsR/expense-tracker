@@ -129,6 +129,10 @@ function bringModalToFront_(backdropEl) {
   let lastKey = "";
   vv.addEventListener("resize", update);
   vv.addEventListener("scroll", update);
+  // The first time the keyboard opens, iPhone slides the visible area to show the box, sometimes without telling the page; the window
+  // was then lifted from the old measurement and sat ~65px too high, its title under the clock (owner's screenshot, 2026-12-06; fine
+  // on the second tap). So measure again a few times while the keyboard settles (nothing is redrawn when nothing changed).
+  document.addEventListener("focusin", () => { [50, 150, 300, 500, 800, 1200].forEach((ms) => setTimeout(update, ms)); });
   update();
 })();
 
