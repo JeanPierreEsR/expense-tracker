@@ -2890,6 +2890,39 @@ function syncRepayOverpayBlock_() {
 }
 document.getElementById("amount").addEventListener("input", () => { if (repaymentActive_()) syncRepayOverpayBlock_(); });
 
+// The line that says nothing is owed in this currency and direction also names what IS owed (testers 2.94.2: "Beto owes you nothing
+// in PEN." and no word of the USD 80.00 he owed): first the same way in other currencies, else the other way. `open` =
+// { they_owe_me: { CUR: n }, i_owe_them: { CUR: n } }. Plain "owes you nothing in {cur}" when nothing is owed at all.
+function owedElsewhereText_(friend, cur, dir, open) {
+  const other = dir === "they_owe_me" ? "i_owe_them" : "they_owe_me";
+  const list = (way) => Object.keys(open[way] || {}).filter((c) => Number(open[way][c]) > 0.004 && !(way === dir && c === cur)).sort()
+    .map((c) => formatAmount(Math.round(Number(open[way][c]) * 100) / 100, c));
+  const join = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + tr("common.and") + xs[xs.length - 1] : xs[0]);
+  const same = list(dir), rev = list(other);
+  if (same.length) return tr(dir === "they_owe_me" ? "owed.lineTheyOweElse" : "owed.lineIOweElse", { friend, cur, amounts: join(same) });
+  if (rev.length) return tr(dir === "they_owe_me" ? "owed.lineTheyOweRev" : "owed.lineIOweRev", { friend, cur, amounts: join(rev) });
+  return tr(dir === "they_owe_me" ? "owed.lineTheyOwe" : "owed.lineIOwe", { friend, cur });
+}
+// The same totals from a person's loans (getFriendLoanDetail) or from their Loans-tab balance rows (listLoanBalances).
+function owedOpenFromLoans_(loans) {
+  const open = { they_owe_me: {}, i_owe_them: {} };
+  (loans || []).filter((l) => l.status !== "forgiven" && Number(l.remaining) > 0.004 && open[l.direction]).forEach((l) => {
+    const c = String(l.currency).toUpperCase();
+    open[l.direction][c] = (open[l.direction][c] || 0) + Number(l.remaining);
+  });
+  return open;
+}
+function owedOpenFromBalances_(rows) {
+  const open = { they_owe_me: {}, i_owe_them: {} };
+  (rows || []).forEach((r) => {
+    const c = String(r.currency).toUpperCase();
+    if (r.open) { open.they_owe_me[c] = Number(r.open.they_owe_me || 0); open.i_owe_them[c] = Number(r.open.i_owe_them || 0); }
+    else if (Number(r.net) > 0) open.they_owe_me[c] = Number(r.net);
+    else open.i_owe_them[c] = -Number(r.net || 0);
+  });
+  return open;
+}
+
 function syncNothingOwedLine_() {
   const line = document.getElementById("repayment-nothing-owed");
   const friendId = document.getElementById("repayment-friend").value;
@@ -2926,7 +2959,7 @@ function syncNothingOwedLine_() {
   line.hidden = false;
   line.classList.toggle("owed-some", owed);
   if (!owed) {
-    line.textContent = tr(dir === "they_owe_me" ? "owed.lineTheyOwe" : "owed.lineIOwe", { friend: f ? f.name : "", cur: currency });
+    line.textContent = owedElsewhereText_(f ? f.name : "", currency, dir, owedOpenFromBalances_(b && b.balances));
     // Owed the OTHER way: say so, with a one-tap switch (Lucho, 2026-11-18: "I paid them" for a friend who owed him, and nothing hinted).
     const other = dir === "they_owe_me" ? "i_owe_them" : "they_owe_me";
     const otherAmt = row && row.open ? Number(row.open[other] || 0) : row ? Math.max(0, (other === "they_owe_me" ? row.net : -row.net)) : 0;
@@ -2962,8 +2995,11 @@ function fillRepaymentAmount_(amount) {
   const mine = entryRepayFill_ && box.value === entryRepayFill_.value;
   if (box.value.trim() && !mine) return;   // the person typed their own amount
   if (amount > 0.004) {
-    box.value = amount.toFixed(2);
-    entryRepayFill_ = { value: box.value, at: Date.now(), armed: false };
+    // Loans ticked in "Choose which loans this pays" while the amount is still the app's: it stays their total (S4, testers 2.94.2).
+    let ticked = 0;
+    try { ticked = chooseTickedTotal_(CHOOSE_ENTRY_); } catch (e) { /* the app is still starting: no list yet */ }
+    box.value = (ticked > 0.004 ? ticked : amount).toFixed(2);
+    entryRepayFill_ = { value: box.value, base: amount, at: Date.now(), armed: false };
   } else if (mine) {
     box.value = "";
     entryRepayFill_ = null;
@@ -9776,7 +9812,7 @@ async function afterMoneySaved_(item) {
     const detailOpen = !document.getElementById("loan-detail-modal-backdrop").hidden;
     if (detailOpen && ctx.friendId && loanDetailScope_.friendId === ctx.friendId) {
       await openLoanDetail(ctx.friendId, ctx.friendName);
-      if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid);
+      if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
     }
     if (ctx.convert) await refreshEntryList();
     if (item.action === "recordRepayment") refreshReviewQueue().catch(() => {});
@@ -9823,7 +9859,12 @@ async function flushMoneyQueue_() {
       }
       removeMoneyItem_(item.id);
       if (guided_ && guided_.moneyId === item.id) guided_.moneyLanded = { overpaid: (result && result.overpaid) || 0 };
-      if (item.action === "recordRepayment") item.overpaid = (result && result.overpaid) || 0;   // the closing toast mentions the extra
+      if (item.action === "recordRepayment") {   // the closing toast names the extra: its amount, and its category when one was picked
+        const pl = item.payload || {};
+        const cat = pl.overpay_category_id && (meta.categories || []).find((c) => c.id === pl.overpay_category_id);
+        item.overpaid = (result && result.overpaid) || 0;
+        item.overpaidInfo = { cur: (result && result.currency) || pl.currency, category: cat ? cat.name : "", income: pl.direction === "they_owe_me" };
+      }
       // "Saving…" stays until the refresh after the save is done too (CLAUDE.md § Saving standard; testers 2.68.2: "Saved" came
       // ~4 s before the friend's screen caught up). A friend's screen that closes because all is settled says its own toast.
       const settledBefore = loanDetailAutoClosed_;
@@ -35436,7 +35477,9 @@ function settleGuideSteps_(ctx) {
   const only = (cond, step) => { const before = step.before; step.available = cond; step.before = async () => (cond() ? (before ? before() : true) : false); return step; };
   let done = null;   // what was sent: { name, cur, owed, paid, theyOwe }
   guided_.watchMoney = "recordRepayment";
-  ctx.capture = () => { loanDetailAutoClosed_ = null; done = { id: repaymentFriendId, name: repaymentFriendName, cur: repaymentCurrency, owed: Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0), paid: amountNow(), theyOwe: theyOwe() }; };
+  ctx.capture = () => { loanDetailAutoClosed_ = null; const cat = settlementOverpayCat_(); done = { id: repaymentFriendId, name: repaymentFriendName, cur: repaymentCurrency, owed: Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0), paid: amountNow(), theyOwe: theyOwe(), category: cat ? cat.name : "" }; };
+  // The extra recorded in a category picked under the amount is said as such (testers 2.94.2: it said "waits in Needs review").
+  const overKey = (base) => (done && done.category ? base + "Cat" + (done.theyOwe ? "Income" : "Expense") : base);
   const landed = () => !!(guided_ && guided_.moneyLanded);
   // Nothing left owed either way: the friend's screen closed by itself (closeLoanDetailIfSettled_), so the ending shows where they went.
   const closed = () => !!(done && loanDetailAutoClosed_ && loanDetailAutoClosed_.friendId === done.id);
@@ -35444,9 +35487,9 @@ function settleGuideSteps_(ctx) {
     ? document.querySelector(`#loans-settled-list .balance-row[data-friend-id="${CSS.escape(done.id)}"]`) : null);
   const doneText = () => {
     if (!done) return tr("rt.repay.done");
-    if (closed()) return tr(done.paid > done.owed + 0.004 ? "rt.settle.doneClosedOver" : "rt.settle.doneClosed", { name: done.name, cur: done.cur, extra: moneyFmt(done.paid - done.owed) });
-    const left = Math.max(0, done.owed - done.paid), p = { name: done.name, cur: done.cur, left: moneyFmt(left), extra: moneyFmt(done.paid - done.owed) };
-    if (done.paid > done.owed + 0.004) return tr("rt.settle.doneOver", p);
+    if (closed()) return tr(done.paid > done.owed + 0.004 ? overKey("rt.settle.doneClosedOver") : "rt.settle.doneClosed", { name: done.name, cur: done.cur, extra: moneyFmt(done.paid - done.owed), category: done.category });
+    const left = Math.max(0, done.owed - done.paid), p = { name: done.name, cur: done.cur, left: moneyFmt(left), extra: moneyFmt(done.paid - done.owed), category: done.category };
+    if (done.paid > done.owed + 0.004) return tr(overKey("rt.settle.doneOver"), p);
     if (left < 0.005) return tr(done.theyOwe ? "rt.settle.doneAllTheyOwe" : "rt.settle.doneAllIOwe", p);
     return tr(done.theyOwe ? "rt.settle.donePartTheyOwe" : "rt.settle.donePartIOwe", p);
   };
@@ -35464,7 +35507,7 @@ function settleGuideSteps_(ctx) {
     only(() => realShown_("settlement-currency-chips"), { target: "#settlement-currency-chips", text: () => tr("rt.settle.currency"), tap: "#settlement-currency-chips", button: realNext_ }),
     { key: "amount", field: "amount", target: "#settlement-amount", text: (fix) => tr(fix ? "spot.g.amountFix" : "rt.settle.amount"), blurTap: true, visit: "#settlement-amount", button: realNext_,
       ok: () => ctx.saving() || amountNow() > 0, holdsUntil: "save" },
-    only(() => realShown_("settlement-overpay-note"), { target: () => [el("settlement-amount"), el("settlement-overpay-note")], text: () => tr("rt.settle.over"), button: realNext_ }),
+    only(() => realShown_("settlement-overpay-note"), { target: () => [el("settlement-amount"), el("settlement-overpay-note")], text: () => { const c = settlementOverpayCat_(); return c ? tr(theyOwe() ? "rt.settle.overCatIncome" : "rt.settle.overCatExpense", { category: c.name }) : tr("rt.settle.over"); }, button: realNext_ }),
     only(() => !fieldsKnown_().includes("date"), { field: "date", target: "#settlement-date", text: () => tr("rt.settle.date"), visit: "#settlement-date", button: realNext_ }),
     { field: "account", target: "#settlement-payment-method", text: () => tr(theyOwe() ? "rt.settle.accIn" : "rt.settle.accOut"), visit: "#settlement-payment-method", button: realNext_ },
     only(() => realShown_("settlement-choose"), { target: "#settlement-choose", text: () => tr("rt.repay.choose"), button: realNext_ }),
@@ -39084,7 +39127,9 @@ document.getElementById("bank-save").addEventListener("click", () => {
 
 // The loan's schedule: every installment, paid or not; a tap on an unpaid one records it.
 let bankScheduleCtx_ = null;
-async function openBankSchedule_(loanId, friend) {
+// `raise`: after an installment or an early payment was saved. The person's loan screen under the schedule was just drawn again and
+// came to the front (openLoanDetail); the schedule they were using goes back on top (Lucía, testers 2.94.2).
+async function openBankSchedule_(loanId, friend, raise) {
   bankScheduleCtx_ = { loanId, friend, sched: null };
   const backdrop = document.getElementById("bank-schedule-modal-backdrop");
   const loadingEl = document.getElementById("bank-schedule-loading");
@@ -39092,7 +39137,7 @@ async function openBankSchedule_(loanId, friend) {
   loadingEl.textContent = tr("common.loading");
   loadingEl.hidden = false;
   contentEl.hidden = true;
-  if (backdrop.hidden) {
+  if (backdrop.hidden || raise) {
     bringModalToFront_(backdrop);
     backdrop.hidden = false;
   }
@@ -39282,7 +39327,7 @@ document.getElementById("bank-early-save").addEventListener("click", () => {
     refreshReviewQueue().catch(() => {});
     await refreshLoans();
     await bankLoanDetailRefresh_(friend);
-    await openBankSchedule_(ctx.sched.loan.id, friend);
+    await openBankSchedule_(ctx.sched.loan.id, friend, true);
   });
 });
 
@@ -39372,7 +39417,7 @@ document.getElementById("bank-record-save").addEventListener("click", () => {
     refreshReviewQueue().catch(() => {});
     await refreshLoans();
     await bankLoanDetailRefresh_(friend);
-    await openBankSchedule_(ctx.sched.loan.id, friend);
+    await openBankSchedule_(ctx.sched.loan.id, friend, true);
   }, ctx.sched.loan.description, "recorded");   // the first-use practice follows its own installment
   saveBehindScreen_(tracked.work, tracked.after);
 });
@@ -39565,7 +39610,8 @@ document.getElementById("loan-remind-copy").addEventListener("click", async () =
 // to do, so it closes by itself and a toast says so; the person is then under "Settled people" on the Loans tab. Not during a
 // practice tutorial (its steps go on on that screen); a real tutorial gets the Loans tab so its last step can show where they went.
 // Call it right after the screen was drawn again with the server's answer. True when it closed.
-function closeLoanDetailIfSettled_(friendId, friendName, overpaid) {
+// `extra` ({ cur, category, income }) names the extra in the toast: recorded in its category, or waiting in Needs review (testers 2.94.2).
+function closeLoanDetailIfSettled_(friendId, friendName, overpaid, extra) {
   if (document.getElementById("loan-detail-modal-backdrop").hidden || loanDetailScope_.friendId !== friendId || loanDetailOwes_) return false;
   if (Spotlight.isRunning() && !guided_) return false;
   closeLoanDetail();
@@ -39574,7 +39620,11 @@ function closeLoanDetailIfSettled_(friendId, friendName, overpaid) {
   settledReveal_ = { friendId, until: Date.now() + 15000 };
   revealSettledPerson_();
   if (guided_ && Spotlight.isRunning()) return true;   // the tutorial's last step says it, pointing at where they went
-  showToast_(overpaid > 0.004 ? tr("loanDetail.closedSettledExtra", { name: friendName }) : tr("loanDetail.closedSettled", { name: friendName }), false, 5000);
+  const x = extra || {};
+  showToast_(overpaid > 0.004
+    ? tr(x.category ? (x.income ? "loanDetail.closedSettledExtraIncome" : "loanDetail.closedSettledExtraExpense") : "loanDetail.closedSettledExtra",
+      { name: friendName, cur: x.cur || "", amount: moneyFmt(overpaid), category: x.category || "" })
+    : tr("loanDetail.closedSettled", { name: friendName }), false, 5000);
   return true;
 }
 
@@ -40319,7 +40369,14 @@ function updateRepaySaveLabel_() {
   // (testers 2.89, #3: the line said the rest becomes income while the button still promised to settle everything).
   const limited = !document.getElementById("settlement-choose").hidden && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_);
   const all = !limited && v > 0 && owed > 0.004 && Math.abs(v - owed) < 0.005;
-  btn.textContent = v > 0 ? tr(all ? "settle.recordSettleAll" : "settle.recordAmount", { amount: formatAmount(v, repaymentCurrency) }) : tr("settle.save");
+  // More than the loans take (all that is owed, or the ticked loans with "Pay only the selected loans"): the button names the extra,
+  // "Record PEN 40.00 (PEN 6.70 extra)" (testers 2.94.2: an amount above the ticked loans booked income nobody received).
+  const ticked = limited ? chooseTickedTotal_(CHOOSE_SHEET_) : 0;
+  const covered = limited && ticked > 0.004 ? ticked : owed;
+  const extra = Math.round((v - covered) * 100) / 100;
+  btn.textContent = !(v > 0) ? tr("settle.save")
+    : extra > 0.004 && covered > 0.004 ? tr("settle.recordAmountExtra", { amount: formatAmount(v, repaymentCurrency), extra: formatAmount(extra, repaymentCurrency) })
+    : tr(all ? "settle.recordSettleAll" : "settle.recordAmount", { amount: formatAmount(v, repaymentCurrency) });
 }
 // True when this tap should only arm the second-tap safeguard.
 function repayTooQuick_() { return false; }   // one tap since 2.69 (owner, 2026-11-24): the button already names the amount and "settle everything"
@@ -40333,6 +40390,7 @@ function resetSettlementForm_() {
   document.getElementById("settlement-delete-btn").hidden = true;
   document.getElementById("settlement-form-error").textContent = "";
   document.getElementById("settlement-amount").value = Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0).toFixed(2);
+  CHOOSE_SHEET_.typed = false;   // filled in by the app: ticking loans makes it their total (chooseFollowAmount_)
   repayQuickGuard_ = { value: document.getElementById("settlement-amount").value, at: Date.now(), armed: false };
   updateRepaySaveLabel_();
   document.getElementById("settlement-date").value = todayLocalISO();
@@ -40395,6 +40453,13 @@ const CHOOSE_SHEET_ = {
   id: "settlement",
   loans: () => settlementChoosableLoans_(),
   amount: () => parseFloat(document.getElementById("settlement-amount").value) || 0,
+  // The amount follows the ticked loans only while it is the one the app filled in (the whole debt): see chooseFollowAmount_.
+  appAmount: () => (editingSettlementId || CHOOSE_SHEET_.typed ? null : Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0)),
+  setAmount: (v) => {
+    document.getElementById("settlement-amount").value = v.toFixed(2);
+    syncOneForgive_(CHOOSE_SHEET_);
+    updateSettlementOverpayNote_();
+  },
   cur: () => repaymentCurrency,
   dir: () => repaymentDirection,
   pool: () => repaymentLoans_
@@ -40577,9 +40642,27 @@ function chooseFollowTicks_(ctx) {
   }
   ctx.tickCount = n;
 }
+// What the ticked loans still owe, added up exactly and rounded once (0 when none is ticked or the list is closed).
+function chooseTickedTotal_(ctx) {
+  const list = chooseEl_(ctx, "list"), panel = chooseEl_(ctx, "panel");
+  if (!list || !panel || panel.hidden) return 0;
+  const ids = new Set([...list.querySelectorAll("input[data-loan]")].filter((x) => x.checked).map((x) => x.dataset.loan));
+  if (!ids.size) return 0;
+  return Math.round(ctx.loans().filter((l) => ids.has(l.id)).reduce((n, l) => n + Number(l.remaining || 0), 0) * 100) / 100;
+}
+// An amount the APP filled in follows the loans ticked: their total, or (none ticked, list closed) the amount it first filled in.
+// An amount the person typed is never changed (testers 2.94.2, Lucho: one loan of 33.30 ticked, the amount stayed 153.30 and 120.00
+// became income). Needs review → Mark as repayment has no appAmount: its amount is the bank's, the money that really moved.
+function chooseFollowAmount_(ctx) {
+  const base = ctx.appAmount ? ctx.appAmount() : null;
+  if (base === null || !ctx.setAmount) return;
+  const ticked = chooseTickedTotal_(ctx);
+  const want = ticked > 0.004 ? ticked : base;
+  if (want > 0.004 && Math.abs(want - ctx.amount()) > 0.004) ctx.setAmount(want);
+}
 function chooseOpenOrClose_(ctx) {
   const panel = chooseEl_(ctx, "panel");
-  if (!panel.hidden) { resetChoose_(ctx, true); ctx.looked = true; return; }   // "Back to oldest first": chosen on purpose, Save asks nothing
+  if (!panel.hidden) { resetChoose_(ctx, true); ctx.looked = true; chooseFollowAmount_(ctx); if (ctx === CHOOSE_SHEET_) updateRepaySaveLabel_(); return; }   // "Back to oldest first": chosen on purpose, Save asks nothing
   const list = chooseEl_(ctx, "list");
   list.innerHTML = "";
   ctx.loans().forEach((l) => {
@@ -40590,7 +40673,7 @@ function chooseOpenOrClose_(ctx) {
     const input = document.createElement("input");
     input.type = "checkbox";
     input.dataset.loan = l.id;
-    input.addEventListener("change", () => { chooseFollowTicks_(ctx); renderChooseSummary_(ctx); });
+    input.addEventListener("change", () => { chooseFollowTicks_(ctx); chooseFollowAmount_(ctx); renderChooseSummary_(ctx); });
     const assignedEl = document.createElement("span");
     assignedEl.className = "settle-choose-assigned";
     assignedEl.setAttribute("aria-hidden", "true");   // the summary line says it (aria-live); here it repeated the row's own amount (testers 2.68.2)
@@ -40678,6 +40761,18 @@ const CHOOSE_ENTRY_ = {
       .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   },
   amount: () => parseFloat(document.getElementById("amount").value) || 0,
+  // A new repayment whose amount the form filled in (fillRepaymentAmount_), untouched since: it follows the ticked loans.
+  appAmount: () => {
+    const box = document.getElementById("amount");
+    return entryFormIsNewEntry_() && entryRepayFill_ && box.value === entryRepayFill_.value ? Number(entryRepayFill_.base) || 0 : null;
+  },
+  setAmount: (v) => {
+    const box = document.getElementById("amount");
+    box.value = v.toFixed(2);
+    if (entryRepayFill_) entryRepayFill_.value = box.value;
+    syncOneForgive_(CHOOSE_ENTRY_);
+    syncRepayOverpayBlock_();
+  },
   cur: () => document.getElementById("currency").value.toUpperCase(),
   dir: () => repaymentDirectionChoice,
   pool: () => entryRepayLoans_.get(document.getElementById("repayment-friend").value) || []
@@ -40771,7 +40866,7 @@ function entryRepayNote_(what, friendId) {
     });
     return;
   }
-  note.textContent = tr(dir === "they_owe_me" ? "owed.lineTheyOwe" : "owed.lineIOwe", { friend, cur });
+  note.textContent = owedElsewhereText_(friend, cur, dir, owedOpenFromLoans_(entryRepayLoans_.get(friendId)));
 }
 function syncEntryRepayChoose_() {
   const wrap = document.getElementById("entry-repay-choose");
@@ -40843,6 +40938,7 @@ function entryRepayAllocations_() {
 document.getElementById("entry-repay-choose-btn").addEventListener("click", () => chooseOpenOrClose_(CHOOSE_ENTRY_));
 document.getElementById("amount").addEventListener("input", () => { if (!document.getElementById("entry-repay-choose-panel").hidden) renderChooseSummary_(CHOOSE_ENTRY_); syncOneForgive_(CHOOSE_ENTRY_); });
 document.getElementById("settlement-amount").addEventListener("input", () => {
+  CHOOSE_SHEET_.typed = true;   // the person's own amount: never changed by ticking loans
   if (repayQuickGuard_) repayQuickGuard_.armed = false;
   updateRepaySaveLabel_();
   if (!document.getElementById("settlement-choose-panel").hidden) renderSettlementChooseSummary_();
@@ -41533,11 +41629,26 @@ const CHOOSE_REVIEW_ = {
   dir: () => (reviewTransferEntry && reviewEntryArrived_(reviewTransferEntry) ? "they_owe_me" : "i_owe_them"),
   pool: () => reviewRepayLoans_.get(document.getElementById("review-transfer-friend").value) || []
 };
+// Nothing this person can be repaid for in this currency and direction (no open loan that way): the line under the person says so and
+// names what IS owed, and Save stays off until something can be repaid (testers 2.94.2: nothing showed, Save was on, and the save
+// came back refused in the "Not saved" list). Only once their loans are here; a loan (mode "loan") never.
+function syncReviewOwedNote_(friendId) {
+  const note = document.getElementById("review-transfer-owed-note");
+  const save = document.getElementById("review-transfer-save-btn");
+  const loans = friendId ? reviewRepayLoans_.get(friendId) : null;
+  const none = reviewTransferMode === "repay" && !!reviewTransferEntry && Array.isArray(loans) && !CHOOSE_REVIEW_.loans().length;
+  note.hidden = !none;
+  save.disabled = none;
+  if (!none) { note.textContent = ""; return; }
+  const f = (meta.friends || []).find((x) => x.id === friendId);
+  note.textContent = owedElsewhereText_(f ? f.name : "", CHOOSE_REVIEW_.cur(), CHOOSE_REVIEW_.dir(), owedOpenFromLoans_(loans));
+}
 function syncReviewRepayChoose_() {
   const friendId = document.getElementById("review-transfer-friend").value;
   const on = reviewTransferMode === "repay" && !!reviewTransferEntry && friendId && friendId !== "__add__" &&
     !!((meta && meta.capabilities) || {}).convertAllocations;
   syncReviewOverpay_();
+  syncReviewOwedNote_(on ? friendId : "");
   if (!on) { resetChoose_(CHOOSE_REVIEW_, false); chooseLoading_(CHOOSE_REVIEW_, false); reviewRepayKey_ = ""; return; }
   if (!reviewRepayLoans_.has(friendId)) {
     reviewRepayLoans_.set(friendId, null);
@@ -41546,6 +41657,7 @@ function syncReviewRepayChoose_() {
   }
   if (reviewRepayLoans_.get(friendId) === null) { resetChoose_(CHOOSE_REVIEW_, false); chooseLoading_(CHOOSE_REVIEW_, true); return; }
   chooseLoading_(CHOOSE_REVIEW_, false);
+  syncReviewOwedNote_(friendId);
   if (friendId === reviewRepayKey_) return;   // same person: keep what was ticked
   reviewRepayKey_ = friendId;
   resetChoose_(CHOOSE_REVIEW_, CHOOSE_REVIEW_.loans().length >= 2);
@@ -41562,8 +41674,8 @@ function reviewOverpayExtra_() {
   const friendId = document.getElementById("review-transfer-friend").value;
   if (reviewTransferMode !== "repay" || !reviewTransferEntry || !friendId || !Array.isArray(reviewRepayLoans_.get(friendId))) return 0;
   const amount = CHOOSE_REVIEW_.amount();
-  // Money that arrived when nothing is owed this way is refused by the server (require_owed): no extra to ask about.
-  if (CHOOSE_REVIEW_.dir() === "they_owe_me" && !CHOOSE_REVIEW_.loans().length) return 0;
+  // Nothing owed this way: Save stays off (syncReviewOwedNote_), so there is no extra to ask about.
+  if (!CHOOSE_REVIEW_.loans().length) return 0;
   const panelOpen = !document.getElementById("review-transfer-choose").hidden && !document.getElementById("review-transfer-choose-panel").hidden;
   const chosen = panelOpen ? chooseAssignments_(CHOOSE_REVIEW_) : [];
   const covered = panelOpen && chooseLimitOn_(CHOOSE_REVIEW_) && chosen.length
@@ -41766,7 +41878,7 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
     refreshEntriesInBackground_();
     await refreshReviewQueue();
     refreshLoans().catch(() => {});
-  });
+  }, { what: nsWhat_(mode === "repay" ? "repayment" : "loan", friendName), reopen: () => { showReviewNotSaved_(entryId); }, at: "entries" });   // "Repayment · Beto", not "A change in Home"
 });
 
 // ---- Account balances (Overview) ----
