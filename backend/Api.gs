@@ -2258,10 +2258,24 @@ function twinFriendsOf_(entry) {
 // or an expense (the friends check below exists for that case).
 function twinKindsFit_(a, b) {
   var x = String(a.type || ''), y = String(b.type || '');
+  // Money going the other way is never the same money (testers 2.94.2, Lucho: a friend's repayment arriving was flagged against the
+  // "Loan to" that friend, which left; discarding it would have lost a real repayment).
+  var dx = twinDirection_(a), dy = twinDirection_(b);
+  if (dx && dy && dx !== dy) return false;
   if (x === y) return true;
   if (x === 'transfer') return y === 'income' || y === 'expense';
   if (y === 'transfer') return x === 'income' || x === 'expense';
   return false;
+}
+// Which way the money went for the owner: 'in', 'out', or '' (unknown, or between two of the owner's own accounts). A transfer with
+// only a From left (a loan given, a repayment paid); with only a To it arrived (a loan received, a repayment received).
+function twinDirection_(e) {
+  var t = String(e.type || '');
+  if (t === 'income') return 'in';
+  if (t === 'expense') return 'out';
+  if (t !== 'transfer') return '';
+  var from = !!String(e.payment_method_id || ''), to = !!String(e.to_payment_method_id || '');
+  return from && !to ? 'out' : to && !from ? 'in' : '';
 }
 
 function findSameDayTwins_(entry, allEntries) {

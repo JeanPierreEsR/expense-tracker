@@ -28,3 +28,25 @@ test("a waiting expense from an e-mail is not a duplicate of an income of the sa
     ROWS_MEMO_ = null;`);
   assert.deepEqual(twinsOf(rt, "w2"), ["e2"]);
 });
+
+// Testers 2.94.2 (Lucho): money that arrived is never a copy of money that left, and the other way round. A friend's repayment
+// arriving (an e-mail income) was flagged against the "Loan to" that friend (a transfer out of an account).
+test("an income from an e-mail is not a duplicate of a loan given (money out); a loan received (money in) still is", () => {
+  const { rt } = freshApp({ small: true });
+  rt.run(`
+    appendRowObject('Entries', { id: 'w3', type: 'income', date: '${today()}', amount: 75, currency: 'PEN', description: 'Yape de Ana Lo', status: 'pending', source: 'email', payment_method_id: 'acc-a' });
+    appendRowObject('Entries', { id: 'l3', type: 'transfer', date: '${today()}', amount: 75, currency: 'PEN', description: 'Loan to Ana Lo', status: 'confirmed', source: 'manual', payment_method_id: 'acc-a', to_payment_method_id: '' });
+    appendRowObject('Entries', { id: 'r3', type: 'transfer', date: '${today()}', amount: 75, currency: 'PEN', description: 'Repayment from Ana Lo', status: 'confirmed', source: 'manual', payment_method_id: '', to_payment_method_id: 'acc-a' });
+    ROWS_MEMO_ = null;`);
+  assert.deepEqual(twinsOf(rt, "w3"), ["r3"], "the loan given is left out");
+});
+
+test("an expense from an e-mail is not a duplicate of a loan received (money in); a repayment paid (money out) still is", () => {
+  const { rt } = freshApp({ small: true });
+  rt.run(`
+    appendRowObject('Entries', { id: 'w4', type: 'expense', date: '${today()}', amount: 60, currency: 'PEN', description: 'Plin a Beto Ru', status: 'pending', source: 'email', payment_method_id: 'acc-a' });
+    appendRowObject('Entries', { id: 'l4', type: 'transfer', date: '${today()}', amount: 60, currency: 'PEN', description: 'Loan from Beto Ru', status: 'confirmed', source: 'manual', payment_method_id: '', to_payment_method_id: 'acc-a' });
+    appendRowObject('Entries', { id: 'p4', type: 'transfer', date: '${today()}', amount: 60, currency: 'PEN', description: 'Repayment to Beto Ru', status: 'confirmed', source: 'manual', payment_method_id: 'acc-a', to_payment_method_id: '' });
+    ROWS_MEMO_ = null;`);
+  assert.deepEqual(twinsOf(rt, "w4"), ["p4"], "the loan received is left out");
+});

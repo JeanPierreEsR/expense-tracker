@@ -840,10 +840,10 @@ function renderFriendQuickChips_(opts) {
   const quick = new Set(first.concat(friendQuickIds_(rest, FRIEND_QUICK_, opts.lastUsed)));
   items.forEach((x) => { if (opts.selected.has(x.id)) quick.add(x.id); });
   const order = first.concat(friendQuickIds_(rest, rest.length, opts.lastUsed)).filter((id) => quick.has(id));
+  // Real buttons that say whether they are picked (testers 2.94.2, Paola: plain blocks a screen reader could not use).
   const chips = order.map((id) => {
     const item = items.find((x) => x.id === id);
-    const chip = document.createElement("div");
-    chip.className = "tag-chip" + (opts.selected.has(id) ? " selected" : "");
+    const chip = chipButton_("tag-chip" + (opts.selected.has(id) ? " selected" : ""), opts.selected.has(id));
     chip.textContent = item.label;
     chip.dataset.id = id;
     chip.addEventListener("click", () => opts.onToggle(id));
@@ -852,13 +852,20 @@ function renderFriendQuickChips_(opts) {
     return { item, chip };
   });
   if (items.length > chips.length) {
-    const more = document.createElement("div");
-    more.className = "tag-chip more-chip";
+    const more = chipButton_("tag-chip more-chip");
     more.textContent = tr("common.more");
     more.addEventListener("click", () => opts.onMore());
     box.appendChild(more);
   }
   return chips;
+}
+// A chip that is a real button; `pressed` (true / false) for one that is picked or not, left out for one that only does something.
+function chipButton_(className, pressed) {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = className;
+  if (pressed !== undefined) b.setAttribute("aria-pressed", String(!!pressed));
+  return b;
 }
 
 // One rule for every dropdown that picks ONE person (owner, 2026-11-19): the five used most recently (or the list's own top five),
@@ -940,6 +947,26 @@ function accountShortList_(sel) {
 const ACCOUNT_PICK_ = "__pick__";
 function accountsToPick_(selectId) {
   return [...document.getElementById(selectId).options].some((o) => o.value && !o.value.startsWith("__"));
+}
+// The "+" form's From / To lists: "Pick the account…" and "Outside my accounts" both mean no account (value ""), but only the second
+// was chosen on purpose. The line marked data-none is that choice (a transfer's lists only).
+function accountOutsidePicked_(selectId) {
+  const o = document.getElementById(selectId).selectedOptions[0];
+  return !!(o && o.dataset.none);
+}
+function pickAccountOutside_(selectId) {
+  const o = document.getElementById(selectId).querySelector("option[data-none]");
+  if (o) o.selected = true;
+}
+// "Pick an account" answered to a save's question: the account box turns red with the reason under it, comes into view and is
+// focused (its list opens where the phone allows it). Returns the error that stops the save quietly (the reason is at the box).
+function pickAccountAsked_(selectId) {
+  const sel = document.getElementById(selectId);
+  if (moreDetailsFolded_() && sel.closest("#more-details-body")) setMoreDetailsOpen_(true);
+  showFieldError_(sel, tr("error.pickPaymentMethod"));
+  sel.focus({ preventScroll: true });
+  try { if (sel.showPicker) sel.showPicker(); } catch (e) { /* not every phone lets a page open the list itself */ }
+  return new Error("");
 }
 function addAccountPickLine_(sel, value) {
   const o = document.createElement("option");
@@ -1975,6 +2002,7 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
   // not change what is already chosen there — it once flipped a pending card
   // entry's payment method to the first account in the list.
   const keptPicks = ["paid_by", "payment_method"].map((id) => document.getElementById(id).value);
+  const keptOutside = accountOutsidePicked_("payment_method");
   populateCategoryOptions();
   populateCategoryPicker();
   populatePaidByOptions();
@@ -1983,7 +2011,8 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
     const sel = document.getElementById(id);
     if (keptPicks[k] && (Array.from(sel.options).some((o) => o.value === keptPicks[k]) || hasPersonPick_(sel, keptPicks[k]))) sel.value = keptPicks[k];
   });
-  togglePaymentMethodVisibility();   // paid by may have been restored: show/hide the payment method to match
+  togglePaymentMethodVisibility();
+  if (keptOutside && !keptPicks[1]) pickAccountOutside_("payment_method");   // paid by may have been restored: show/hide the payment method to match
   populateToPaymentMethodOptions();
   populateTags();
   populateTripOptions_();
@@ -2315,6 +2344,7 @@ function populatePaymentMethodOptions() {
   addOpt.textContent = tr("common.addPaymentMethod");
   select.appendChild(addOpt);
   accountShortList_(select);
+  updateFromNoneOption_();   // a transfer's "Outside my accounts" (a rebuilt list keeps it)
 }
 
 // Transfers only: "To" is the account the money lands in (see
@@ -2324,11 +2354,15 @@ function populatePaymentMethodOptions() {
 function populateToPaymentMethodOptions() {
   const select = document.getElementById("to_payment_method");
   const previous = select.value;
+  const wasOutside = accountOutsidePicked_("to_payment_method");
   select.innerHTML = "";
   const noneOpt = document.createElement("option");
   noneOpt.value = "";
   const anyPlatform = meta.paymentMethods.some((pm) => pm.type === "investment" && !pmHidden_(pm));
-  noneOpt.textContent = selectedType === "investment" ? tr(anyPlatform ? "form.pickPlatform" : "form.noPlatforms") : tr(selectedType === "transfer" ? "form.noneToOutside" : "form.noneAccount");
+  // A transfer's To starts on "Pick the account…" like its From; "Outside my accounts" is a choice after the accounts (testers 2.94.2).
+  const transferAccounts = selectedType === "transfer" && meta.paymentMethods.some((pm) => pm.type !== "investment" && !pmHidden_(pm));
+  noneOpt.textContent = selectedType === "investment" ? tr(anyPlatform ? "form.pickPlatform" : "form.noPlatforms")
+    : transferAccounts ? tr("form.pickAccount") : tr(selectedType === "transfer" ? "form.noneToOutside" : "form.noneAccount");
   select.appendChild(noneOpt);
   // An investment's "To" is a platform; a transfer's is a real account.
   const wantPlatforms = selectedType === "investment";
@@ -2345,9 +2379,11 @@ function populateToPaymentMethodOptions() {
     add.textContent = tr("form.addPlatform");
     select.appendChild(add);
   }
+  if (transferAccounts) select.appendChild(outsideOption_("form.noneToOutside"));
   select.value = previous;
   if (select.value !== previous) select.value = "";
   accountShortList_(select);
+  if (wasOutside && !previous) pickAccountOutside_("to_payment_method");
 }
 document.getElementById("to_payment_method").addEventListener("change", (e) => {
   if (e.target.value !== "__add__") return;
@@ -2582,32 +2618,30 @@ document.getElementById("to_payment_method").addEventListener("change", updateAu
 
 // A transfer may have no "From" (money arriving from outside the app, e.g.
 // the USD side of a currency exchange: the PEN leaves one account as its own
-// entry, the USD arrives here as another). Only transfers get the extra
-// "None" choice; it sits after the accounts so the default stays the first
-// account.
+// entry, the USD arrives here as another). Only a transfer's lists get the
+// "Outside my accounts" choice, after the accounts; both start on "Pick the
+// account…". An expense or income has no "No account" line any more (testers
+// 2.94.2: "Pick the account…", "No account" and Cash read as three kinds of no
+// account): Save asks, and "Save without account" is that choice.
 function updateFromNoneOption_() {
   const select = document.getElementById("payment_method");
   const none = select.querySelector("option[data-none]");
   // With no account set up the select already holds one blank choice ("No accounts or cards yet"); nothing more to add.
   const hasAccounts = Array.from(select.options).some((o) => o.value && o.value !== "__add__");
-  if (!hasAccounts) { if (none) none.remove(); return; }
-  // An account is never mandatory (a person may be trying the app before entering every account): a blank choice always follows
-  // the accounts. For a transfer it means money from outside the app; for anything else, "No account" (saving it asks once).
-  const label = tr(selectedType === "transfer" ? "form.noneFromOutside" : "form.noAccountChoice");
-  if (none) {
-    // Leaving a transfer while "someone else's account" was showing: back to the first account, as before.
-    if (none.dataset.kind === "transfer" && selectedType !== "transfer" && select.value === "" && select.options.length) select.selectedIndex = 0;
-    none.dataset.kind = selectedType === "transfer" ? "transfer" : "other";
-    none.textContent = label;
+  if (!hasAccounts || selectedType !== "transfer") {
+    if (none) { const was = none.selected; none.remove(); if (was) select.value = ""; }
     return;
   }
+  if (none) { none.textContent = tr("form.noneFromOutside"); return; }
+  const addOpt = Array.from(select.options).find((o) => o.value === "__add__");
+  select.insertBefore(outsideOption_("form.noneFromOutside"), addOpt || null);
+}
+function outsideOption_(key) {
   const opt = document.createElement("option");
   opt.value = "";
   opt.dataset.none = "1";
-  opt.dataset.kind = selectedType === "transfer" ? "transfer" : "other";
-  opt.textContent = label;
-  const addOpt = Array.from(select.options).find((o) => o.value === "__add__");
-  select.insertBefore(opt, addOpt || null);
+  opt.textContent = tr(key);
+  return opt;
 }
 
 function togglePaymentMethodVisibilityBase_() {
@@ -4790,18 +4824,24 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (selectedType === "transfer" && !isRepayment && !paymentMethodId && !toPaymentMethodId) {
       throw new Error(tr("error.pickAccount"));
     }
-    // From starts empty (owner, 2026-12-04), so a forgotten From would quietly read "from outside my accounts": asked on a new one.
-    if (selectedType === "transfer" && !isRepayment && !paymentMethodId && toPaymentMethodId && entryFormIsNewEntry_() &&
+    // From and To both start on "Pick the account…" (owner, 2026-12-04; To since testers 2.94.2, Rosa): a side left there would
+    // quietly read "outside my accounts", so on a new transfer it is asked. "Outside my accounts" picked on purpose is not asked.
+    const betweenNew = selectedType === "transfer" && !isRepayment && !legKind && entryFormIsNewEntry_();
+    if (betweenNew && !paymentMethodId && toPaymentMethodId && !accountOutsidePicked_("payment_method") &&
         !await askConfirmApp_(tr("transfer.confirmFromOutside"), tr("confirmBtn.yes"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
-      document.getElementById("payment_method").focus();
-      throw new Error(tr("error.pickPaymentMethod"));
+      throw pickAccountAsked_("payment_method");
+    }
+    if (betweenNew && paymentMethodId && !toPaymentMethodId && !accountOutsidePicked_("to_payment_method") &&
+        !await askConfirmApp_(tr("transfer.confirmToOutside"), tr("confirmBtn.yes"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
+      throw pickAccountAsked_("to_payment_method");
     }
     // A transfer may have only a "To" (money arriving from outside the app).
     // An account is not mandatory. When the person HAS accounts and picked none, ask once; with none set up there is nothing to ask.
+    // The buttons name what happens (testers 2.94.2: "Yes" / "Cancel"); "Pick an account" goes to the account box.
     if (usesPaymentMethod && !paymentMethodId && !(selectedType === "transfer" && toPaymentMethodId) &&
-        Array.from(document.getElementById("payment_method").options).some((o) => o.value && o.value !== "__add__") &&
-        !await askConfirmApp_(tr("entry.confirmNoAccount"), tr("confirmBtn.yes"), { plain: true })) {
-      throw new Error(tr("error.pickPaymentMethod"));
+        accountsToPick_("payment_method") &&
+        !await askConfirmApp_(tr("entry.confirmNoAccount"), tr("confirmBtn.saveNoAccount"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
+      throw pickAccountAsked_("payment_method");
     }
     // Split by category: [{ id, category_id, amount, splits }], the first part being this entry itself (null = one category).
     const parts = !isRepayment ? partsForSave_() : null;
@@ -7470,6 +7510,7 @@ function captureEntryDraft_() {
     paidBy: document.getElementById("paid_by").value,
     paymentMethodId: document.getElementById("payment_method").value,
     toPaymentMethodId: document.getElementById("to_payment_method").value,
+    outside: ["payment_method", "to_payment_method"].map(accountOutsidePicked_),   // "Outside my accounts" chosen on purpose
     date: entryDateTouched_ ? document.getElementById("date").value : "",
     tagIds: [...selectedTagIds],
     tripId: document.getElementById("entry-trip").value,
@@ -7640,6 +7681,7 @@ function applyEntryDraft_(d) {
   // A transfer's "From" may legitimately be None (blank).
   if (d.paymentMethodId || d.type === "transfer") setAccountPick_("payment_method", d.paymentMethodId || "");
   setAccountPick_("to_payment_method", d.toPaymentMethodId || "");
+  (d.outside || []).forEach((on, k) => { const id = ["payment_method", "to_payment_method"][k]; if (on && !document.getElementById(id).value) pickAccountOutside_(id); });
   selectedTagIds.clear();
   (d.tagIds || []).forEach((id) => selectedTagIds.add(id));
   populateTags();
@@ -8507,6 +8549,11 @@ async function startEditEntry(entry) {
   }
   keepHiddenAccountOption_("to_payment_method", entry.to_payment_method_id);
   document.getElementById("to_payment_method").value = entry.to_payment_method_id || "";
+  // A saved transfer with one side empty was saved as "Outside my accounts": it opens saying so, not "Pick the account…".
+  if (entry.type === "transfer" && entry.status !== "pending" && !editingExchangeLeg_ && transferKind_() === "between" && (entry.payment_method_id || entry.to_payment_method_id)) {
+    if (!entry.payment_method_id) pickAccountOutside_("payment_method");
+    if (!entry.to_payment_method_id) pickAccountOutside_("to_payment_method");
+  }
 
   // Tags are per-entry (Entry Tags), not a column on Entries — loaded
   // fresh for whichever entry is being edited, same reasoning as the
@@ -11109,7 +11156,12 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const tripEl = item.querySelector(".review-trip");
       const suggested = entry.type === "expense" && !entry.trip_id && entry.suggested_trip_id && tripEl && tripEl.value === entry.suggested_trip_id
         ? (meta.trips || []).find((t) => t.id === entry.suggested_trip_id) : null;
-      if (suggested && !Spotlight.isRunning() && !isPracticeReviewEntry_(entry)) {
+      // What Confirm would refuse is said first (testers 2.94.2, Valeria: the trip question came before "Pick a category first", so the
+      // person answered it and then learnt nothing was saved). With something missing, Confirm opens the card with its message.
+      const catEl = item.querySelector(".review-category");
+      const amt = parseFloat(amountInput.value.trim());
+      const missing = (entry.type !== "investment" && !(catEl && catEl.value)) || isNaN(amt) || amt <= 0;
+      if (suggested && !missing && !Spotlight.isRunning() && !isPracticeReviewEntry_(entry)) {
         const answer = await askConfirmApp_(tr("reviewBulk.tripAsk", { n: 1, trip: tripLabel_(suggested), list: reviewListText_([entry]) }),
           tr("reviewBulk.tripAdd"), { plain: true, cancel: tr("reviewBulk.tripLeave"), closeValue: null });
         if (answer === null) return;   // the X: nothing confirmed
@@ -11399,6 +11451,18 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
 
     reviewPutBackRowEdits_(item, rowEdits.get(entry.id));
     list.appendChild(item);
+  });
+  tieLabels_(list);
+}
+// Each label of a Needs review card names its box for a screen reader (testers 2.94.2, Paola: the boxes had no name): a label not
+// tied to anything is tied to the box right after it.
+let tieLabelSeq_ = 0;
+function tieLabels_(root) {
+  root.querySelectorAll("label:not([for])").forEach((lab) => {
+    const box = lab.nextElementSibling;
+    if (!box || !/^(SELECT|INPUT|TEXTAREA)$/.test(box.tagName) || lab.querySelector("input, select, textarea")) return;
+    if (!box.id) box.id = "tied-box-" + (++tieLabelSeq_);
+    lab.htmlFor = box.id;
   });
 }
 
@@ -19422,6 +19486,7 @@ function renderWelcomeAccounts_() {
       btn.type = "button";
       const n = count(b.name);
       btn.className = "wa-bank" + (n ? " has" : "");
+      btn.dataset.bank = b.name;
       const nm = document.createElement("span");
       const nmText = document.createElement("span"); nmText.textContent = b.name; nm.appendChild(nmText);
       const ticks = bankTicks_(b.name);
@@ -19676,8 +19741,22 @@ waEl_("wa-save-account-btn").addEventListener("click", () => {
     if (slots.includes(k) && f.wallets.includes(k)) welcome_.links[k] = cid;
     else if (welcome_.links[k] === cid) welcome_.links[k] = "";
   });
+  // Back to the bank list by itself, with a green line under that bank naming what was added (testers 2.94.2, Wilmer: the window
+  // stayed on the bank's page with no sign it was saved, and the way back was a small arrow).
+  const bank = welcome_.bankOpen;
+  const added = tr(f.cid ? "wa.updated" : "wa.added", { name: waDisplayNames_()[cid] });
   welcome_.form = null;
-  renderWaBank_();
+  welcome_.bankOpen = null;
+  renderWelcomeAccounts_();
+  const btn = [...document.querySelectorAll("#wa-main-banks .wa-bank, #wa-other-banks .wa-bank")].find((b) => b.dataset.bank === bank);
+  if (btn) {
+    const line = document.createElement("p");
+    line.className = "hint wa-added";
+    line.setAttribute("role", "status");
+    line.textContent = added;
+    btn.after(line);
+    btn.scrollIntoView({ block: "center" });
+  }
 });
 waEl_("wa-bank-back").addEventListener("click", () => { welcome_.bankOpen = null; welcome_.form = null; renderWelcomeAccounts_(); });
 waEl_("wa-add-bank-btn").addEventListener("click", async () => {
@@ -23715,11 +23794,13 @@ function refreshAccountPickers_() {
 }
 function rebuildAccountPickers_() {
   const keep = ["payment_method", "to_payment_method"].map((id) => document.getElementById(id).value);
+  const outside = ["payment_method", "to_payment_method"].map(accountOutsidePicked_);
   populatePaymentMethodOptions();
   populateToPaymentMethodOptions();
   ["payment_method", "to_payment_method"].forEach((id, k) => {
     const sel = document.getElementById(id);
     if (keep[k] && hasPersonPick_(sel, keep[k])) sel.value = keep[k];
+    else if (outside[k]) pickAccountOutside_(id);
   });
 }
 
@@ -30728,7 +30809,11 @@ document.getElementById("recurring-save-btn").addEventListener("click", async ()
     // A changing amount is recognised by its words: checked here so the form stays open with what was typed (Lucía, 2026-11-15;
     // the server's rule: a word of 3+ letters that is not only digits).
     if (fields.variable && !fields.match_words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).some((w) => w.length >= 3 && !/^\d+$/.test(w))) {
-      document.getElementById("recurring-match-words").focus();
+      // The reason sits under the box, in view (testers 2.94.2, Lucía: only the line by Save said it, below the screen's edge).
+      const words = document.getElementById("recurring-match-words");
+      showFieldError_(words, tr("recModal.needsWords"));
+      words.addEventListener("input", () => words.dispatchEvent(new Event("change")), { once: true });   // typing clears it
+      words.focus({ preventScroll: true });
       throw new Error(tr("recModal.needsWords"));
     }
     if (recurringFrequency === "once") {
@@ -33063,6 +33148,7 @@ const LINK_ICON_RULES_ = [
   [/^(it's a loan|es préstamo)$/i, "swap"],
   [/^(create units|crear unidades)/i, "plus"],   // a project's Add units sheet (testers 2.68.2)
   [/^(add|agregar|añadir)\b|^\+ /i, "plus"],
+  [/^(discount on the whole bill|descuento a toda la boleta|extra charge|cargo adicional)$/i, "plus"],   // Split by items' "+ …" (real buttons since 2.94.2)
   [/^(copy|copiar)\b/i, "copy"],
   [/^(make my link|crear mi enlace)/i, "plus"],
   [/^(make a new link|crear un enlace nuevo)/i, "refresh"],
@@ -35585,7 +35671,7 @@ function billGuideSteps_(ctx) {
   const el = (id) => document.getElementById(id);
   const items = () => (billState && billState.items ? billState.items.length : 0);
   const total = () => parseFloat(el("bill-total").value);
-  const applyOff = () => el("bill-apply").disabled;
+  const applyOff = () => el("bill-apply").getAttribute("aria-disabled") === "true";
   const modal = () => el("bill-apply").closest(".currency-modal");
   const fromForm = confirmingPendingId;
   return [
@@ -43045,6 +43131,7 @@ async function openBillModal() {
   }
   if (!billState) {
     billState = newBillState_();
+    billPeopleFromForm_();
     document.getElementById("bill-photo-status").hidden = true;
     document.getElementById("bill-photo-raw").hidden = true;
     const known = receiptFormText_ ? ReceiptParse.parseReceipt(receiptFormText_) : null;
@@ -43056,6 +43143,9 @@ async function openBillModal() {
       billPhotoSay_(tr("bill.fromFormPhoto", { n: dishes }) + (known.warnings.length ? " " + known.warnings.join(" ") : ""), known.warnings.length > 0);
     }
   }
+  // A bill typed before any friend was chosen takes the form's friends too (nothing to undo: it had nobody).
+  if (!billFromSaved_ && !billState.people.size) billPeopleFromForm_();
+  billApplyTried_ = false;   // its reasons are grey until "Use this split" is tapped (testers 2.94.2, Diego: red before typing)
   document.getElementById("bill-photo-again").hidden = !receiptFormFile_;
   document.getElementById("bill-currency").textContent = (document.getElementById("currency").value || homeCur()).toUpperCase();
   document.getElementById("bill-total").value = billState.total;
@@ -43071,6 +43161,15 @@ async function openBillModal() {
   bringModalToFront_(back);
   back.hidden = false;
 }
+
+// The friends the form's split already has (testers 2.94.2, Diego: the bill opened with only "Everyone" and "Me", so it could be
+// split with yourself only). Plain friends only: a trip group or a payer is not someone at the table.
+function billPeopleFromForm_() {
+  if (!document.getElementById("split-toggle").checked) return;
+  const plain = new Set(plainFriends_().map((f) => f.id));
+  splitFriendIds.forEach((id) => { if (plain.has(id)) billState.people.add(id); });
+}
+let billApplyTried_ = false;   // "Use this split" was tapped while something was missing: the reasons turn red
 
 function closeBillModal() {
   document.getElementById("bill-modal-backdrop").hidden = true;
@@ -43108,7 +43207,7 @@ function renderBillTipCustom_() {
     input.inputMode = "decimal";
     input.placeholder = "0.00";
     input.dataset.key = k;
-    input.setAttribute("aria-label", billFriendName_(k));
+    input.setAttribute("aria-label", k === "me" ? tr("bill.tipForMe") : tr("bill.tipFor", { name: billFriendName_(k) }));
     input.value = billState.tip.custom[k] || "";
     input.addEventListener("input", () => {
       const clean = sanitizeAmountInputValue(input.value);
@@ -43155,6 +43254,7 @@ function renderBillItems_() {
     name.type = "text";
     name.className = "bill-item-name";
     name.placeholder = tr("bill.placeholderItem");
+    name.setAttribute("aria-label", tr(it.discount ? "bill.discountNameLabel" : "bill.itemNameLabel"));
     name.value = it.name;
     name.addEventListener("input", () => { it.name = name.value; billItemsEdited = true; });
     const price = document.createElement("input");
@@ -43162,6 +43262,7 @@ function renderBillItems_() {
     price.inputMode = "decimal";
     price.className = "bill-item-price";
     price.placeholder = "0.00";
+    price.setAttribute("aria-label", tr("bill.itemPriceLabel"));
     price.value = it.price;
     price.addEventListener("input", (e) => {
       const clean = sanitizeAmountInputValue(e.target.value);
@@ -43174,6 +43275,7 @@ function renderBillItems_() {
     del.type = "button";
     del.className = "bill-item-remove";
     del.textContent = "✕";
+    del.setAttribute("aria-label", tr("bill.removeItem"));
     del.addEventListener("click", () => {
       billState.items = billState.items.filter((x) => x !== it);
       billItemsEdited = true;
@@ -43198,8 +43300,7 @@ function renderBillItems_() {
       chips.appendChild(note);
     } else {
       const everyone = keys.every((k) => it.people.has(k));
-      const all = document.createElement("div");
-      all.className = "tag-chip" + (everyone ? " selected" : "");
+      const all = chipButton_("tag-chip" + (everyone ? " selected" : ""), everyone);
       all.textContent = tr("bill.everyone");
       all.addEventListener("click", () => {
         if (everyone) it.people.clear(); else keys.forEach((k) => it.people.add(k));
@@ -43208,8 +43309,7 @@ function renderBillItems_() {
       });
       chips.appendChild(all);
       keys.forEach((k) => {
-        const chip = document.createElement("div");
-        chip.className = "tag-chip" + (it.people.has(k) ? " selected" : "");
+        const chip = chipButton_("tag-chip" + (it.people.has(k) ? " selected" : ""), it.people.has(k));
         chip.textContent = billFriendName_(k);
         chip.addEventListener("click", () => {
           if (it.people.has(k)) it.people.delete(k); else it.people.add(k);
@@ -43220,8 +43320,7 @@ function renderBillItems_() {
       });
     }
     // The number pad has no minus key, so a line is marked as a discount here.
-    const disc = document.createElement("div");
-    disc.className = "tag-chip bill-discount-toggle" + (it.discount ? " selected" : "");
+    const disc = chipButton_("tag-chip bill-discount-toggle" + (it.discount ? " selected" : ""), !!it.discount);
     disc.textContent = tr("bill.discountLine");
     disc.addEventListener("click", () => {
       it.discount = !it.discount;
@@ -43232,8 +43331,7 @@ function renderBillItems_() {
     chips.appendChild(disc);
     // A new line right under this one — order matters, because a discount line
     // comes off the item above it.
-    const ins = document.createElement("div");
-    ins.className = "tag-chip bill-insert-chip";
+    const ins = chipButton_("tag-chip bill-insert-chip");
     ins.textContent = tr("bill.insertLine");
     ins.addEventListener("click", () => {
       const at = billState.items.indexOf(it) + 1;
@@ -43273,6 +43371,7 @@ function renderBillAdjs_() {
     name.type = "text";
     name.className = "bill-item-name";
     name.placeholder = a.kind === "discount" ? tr("bill.placeholderDiscount") : tr("bill.placeholderCharge");
+    name.setAttribute("aria-label", tr(a.kind === "discount" ? "bill.discountNameLabel" : "bill.chargeNameLabel"));
     name.value = a.name;
     name.addEventListener("input", () => { a.name = name.value; billItemsEdited = true; });
     const amt = document.createElement("input");
@@ -43280,6 +43379,7 @@ function renderBillAdjs_() {
     amt.inputMode = "decimal";
     amt.className = "bill-item-price";
     amt.placeholder = "0.00";
+    amt.setAttribute("aria-label", tr("bill.adjAmountLabel"));
     amt.value = a.amount;
     amt.addEventListener("input", (e) => {
       const clean = sanitizeAmountInputValue(e.target.value);
@@ -43292,6 +43392,7 @@ function renderBillAdjs_() {
     del.type = "button";
     del.className = "bill-item-remove";
     del.textContent = "✕";
+    del.setAttribute("aria-label", tr(a.kind === "discount" ? "bill.removeDiscount" : "bill.removeCharge"));
     del.addEventListener("click", () => {
       billState.adjs = billState.adjs.filter((x) => x !== a);
       billItemsEdited = true;
@@ -43303,8 +43404,7 @@ function renderBillAdjs_() {
     const tabs = document.createElement("div");
     tabs.className = "type-tabs budget-period-tabs";
     [["proportional", tr("bill.byOrdered")], ["equal", tr("split.equal")]].forEach(([v, label]) => {
-      const t = document.createElement("div");
-      t.className = "type-tab" + (a.mode === v ? " active" : "");
+      const t = chipButton_("type-tab" + (a.mode === v ? " active" : ""), a.mode === v);
       t.textContent = label;
       t.addEventListener("click", () => {
         a.mode = v;
@@ -43405,16 +43505,24 @@ function recomputeBill_() {
     }
   }
   const err = document.getElementById("bill-error");
-  // Only the blocking reasons that aren't already visible above.
+  // Only the blocking reasons that aren't already visible above: grey (what is still missing) until "Use this split" is tapped,
+  // then red. The button stays tappable for that, looking off (testers 2.94.2: it was greyed with no reason, the reason red at once).
   err.textContent = res.ok ? "" : res.errors.filter((e) => e !== tr("bill.err.dontAddUp") && e !== tr("bill.err.tipCustom")).join(" ");
-  document.getElementById("bill-apply").disabled = !res.ok;
+  err.classList.toggle("error-text", billApplyTried_);
+  err.setAttribute("role", billApplyTried_ ? "alert" : "status");
+  document.getElementById("bill-apply").setAttribute("aria-disabled", String(!res.ok));
   if (entryFormIsNewEntry_()) scheduleEntryDraftSave_();   // the bill sits outside the form: its typing keeps the draft too
   return res;
 }
 
 function applyBillToForm_() {
+  billApplyTried_ = true;
   const res = recomputeBill_();
-  if (!res.ok) return;
+  if (!res.ok) {
+    const err = document.getElementById("bill-error");
+    if (err.textContent) err.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    return;
+  }
   const amountEl = document.getElementById("amount");
   amountEl.value = (res.grandCents / 100).toFixed(2);
   amountEl.dispatchEvent(new Event("input"));
