@@ -11283,6 +11283,18 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
     reviewPutBackRowEdits_(item, rowEdits.get(entry.id));
     list.appendChild(item);
   });
+  tieLabels_(list);
+}
+// Each label of a Needs review card names its box for a screen reader (testers 2.94.2, Paola: the boxes had no name): a label not
+// tied to anything is tied to the box right after it.
+let tieLabelSeq_ = 0;
+function tieLabels_(root) {
+  root.querySelectorAll("label:not([for])").forEach((lab) => {
+    const box = lab.nextElementSibling;
+    if (!box || !/^(SELECT|INPUT|TEXTAREA)$/.test(box.tagName) || lab.querySelector("input, select, textarea")) return;
+    if (!box.id) box.id = "tied-box-" + (++tieLabelSeq_);
+    lab.htmlFor = box.id;
+  });
 }
 
 // What the person changed on a Needs review card and has not confirmed yet survives a redraw of the list (see refreshReviewQueue).
