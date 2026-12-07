@@ -30590,7 +30590,11 @@ document.getElementById("recurring-save-btn").addEventListener("click", async ()
     // A changing amount is recognised by its words: checked here so the form stays open with what was typed (Lucía, 2026-11-15;
     // the server's rule: a word of 3+ letters that is not only digits).
     if (fields.variable && !fields.match_words.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().split(/[^a-z0-9]+/).some((w) => w.length >= 3 && !/^\d+$/.test(w))) {
-      document.getElementById("recurring-match-words").focus();
+      // The reason sits under the box, in view (testers 2.94.2, Lucía: only the line by Save said it, below the screen's edge).
+      const words = document.getElementById("recurring-match-words");
+      showFieldError_(words, tr("recModal.needsWords"));
+      words.addEventListener("input", () => words.dispatchEvent(new Event("change")), { once: true });   // typing clears it
+      words.focus({ preventScroll: true });
       throw new Error(tr("recModal.needsWords"));
     }
     if (recurringFrequency === "once") {
