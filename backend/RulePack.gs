@@ -497,7 +497,7 @@ function rulePackTwinCheck_(p) {
           var codeMatches = !!code.match(subject, body), twinMatches = !!twin.match(subject, body);
           if (!codeMatches && !twinMatches) return;
           row.emails++;
-          var shape = unreadSubjectShape_(subject);
+          var shape = unreadSubjectShape_(subject, body);
           if (codeMatches && twinMatches) {
             row.both++;
             var a = code.skip ? null : code.extract(subject, body), b = twin.skip ? null : twin.extract(subject, body);
