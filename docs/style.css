@@ -3626,8 +3626,9 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .bank-row-amounts { grid-column: 2; }
 .bank-row-num { font-size: 0.8125rem; color: var(--text-muted, var(--muted-2)); min-width: 22px; }
 .bank-row-total { grid-column: 2; margin: 4px 0 0; }
-.bank-row-amounts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
-.bank-row-amounts input { min-width: 0; width: 100%; box-sizing: border-box; }
+/* The three amounts run under the ✕ too, with slimmer side padding, so "Comisiones" fits at 375 px (Lucía, testers 2.94.2: "Comision"). */
+.bank-row-amounts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin-top: 6px; grid-column: 2 / -1; }
+.bank-row-amounts input { min-width: 0; width: 100%; box-sizing: border-box; padding-left: 6px; padding-right: 6px; }
 .bank-row-remove { background: none; border: none; font-size: 1rem; color: var(--danger); padding: 4px 8px; }
 .bank-inst { border-top: 1px solid var(--border); padding: 10px 0; }
 .bank-inst.tappable { cursor: pointer; }
