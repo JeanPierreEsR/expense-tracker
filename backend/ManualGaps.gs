@@ -217,7 +217,7 @@ function ensureUnreadEmailsSheet_() {
 }
 
 // "Realizaste un consumo 123" -> "realizaste un consumo #": the wording of the email, without the numbers that vary, and without the
-// person's name (2026-12-06: Banco Falabella's "Lucia has realizado una transferencia" kept a first name, and the screen promises none).
+// person's name (2026-12-06: Banco Falabella's "Rosa has realizado una transferencia" kept a first name, and the screen promises none).
 // The names dropped: the one the e-mail greets ("¡Hola, Eva Ram*!", when the body is given) and the person's own names (My names).
 function unreadSubjectShape_(subject, body) {
   var names = unreadNamesFor_(body);
