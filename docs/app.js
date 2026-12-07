@@ -132,7 +132,21 @@ function bringModalToFront_(backdropEl) {
   // The first time the keyboard opens, iPhone slides the visible area to show the box, sometimes without telling the page; the window
   // was then lifted from the old measurement and sat ~65px too high, its title under the clock (owner's screenshot, 2026-12-06; fine
   // on the second tap). So measure again a few times while the keyboard settles (nothing is redrawn when nothing changed).
-  document.addEventListener("focusin", () => { [50, 150, 300, 500, 800, 1200].forEach((ms) => setTimeout(update, ms)); });
+  // The same symptom came back after that (owner, 2026-12-07): iPhone also SCROLLS THE PAGE behind to "reveal" the tapped box, and with
+  // the keyboard up a fixed sheet moves with that scroll. For 1.5 s after a tap into a sheet's box, the page behind is put back where it was
+  // (nobody scrolls the page behind an open sheet on purpose).
+  let pageHold = null;
+  const holdPage = () => {
+    const el = document.activeElement;
+    if (!pageHold || Date.now() > pageHold.until || !el || !el.closest || !el.closest(".currency-modal")) return;
+    if (Math.abs(window.scrollY - pageHold.y) > 1) window.scrollTo(0, pageHold.y);
+  };
+  window.addEventListener("scroll", holdPage, { passive: true });
+  document.addEventListener("focusin", (ev) => {
+    const inSheet = ev.target && ev.target.closest && ev.target.closest(".currency-modal");
+    if (inSheet && (!pageHold || Date.now() > pageHold.until)) pageHold = { y: window.scrollY, until: Date.now() + 1500 };
+    [50, 150, 300, 500, 800, 1200].forEach((ms) => setTimeout(() => { holdPage(); update(); }, ms));
+  });
   update();
 })();
 
