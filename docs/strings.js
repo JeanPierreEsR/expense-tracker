@@ -482,6 +482,9 @@
     "loanModal.pickOrAddFriend": { en: "Pick or add a friend…", es: "Elige o agrega un amigo…" },
     "loanModal.pickOrAddFriend.co": { en: "Pick or add a contact…", es: "Elige o agrega un contacto…" },
     "settle.overpayNoteTheyOwe": { en: "{name} only owes {cur} {owed}; the extra {cur} {extra} will be recorded as income, waiting in Needs review.", es: "{name} solo debe {cur} {owed}; los {cur} {extra} de más se registrarán como ingreso, esperando en Por revisar." },
+    "settle.overpayNoteTheyOweCat": { en: "{name} only owes {cur} {owed}; the extra {cur} {extra} will be recorded as income in {category}.", es: "{name} solo debe {cur} {owed}; los {cur} {extra} de más se registrarán como ingreso en {category}." },
+    "settle.overpayNoteIOweCat": { en: "You only owe {cur} {owed}; the extra {cur} {extra} will be recorded as an expense in {category}.", es: "Solo debes {cur} {owed}; los {cur} {extra} de más se registrarán como gasto en {category}." },
+    "money.repaidExtraRecorded": { en: "Saved. The extra {cur} {amount} was recorded in {category}.", es: "Guardado. Los {cur} {amount} de más se registraron en {category}." },
     "settle.overpayNoteIOwe": { en: "You only owe {cur} {owed}; the extra {cur} {extra} will be recorded as an expense, waiting in Needs review.", es: "Solo debes {cur} {owed}; los {cur} {extra} de más se registrarán como gasto, esperando en Por revisar." },
     "review.overpayNote": { en: "This is money paid beyond what was owed. Pick a category and confirm, or change it if it was something else.", es: "Es dinero pagado de más sobre lo que se debía. Elige una categoría y confirma, o cámbialo si era otra cosa." },
     "loan.recordRepayment": { en: "💰 Record repayment", es: "💰 Registrar repago" },
@@ -780,6 +783,8 @@
     "repay.limitedPendingIncome": { en: " The other {cur} {amount}, not on the loans you chose, is in “Needs review” as income, waiting for a category.", es: " Los otros {cur} {amount}, que no van a los préstamos que elegiste, están en “Por revisar” como ingreso, esperando una categoría." },
     "repay.limitedPendingExpense": { en: " The other {cur} {amount}, not on the loans you chose, is in “Needs review” as an expense, waiting for a category.", es: " Los otros {cur} {amount}, que no van a los préstamos que elegiste, están en “Por revisar” como gasto, esperando una categoría." },
     "money.repaidLimited": { en: "Saved. The other {cur} {amount}, not on the loans you chose, is in Needs review to categorise.", es: "Guardado. Los otros {cur} {amount}, que no van a los préstamos que elegiste, están en Por revisar para categorizarlos." },
+    "review.extraRecordedIncoming": { en: "Marked as a repayment from {name}. The extra {cur} {amount} was recorded as income in {category}.", es: "Se marcó como repago de {name}. Los {cur} {amount} de más se registraron como ingreso en {category}." },
+    "review.extraRecordedOutgoing": { en: "Marked as a repayment to {name}. The extra {cur} {amount} was recorded as an expense in {category}.", es: "Se marcó como repago a {name}. Los {cur} {amount} de más se registraron como gasto en {category}." },
     "review.overpaidOutgoing": { en: "Marked as a repayment to {name} — the payment of {cur} {amount} was more than they were owed. The extra is in “Needs review”, waiting for a category.", es: "Se marcó como repago a {name}: el pago de {cur} {amount} fue más de lo que se le debía. El extra está en “Por revisar”, esperando una categoría." },
 
     // ---- entries ----

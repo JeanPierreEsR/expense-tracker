@@ -246,11 +246,6 @@
                   <span id="entry-repay-one-forgive-text"></span>
                 </label>
               </div>
-              <div id="repayment-overpay-block">
-                <label for="repayment-overpay-category" id="repayment-overpay-category-label" data-i18n="transfer.overpayCategory">Category if you paid extra</label>
-                <select id="repayment-overpay-category"></select>
-                <p class="hint" data-i18n="transfer.overpayHint">Only used if the amount is more than what was owed — the extra becomes a real entry in this category.</p>
-              </div>
               <div id="loan-due-block" hidden>
                 <label for="loan-due-date" data-i18n="loan.dueDateOptional">Due date (optional)</label>
                 <input type="date" id="loan-due-date">
@@ -283,6 +278,12 @@
 
           <label for="amount" id="amount-label" data-i18n="field.amount">Amount</label>
           <input type="text" inputmode="decimal" id="amount" placeholder="0.00" required>
+          <!-- A repayment's extra: its category, right under the amount, as in every window that records a repayment (owner, 2026-12-06). -->
+          <div id="repayment-overpay-block" hidden>
+            <label for="repayment-overpay-category" id="repayment-overpay-category-label" data-i18n="transfer.overpayCategory">Category if you paid extra</label>
+            <select id="repayment-overpay-category"></select>
+            <p class="hint" data-i18n="transfer.overpayHint">Used for anything beyond the loans you pick (or beyond what is owed): the extra becomes a real entry in this category, or waits in Needs review if you decide later.</p>
+          </div>
           <!-- Refunds (owner's plan 2026-11-24): under the amount, a saved expense's "Refunded … of …" line and its Refund… button;
                a refund's own line names its purchase. -->
           <div id="refund-field" hidden>
@@ -3413,6 +3414,11 @@
           <label for="settlement-amount" data-i18n="field.amount">Amount</label>
           <input type="text" inputmode="decimal" id="settlement-amount" placeholder="0.00">
           <p class="hint" id="settlement-overpay-note" hidden></p>
+          <div id="settlement-overpay-block" hidden>
+            <label for="settlement-overpay-pick" id="settlement-overpay-pick-label"></label>
+            <select id="settlement-overpay-pick"></select>
+            <p class="hint" data-i18n="transfer.overpayHint">Used for anything beyond the loans you pick (or beyond what is owed): the extra becomes a real entry in this category, or waits in Needs review if you decide later.</p>
+          </div>
 
           <label for="settlement-date" data-i18n="field.date">Date</label>
           <input type="date" id="settlement-date">
@@ -4122,6 +4128,13 @@
             <input type="checkbox" id="review-transfer-one-forgive" checked>
             <span id="review-transfer-one-forgive-text"></span>
           </label>
+        </div>
+
+        <!-- The extra's category, chosen here instead of later in Needs review (owner, 2026-12-06). Shown only when there is an extra. -->
+        <div id="review-transfer-overpay-block" hidden>
+          <label for="review-transfer-overpay-category" id="review-transfer-overpay-label"></label>
+          <select id="review-transfer-overpay-category"></select>
+          <p class="hint" data-i18n="transfer.overpayHint">Used for anything beyond the loans you pick (or beyond what is owed): the extra becomes a real entry in this category, or waits in Needs review if you decide later.</p>
         </div>
 
         <label for="review-transfer-date" data-i18n="field.date">Date</label>
