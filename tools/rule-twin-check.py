@@ -60,6 +60,8 @@ def render(data):
         for ex in t["examples"]:
             extra = (" -> would take it from: " + ex["wouldTakeFrom"]) if ex.get("wouldTakeFrom") else (" fields: " + ",".join(ex["fields"]) if ex.get("fields") else "")
             lines.append("       %s: \"%s\"%s" % (ex["kind"], ex["subject"], extra))
+            for f, (code_shape, twin_shape) in sorted((ex.get("shapes") or {}).items()):
+                lines.append("         %s  code: %s  |  twin: %s" % (f, json.dumps(code_shape, ensure_ascii=False), json.dumps(twin_shape, ensure_ascii=False)))
     lines.append("%d of %d twins read every e-mail they saw exactly like their code rule (a twin with no e-mail in the window proves nothing yet)." % (ready, len(data["twins"])))
     return lines
 

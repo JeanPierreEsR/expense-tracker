@@ -125,13 +125,14 @@ function rulePackCheckRule_(r, where, errors, strict) {
     }
   }
   // The recipient (2026-11-26) may also say `initialOk` (the person's own name is printed with only the initial of the last surname, BCP's
-  // "Eva Ramos T.") and `between` + `skipWords` (a name inside a sentence: Yape dollars' "Yapeaste $5.00 a Ana Lo*. Has hecho..."). It keeps
+  // "Eva Ramos T.") and `between` + `skipWords` (a name inside a sentence: Yape dollars' "Yapeaste $5.00 a Ana Lo*. Has hecho..."), or
+  // `afterWord` instead of `skipWords` (2026-12-06: the name starts after the first word "a", however many words the amount takes). It keeps
   // its `label` even then (between wins), so an older backend sees only fields it does not know and skips just that rule.
   if (r.recipient !== undefined) {
     var rc = r.recipient;
     if (!rc || typeof rc !== 'object' || Array.isArray(rc)) errors.push(where + '.recipient: needs {label}');
     else {
-      Object.keys(rc).forEach(function (k) { if (['label', 'orLabel', 'initialOk', 'between', 'skipWords'].indexOf(k) === -1) errors.push(where + '.recipient: unknown field ' + k); });
+      Object.keys(rc).forEach(function (k) { if (['label', 'orLabel', 'initialOk', 'between', 'skipWords', 'afterWord'].indexOf(k) === -1) errors.push(where + '.recipient: unknown field ' + k); });
       rulePackText_(rc.label, where + '.recipient.label', errors);
       if (rc.orLabel !== undefined) rulePackText_(rc.orLabel, where + '.recipient.orLabel', errors);
       if (rc.initialOk !== undefined && typeof rc.initialOk !== 'boolean') errors.push(where + '.recipient.initialOk: true or false');
@@ -140,6 +141,7 @@ function rulePackCheckRule_(r, where, errors, strict) {
         else rc.between.forEach(function (w, i) { rulePackText_(w, where + '.recipient.between[' + i + ']', errors); });
       }
       if (rc.skipWords !== undefined && !(rc.skipWords === Math.floor(rc.skipWords) && rc.skipWords >= 0 && rc.skipWords <= 5)) errors.push(where + '.recipient.skipWords: 0 to 5');
+      if (rc.afterWord !== undefined && !(typeof rc.afterWord === 'string' && /^\S{1,20}$/.test(rc.afterWord))) errors.push(where + '.recipient.afterWord: one word');
     }
   }
   if (r.externalId !== undefined) rulePackLabel_(r.externalId, where + '.externalId', errors);
@@ -346,10 +348,18 @@ function rulePackCompile_(r) {
       return afterLabel_(body, rulePackEscape_(spec.label)) || (spec.orLabel ? afterLabel_(body, rulePackEscape_(spec.orLabel)) : null);
     };
     // `between` (2026-11-26): a name inside a sentence, after `skipWords` words (the amount and "a" in "Yapeaste $5.00 a Ana Lo*. Has hecho").
+    // `afterWord` (2026-12-06): line breaks count as spaces and the name starts after the first word equal to it.
     var inSentence = function (spec) {
-      var mm = body.match(new RegExp(rulePackEscape_(spec.between[0]) + '\\s+([^\\n]+?)\\s*' + rulePackEscape_(spec.between[1]), 'i'));
+      var flat = spec.afterWord ? body.replace(/\s+/g, ' ') : body;
+      var mm = flat.match(new RegExp(rulePackEscape_(spec.between[0]) + '\\s+([^\\n]+?)\\s*' + rulePackEscape_(spec.between[1]), 'i'));
       if (!mm) return null;
-      var words = mm[1].trim().split(/\s+/).slice(spec.skipWords || 0).join(' ').replace(/\.$/, '');
+      var all = mm[1].trim().split(/\s+/), from = spec.skipWords || 0;
+      if (spec.afterWord) {
+        var at = all.map(function (w) { return w.toLowerCase(); }).indexOf(spec.afterWord.toLowerCase(), 1);
+        if (at === -1) return null;
+        from = at + 1;
+      }
+      var words = all.slice(from).join(' ').replace(/\.$/, '');
       return words ? cleanText_(words) : null;
     };
     var recipient = r.recipient ? (r.recipient.between ? inSentence(r.recipient) : labelled(r.recipient)) : null;
@@ -496,7 +506,12 @@ function rulePackTwinCheck_(p) {
             else {
               row.different++;
               differing.forEach(function (f) { row.fieldsDiffering[f] = (row.fieldsDiffering[f] || 0) + 1; });
-              if (row.examples.length < 5) row.examples.push({ kind: 'different', subject: shape, fields: differing });
+              // The shape of each differing text (letters x, digits 0; 2026-12-06), so a difference can be understood without names or amounts.
+              var shapes = {};
+              differing.forEach(function (f) {
+                if (a && b && (typeof a[f] === 'string' || typeof b[f] === 'string')) shapes[f] = [rulePackShape_(a[f]), rulePackShape_(b[f])];
+              });
+              if (row.examples.length < 5) row.examples.push({ kind: 'different', subject: shape, fields: differing, shapes: shapes });
             }
           } else if (codeMatches) {
             row.onlyCode++;
@@ -512,6 +527,12 @@ function rulePackTwinCheck_(p) {
     });
   });
   return report;
+}
+
+// A text with every letter shown as x and every digit as 0 (null stays null): what the twin check reports about a differing value.
+function rulePackShape_(v) {
+  if (v === null || v === undefined) return null;
+  return String(v).replace(/[0-9]/g, '0').replace(/[^\s0-9.,:;!?¡¿*()\/$%&+'"-]/g, 'x');
 }
 
 // The names of the fields on which two readings differ (null = could not read). A missing field and null count as the same.

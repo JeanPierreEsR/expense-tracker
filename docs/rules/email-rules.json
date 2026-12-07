@@ -1,5 +1,5 @@
 {
-  "version": 15,
+  "version": 16,
   "rules": [
     { "id": "bcp-consumo-debito", "replaces": "Consumo tarjeta de débito", "bank": "BCP", "sender": "notificaciones@notificacionesbcp.com.pe", "label": "Consumo tarjeta de débito (pack)",
       "accountByCurrency": true, "subjectHas": ["realizaste un consumo", "debito"], "type": "expense", "amount": { "label": "Total del consumo" },
@@ -107,7 +107,7 @@
       "externalId": { "label": "de operación" } },
     { "id": "yape-enviado-dolares", "replaces": "Yapeo enviado (dólares)", "bank": "Yape", "sender": "notificaciones@yape.pe",
       "label": "Yapeo enviado en dólares (pack)", "rail": "yape", "accountsOfBank": "BCP", "bodyHasAny": ["yape dolares", "yapedolares"],
-      "type": "expense", "review": true, "recipient": { "label": "Yapeaste", "between": ["Yapeaste", "Has hecho"], "skipWords": 2 },
+      "type": "expense", "review": true, "recipient": { "label": "Yapeaste", "between": ["Yapeaste", "Has hecho"], "afterWord": "a" },
       "description": { "prefix": "Yape a ", "orText": "Yape" }, "externalId": { "label": "de operación" } },
     { "id": "interbank-pago-plin", "replaces": "Pago Plin", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe",
       "label": "Pago Plin (pack)", "subjectHas": ["constancia de pago plin"], "type": "transferIfOwn", "amount": { "label": "Monto y moneda" },
