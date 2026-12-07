@@ -318,6 +318,8 @@ function checkMoneyPayload_(action, payload) {
 function routeActionOnce_(action, payload) {
   var id = payload && payload._requestId;
   if (!id || !ONCE_ACTIONS_[action]) return routeAction(action, payload);
+  // The phone's ids are 36 characters; Google's cache refuses keys over 250, so a longer id is refused before anything is saved.
+  if (typeof id !== 'string' || id.length > 100) throw new Error(tr_('err.badRequest'));
   var lock = LockService.getScriptLock();
   waitLockOrBusy_(lock, 30000);   // plain words + code 'busy' when another save held it the whole time (Triggers.gs)
   try {
