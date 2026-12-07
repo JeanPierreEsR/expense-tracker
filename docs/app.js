@@ -727,6 +727,9 @@ const FRIEND_QUICK_ = 5;
 const friendSearchText_ = currencySearchText_;   // (accents and capitals do not count)
 // By the name itself: a 👥 group or 🏢 business mark in front does not count.
 const nameKey_ = (label) => String(label || "").replace(/^[^\p{L}\p{N}]+/u, "");
+// Built-in tags (id "system-…": Annual, and any added later) lead every list of tags, ahead of the person's own (owner, 2026-12-07).
+function isSystemTag_(t) { return /^system-/.test(String((t && t.id) || "")); }
+function systemTagsFirst_(a, b) { return isSystemTag_(b) - isSystemTag_(a); }
 function byName_(a, b) { return nameKey_(a.label).localeCompare(nameKey_(b.label), I18n.getLang() === "es" ? "es" : "en", { sensitivity: "base" }); }
 // The date a friend was last used: their latest shared expense or loan.
 function personLastUsed_(id) {
@@ -810,7 +813,7 @@ function renderFriendOptionList_(filterText) {
     const found = g.items.filter((x) => !q || friendSearchText_(x.label).includes(q));
     if (!screen.ordered) found.sort(byName_);
     const picked = screen.pickedAtOpen || new Set();
-    const rows = found.filter((x) => picked.has(x.id)).concat(found.filter((x) => !picked.has(x.id)));
+    const rows = found.filter((x) => x.pinned).concat(found.filter((x) => !x.pinned && picked.has(x.id)), found.filter((x) => !x.pinned && !picked.has(x.id)));
     if (!rows.length) return;
     if (g.heading) { const h = document.createElement("h4"); h.className = "friend-option-heading"; h.textContent = g.heading; list.appendChild(h); }
     rows.forEach((x) => list.appendChild(friendRow_(x)));
@@ -2418,8 +2421,9 @@ function renderTagChips_(box, opts) {
   const tags = (meta && meta.tags) || [];
   const used = tagLastUsed_();
   const name = (a, b) => byName_({ label: a.name }, { label: b.name });
-  const order = tags.filter((t) => opts.selected.has(t.id)).sort(name)
-    .concat(tags.filter((t) => !opts.selected.has(t.id)).sort((a, b) => String(used[b.id] || "").localeCompare(String(used[a.id] || "")) || name(a, b)));
+  const order = tags.filter(isSystemTag_).sort(name)
+    .concat(tags.filter((t) => !isSystemTag_(t) && opts.selected.has(t.id)).sort(name))
+    .concat(tags.filter((t) => !isSystemTag_(t) && !opts.selected.has(t.id)).sort((a, b) => String(used[b.id] || "").localeCompare(String(used[a.id] || "")) || name(a, b)));
   order.forEach((tag) => {
     const chip = document.createElement("div");
     chip.className = "tag-chip" + (opts.selected.has(tag.id) ? " selected" : "") + (tag.id === "system-annual" ? " tag-annual" : "");
@@ -2437,7 +2441,8 @@ function renderTagChips_(box, opts) {
   more.hidden = true;
   more.addEventListener("click", () => openFriendScreen_({
     title: tr("tags.chooseTitle"), many: true, pickedFirst: true, selected: [...opts.selected],
-    items: tags.map((t) => ({ id: t.id, label: t.name })), noneKey: "friendPick.noneThing",
+    items: tags.slice().sort((a, b) => systemTagsFirst_(a, b) || name(a, b)).map((t) => ({ id: t.id, label: t.name, pinned: isSystemTag_(t) })),
+    ordered: true, noneKey: "friendPick.noneThing",
     onAdd: opts.onAdd, addLabel: tr("common.addTag"),
     onDone: (ids) => opts.onPicked(ids)
   }));
@@ -5866,6 +5871,7 @@ function entryMetaHtml_(entry, headline) {
   const pills = tripPill + (Array.isArray(entry.tagIds) ? entry.tagIds : [])
     .map((id) => meta.tags.find((t) => t.id === id))
     .filter(Boolean)
+    .sort(systemTagsFirst_)
     .map((t) => `<span class="entry-tag${t.id === "system-annual" ? " tag-annual" : ""}">${escapeHtml(t.name)}</span>`)
     .join("");
   const pendingNote = String(entry.charge_pending || "") === "1" ? " · " + escapeHtml(tr("charge.pending")) : "";
@@ -6775,7 +6781,7 @@ function entriesSetTrip_(sendIds, tripId) {
 // Also Needs review's Edit mode "Tag (n)" (owner, 2026-11-19): opts = { checked, stopEditing, send(action, payload), after }.
 function openEntriesTagSheet_(opts) {
   opts = opts || {};
-  const tags = (meta.tags || []).slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
+  const tags = (meta.tags || []).slice().sort((a, b) => systemTagsFirst_(a, b) || String(a.name).localeCompare(String(b.name)));
   if (!tags.length) { showAppMessage_(tr("entriesBulk.tagNone")); return; }
   const checked = opts.checked || entriesChecked_();
   const send = opts.send || ((action, payload) => callApi(action, entriesListThen_(payload)));
@@ -7316,9 +7322,12 @@ function openSearchPick_(key, title) {
   const groups = searchFilterGroups_(key).map((g) => {
     const items = key === "cats" ? sortedCategories_(g.items) : key === "trips" ? g.items.slice().sort(tripOrder)
       : g.items.slice().sort((x, y) => byName_({ label: searchFilterItemLabel_(key, x) }, { label: searchFilterItemLabel_(key, y) }));
-    const rows = items.map((x) => ({ id: x.id, label: searchFilterItemLabel_(key, x) }));
-    // "No tag" leads the tags, ahead of the names.
-    return { heading: g.heading, items: key === "tags" ? [{ id: SEARCH_NO_TAG_, label: tr("search.f.noTag") }].concat(rows) : rows };
+    if (key === "tags") items.sort(systemTagsFirst_);   // (a stable sort: by name within each part)
+    const rows = items.map((x) => ({ id: x.id, label: searchFilterItemLabel_(key, x), pinned: key === "tags" && isSystemTag_(x) }));
+    // Built-in tags lead (above any picked one), then "No tag", then the person's own by name.
+    if (key !== "tags") return { heading: g.heading, items: rows };
+    const sys = rows.filter((x) => x.pinned);
+    return { heading: g.heading, items: sys.concat([{ id: SEARCH_NO_TAG_, label: tr("search.f.noTag") }], rows.filter((x) => !x.pinned)) };
   });
   openFriendScreen_({
     title, groups, ordered: true, many: true, pickedFirst: true, filterKey: key,
@@ -15516,7 +15525,7 @@ function renderCatTagSplit_(entries, key) {
   if (!sums.size) { catTagSplit_ = null; box.hidden = true; renderDrilldownEntries(entries); return; }
   const prev = catTagSplit_ && catTagSplit_.key === key ? catTagSplit_.filter : "all";
   const chips = [{ id: "all", label: tr("catTag.all"), sum: all }]
-    .concat([...sums.keys()].sort((a, b) => sums.get(b) - sums.get(a)).map((id) => ({ id, label: tagById.get(id).name, sum: sums.get(id) })))
+    .concat([...sums.keys()].sort((a, b) => systemTagsFirst_({ id: a }, { id: b }) || sums.get(b) - sums.get(a)).map((id) => ({ id, label: tagById.get(id).name, sum: sums.get(id) })))
     .concat(entries.some((e) => !known(e).length) ? [{ id: SEARCH_NO_TAG_, label: tr("search.f.noTag"), sum: none }] : []);
   const filter = chips.some((c) => c.id === prev) ? prev : "all";
   catTagSplit_ = { key, filter, entries };
@@ -24327,8 +24336,7 @@ const tagsManageOn_ = () => !!(meta && meta.capabilities && meta.capabilities.ta
 const tagEntriesOn_ = () => !!(meta && meta.capabilities && meta.capabilities.tagEntries);
 const tagsBulkOn_ = () => !!(meta && meta.capabilities && meta.capabilities.tagsBulkDelete);
 const tagsDeletable_ = () => ((meta && meta.tags) || []).filter((t) => t.id !== "system-annual");
-const tagsSorted_ = () => ((meta && meta.tags) || []).slice().sort((a, b) =>
-  (a.id === "system-annual" ? -1 : b.id === "system-annual" ? 1 : String(a.name).localeCompare(String(b.name))));
+const tagsSorted_ = () => ((meta && meta.tags) || []).slice().sort((a, b) => systemTagsFirst_(a, b) || String(a.name).localeCompare(String(b.name)));
 const tagCountText_ = (id) => (tagCounts_ ? tr("categories.entryCount", { n: tagCounts_[id] || 0 }) : "");
 const tagNameKey_ = (name) => String(name || "").trim().toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "");
 function renderTagsList_() {
@@ -30347,7 +30355,7 @@ async function maybeAskAnnualItems_() {
 
 // An item's tags as the small pills entries show.
 function recurringTagPillsHtml_(re) {
-  const pills = (re.tag_ids || []).map((id) => meta.tags.find((t) => t.id === id)).filter(Boolean)
+  const pills = (re.tag_ids || []).map((id) => meta.tags.find((t) => t.id === id)).filter(Boolean).sort(systemTagsFirst_)
     .map((t) => `<span class="entry-tag${t.id === "system-annual" ? " tag-annual" : ""}">${escapeHtml(t.name)}</span>`).join("");
   return pills ? ` <span class="entry-tags">${pills}</span>` : "";
 }
