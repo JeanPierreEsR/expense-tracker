@@ -52,6 +52,9 @@ test("a row added or removed by hand (on-change trigger) moves the counter; a fo
   before = counter();
   rt.run("onSheetChange_({ changeType: 'FORMAT' })");
   assert.equal(counter(), before);
+  // A cell edit made through the Sheets API or an add-on reaches only this trigger (onEdit does not fire for it): it counts.
+  rt.run("onSheetChange_({ changeType: 'EDIT' })");
+  assert.notEqual(counter(), before);
   assert.doesNotThrow(() => rt.run("onSheetChange_(undefined)"));
   const count = () => plain(rt.run("ScriptApp.getProjectTriggers().filter(function (t) { return t.getHandlerFunction() === 'onSheetChange_'; }).length"));
   assert.equal(count(), 0);
@@ -125,7 +128,7 @@ test("a typed amount that is not a plain number, or above the limit, saves nothi
   const before = rt.rows("Entries").length;
   let i = 0;
   const type = (text) => { rt.ctx.__p = { id: "odd-" + (++i), text }; return plain(rt.run("saveTypedEntry_({ id: __p.id, text: __p.text }, 'telegram')")); };
-  for (const text of ["loan Zed 1e12", "1e12 cafe", "12abc lunch", "99999999999999999999 cafe", "cafe 2000000000000"]) {
+  for (const text of ["loan Zed 1e12", "1e12 cafe", "12abc lunch", "99999999999999999999 cafe", "cafe 2000000000000", "taxi 12.3.4", "taxi 1_000"]) {
     const r = type(text);
     assert.equal(r.saved, false, text);
     assert.match(r.reply, /doesn't look right|no parece correcto/, text);
@@ -182,4 +185,13 @@ test("a request id reused by another action never gets the first action's answer
   const again = rt.api("addFriend", { name: "Reuse One", _requestId: "same-id-1" });
   assert.deepEqual(plain(again), plain(f1), "a real resend still gets its own answer");
   assert.equal(rt.rows("Friends").filter((x) => x.name === "Reuse One").length, 1);
+});
+
+test("a request id longer than 100 characters is refused before anything is saved", () => {
+  const { rt } = freshApp({ small: true });
+  const before = rt.rows("Friends").length;
+  assert.throws(() => rt.api("addFriend", { name: "Long Id", _requestId: "x".repeat(300) }), /could not be read|no se pudo leer/);
+  assert.equal(rt.rows("Friends").length, before);
+  rt.api("addFriend", { name: "Short Id", _requestId: "11111111-2222-3333-4444-555555555555" });
+  assert.ok(rt.rows("Friends").some((x) => x.name === "Short Id"));
 });

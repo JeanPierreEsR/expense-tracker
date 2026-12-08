@@ -9763,6 +9763,9 @@ function renderSaveWaitingBanner_() {
   const text = !w.n ? "" : tr(w.keepOpen ? "banner.waitingKeepOpen" : w.entriesOnly ? "banner.waitingEntries" : "banner.waitingSaves", { n: w.n });
   if (bar.dataset.msg !== text) { bar.textContent = text; bar.dataset.msg = text; }   // (re-set only when it changes: a screen reader reads each change)
   bar.hidden = !w.n;
+  // While the bar says they are waiting, a "Saving…" message beside it says the opposite (re-check of 2.95.0, Rosa): it goes.
+  if (w.n && navigator.onLine === false) hideToast_(tr("common.savingToast"));
+  stackTopBanners_();
 }
 ["offline", "online"].forEach((ev) => window.addEventListener(ev, () => { renderSaveFailedBanner_(); redrawEntriesSafely_(); }));
 function retryWaitingSaves_() {
@@ -18074,7 +18077,10 @@ function stackTopBanners_() {
     el.style.top = top + "px";
     top += el.getBoundingClientRect().height;
   });
+  // The page starts below the bars, so they never cover its first lines (re-check of 2.95.0, Rosa: the amber bar hid the search box).
+  document.documentElement.style.setProperty("--top-bars", top + "px");
 }
+window.addEventListener("resize", () => stackTopBanners_());
 function renderBackendUpdateBanner_() {
   const banner = document.getElementById("backend-update-banner");
   const show = backendBehind_ && !updateBarClosed_();
@@ -18322,7 +18328,11 @@ const WHATS_NEW_GO_ = {
       if (kind && kind.value !== "repayment") { kind.value = "repayment"; kind.dispatchEvent(new Event("change", { bubbles: true })); }
     },
     target: "#repayment-friend"
-  }
+  },
+  // The + form, More details open: "Split with friends" (then By items holds the tip parts and the bill).
+  bill: { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("expense"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
+  // The + form's account box, which starts on "Pick the account…".
+  account: { open: () => whatsNewNewEntry_("expense"), target: "#payment_method" }
 };
 function whatsNewNewEntry_(type) {
   const fab = document.getElementById("fab-new-entry");

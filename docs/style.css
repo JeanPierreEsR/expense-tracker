@@ -75,6 +75,9 @@ body {
   background: var(--bg);
   color: var(--text);
   padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  /* Room for the coloured bars at the top (update, not saved, waiting): set by stackTopBanners_ in app.js. The bars already hold
+     the notch's height, which the page leaves above its header anyway, so that part is not added twice. */
+  padding-top: max(0px, calc(var(--top-bars, 0px) - env(safe-area-inset-top, 0px)));
 }
 
 /* Sits above everything else in the app, including modals (the highest,

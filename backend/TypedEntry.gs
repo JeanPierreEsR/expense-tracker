@@ -176,6 +176,8 @@ function typedReadLine_(text, home) {
   var amount = parseTypedAmount_(token);
   if (!(amount > 0)) return null;
   var before = s.slice(0, num.index), after = s.slice(num.index + num[0].length);
+  // A number with an odd shape ("12.3.4", "1,5,5") was only partly readable: plain digits with decimals, or groups of three.
+  if (!/^\d+(?:[.,]\d+)?$/.test(token) && !/^\d{1,3}(?:([.,])\d{3})+(?:[.,]\d{1,2})?$/.test(token)) return { odd: true };
   if (typedOddAmount_(amount, before, after)) return { odd: true };
   var currency = '';
   // A sign or code right before the number ("S/ 25", "US$10", "USD 10")…
@@ -205,6 +207,8 @@ function typedReadLine_(text, home) {
 // The caller answers typed.oddAmount and saves nothing. A code glued before it ("USD10") is fine; any other letter is not.
 function typedOddAmount_(amount, before, after) {
   if (!isFinite(amount) || amount > MAX_AMOUNT_) return true;
+  // More digits glued on after a dot, comma or underscore ("12.3.4", "1_000"): only part of the number was read.
+  if (/^[.,_]\d/.test(after)) return true;
   var glued = /^[A-Za-zÀ-ÿ]+/.exec(after);
   if (glued) {
     var w = glued[0].toLowerCase(), code = glued[0].toUpperCase();

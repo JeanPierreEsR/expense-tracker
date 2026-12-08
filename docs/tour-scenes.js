@@ -879,6 +879,79 @@
     }
   };
 
+  // Split by items, custom tip: each person's part of the tip; the empty box takes what is left and the parts add up.
+  SCENES["new.bill-tip"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr, money = (n) => ctx.home + " " + ctx.money(n);
+      const p = device(stage, ctx, { nav: "entries", h: WN_H });
+      const S = sheetOpen(p, tr("bill.title"));
+      seg(S, [tr("bill.byOrdered"), tr("split.equal"), tr("split.custom")], 2);
+      // One short row per person (name, then a small box), so the three parts and the check line fit in the picture.
+      p.boxes = [[tr("common.me"), "4.00"], ["Ana", "3.00"], ["Luis", ""]].map(([name, v]) => {
+        const row = h("div", "ts-bill-resrow", null, S);
+        h("div", null, name, row);
+        const i = h("input", null, null, row); i.type = "text"; i.readOnly = true; i.tabIndex = -1; i.value = v;
+        i.style.width = "96px"; i.style.textAlign = "right"; i.style.padding = "6px 10px"; i.style.minHeight = "0";
+        return i;
+      });
+      p.check = h("p", "hint", tr("bill.tipCustomOk", { tip: money(10) }), S);
+      return p;
+    },
+    timeline(p) {
+      const luis = p.boxes[2];
+      return [
+        [0, () => { luis.value = ""; luis.classList.remove("ts-blink"); p.check.style.visibility = "hidden"; }],
+        [1000, () => { luis.value = "3.00"; luis.classList.add("ts-blink"); }],
+        [1800, () => { p.check.style.visibility = ""; p.check.classList.add("ts-ok"); }]
+      ];
+    }
+  };
+  // Record repayment: 0.40 short of the only loan -> "Forgive the PEN 0.40 left", ticked; paid more -> the extra's category, under the Amount.
+  SCENES["new.repay-rest"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr, money = (n) => ctx.home + " " + ctx.money(n);
+      const p = device(stage, ctx, { nav: "loans", h: WN_H });
+      cardHead(p.scroll, tr("loans.owesYou"), ["plus"]);
+      const S = sheetOpen(p, tr("loan.recordRepayment"));
+      p.amount = box(S, tr("field.amount"), "48.00").querySelector("input");
+      const fl = h("label", "settle-choose-row", null, S);
+      p.forgive = h("input", null, null, fl); p.forgive.type = "checkbox"; p.forgive.tabIndex = -1;
+      h("span", null, tr("settle.forgiveRest", { amount: money(0.4) }), fl);
+      p.forgiveRow = fl;
+      p.cat = box(S, tr("transfer.overpayCategoryTheyPaid"), tr("scene.cat.gifts"));
+      p.btn = primary(S, "");
+      p.money = money;
+      return p;
+    },
+    timeline(p, ctx) {
+      const tr = ctx.tr;
+      return [
+        [0, () => { p.amount.value = "48.00"; p.forgiveRow.hidden = false; p.forgive.checked = true; p.cat.hidden = true; p.btn.textContent = tr("settle.recordAmount", { amount: p.money(48) }); }],
+        [1600, () => { p.amount.value = "50.00"; p.amount.classList.add("ts-blink"); p.forgiveRow.hidden = true; p.cat.hidden = false; p.btn.textContent = tr("settle.recordAmountExtra", { amount: p.money(50), extra: p.money(1.6) }); }]
+      ];
+    }
+  };
+  // The + form: the account box starts on "Pick the account…"; the person picks it.
+  SCENES["new.pick-account"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "entries", h: WN_H });
+      const S = sheetOpen(p, tr("entry.newTitle"));
+      box(S, tr("field.amount"), "25.00");
+      p.acct = box(S, tr("field.paymentMethod"), tr("form.pickAccount")).querySelector("input");
+      return p;
+    },
+    timeline(p, ctx) {
+      return [
+        [0, () => { p.acct.value = ctx.tr("form.pickAccount"); p.acct.classList.remove("ts-blink"); }],
+        [1300, () => { p.acct.value = ctx.tr("scene.debit"); p.acct.classList.add("ts-blink"); }]
+      ];
+    }
+  };
+
   // The STARTING picture of a scene, with no timers and no motion: used to show every card of the swipeable tour already filled in, so
   // nothing looks empty while a swipe is under way. (The card that is on screen plays its scene with play().)
   function preview(key, stage, ctx) {

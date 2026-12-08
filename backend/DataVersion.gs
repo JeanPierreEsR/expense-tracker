@@ -85,7 +85,9 @@ var SHEET_CHANGE_TRIGGER_FN_ = 'onSheetChange_';
 var SHEET_CHANGE_TRIGGER_FLAG_ = 'SHEET_CHANGE_TRIGGER';
 function onSheetChange_(e) {
   try {
-    if (e && (e.changeType === 'FORMAT' || e.changeType === 'EDIT')) return;   // a cell edit: the simple onEdit already counted it
+    // Formatting only changes no data. A cell EDIT is counted here too: the simple onEdit counts a person's typing, but an edit made
+    // through the Sheets API, an import or another add-on reaches only this trigger (a second count is harmless: one slower start).
+    if (e && e.changeType === 'FORMAT') return;
     noteDataChange_();
   } catch (err) { /* never disturbs the person's change */ }
 }
