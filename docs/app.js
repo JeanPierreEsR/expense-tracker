@@ -40078,6 +40078,9 @@ document.getElementById("payment_method").addEventListener("change", (e) => {
 // card or account with a known list, never during a practice. While the box shows, the labels say which amount is which (owner,
 // 2026-11-11): the Amount says "Charged to the card", the box "Listed price" (or the other way round when the box asks for the charge).
 let chargeEntry_ = null, chargeOpen_ = false, chargeRemoved_ = false, chargeLastCur_ = "";
+// What a purchase in a foreign currency was charged in, before the person picks: USD when the account has it (owner, 2026-12-07:
+// a card abroad charges in dollars), else the account's first currency.
+const chargeDefaultCur_ = (list) => (list.includes("USD") ? "USD" : list[0]);
 const chargeOn_ = () => !!((meta && meta.capabilities) || {}).chargeFill;
 const paidByForCharge_ = () => { const el = document.getElementById("paid_by"); return el ? el.value : "me"; };
 function resetChargeBox_(entry) {
@@ -40117,7 +40120,7 @@ function updateChargeBox_() {
     chargeLastCur_ = kind;
     sel.innerHTML = exchangeCurrencyOptions_("");
     const paidCur = chargeEntry_ && chargeEntry_.paid_currency;
-    sel.value = mode.off ? mode.list[0] : (paidCur || (cur === homeCur() ? "USD" : homeCur()));
+    sel.value = mode.off ? chargeDefaultCur_(mode.list) : (paidCur || (cur === homeCur() ? "USD" : homeCur()));
   }
   document.getElementById("charge-label").textContent = tr(mode.off ? (mode.pm.type === "credit" ? "charge.card" : "charge.account") : "charge.paidLabel");
   // A friend's share is owed in the listed price's currency (backend/Loans.gs), so that is said only while the expense is split.
@@ -40253,7 +40256,7 @@ function renderChargesList_() {
       <div class="charge-line-top"><span class="charge-line-name">${c.old ? "⏰ " : ""}${escapeHtml(name)}</span><span class="charge-line-amount">${escapeHtml(formatAmount(c.amount, c.currency))}</span></div>
       <p class="hint">${escapeHtml(listDate_(c.date))}${c.account ? " · " + escapeHtml(c.account) : ""}</p>
       <label>${escapeHtml(tr(pm && pm.type !== "credit" ? "charge.account" : "charge.card"))}</label>
-      <div class="charge-line-row"><select class="charge-line-cur">${exchangeCurrencyOptions_(list[0] || homeCur())}</select><input type="text" inputmode="decimal" class="charge-line-input" placeholder="0.00"><button type="button" class="add-inline charge-save">${escapeHtml(tr("charges.save"))}</button></div>
+      <div class="charge-line-row"><select class="charge-line-cur">${exchangeCurrencyOptions_(list.length ? chargeDefaultCur_(list) : homeCur())}</select><input type="text" inputmode="decimal" class="charge-line-input" placeholder="0.00"><button type="button" class="add-inline charge-save">${escapeHtml(tr("charges.save"))}</button></div>
       <p class="hint charge-rate" hidden></p>
       <p class="charge-line-error" hidden></p>
       <div class="charge-line-row charge-line-actions"><button type="button" class="add-inline charge-keep">${escapeHtml(tr("charges.keep", { currency: c.currency }))}</button><button type="button" class="add-inline charge-delete">${escapeHtml(tr("charges.delete"))}</button></div>`;

@@ -48,7 +48,7 @@ test("a timer run that adds something moves it; a quiet one leaves it (ready ans
   assert.notEqual(version(rt), v, "a new bank e-mail entry moves it");
 });
 
-test("outside a request every call moves it; inside one it is written once", () => {
+test("outside a request every call moves it; inside one at its first change and again at its end", () => {
   const rt = warmCopy();
   const v1 = version(rt);
   rt.run("noteDataChange_()");
@@ -56,9 +56,16 @@ test("outside a request every call moves it; inside one it is written once", () 
   assert.notEqual(v2, v1);
   rt.run("dataChangeRequestStart_(); noteDataChange_();");
   const v3 = version(rt);
-  rt.run("noteDataChange_(); dataChangeRequestEnd_();");
   assert.notEqual(v3, v2);
+  rt.run("noteDataChange_();");
   assert.equal(version(rt), v3, "a second change in the same request writes nothing");
+  rt.run("dataChangeRequestEnd_();");
+  // A look that ran alongside the save, between its first change and its writes, stored the old rows under v3 (owner, 2026-12-07:
+  // "Charges to fill in" stayed on Home after the last one was filled in): the end moves past it.
+  const v4 = version(rt);
+  assert.notEqual(v4, v3, "the end of a request that changed something moves it once more");
+  rt.run("dataChangeRequestStart_(); dataChangeRequestEnd_();");
+  assert.equal(version(rt), v4, "a request that changed nothing leaves it");
 });
 
 test("the start's answers never read the log tabs whose writes are not counted", () => {
