@@ -75,6 +75,9 @@ body {
   background: var(--bg);
   color: var(--text);
   padding-bottom: calc(76px + env(safe-area-inset-bottom, 0px));
+  /* Room for the coloured bars at the top (update, not saved, waiting): set by stackTopBanners_ in app.js. The bars already hold
+     the notch's height, which the page leaves above its header anyway, so that part is not added twice. */
+  padding-top: max(0px, calc(var(--top-bars, 0px) - env(safe-area-inset-top, 0px)));
 }
 
 /* Sits above everything else in the app, including modals (the highest,
@@ -139,6 +142,19 @@ button.update-banner {
    it reads as "needs your attention" rather than routine. */
 .save-failed-banner {
   background: var(--expense);
+}
+/* Its ⚠️ is drawn white like its words, not amber (S10: the amber icon on red was hard to see). */
+.save-failed-banner .ico { color: inherit; }
+
+/* Saves waiting for the connection (M7, owner's choice): a slim amber bar, like the red one, that stays until they are sent.
+   Only information: nothing to tap. */
+.save-waiting-banner {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  border-bottom: 1px solid var(--warn-border);
+  padding-top: calc(6px + env(safe-area-inset-top, 0px));
+  padding-bottom: 6px;
+  cursor: default;
 }
 
 /* Back from the update page (Safari): the app still holds what it read before, until the person pulls down. */
@@ -742,6 +758,10 @@ input[type="date"] {
   color: white;
   border-color: var(--accent);
 }
+/* The built-in "Annual" tag has its own amber outline wherever tags show (owner, 2026-12-07): it is the one tag that changes how
+   budgets count, so it stands apart from the person's own tags. Picked, it keeps the amber ring round the blue. */
+.tag-chip.tag-annual, .entry-tag.tag-annual { border-color: var(--warn); }
+.tag-chip.tag-annual.selected { border-color: var(--warn); box-shadow: inset 0 0 0 1px var(--warn); }
 
 .split-row {
   display: flex;
@@ -2793,6 +2813,10 @@ body.income-revealed .sens-mask { display: none; }
 
 /* Bill sheet: breathing room between the tip choice, its input and the share mode */
 .bill-tabs { margin-bottom: 12px; }
+#bill-tip-mode-tabs { grid-template-columns: 1.6fr 1fr 1fr; }   /* By what each ordered · Equal · Custom on one row */
+/* The line under the split's tabs for a split made by items (2026-11-30): it opens the bill, so it reads as a tap. */
+.split-bill-line { color: var(--accent); cursor: pointer; margin: 8px 0 0; }
+.split-bill-line.bill-check-bad { color: var(--warn-text); }   /* a warning: amber, like its icon */
 .bill-tip-input { margin-bottom: 6px; }
 #bill-tip-mode-tabs { margin-top: 12px; }
 .bill-item-discount .bill-item-price { color: var(--income); }
@@ -2923,6 +2947,7 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 
 /* Welcome step 2: bank accounts (and the Yape / Plin card in Accounts & cards) */
 .wa-banks { display: flex; flex-direction: column; gap: 8px; }
+.wa-added { color: var(--income); margin: -2px 0 2px 4px; }   /* "BCP Soles added", under its bank, after Save account */
 .wa-bank { display: flex; justify-content: space-between; align-items: center; text-align: left; padding: 14px 16px; border: 2px solid var(--border, var(--border-warm)); border-radius: var(--r-md); background: transparent; color: inherit; font: inherit; width: 100%; }
 .wa-bank.has { border-color: var(--income); background: rgba(46, 158, 91, 0.08); }
 .wa-bank-count { color: var(--muted); font-size: 0.875em; font-weight: 600; }
@@ -3318,6 +3343,8 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .notices-list li { display: flex; gap: 8px; align-items: flex-start; padding: 8px 0; border-top: 1px solid var(--border); }
 .notices-list li:first-child { border-top: 0; }
 .notice-body { flex: 1; min-width: 0; }
+button.notice-open { display: block; text-align: left; background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; cursor: pointer; min-height: 44px; }   /* a budget alert opens its budget */
+button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 .notice-text { overflow-wrap: anywhere; }
 .notice-date { display: block; font-size: 0.75rem; color: var(--muted); margin-top: 2px; }
 .notice-x { border: 0; background: transparent; font-size: 1.125rem; line-height: 1; padding: 0; min-width: 44px; min-height: 44px; margin: -10px -10px -10px 0; display: flex; align-items: center; justify-content: center; color: var(--muted); cursor: pointer; }   /* 44px to tap (1.76.1), the row keeps its height */
@@ -3609,8 +3636,9 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .bank-row-amounts { grid-column: 2; }
 .bank-row-num { font-size: 0.8125rem; color: var(--text-muted, var(--muted-2)); min-width: 22px; }
 .bank-row-total { grid-column: 2; margin: 4px 0 0; }
-.bank-row-amounts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 6px; margin-top: 6px; }
-.bank-row-amounts input { min-width: 0; width: 100%; box-sizing: border-box; }
+/* The three amounts run under the ✕ too, with slimmer side padding, so "Comisiones" fits at 375 px (Lucía, testers 2.94.2: "Comision"). */
+.bank-row-amounts { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 4px; margin-top: 6px; grid-column: 2 / -1; }
+.bank-row-amounts input { min-width: 0; width: 100%; box-sizing: border-box; padding-left: 6px; padding-right: 6px; }
 .bank-row-remove { background: none; border: none; font-size: 1rem; color: var(--danger); padding: 4px 8px; }
 .bank-inst { border-top: 1px solid var(--border); padding: 10px 0; }
 .bank-inst.tappable { cursor: pointer; }
@@ -3653,6 +3681,9 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .spot-buttons button[hidden] { display: none; }
 .spot-buttons .spot-stuck { color: var(--accent); }
 .spot-buttons .spot-go { background: var(--accent); border-color: var(--accent); color: var(--white); font-weight: 600; }
+/* Back: a round outlined arrow, the same look as the screens' Back (owner, 2026-12-07) */
+.spot-buttons .spot-back { width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-color: var(--accent); color: var(--accent); }
+.spot-buttons .spot-back[hidden] { display: none; }
 /* The repayment sheet is only for the NEW repayment: past ones (to fix, move or delete) are in the person's Repayment history. */
 #settlement-list,
 #settlement-list-empty-note { display: none; }
@@ -3949,6 +3980,10 @@ html.kb-open .currency-modal-backdrop { padding-bottom: calc(var(--kb-gap, 0px) 
 html.kb-open .currency-modal-backdrop .currency-modal { max-height: calc(var(--vv-h, 100dvh) - 16px + var(--kb-peek)) !important; padding-bottom: calc(16px + var(--kb-peek)); }
 html.kb-open .currency-modal-backdrop .currency-modal:has(> :is(.budget-modal-body, .edit-entry-modal-body, #drilldown-scroll-area, .bill-scroll, .pace-screen-body, .currency-option-list):last-child:not([hidden])) { padding-bottom: 0; }
 html.kb-open .currency-modal-backdrop .currency-modal > :is(.budget-modal-body, .edit-entry-modal-body, #drilldown-scroll-area, .bill-scroll, .pace-screen-body, .currency-option-list):last-child:not([hidden]) { padding-bottom: calc(16px + var(--kb-peek)); }
+/* The edit form's save button sticks to the bottom of that extra room's EDGE, not the visible bottom, so with the keyboard up it floated
+   high and fields scrolled through the gap under it (owner's screenshot, 2026-12-06). It now reaches the sheet's real bottom, its white
+   filling the strip behind iPhone's see-through bar, so the button sits just above that bar with nothing showing under it. */
+html.kb-open .edit-entry-modal-body .entry-save-bar { bottom: calc(-16px - var(--kb-peek)); padding-bottom: calc(6px + var(--kb-peek)); }
 html.kb-open #entries-bulk-go, html.kb-open #entries-bulk-cat-go, html.kb-open #entries-bulk-trip-go { bottom: var(--kb-peek); }
 
 /* A currency exchange on Home: what left above, what arrived below (buildExchangePairRow_). */
@@ -4008,6 +4043,12 @@ input[type="radio"] { -webkit-appearance: radio; appearance: auto; width: 20px; 
 #app-confirm-backdrop .budget-modal-body { overflow-y: auto; }
 #app-confirm-backdrop .budget-modal-body > #app-confirm-text { flex: none; }   /* the whole window scrolls, the text is never cut (testers 2.68.2: clipped at large text sizes) */
 #app-confirm-backdrop .budget-modal-body > [hidden] { display: none; }
+/* The question has no title: its ✕ sits beside the text, not on an empty header row above it (testers 2.94.2, Wilmer: an empty
+   header and a big blank area before the text). The header keeps only the grab bar; the text leaves room for the ✕. */
+#app-confirm-backdrop .currency-modal-header { height: 0; margin-bottom: 0; }
+#app-confirm-backdrop .currency-modal-header > .currency-modal-close { position: absolute; right: -10px; top: -6px; z-index: 1; }
+#app-confirm-backdrop .budget-modal-body { margin-top: 6px; }
+#app-confirm-backdrop .app-confirm-text { padding-right: 36px; }
 /* More answers than yes / no (which trip, when two cover a day): stacked under the first, same look. */
 #app-confirm-choices .primary { display: block; width: 100%; margin-top: 8px; }
 
@@ -4042,6 +4083,11 @@ body:has(#app-confirm-backdrop:not([hidden])) #app-toast { visibility: hidden; }
 body:has(#app-confirm-backdrop:not([hidden])) #app-undo-toast { visibility: hidden; }
 body:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
 body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px + env(safe-area-inset-bottom, 0px)); }
+/* While a window (sheet) is open, messages sit at the very bottom of the screen, never over the window's title (O7, Nico: a late
+   "Saved … Undo" covered the next window's header). The plain one sits above the one with Undo. */
+body:has(.currency-modal-backdrop:not([hidden])) #app-toast,
+body:has(.currency-modal-backdrop:not([hidden])) #app-undo-toast { bottom: calc(12px + env(safe-area-inset-bottom, 0px)) !important; }
+body:has(.currency-modal-backdrop:not([hidden])):has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(76px + env(safe-area-inset-bottom, 0px)) !important; }
 /* WhatsApp number: country on the left, number on the right, one row. */
 .phone-row { display: flex; gap: 8px; align-items: stretch; }
 .phone-row select { flex: 0 0 44%; min-width: 0; width: 44%; margin: 0; }
@@ -4066,6 +4112,8 @@ body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px
 /* A tracked account moving in a currency with no starting balance of its own (owner, 2026-11-11). */
 .balance-row-missing { font-size: 0.8125rem; color: var(--warn-text); margin-top: 2px; font-weight: 400; }
 .balance-row-saving { font-size: 0.75rem; color: var(--muted); margin-top: 2px; font-weight: 600; }   /* its save is still on its way (2026-11-18) */
+/* Balances drawn from the phone's memory, until the fresh ones arrive (S13, Marta and Andrés): a small grey word by the heading. */
+.balances-updating { font-size: 0.75rem; font-weight: 400; color: var(--muted); margin-left: 6px; white-space: nowrap; }
 .balances-missing { display: block; width: 100%; text-align: left; background: var(--warn-bg); color: var(--warn-text); border: none; border-radius: var(--r-md); padding: 10px 12px; margin: 8px 0; font-size: 0.875rem; line-height: 1.35; cursor: pointer; }
 
 /* "Already in / Not yet" when saving a starting balance (owner, 2026-11-11). */
@@ -4121,6 +4169,10 @@ body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px
 
 /* The floating "+" never covers content: while it shows, the page ends with its height + 14px gap + 16px of room. */
 body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-inset-bottom, 0px)); }
+/* ...and the rows it floats over keep their end free (testers 2.94.2: it covered a Needs review card's Confirm and the "Getting
+   started" text while the page scrolled under it): the right end of these rows stops before the "+" column (58px + its 16px
+   margin + 8px gap, less what the card's own margins already leave, 46px). */
+body.fab-room #screen-entries .review-quick, body.fab-room #screen-entries .first-step-body { padding-right: 36px; }
 
 /* Error lines under forms and lists (they carried their red inline; design review batch 2). */
 .error-text, .hint.error-text { color: var(--danger); }
@@ -4327,10 +4379,6 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 .info-pair { display: inline-flex; align-items: center; }
 .info-pair > .info-btn { margin-left: 0; }
 .info-pair:has(> [hidden]:first-child) { display: none; }
-/* The ⓘ right beside the "Annual" tag chip (owner, 2026-11-28): the button itself is 44 × 44 (as tall as the chip), so its tap area
-   never reaches into the chip before it or the one after it; the icon sits in its middle. */
-.tag-info-pair > .info-btn { width: 44px; height: 44px; margin: 0 -8px 0 0; vertical-align: middle; }
-.tag-info-pair > .info-btn::before { inset: 0; }
 /* A window title with its ⓘ: written as running text, so a title that wraps (Larger Text, a narrow phone) keeps the ⓘ right after
    its last word; where the ⓘ's 45 px tap area meets the ✕, the ✕ is on top, so a tap there closes (testers, 2026-11-17). */
 .cm-title-info { display: block; flex: 0 1 auto; min-width: 0; text-wrap: balance; }   /* balanced lines: the ⓘ goes down with the last word(s), never alone */
@@ -4600,7 +4648,7 @@ body.company-demo #more-signout-btn { display: none; }
 .whats-new-name { margin: 0; font-size: 1.25rem; font-weight: 700; text-align: center; }
 .whats-new-body { margin: 0; min-height: 2.8em; font-size: 0.875rem; line-height: 1.4; color: var(--text-2); text-align: center; }   /* two lines kept, so the window keeps its height */
 .whats-new-draft { font-size: 0.75rem; font-weight: 600; color: var(--warn-text); background: var(--warn-bg); border-radius: var(--r-pill); padding: 1px 8px; vertical-align: middle; }
-button.whats-new-go { display: block; background: none; border: 0; padding: 0; margin: 0 auto; min-height: 44px; color: var(--accent); font-size: 0.875rem; font-weight: 600; text-align: center; width: auto; }
+button.whats-new-go { display: block; width: min(100%, 40vh); width: min(100%, 40dvh); margin: 14px auto 0; padding: 14px; min-height: 48px; border: none; border-radius: var(--r-md); background: var(--accent); color: white; font-size: 1rem; font-weight: 600; text-align: center; cursor: pointer; }   /* a blue button as wide as the animation above it (owner, 2026-11-30) */
 .whats-new-dots { display: flex; justify-content: center; margin-top: 4px; }
 .whats-new-dots[hidden] { display: none; }
 button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width: 28px; min-height: 44px; display: flex; align-items: center; justify-content: center; }
@@ -4614,3 +4662,20 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 /* A window gets the focus as it opens (for VoiceOver), but the window itself is not something to press: no ring round all of it
    (owner, 2026-11-28: a blue frame flashed round What's new, which opens by itself). Its buttons keep their own :focus-visible ring. */
 .currency-modal:focus { outline: none; }
+
+/* Not saved (2026-12-03): the list behind the red bar, one row per save that did not go through (app.js § Not saved). */
+.not-saved-row { padding: 10px 0; border-top: 1px solid var(--border); }
+.not-saved-row:first-child { border-top: none; }
+.not-saved-what { font-weight: 600; overflow-wrap: anywhere; }
+.not-saved-why { color: var(--muted); font-size: 0.875rem; margin-top: 2px; overflow-wrap: anywhere; }
+.not-saved-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-top: 4px; }
+.not-saved-actions .add-inline + .add-inline { margin-top: 0; }
+.review-item.not-saved-flash { animation: settled-flash 2.4s ease-out; }
+
+/* Chips and "+ Add…" links that are real buttons (testers 2.94.2, Paola: Split by items' chips were plain blocks): they look as
+   before. :where() keeps these at no weight, so each chip's own colour (selected, dashed, muted) still wins. */
+:where(button.tag-chip) { font: inherit; font-size: 0.8125rem; color: var(--text); margin: 0; }
+:where(button.add-inline) { font-family: inherit; }
+/* "Use this split" while something is missing: tappable (it turns the grey reasons red), looking off but readable (it was half
+   see-through white on blue). */
+#bill-apply[aria-disabled="true"] { background: var(--border-strong); color: var(--text); }

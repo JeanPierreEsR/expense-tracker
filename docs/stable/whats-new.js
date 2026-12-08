@@ -18,11 +18,18 @@
 (function (root) {
   root.WHATS_NEW = [
     // Apple Pay first, then split purchases and refunds; split income is not announced (owner, 2026-11-29).
-    { id: "applepay", rank: 1, added: "2026-11-29", go: "applepay", needs: "applePay", ok: true },
-    { id: "split-categories", rank: 2, added: "2026-11-28", go: "parts", needs: "purchaseParts", ok: true },
-    { id: "refunds", rank: 3, added: "2026-11-28", go: "refund", needs: "refunds", ok: true },
-    { id: "split-income", rank: 4, added: "2026-11-28", go: "split-income", needs: "incomeSplit", ok: false },
+    { id: "applepay", rank: 101, added: "2026-11-29", go: "applepay", needs: "applePay", ok: true },
+    { id: "split-categories", rank: 102, added: "2026-11-28", go: "parts", needs: "purchaseParts", ok: true },
+    { id: "refunds", rank: 103, added: "2026-11-28", go: "refund", needs: "refunds", ok: true },
+    { id: "split-income", rank: 104, added: "2026-11-28", go: "split-income", needs: "incomeSplit", ok: false },
     // Not announced to friends (owner, 2026-11-29): paying only the chosen loans existed before; this note only explained it better.
-    { id: "pay-selected", rank: 5, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: false }
+    // Balances move at once after a save (2026-11-30): wording approved by the owner the same day.
+    { id: "balances-now", rank: 104, added: "2026-11-30", go: "balances", needs: "fastSaves", ok: true },
+    { id: "pay-selected", rank: 105, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: false },
+    // For the promote of 2.95 (owner chose these three and approved the wording, 2026-12-07). The split-by-items note needs a
+    // server that keeps the bill with the entry; friends' servers only come from a promote, so the newest capability (saveMany) implies it.
+    { id: "bill-tip", rank: 2, added: "2026-12-07", go: "bill", needs: "saveMany", ok: true },
+    { id: "repay-rest", rank: 3, added: "2026-12-07", go: "repay", needs: "repayLimit", ok: true },
+    { id: "pick-account", rank: 1, added: "2026-12-07", go: "account", needs: "entrySaveOne", ok: true }
   ];
 })(typeof window !== "undefined" ? window : globalThis);

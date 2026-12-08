@@ -3,7 +3,9 @@
 // A tip is a list of steps. Each step dims the screen, leaves a bright cut-out around the REAL button or field to use next and
 // puts a short bubble beside it. There is no Next or Back: the cut-out lets taps through, everything else is blocked, and the
 // walkthrough moves on by itself when the person does what the step asks (taps the button, fills the field, leaves it).
-// The only controls in the bubble are a small "Exit" (and, on a last step, one button).
+// The only controls in the bubble are a small "Exit" (and, on a last step, one button), and a round "‹" Back right of Exit (owner, 2026-12-07/08):
+// it shows only while the previous step's button or field is still on screen, in the same layer (the same sheet, or the page),
+// and takes the person back to that step to do it again; doing it moves forward again (there is still no Next).
 //
 //   seen(storage, key) / markSeen(storage, key) / resetSeen(storage)     which tips this phone has already shown (localStorage "tipsSeen")
 //   placeBubble(rect, view, bubble)  -> { side, top, left, arrowLeft }    where the bubble goes around the cut-out
@@ -27,14 +29,15 @@
 //   available: () => boolean                               cheap, no side effects: lets "3 of 12" count only steps that will show
 //   button:  () => string                                  shows one button with this label; pressing it ends the step (an info step)
 //   look:    true                                          view-only: taps inside the cut-out are blocked too (an overview of a whole screen)
-//   key:     "name"                                        a name other steps can refer to
+//   key:     "name"                                        a name other steps can refer to ("intro" is never gone back to)
+//   noBack:  true                                          the next step offers no Back to this one (its before/after set state that must not repeat)
 //   ok:      () => boolean                                 "what this step collected still holds" (e.g. the amount is valid)
 //   holdsUntil: "key"                                      ok() is watched until that later step is reached; if it fails, the walkthrough
 //                                                          goes BACK to this step (text(true) is asked, so it can say what to fix)
 // }
 // A step needs at least one of tap / until / visit / button. A `visit` step also needs ok() (when given) to be true.
 //
-// ctx: { labels: { exit, waiting, cleaning, stuck, note, step(n, total) }, onFinish(how), busy() }  (onFinish may be async: the bubble says
+// ctx: { labels: { exit, back (Back's spoken name), waiting, cleaning, stuck, note, step(n, total) }, onFinish(how), busy() }  (onFinish may be async: the bubble says
 // "cleaning" and the screen stays blocked until it is done).
 //
 // Used by docs/app.js; also loaded by Node for tests/backend/spotlight.test.js. Holds no secrets.
@@ -123,6 +126,7 @@
           '<span class="spot-buttons">' +
             '<button type="button" class="spot-stuck" hidden></button>' +
             '<button type="button" class="spot-exit"></button>' +
+            '<button type="button" class="spot-back" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>' +
             '<button type="button" class="spot-go" hidden></button>' +
           '</span>' +
         '</div>' +
@@ -142,6 +146,7 @@
       e.preventDefault(); e.stopImmediatePropagation();
     }
     $(".spot-exit").textContent = L.exit;
+    $(".spot-back").setAttribute("aria-label", L.back || "Back");
     // The kind shows on every step, in its own colour: real (stays) or practice (deleted at the end) (owner, 2026-11-12).
     if (L.note) { $(".spot-note").textContent = L.note; $(".spot-note").hidden = false; $(".spot-note").setAttribute("data-mode", L.mode || ""); }
     var lookcover = $(".spot-lookcover");
@@ -150,11 +155,12 @@
     var closed = false, resolve, stepToken = 0, cur = null;
     var done = new Promise(function (r) { resolve = r; });
 
-    function targetsOf(step) {
+    // quiet: only look (Back's check); never opens a folded section.
+    function targetsOf(step, quiet) {
       var t = typeof step.target === "function" ? step.target() : step.target ? doc.querySelector(step.target) : null;
       var list = !t ? [] : (Array.isArray(t) ? t : [t]);
       // A section the person can fold (Needs review) opens by itself when a step needs what is inside: it marks itself data-spot-reveal and listens for spot-reveal.
-      list.forEach(function (el) {
+      if (!quiet) list.forEach(function (el) {
         var fold = el.closest && el.closest("[data-spot-reveal][hidden]");
         if (fold) fold.dispatchEvent(new CustomEvent("spot-reveal"));
       });
@@ -281,6 +287,7 @@
       $(".spot-count").textContent = "";
       $(".spot-go").hidden = true;
       $(".spot-stuck").hidden = true;
+      $(".spot-back").hidden = true;
       holdExit();
       layout();
     }
@@ -317,8 +324,22 @@
     }
     function stepNumber(i) { return Math.max(1, seen.filter(function (j) { return j <= i; }).length); }
 
-    // Shows step i and settles when the person has completed it: "done", "skip" (left out or skipped) or "stale" (closed).
-    async function showStep(i, fixing, afterSkip) {
+    // Back from the step on screen goes to step `prev` only while that step's lit thing is still on screen, in the same layer as
+    // what is lit now (a "Tap +" whose form has since opened over it, or a Save whose form has closed, offers no Back).
+    function layerOf(el) { return el && el.closest ? el.closest(".currency-modal-backdrop") : null; }
+    function canGoBack(prev) {
+      var p = prev >= 0 ? steps[prev] : null;
+      if (!p || !p.target || p.noBack || p.key === "intro" || !cur || !cur.step || !cur.targets.length) return false;
+      var pt;
+      try { pt = targetsOf(p, true); } catch (e) { return false; }
+      return pt.length > 0 && layerOf(pt[0]) === layerOf(cur.targets[0]);
+    }
+
+    // Shows step i and settles when the person has completed it: "done", "skip" (left out or skipped), "back:<n>" or "stale" (closed).
+    // opts: { prev: the step Back goes to, back: reached with Back (its `until` counts only after the person does something in the
+    //         lit part again; its `before` runs again, as it prepares the step: practice names, the right screen) }
+    async function showStep(i, fixing, afterSkip, opts) {
+      opts = opts || {};
       var step = steps[i], token = ++stepToken, ok = true;
       root.dataset.step = String(i) + (step.key ? ":" + step.key : "");   // which step is on (shown in tests and bug reports)
       // A step that has to prepare something slowly (waiting for a save) must not leave the PREVIOUS step's highlight on screen meanwhile.
@@ -362,6 +383,8 @@
       var go = $(".spot-go");
       go.hidden = !step.button;
       if (step.button) go.textContent = step.button();
+      var backBtn = $(".spot-back");
+      backBtn.hidden = !canGoBack(opts.prev);
       layout();
 
       // Keeps the cut-out on the field while the page moves under it (a phone's keyboard opening scrolls the form).
@@ -371,6 +394,7 @@
         // The lit-up thing can vanish while its step is on (a list redrawn by a late answer from the server): the step then says
         // "One moment…", keeps reloading it (poke) and comes back when it reappears, instead of a dim screen with nothing to tap.
         var goneSince = 0, goneWaiting = false, gonePokeAt = 0;
+        var actedAgain = !opts.back;   // reached with Back: an `until` that already holds waits for the person to act again
         function on(target, type, fn, capture) { target.addEventListener(type, fn, capture); listeners.push([target, type, fn, capture]); }
         function end(result) {
           if (finished) return;
@@ -391,7 +415,7 @@
             var t = step.text(!!fixing);
             if (!goneWaiting && $(".spot-text").textContent !== t) { $(".spot-text").textContent = t; layoutSoon(); }
             // Done first: a step whose own condition is met is finished even if the form it came from has just been cleared (Save does that).
-            if (step.until && (await step.until())) { end("done"); return; }
+            if (step.until && actedAgain && (await step.until())) { end("done"); return; }
             if (step.visit) {
               var el = doc.querySelector(step.visit);
               if (el && visited && doc.activeElement !== el && !held(el) && (!step.ok || step.ok())) { end("done"); return; }
@@ -404,7 +428,10 @@
           } catch (e) { /* a check that throws just is not done yet */ }
           finally { checking = false; }
         }
-        var soon = function () { setTimeout(check, 0); setTimeout(check, 250); };
+        var soon = function (e) {
+          if (!actedAgain && e && e.type !== "focusout" && e.target && (cur && cur.targets || []).some(function (t) { return t === e.target || (t.contains && t.contains(e.target)); })) actedAgain = true;
+          setTimeout(check, 0); setTimeout(check, 250);
+        };
         ["input", "change", "focusout", "pointerup"].forEach(function (t) { on(doc, t, soon, true); });
         if (step.visit) {
           // In a field and out again; a drop-down that was changed counts too (a phone's picker does not always report leaving it).
@@ -418,6 +445,7 @@
           }, true);
         }
         if (step.button) on(go, "click", function () { end("done"); }, false);
+        on(backBtn, "click", function () { if (!backBtn.hidden && canGoBack(opts.prev)) end("back:" + opts.prev); }, false);
         // A tap on the dimmed area does nothing, except on a typing step, where it closes the keyboard (that is how the person says "done").
         on(root, "pointerdown", function (e) {
           if (e.target.closest && e.target.closest(".spot-bubble")) return;
@@ -428,10 +456,13 @@
         timers.push(setInterval(function () {
           if (finished || closed || !cur || !cur.step) return;
           var t = cur.step.__lit = targetsOf(cur.step), r = t.length ? unionRect(t) : null;
+          cur.targets = t;
+          var wantBack = !goneWaiting && canGoBack(opts.prev);
+          if (backBtn.hidden === wantBack) { backBtn.hidden = !wantBack; layoutSoon(); }
           if (cur.step.target && !t.length) {
             var nowMs = Date.now();
             if (!goneSince) goneSince = nowMs;
-            if (!goneWaiting && nowMs - goneSince > 800) { goneWaiting = true; $(".spot-text").textContent = L.waiting; go.hidden = true; $(".spot-stuck").hidden = true; holdExit(); layoutSoon(); }
+            if (!goneWaiting && nowMs - goneSince > 800) { goneWaiting = true; $(".spot-text").textContent = L.waiting; go.hidden = true; $(".spot-stuck").hidden = true; backBtn.hidden = true; holdExit(); layoutSoon(); }
             if (cur.step.poke && nowMs - gonePokeAt >= 2000 && (!(ctx.busy && ctx.busy()) || nowMs - gonePokeAt >= 8000)) { gonePokeAt = nowMs; try { cur.step.poke(); } catch (e) { /* ignore */ } }
           } else if (goneSince) {
             goneSince = 0;
@@ -493,19 +524,29 @@
       // "Skip this step", means the walkthrough has lost its place (a skipped "Tap +" never opened the form, a sheet was closed with ✕):
       // it used to show "One moment…" for every remaining step and end on a "Done!" that was not true. It now stops and says so.
       var fixing = false, resumeAt = -1, completed = [], missing = 0, lastByPerson = false;
+      // Back: backFrom = the furthest step reached before going back; on the way forward again, the steps that were left out
+      // then are not tried again.
+      var backFrom = -1, byBack = false;
       for (var i = 0; i < steps.length && !closed; ) {
         // After going back to fix something, the steps in between that were already done (and still hold) are not asked again.
         if (resumeAt >= 0 && i < resumeAt && !fixing && completed[i] && (!steps[i].ok || steps[i].ok())) { i++; continue; }
         if (i >= resumeAt) resumeAt = -1;
-        var r = await showStep(i, fixing, lastByPerson);
+        if (backFrom >= 0 && i < backFrom && !byBack && !completed[i]) { i++; continue; }
+        if (i >= backFrom) backFrom = -1;
+        var prev = -1;
+        for (var j = i - 1; j >= 0; j--) if (completed[j]) { prev = j; break; }
+        var r = await showStep(i, fixing, lastByPerson, { prev: prev, back: byBack });
         if (closed || r === "stale") return;
+        if (typeof r === "string" && r.indexOf("back:") === 0) { backFrom = Math.max(backFrom, i); i = Number(r.slice(5)); byBack = true; fixing = false; lastByPerson = false; continue; }
+        var wasBack = byBack;
+        byBack = false;
         if (typeof r === "string" && r.indexOf("rewind:") === 0) { resumeAt = i; i = Number(r.slice(7)); fixing = true; continue; }
         if (r === "missing") {
           missing++;
           if (missing >= 2 || lastByPerson) { finish("lost"); return; }
         } else missing = 0;
         lastByPerson = r === "skipByPerson";
-        if (r === "done") { completed[i] = true; unseeIfFlashed(i); }
+        if (r === "done") { completed[i] = true; if (!wasBack) unseeIfFlashed(i); }
         fixing = false;
         i++;
       }

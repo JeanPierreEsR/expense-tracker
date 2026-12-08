@@ -66,13 +66,18 @@
 
   // rect = the target's box in screen coordinates; view = { w, h }; bubble = { w, h } (measured after its text is in).
   // Below the target when it fits, else above, else (a target as tall as the screen) over its lower part. No target: centred.
-  function placeBubble(rect, view, bubble) {
+  // opts.above: try above the target first (it would cover what sits right under it).
+  // opts.pad: room kept round the target (default PAD, the cut-out's ring); a pop-up tip has no cut-out and passes 0, so its arrow
+  // reaches the target.
+  function placeBubble(rect, view, bubble, opts) {
     var left = Math.round((view.w - bubble.w) / 2);
     if (!rect) return { side: "center", top: Math.round((view.h - bubble.h) / 2), left: left, arrowLeft: null };
-    var hole = { top: rect.top - PAD, bottom: rect.bottom + PAD, left: rect.left - PAD, right: rect.right + PAD };
+    var pad = opts && typeof opts.pad === "number" ? opts.pad : PAD;
+    var hole = { top: rect.top - pad, bottom: rect.bottom + pad, left: rect.left - pad, right: rect.right + pad };
     var cx = (hole.left + hole.right) / 2;
     left = Math.round(Math.min(Math.max(cx - bubble.w / 2, EDGE), Math.max(EDGE, view.w - bubble.w - EDGE)));
     var arrowLeft = Math.round(Math.min(Math.max(cx - left, 18), bubble.w - 18));
+    if (opts && opts.above && hole.top - GAP - bubble.h >= EDGE) return { side: "above", top: Math.round(hole.top - GAP - bubble.h), left: left, arrowLeft: arrowLeft };
     if (hole.bottom + GAP + bubble.h <= view.h - EDGE) return { side: "below", top: Math.round(hole.bottom + GAP), left: left, arrowLeft: arrowLeft };
     if (hole.top - GAP - bubble.h >= EDGE) return { side: "above", top: Math.round(hole.top - GAP - bubble.h), left: left, arrowLeft: arrowLeft };
     return { side: "inside", top: Math.round(Math.max(EDGE, view.h - bubble.h - EDGE)), left: left, arrowLeft: null };
@@ -297,8 +302,14 @@
     function shown(s) { return !s.available || s.available(); }
     // The counter counts the steps the person really sees (1.76.1): a step left out on the way (already explained, already answered) never
     // makes it jump ("2 of 15" then "5 of 15", Rosa); the total is what was seen plus what can still come after the furthest step seen.
-    var seen = [];
-    function noteSeen(i) { if (seen.indexOf(i) < 0) seen.push(i); }
+    var seen = [], seenAt = {};
+    function noteSeen(i) { if (seen.indexOf(i) < 0) { seen.push(i); seenAt[i] = Date.now(); } }
+    // A step that was done before the person could read it (its condition already held: under half a second) did not count for
+    // them: the next step keeps the number (Rosa saw "Paso 3" then "Paso 5", 2026-11-22).
+    function unseeIfFlashed(i) {
+      var k = seen.indexOf(i);
+      if (k >= 0 && Date.now() - (seenAt[i] || 0) < 500) seen.splice(k, 1);
+    }
     function stepsShownCount() {
       var last = seen.length ? Math.max.apply(null, seen) : -1, more = 0;
       for (var j = last + 1; j < steps.length; j++) if (shown(steps[j])) more++;
@@ -494,7 +505,7 @@
           if (missing >= 2 || lastByPerson) { finish("lost"); return; }
         } else missing = 0;
         lastByPerson = r === "skipByPerson";
-        if (r === "done") completed[i] = true;
+        if (r === "done") { completed[i] = true; unseeIfFlashed(i); }
         fixing = false;
         i++;
       }

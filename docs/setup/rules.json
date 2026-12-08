@@ -1,5 +1,5 @@
 {
-  "version": 12,
+  "version": 16,
   "rules": [
     { "id": "bcp-consumo-debito", "replaces": "Consumo tarjeta de débito", "bank": "BCP", "sender": "notificaciones@notificacionesbcp.com.pe", "label": "Consumo tarjeta de débito (pack)",
       "accountByCurrency": true, "subjectHas": ["realizaste un consumo", "debito"], "type": "expense", "amount": { "label": "Total del consumo" },
@@ -44,7 +44,7 @@
 
     { "id": "sip-pago-tarjeta", "first": true, "replaces": "Pago de tarjeta (transferencia interna) — canonical, dedup source", "bank": "SIP", "sender": "no-reply@servicioalcliente.sip.pe", "label": "Pago de tarjeta (pack)",
       "cardIsDestination": true, "subjectHas": ["pago de tu tarjeta de credito sip se realiz"], "type": "transfer", "amount": { "label": "Monto abonado" },
-      "description": { "text": "Pago tarjeta Sip" }, "externalId": { "label": "Número de operación" } },
+      "description": { "text": "Pago tarjeta Sip" }, "externalId": { "label": "Número de operación" }, "paidFrom": { "label": "Número de cuenta", "kind": "account" } },
 
     { "id": "sip-agora-pago-tarjeta-ignorado", "first": true, "replaces": "Pago de tarjeta — IGNORED, duplicate of servicioalcliente.sip.pe version above", "bank": "SIP", "sender": "no-reply@operaciones.agora.pe", "label": "Pago de tarjeta, ignorar (pack)",
       "skip": true, "bodyHas": ["operacion realizada: pago tarjeta"] },
@@ -56,6 +56,9 @@
     { "id": "interbank-pago-recurrente", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe", "label": "Pago recurrente con tarjeta (pack)",
       "subjectHas": ["pago recurrente"], "type": "expense", "amount": { "label": "Monto" }, "merchant": { "label": "Comercio" },
       "last4": { "label": "Tarjeta", "kind": "masked" } },
+
+    { "id": "interbank-aviso-de-viaje-ignorado", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe", "label": "Constancia de aviso de viaje, ignorar (pack)",
+      "skip": true, "subjectHas": ["aviso de viaje"] },
 
     { "id": "bcp-consumo-credito", "bank": "BCP", "sender": "notificaciones@notificacionesbcp.com.pe", "label": "Consumo tarjeta de crédito (pack)",
       "subjectHas": ["realizaste un consumo", "credito"], "type": "expense", "amount": { "label": "Total del consumo" },
@@ -88,7 +91,8 @@
       "sender": "notificaciones@notificacionesbcp.com.pe", "label": "Transferencia a otros bancos (pack)", "accountByCurrency": true,
       "subjectHas": ["constancia de transferencia a otros bancos"], "type": "transferIfOwn",
       "amount": { "label": "Total cobrado", "orLabel": "Monto enviado" }, "recipient": { "label": "Enviado a", "initialOk": true },
-      "last4": { "label": "Desde", "kind": "masked" }, "externalId": { "label": "Número de operación" } },
+      "last4": { "label": "Desde", "kind": "masked" }, "externalId": { "label": "Número de operación" },
+      "to": { "label": "Enviado a", "kind": "masked" }, "toBank": { "label": "Banco destino" } },
     { "id": "bcp-yapeo-recibido", "replaces": "Yapeo recibido", "bank": "BCP", "sender": "notificaciones@notificacionesbcp.com.pe",
       "label": "Yapeo recibido (pack)", "rail": "yape", "accountByCurrency": true, "subjectHas": ["constancia de recepcion de yapeo"],
       "type": "income", "review": true, "amount": { "label": "Monto recibido" }, "recipient": { "label": "Enviado por" },
@@ -103,7 +107,7 @@
       "externalId": { "label": "de operación" } },
     { "id": "yape-enviado-dolares", "replaces": "Yapeo enviado (dólares)", "bank": "Yape", "sender": "notificaciones@yape.pe",
       "label": "Yapeo enviado en dólares (pack)", "rail": "yape", "accountsOfBank": "BCP", "bodyHasAny": ["yape dolares", "yapedolares"],
-      "type": "expense", "review": true, "recipient": { "label": "Yapeaste", "between": ["Yapeaste", "Has hecho"], "skipWords": 2 },
+      "type": "expense", "review": true, "recipient": { "label": "Yapeaste", "between": ["Yapeaste", "Has hecho"], "afterWord": "a" },
       "description": { "prefix": "Yape a ", "orText": "Yape" }, "externalId": { "label": "de operación" } },
     { "id": "interbank-pago-plin", "replaces": "Pago Plin", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe",
       "label": "Pago Plin (pack)", "subjectHas": ["constancia de pago plin"], "type": "transferIfOwn", "amount": { "label": "Monto y moneda" },
