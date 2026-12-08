@@ -54,7 +54,7 @@ function bumpVersion_(key) {
 // sheet must use, (2) after every app request that is not a looking action (get…/list…), and (3) at the end of every timer run and
 // every other door (Telegram, WhatsApp, Apple Pay). A false move only costs one slow start; a missed one would show old data, so the
 // test harness fails any test request that wrote to the Sheet without moving it (tests/harness/gas-runtime.js).
-// Inside a request it is written once (DATA_CHANGE_ONCE_ 'on' → 'done'); outside one (an editor run, a trigger not listed) every call writes.
+// Inside a request it is written at its first change (DATA_CHANGE_ONCE_ 'on' → 'done') and once more at its end; outside one (an editor run, a trigger not listed) every call writes.
 var DATA_CHANGE_KEY_ = 'DATA_CHANGE_VERSION';
 // Log tabs written by reports from phones (speed, beta events, samples, feedback): no ready answer reads them, so writing them is
 // not a change (else every friend's speed report would make the owner's next start slow). tests/backend/change-counter.test.js
@@ -64,7 +64,7 @@ var DATA_CHANGE_ONCE_ = null;
 var DATA_CHANGE_SEQ_ = 0;   // every change, in memory, even when the counter is already moved for this request (ReadyAnswers.gs)
 function noteDataChange_() {
   DATA_CHANGE_SEQ_++;
-  if (DATA_CHANGE_ONCE_ === 'done') return;
+  if (DATA_CHANGE_ONCE_ === 'done' || DATA_CHANGE_ONCE_ === 'erased') return;
   if (DATA_CHANGE_ONCE_ === 'on') DATA_CHANGE_ONCE_ = 'done';
   bumpVersion_(DATA_CHANGE_KEY_);
 }
@@ -106,7 +106,15 @@ function ensureSheetChangeTrigger_() {
 
 function dataChangeVersion_() { return getVersion_(DATA_CHANGE_KEY_); }
 function dataChangeRequestStart_() { DATA_CHANGE_ONCE_ = 'on'; }
-function dataChangeRequestEnd_() { DATA_CHANGE_ONCE_ = null; }
+// A request that changed something moves the counter once more as it ends. The first move comes at its first getSheet, BEFORE its
+// writes: a look running alongside (Home's glance after the previous save of a burst) could read the new counter with the old rows
+// and store that answer under it, and the next look got it back (owner, 2026-12-07: "Charges to fill in (1)" stayed on Home after
+// the last charge was filled in, until a pull to refresh). The move at the end leaves such an answer under a counter nobody asks for.
+function dataChangeRequestEnd_() {
+  var changed = DATA_CHANGE_ONCE_ === 'done';
+  DATA_CHANGE_ONCE_ = null;
+  if (changed) bumpVersion_(DATA_CHANGE_KEY_);
+}
 
 // Inside withRowsMemo_ a version is asked from the property store once per request (getAllRowsCached_ asked it on every call);
 // bumpVersion_ above drops the remembered one.
