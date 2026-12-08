@@ -32923,7 +32923,7 @@ function runTip_(steps, afterFinish, note) {
   clearHomeSearchForPractice_();
   practiceRunning_ = true;
   return Spotlight.run(steps, {
-    labels: { note: note || "", mode: "practice", exit: tr("spot.exit"), waiting: tr("spot.waiting"), cleaning: tr("spot.cleaning"), stuck: tr("spot.stuck"), step: (n, total) => tr("spot.step", { n, total }) },
+    labels: { note: note || "", mode: "practice", exit: tr("spot.exit"), back: tr("spot.back"), waiting: tr("spot.waiting"), cleaning: tr("spot.cleaning"), stuck: tr("spot.stuck"), step: (n, total) => tr("spot.step", { n, total }) },
     onFinish: async (how) => {
       practiceRunning_ = false;
       markPracticeDeleting_();
@@ -34847,7 +34847,7 @@ function startGuidedLoansLook_() {
       before: async () => { await new Promise((r) => setTimeout(r, 600)); } },
     { look: true, target: "#record-repayment-btn", text: () => tr("spot.g.loans4"), button: () => tr("spot.g.done"), wait: 15000 }
   ], {
-    labels: { note: tr("spot.g.lookNote"), exit: tr("spot.exit"), waiting: tr("spot.waiting"), cleaning: tr("spot.cleaning"), stuck: tr("spot.stuck"), step: (n, total) => tr("spot.step", { n, total }) },
+    labels: { note: tr("spot.g.lookNote"), exit: tr("spot.exit"), back: tr("spot.back"), waiting: tr("spot.waiting"), cleaning: tr("spot.cleaning"), stuck: tr("spot.stuck"), step: (n, total) => tr("spot.step", { n, total }) },
     onFinish: async () => { try { localStorage.removeItem(GUIDED_SPLIT_KEY_); } catch (e) { /* ignore */ } },
     busy: () => perfInflight_ > 0
   });
@@ -34901,7 +34901,7 @@ function realSteps_(steps) {
   steps.forEach((s) => { if (s.field) { const after = s.after; s.after = () => { if (after) after(); noteField_(s.field); }; } });
   return steps;
 }
-function realLabels_() { return { note: tr("spot.g.note"), noteOnce: false, mode: "real", exit: tr("spot.exit"), waiting: tr("spot.waiting"), cleaning: tr("spot.cleaning"), stuck: tr("spot.stuck"), step: (n, total) => tr("spot.step", { n, total }) }; }
+function realLabels_() { return { note: tr("spot.g.note"), noteOnce: false, mode: "real", exit: tr("spot.exit"), back: tr("spot.back"), waiting: tr("spot.waiting"), cleaning: tr("spot.cleaning"), stuck: tr("spot.stuck"), step: (n, total) => tr("spot.step", { n, total }) }; }
 // "A look is not a use": up to 3 chances to accept; `perDay` also keeps a tutorial that opens by itself to once a day.
 function realChanceLeft_(feature, perDay) {
   const c = popGet_(CHANCES_KEY_, {})[feature] || { n: 0, day: "" };
@@ -35010,7 +35010,7 @@ function startReviewReal_() {
   steps.push({ field: "amount", target: part(".review-item-fields"), text: () => tr("rt.review.check"), button: next, after: () => { noteField_("description"); if (type !== "investment") noteField_("category"); } });
   steps.push(...reviewTypeSteps_(id, type, { must: true }));
   steps.push({ key: "moreActions", target: part(".review-more-actions"), text: () => tr("rt.review.moreActions"), until: () => { const r = row(); return !!r && !r.classList.contains("review-more-closed"); },
-    before: async () => { const r = row(); return !!r && r.classList.contains("review-more-closed") && !!part(".review-more-actions")(); } });
+    noBack: true, before: async () => { const r = row(); return !!r && r.classList.contains("review-more-closed") && !!part(".review-more-actions")(); } });
   steps.push({ key: "decide", target: () => { const els = [part(".review-item-actions")(), part(".review-item-secondary-actions")()].filter(Boolean); return els.length ? els : null; }, text: () => tr(reviewSpecialKind_(entry) === "extra" ? "rt.review.decideExtra" : "rt.review.decide"), until: () => !row(), wait: 10000,
     before: async () => { if (!row()) return false; reviewDecideOn_ = true; }, after: () => { reviewDecideOn_ = false; } });
   steps.push(...realWhereSteps_(() => realEntryRow_(id), () => tr("rt.review.where"), { otherwise: () => tr("rt.review.done"), before: async () => { if (reviewConfirmedId_ !== id) return false; return realOnHome_(); }, poke: () => { refreshEntryList().catch(() => {}); } }));

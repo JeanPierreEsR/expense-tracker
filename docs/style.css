@@ -3681,6 +3681,9 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .spot-buttons button[hidden] { display: none; }
 .spot-buttons .spot-stuck { color: var(--accent); }
 .spot-buttons .spot-go { background: var(--accent); border-color: var(--accent); color: var(--white); font-weight: 600; }
+/* Back: a round outlined arrow, the same look as the screens' Back (owner, 2026-12-07) */
+.spot-buttons .spot-back { width: 44px; height: 44px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-color: var(--accent); color: var(--accent); }
+.spot-buttons .spot-back[hidden] { display: none; }
 /* The repayment sheet is only for the NEW repayment: past ones (to fix, move or delete) are in the person's Repayment history. */
 #settlement-list,
 #settlement-list-empty-note { display: none; }

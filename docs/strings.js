@@ -3740,6 +3740,7 @@
     "spot.exit": { en: "Exit", es: "Salir" },
     "spot.step": { en: "Step {n}", es: "Paso {n}" },   // no total: it changes as steps that do not apply are skipped, which read as an error (journeys run, 2026-11-17; owner chose "Step 3")
     "spot.stuck": { en: "Skip this step", es: "Omitir este paso" },
+    "spot.back": { en: "Back to the previous step", es: "Volver al paso anterior" },   // the round ‹ in a tutorial's bubble (spoken name only)
     "spot.waiting": { en: "One moment…", es: "Un momento…" },
     "spot.lost": { en: "The practice stopped because a step it needed was skipped or a window was closed. Everything it made is being removed, and your real data was not touched. To try again, go to More → How to use the app → Show the tips again.", es: "La práctica se detuvo porque se omitió un paso que necesitaba o se cerró una ventana. Todo lo que hizo se está borrando y tus datos de verdad no se tocaron. Para intentarlo de nuevo, ve a Más → Cómo usar la app → Volver a mostrar los consejos." },
     "spot.cleaning": { en: "Removing the practice data…", es: "Quitando los datos de práctica…" },
