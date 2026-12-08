@@ -3,7 +3,7 @@
 // A tip is a list of steps. Each step dims the screen, leaves a bright cut-out around the REAL button or field to use next and
 // puts a short bubble beside it. There is no Next or Back: the cut-out lets taps through, everything else is blocked, and the
 // walkthrough moves on by itself when the person does what the step asks (taps the button, fills the field, leaves it).
-// The only controls in the bubble are a small "Exit" (and, on a last step, one button), and a round "‹" Back (owner, 2026-12-07):
+// The only controls in the bubble are a small "Exit" (and, on a last step, one button), and a round "‹" Back right of Exit (owner, 2026-12-07/08):
 // it shows only while the previous step's button or field is still on screen, in the same layer (the same sheet, or the page),
 // and takes the person back to that step to do it again; doing it moves forward again (there is still no Next).
 //
@@ -125,8 +125,8 @@
           '<span class="spot-count"></span>' +
           '<span class="spot-buttons">' +
             '<button type="button" class="spot-stuck" hidden></button>' +
-            '<button type="button" class="spot-back" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>' +
             '<button type="button" class="spot-exit"></button>' +
+            '<button type="button" class="spot-back" hidden><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>' +
             '<button type="button" class="spot-go" hidden></button>' +
           '</span>' +
         '</div>' +
