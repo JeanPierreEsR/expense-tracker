@@ -76,6 +76,9 @@ test("statement e-mails and the password notice are not 'couldn't read'; a real 
   assert.equal(js(rt, "unreadIsNotPayment_('no-reply@operaciones.agora.pe', 'test person, aquí están tus movimientos con ahorramás soles')"), true);
   assert.equal(js(rt, "unreadIsNotPayment_('notificaciones@notificacionesbcp.com.pe', 'constancia de configuración de clave - servicio de notificac')"), true);
   assert.equal(js(rt, "unreadIsNotPayment_('servicioalcliente@netinterbank.com.pe', 'test person, se ha realizado un pago recurrente a tu tarjeta')"), false);
+  assert.equal(js(rt, "unreadIsNotPayment_('shipment-tracking@amazon.com', 'out for delivery: order \u200e##-#-#\u200e')"), true);
+  assert.equal(js(rt, "unreadIsNotPayment_('shipment-tracking@amazon.com', 'delivered: \\\"made-up item\\\"')"), true);
+  assert.equal(js(rt, "unreadIsNotPayment_('shipment-tracking@amazon.com', '\u202bshipped: 3 items')"), false, "a Shipped e-mail it could not read stays listed");
   rt.run("logUnreadEmail_('no-reply@operaciones.agora.pe', 'Test person, aquí están tus movimientos con AhorraMás dólares', 'no_rule', '2026-11-03')");
   rt.run("logUnreadEmail_('servicioalcliente@netinterbank.com.pe', 'Test person, se ha realizado un pago recurrente a tu tarjeta', 'no_rule', '2026-11-03')");
   const unread = rt.api("getManualGaps", {}).unread.map((u) => u.sender);
