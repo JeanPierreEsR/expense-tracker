@@ -2943,6 +2943,39 @@ function isLoanOverdue_(loan, remaining) {
   return loan.due_date < today;
 }
 
+// What is REALLY still owed on each loan once the debts both ways with the same person, in the same currency, cancel out — the
+// same net the Loans tab shows (owner, 2026-12-09: "You owe Ana PEN 36.60, overdue" arrived although a later purchase shared with
+// her meant she owed him more). The cancelled part comes off the oldest loans first, as a repayment would. Nothing is written:
+// it only decides whether a loan is overdue and how much a reminder names. loanId -> amount left (never below 0).
+function loanNetRemainingById_(loans, settledByLoan) {
+  var groups = {}, left = {};
+  loans.forEach(function (l) {
+    if (l.status === 'forgiven' || l.unreadable_amount !== undefined) return;
+    var remaining = Number(l.amount) - (settledByLoan[l.id] || 0);
+    if (!(remaining > 0.004)) return;
+    left[l.id] = remaining;
+    var k = l.friend_id + '|' + (l.currency || homeCurrency_());
+    var g = groups[k] = groups[k] || { they_owe_me: [], i_owe_them: [] };
+    g[l.direction === 'they_owe_me' ? 'they_owe_me' : 'i_owe_them'].push(l);
+  });
+  var oldestFirst = function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); };
+  Object.keys(groups).forEach(function (k) {
+    var g = groups[k];
+    var sum = function (list) { return list.reduce(function (s, l) { return s + left[l.id]; }, 0); };
+    var cancelled = Math.min(sum(g.they_owe_me), sum(g.i_owe_them));
+    if (!(cancelled > 0.004)) return;
+    [g.they_owe_me, g.i_owe_them].forEach(function (list) {
+      var toCancel = cancelled;
+      list.slice().sort(oldestFirst).forEach(function (l) {
+        var take = Math.min(left[l.id], toCancel);
+        left[l.id] = round2_(left[l.id] - take);
+        toCancel -= take;
+      });
+    });
+  });
+  return left;
+}
+
 // One net figure per friend, for the Loans tab's "Owes you" / "You owe"
 // lists. Loans keep their own original currency and are never re-converted
 // on their own row (see CLAUDE.md) — but netting several loans together
@@ -2957,6 +2990,7 @@ function listLoanBalances(payload) {
   var scope = loanProjectScope_(payload);
   var loans = getAllRows('Loans').filter(function (l) { return l.status !== 'forgiven' && loanInProjectScope_(l, scope); });
   var settledByLoan = buildSettlementTotalsByLoan_();
+  var netLeft = loanNetRemainingById_(loans, settledByLoan);   // ⚠️ only for what the debts both ways leave owed
   var friendMap = {};
   var roleMap = {};
   getAllRows('Friends').forEach(function (f) { friendMap[f.id] = f.name; roleMap[f.id] = friendRoleOf_(f); });
@@ -2972,7 +3006,7 @@ function listLoanBalances(payload) {
     if (remaining <= 0.004) return;
     if (loan.project_id) (projectsByFriend[loan.friend_id] = projectsByFriend[loan.friend_id] || {})[String(loan.project_id)] = true;
 
-    if (isLoanOverdue_(loan, remaining)) overdueFriendIds[loan.friend_id] = true;
+    if (isLoanOverdue_(loan, netLeft[loan.id] || 0)) overdueFriendIds[loan.friend_id] = true;
 
     if (!byFriendCurrency[loan.friend_id]) byFriendCurrency[loan.friend_id] = {};
     var byCur = byFriendCurrency[loan.friend_id];
@@ -3491,11 +3525,12 @@ function getFriendLoanDetail(friendId) {
   var schedules = loanScheduleSummaries_();
   var settledByLoan = buildSettlementTotalsByLoan_();
   var loans = getAllRows('Loans').filter(function (l) { return l.friend_id === friendId && l.unreadable_amount === undefined; });   // (a row that cannot be read is named on the Loans tab)
+  var netLeft = loanNetRemainingById_(loans, settledByLoan);
   loans.forEach(function (loan) {
     loan.settled = settledByLoan[loan.id] || 0;
     loan.remaining = Number(loan.amount) - loan.settled;
     loan.forgiven_so_far = loanForgivenPartsTotal_(loan);   // parts forgiven so far (a whole-loan forgiveness is the status)
-    loan.overdue = isLoanOverdue_(loan, loan.remaining);
+    loan.overdue = isLoanOverdue_(loan, netLeft[loan.id] || 0);   // a debt the other way cancels it out (loanNetRemainingById_)
     loan.unapplied = isUnappliedLoan_(loan);
     loan.schedule = schedules[loan.id] || null;
   });
@@ -3565,11 +3600,11 @@ function checkOverdueLoansLocked_() {
   ensureLoanAlertLogSheet_();
 
   var settledByLoan = buildSettlementTotalsByLoan_();
-  var allLoans = getAllRows('Loans')
-    .map(function (l) {
-      l.remaining = Number(l.amount) - (settledByLoan[l.id] || 0);
-      return l;
-    });
+  // What is left once the debts both ways with the same person cancel out: a reminder for a debt the Loans tab shows as settled
+  // must not go out, and a partly cancelled one names only what is left (loanNetRemainingById_).
+  var allLoans = getAllRows('Loans');
+  var netLeft = loanNetRemainingById_(allLoans, settledByLoan);
+  allLoans.forEach(function (l) { l.remaining = netLeft[l.id] || 0; });
   syncLoanNotices_(allLoans);
   var overdueLoans = allLoans.filter(function (l) { return isLoanOverdue_(l, l.remaining); });
 
