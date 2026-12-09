@@ -245,7 +245,10 @@ function unreadNamesFor_(body) {
 // Bank e-mails that are not a payment, so "couldn't read" would mislead (owner, 2026-11-05): a statement the Statements inbox already reads
 // (STATEMENT_LINK_SENDERS_, StatementInbox.gs: SIP's AhorraMás "movimientos") and plain notices listed here. Matched on the subject's wording.
 var UNREAD_NOT_PAYMENTS_ = [
-  { sender: 'notificaciones@notificacionesbcp.com.pe', subject: /configuraci[oó]n de clave/i }   // "your password was set" notice
+  { sender: 'notificaciones@notificacionesbcp.com.pe', subject: /configuraci[oó]n de clave/i },   // "your password was set" notice
+  // Amazon's tracking e-mails other than "Shipped …" ("Out for delivery", "Delivered"…, owner 2026-12-09): no charge, only the package's way.
+  // A "Shipped" one that could not be read is still listed (the rule in EmailParser.gs reads those). \W* skips Amazon's hidden direction marks.
+  { sender: 'shipment-tracking@amazon.com', subject: /^(?!\W*shipped\b)/i }
 ];
 
 /** Pure: true when an e-mail of this sender and subject is not a payment the app should have read. */
