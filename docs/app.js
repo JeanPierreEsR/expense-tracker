@@ -25500,6 +25500,7 @@ function renderTripDetail_(d) {
     <div id="trip-detail-missing-rates"></div>
     ${cats ? `<h3 class="accounts-group-title">${escapeHtml(tr("trips.byCategory"))}</h3>${cats}` : ""}
     ${days ? `<h3 class="accounts-group-title">${escapeHtml(tr("trips.byDay"))}</h3>${days}` : ""}
+    ${tripPurchaseRatesHtml_(d)}
     <div id="trip-detail-group"></div>
     <div id="trip-detail-unlinked"></div>
     <div id="trip-detail-estimates"></div>
@@ -25508,6 +25509,24 @@ function renderTripDetail_(d) {
   renderTripUnlinked_(d);
   renderTripEstimates_(d);
   renderTripMissingRates_(d);
+}
+
+// "Rates from your purchases" (owner, 2026-12-09): the rate the trip's card purchases really got, total listed ÷ total charged per
+// pair of currencies, written the way it reads above 1 ("1 USD = 512.40 CRC"). Shown only; the trip still converts with the rate table.
+function tripPurchaseRatesHtml_(d) {
+  const list = (d.purchaseRates || []).filter((p) => p.listed > 0 && p.charged > 0);
+  if (!list.length) return "";
+  const rows = list.map((p) => {
+    const perCharged = p.listed / p.charged;   // 1 charged = perCharged listed
+    const [one, other, rate] = perCharged >= 1 ? [p.charged_currency, p.listed_currency, perCharged] : [p.listed_currency, p.charged_currency, 1 / perCharged];
+    // (the count is a grey second line, not in the amount column: it is not an amount)
+    return `<div class="recurring-row trip-static-row"><div>
+      <div class="recurring-row-name">${escapeHtml(`1 ${one} = ${rateFmt_(rate)} ${other}`)}</div>
+      <div class="recurring-row-sub">${escapeHtml(tr(p.count === 1 ? "trips.purchaseRatesOne" : "trips.purchaseRatesMany", { n: p.count }))}</div>
+    </div></div>`;
+  }).join("");
+  return `<h3 class="accounts-group-title">${escapeHtml(tr("trips.purchaseRates"))}</h3>
+    <p class="hint">${escapeHtml(tr("trips.purchaseRatesHint"))}</p>${rows}`;
 }
 
 // Splitwise-style trips: the group's balance (what the owner fronted for the group, what is still to receive or

@@ -509,6 +509,7 @@ function getTripDetail(payload) {
   return {
     trip: trip,
     currency: cur,
+    purchaseRates: tripPurchaseRates_(trip.id),
     totalMain: total,
     estimatedMain: estimated,
     before: phases.before, during: phases.during, after: phases.after,
@@ -524,6 +525,31 @@ function getTripDetail(payload) {
     unlinkedPayments: unlinkedPayments,
     group: group
   };
+}
+
+// "Rates from your purchases" (owner, 2026-12-09): for the trip's expenses with a listed price in one currency and a charge in
+// another (Charges.gs: paid_amount / paid_currency = listed, amount / currency = charged), one line per pair of currencies with the
+// totals of both, so the phone shows total listed / total charged (bigger purchases weigh more). Shown only; nothing uses it.
+// A purchase still waiting for its charge is left out.
+function tripPurchaseRates_(tripId) {
+  var pairs = {};
+  tripExpenseRows_(tripId).forEach(function (r) {
+    var e = r.entry;
+    var listed = Number(e.paid_amount), charged = Number(e.amount);
+    var listedCur = String(e.paid_currency || '').toUpperCase(), chargedCur = String(e.currency || '').toUpperCase();
+    if (String(e.charge_pending || '') === '1' || !(listed > 0) || !(charged > 0) || !listedCur || listedCur === chargedCur) return;
+    var key = listedCur + '>' + chargedCur;
+    var p = pairs[key] || (pairs[key] = { listed_currency: listedCur, charged_currency: chargedCur, listed: 0, charged: 0, count: 0 });
+    p.listed += listed;
+    p.charged += charged;
+    p.count++;
+  });
+  return Object.keys(pairs).sort().map(function (k) {
+    var p = pairs[k];
+    p.listed = Math.round(p.listed * 100) / 100;
+    p.charged = Math.round(p.charged * 100) / 100;
+    return p;
+  });
 }
 
 // ---- Suggestions by date (always confirmed by the owner; nothing links on its own) ----
