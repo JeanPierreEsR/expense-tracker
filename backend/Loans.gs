@@ -77,6 +77,9 @@ function saveEntrySplits(entryId, splits) {
   });
   var dueFor = function (friendId, direction) { return dueSent !== null ? dueSent : (priorDue[friendId + '|' + direction] || ''); };
 
+  // Money already back on this purchase must fit the new division (Refunds.gs): refused here, before anything is written.
+  if (entry.type === 'expense') refundResplitCheck_(entry, splits);
+
   var reusable = settledEntryLoans_(entryId);
   deleteEntrySplitsAndLoansForEntry_(entryId, true);
 
@@ -163,6 +166,8 @@ function saveEntrySplits(entryId, splits) {
   reusable.forEach(function (l) {
     if (!l.used) updateRowFields_('Loans', l.id, { entry_id: '' });
   });
+  // A refund recorded before this split: the friends' part of it becomes what the person owes them (Refunds.gs).
+  if (entry.type === 'expense') moveRefundExcessToFriends_(entryId);
 
   return { splits: splits };
 }

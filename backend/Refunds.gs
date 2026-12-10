@@ -342,3 +342,70 @@ function purchaseRefundSummary_(entryId) {
   var p = getEntryById_(entryId);
   return { amount: total, currency: p ? p.currency : '' };
 }
+
+// A purchase divided differently after money came back (owner, 2026-12-09: a catamaran refunded in full, then split with the trip's
+// group; the refund stayed all the person's, so their share of the purchase went below zero). What came back is divided again like
+// the purchase as it will be: the person's part above their new share moves to the friends who now have a share, exactly as if the
+// split had come first (each friend's part a debt TO them, into the account the refund came back to). Checked BEFORE the split is
+// written; refused, with the reason, when a friend already got back more than their new share, or when the person's refund is held
+// by the friend who paid. Returns what moveRefundExcessToFriends_ needs, or null when nothing has to move.
+function refundResplitCheck_(purchase, splits) {
+  if (!purchase || purchase.type !== 'expense' || String(purchase.refund_of || '') || !(Number(purchase.amount) > 0)) return null;
+  var entries = getAllRows('Entries');
+  if (!entries.some(function (e) { return String(e.refund_of || '') === String(purchase.id); })) return null;
+  var loans = getAllRows('Loans');
+  var refunded = refundedParts_(purchase.id, entries, loans);
+  var real = (splits || []).filter(function (s) { return s && s.friend_id && Number(s.amount) > 0; });
+  var shares = purchaseShares_(purchase, real);
+  Object.keys(refunded).forEach(function (k) {
+    if (k === 'me' || !(refunded[k] > round2_(shares[k] || 0) + 0.004)) return;
+    throw new Error(tr_('refund.resplitFriendOver', { name: friendName_(k), amount: moneyFmt_(refunded[k]), cur: purchase.currency }));
+  });
+  var excess = round2_((refunded.me || 0) - (shares.me || 0));
+  if (!(excess > 0.004)) return null;
+  var mine = entries.filter(function (e) {
+    return String(e.refund_of || '') === String(purchase.id) && (e.type === 'expense' || e.type === 'income');
+  });
+  var held = mine.some(function (m) {
+    return !String(m.payment_method_id || '') || loans.some(function (l) { return l.origin === 'entry' && String(l.entry_id) === String(m.id); });
+  });
+  if (held) throw new Error(tr_('refund.resplitHeld'));
+  return { excess: excess, shares: shares, refunded: refunded, mine: mine };
+}
+
+// After the purchase's new split is written: the person's refunds give up what is above their new share (the newest first; one that
+// gives up everything is deleted), and each friend's part becomes a debt to them dated and placed like that refund (recordRefund's way).
+function moveRefundExcessToFriends_(purchaseId) {
+  var purchase = getEntryById_(purchaseId);
+  var plan = refundResplitCheck_(purchase, getEntrySplits(purchaseId));
+  if (!plan) return null;
+  ensureRefundColumns_();
+  var friendShares = {};
+  Object.keys(plan.shares).forEach(function (k) { if (k !== 'me') friendShares[k] = plan.shares[k]; });
+  var refunded = Object.assign({}, plan.refunded);
+  var excess = plan.excess, moved = [];
+  var desc = tr_('refund.desc', { what: String(purchase.description || '') || refundCategoryName_(purchase) });
+  plan.mine.slice().sort(function (a, b) {
+    var da = String(a.date).substring(0, 10), db = String(b.date).substring(0, 10);
+    return da === db ? 0 : (da < db ? 1 : -1);
+  }).forEach(function (r) {
+    if (!(excess > 0.004)) return;
+    var size = round2_(Math.abs(Number(r.amount)));
+    var take = round2_(Math.min(size, excess));
+    var parts = defaultRefundParts_(take, friendShares, refunded);
+    if (Math.abs(sumParts_(parts) - take) > 0.004) return;   // (never: the friends' room always holds what the person has above theirs)
+    if (take >= size - 0.004) deleteEntry_(r.id);
+    else updateRowFields_('Entries', r.id, { amount: r.type === 'expense' ? -round2_(size - take) : round2_(size - take) });
+    Object.keys(parts).forEach(function (fid) {
+      if (!(parts[fid] > 0)) return;
+      var loan = createLoan_({ friend_id: fid, direction: 'i_owe_them', origin: 'cash', amount: parts[fid], currency: purchase.currency,
+        date: String(r.date).substring(0, 10), payment_method_id: String(r.payment_method_id || ''), description: desc });
+      updateRowFields_('Loans', loan.id, { refund_of: purchase.id });
+      if (loan.transfer_entry_id) updateRowFields_('Entries', loan.transfer_entry_id, { refund_of: purchase.id });
+      refunded[fid] = round2_((refunded[fid] || 0) + parts[fid]);
+      moved.push(loan.id);
+    });
+    excess = round2_(excess - take);
+  });
+  return { loans: moved };
+}

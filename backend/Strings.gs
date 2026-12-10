@@ -905,6 +905,9 @@ var BACKEND_STRINGS_ = {
   // Refunds on a purchase (Refunds.gs)
   "refund.desc": { en: "Refund: {what}", es: "Reembolso: {what}" },
   "refund.notAPurchase": { en: "Only a saved expense can get a refund.", es: "Solo un gasto guardado puede tener un reembolso." },
+  "refund.splitFollowsPurchase": { en: "A refund is divided like its purchase. To share it, split the purchase instead: its refund follows.", es: "Un reembolso se reparte como su compra. Para compartirlo, reparte la compra: su reembolso la sigue." },
+  "refund.resplitFriendOver": { en: "{name} already got {cur} {amount} back from this purchase, more than their new share. Delete that refund first (See the refunds), then change the split.", es: "A {name} ya le volvieron {cur} {amount} de esta compra, más que su nueva parte. Primero borra ese reembolso (Ver los reembolsos) y luego cambia la división." },
+  "refund.resplitHeld": { en: "Part of this purchase's refund went to the friend who paid. Delete that refund first (See the refunds), then change the split.", es: "Parte del reembolso de esta compra le llegó al amigo que pagó. Primero borra ese reembolso (Ver los reembolsos) y luego cambia la división." },
   "refund.tooMuch": { en: "At most {cur} {max} can still come back on this purchase.", es: "De esta compra todavía pueden volver como máximo {cur} {max}." },
   "refund.beforePurchase": { en: "The money can't come back before the day of the purchase.", es: "El dinero no puede volver antes del día de la compra." },
   "refund.backToPayerOnly": { en: "Only the friend who paid the purchase can get the money back on their card.", es: "Solo el amigo que pagó la compra puede recibir el dinero en su tarjeta." },

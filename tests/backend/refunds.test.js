@@ -218,3 +218,52 @@ test("choice C: a same-month refund is shown as its purchase in a list, and on i
   // its purchase not in the list (another week): the refund shows on its own
   assert.ok(t.rt.api("listEntries", { startDate: "2031-03-15", endDate: "2031-03-31" }).some((e) => e.id === r.id));
 });
+
+// Owner, 2026-12-09: a catamaran refunded in full, THEN split with the trip's group. The refund stayed all his, so his share read
+// below zero ("−PEN −370.23"), and splitting the refund itself was refused with no reason.
+test("split after a refund: the friends' part of the refund becomes a debt to them; my refund shrinks to my share", () => {
+  const t = setup();
+  const p = t.purchase();
+  const out = t.rt.api("recordRefund", { entry_id: p.id, amount: 300, date: "2031-03-10", payment_method_id: t.pm });
+  t.rt.api("saveEntryAll", { kind: "update", id: p.id, fields: {}, splits: [{ friend_id: t.friend.id, amount: 150 }] });
+  assert.equal(Number(t.row(out.entry.id).amount), -150);
+  const loan = t.rt.rows("Loans").find((l) => l.refund_of === p.id);
+  assert.equal(loan.direction, "i_owe_them");
+  assert.equal(Number(loan.amount), 150);
+  assert.equal(loan.friend_id, t.friend.id);
+  assert.equal(t.owed(t.friend.id), 0);   // their share of the purchase and their part of the refund cancel out
+  const listed = t.rt.api("listEntries", { startDate: "2031-03-01", endDate: "2031-03-31" }).find((e) => e.id === p.id);
+  assert.equal(Number(listed.own_share) - Number(listed.refund_folded), 0);
+  // the money on the account is still the whole refund: my part + the friend's part
+  const back = t.refundsOf(p.id).reduce((n, e) => n + (e.type === "expense" ? -Number(e.amount) : e.type === "transfer" ? Number(e.amount) : 0), 0);
+  assert.equal(back, 300);
+});
+
+test("split after a refund: a refund that is all the friends' part is deleted; a later-month refund shrinks as income", () => {
+  const t = setup();
+  const p = t.purchase();
+  const a = t.rt.api("recordRefund", { entry_id: p.id, amount: 100, date: "2031-03-10", payment_method_id: t.pm });
+  const b = t.rt.api("recordRefund", { entry_id: p.id, amount: 100, date: "2031-04-02", payment_method_id: t.pm });
+  t.rt.api("saveEntryAll", { kind: "update", id: p.id, fields: {}, splits: [{ friend_id: t.friend.id, amount: 250 }] });
+  // my share is 50, 200 came back: 150 moves, the newest refund (April, 100) first, then 50 of March's
+  assert.equal(t.row(b.entry.id), undefined);
+  assert.equal(Number(t.row(a.entry.id).amount), -50);
+  const loans = t.rt.rows("Loans").filter((l) => l.refund_of === p.id);
+  assert.deepEqual(loans.map((l) => Number(l.amount)).sort(), [100, 50].sort());
+});
+
+test("a refund is never split; a split that leaves a friend's refund above their share is refused, nothing written", () => {
+  const t = setup();
+  const p = t.purchase();
+  const out = t.rt.api("recordRefund", { entry_id: p.id, amount: 100, date: "2031-03-10", payment_method_id: t.pm });
+  const r = post(t.rt, "saveEntryAll", { kind: "update", id: out.entry.id, fields: {}, splits: [{ friend_id: t.friend.id, amount: 50 }] });
+  assert.equal(r.ok, false);
+  assert.match(String(r.error), /split the purchase/);
+  const q = t.purchase();
+  t.rt.api("saveEntrySplits", { entryId: q.id, splits: [{ friend_id: t.friend.id, amount: 150 }] });
+  t.rt.api("recordRefund", { entry_id: q.id, amount: 300, date: "2031-03-10", payment_method_id: t.pm });
+  const before = t.rt.rows("Entry Splits").filter((s) => s.entry_id === q.id).length;
+  const s = post(t.rt, "saveEntryAll", { kind: "update", id: q.id, fields: {}, splits: [] });
+  assert.equal(s.ok, false);
+  assert.equal(t.rt.rows("Entry Splits").filter((x) => x.entry_id === q.id).length, before);
+});
