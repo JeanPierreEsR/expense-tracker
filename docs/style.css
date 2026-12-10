@@ -4272,6 +4272,8 @@ body.fab-room #screen-entries .review-quick, body.fab-room #screen-entries .firs
 .currency-chips.currency-row3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(4.5rem, 100%), 1fr)); gap: 8px; flex-wrap: nowrap; }
 .currency-chips.currency-row3 .currency-chip { padding: 8px 4px; justify-content: center; gap: 4px; min-width: 0; }
 .currency-chips.currency-row3 .currency-chip.more { border: 1px solid var(--border); background: var(--white); color: var(--accent); font-size: 0.875rem; font-weight: 600; }
+/* A row that may hold fewer than four buttons keeps the columns of a full one, so its buttons are as wide as the row above (trip pop-up, 2026-12-09). */
+.currency-chips.currency-row3.currency-row-fill { grid-template-columns: repeat(auto-fill, minmax(min(4.5rem, 100%), 1fr)); }
 .md-row > .row-icon + span { flex: 1; min-width: 0; }
 .md-row > .row-icon { align-self: center; }
 
