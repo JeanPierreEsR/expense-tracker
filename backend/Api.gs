@@ -395,7 +395,11 @@ function routeActionSwitch_(action, payload) {
     case 'getExchangeRate': return getExchangeRate(payload.currency, payload.month);
     case 'getLatestRateOnOrBefore': return { rate: getLatestRateOnOrBefore_(payload.currency, payload.month), per_usd: perUsdAt_(payload.currency, payload.month) };
     case 'listExchangeRates': return listExchangeRates();
-    case 'setExchangeRate': return payload.per_usd != null ? setUsdRate(payload.currency, payload.month, payload.per_usd) : setExchangeRate(payload.currency, payload.month, payload.rate);
+    case 'setExchangeRate': {
+      var savedRate = payload.per_usd != null ? setUsdRate(payload.currency, payload.month, payload.per_usd) : setExchangeRate(payload.currency, payload.month, payload.rate);
+      try { refreshAllTripGroupDebts_(); } catch (e) { /* a trip's group debts wait for the next rate; the rate itself is saved */ }
+      return savedRate;
+    }
     case 'previewRatesToUsd': return previewRatesToUsd();
     case 'convertRatesToUsd': return convertRatesToUsd();
     case 'previewMainCurrencyChange': return previewMainCurrencyChange(payload);

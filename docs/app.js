@@ -25551,7 +25551,7 @@ function renderTripGroup_(d) {
 }
 
 function renderTripGroupForm_(form, d) {
-  const cur = d.currency || homeCur();
+  const cur = d.group.debtCurrency || d.currency || homeCur();   // a trip that keeps its group debts in one currency settles in it
   const pending = (d.group.rows.find((r) => r.currency === cur) || { pending: 0 }).pending;
   const methods = meta.paymentMethods.filter((pm) => pm.type !== "investment" && !pmHidden_(pm));
   form.innerHTML = `
@@ -25739,6 +25739,7 @@ function openTripModal_(trip) {
   renderCurrencyChips("trip");
   refreshTripRateWarning_(false);
   setTripInBudgets_(trip);
+  setTripDebtCurrency_(trip);
   document.getElementById("trip-delete-btn").hidden = !trip;
   const backdrop = document.getElementById("trip-modal-backdrop");
   bringModalToFront_(backdrop);
@@ -25812,6 +25813,36 @@ document.querySelectorAll('input[name="trip-inbudgets"]').forEach((r) => r.addEv
   if (tripInBudgetsMode_() === "only") loadTripBudgetChoices_();
   renderTripInBudgets_();
 }));
+// "Debts with the group in" (owner, 2026-12-09): each expense's own currency, or one currency every group debt is kept in (the
+// backend converts the group's share at the expense's month). Shown only where the backend has it (capability tripDebtCurrency).
+function setTripDebtCurrency_(trip) {
+  const field = document.getElementById("trip-debtcur-field");
+  field.hidden = !(meta && meta.capabilities && meta.capabilities.tripDebtCurrency);
+  const chosen = String((trip && trip.debt_currency) || "").toUpperCase();
+  document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => { r.checked = r.value === (chosen ? "one" : "own"); });
+  document.getElementById("tripdebt-currency").value = chosen || document.getElementById("trip-currency").value || homeCur();
+  syncTripDebtCurrency_();
+}
+function syncTripDebtCurrency_() {
+  const one = (document.querySelector('input[name="trip-debtcur"]:checked') || {}).value === "one";
+  const chips = document.getElementById("tripdebt-currency-chips");
+  chips.hidden = !one;
+  if (one) renderCurrencyChips("tripdebt");
+  document.getElementById("trip-debtcur-hint").textContent = tr(one ? "trips.debtCurOneHint" : "trips.debtCurOwnHint");
+}
+document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => r.addEventListener("change", () => {
+  // Picking "one currency" for a trip that had none starts on the trip's own currency.
+  const t = editingTripId_ ? (meta.trips || []).find((x) => x.id === editingTripId_) : null;
+  if (r.value === "one" && r.checked && !(t && t.debt_currency)) document.getElementById("tripdebt-currency").value = document.getElementById("trip-currency").value || homeCur();
+  syncTripDebtCurrency_();
+}));
+// What the save sends: undefined where the field is not shown (an older backend), so nothing is overwritten.
+function tripDebtCurrencyValue_() {
+  if (document.getElementById("trip-debtcur-field").hidden) return undefined;
+  const one = (document.querySelector('input[name="trip-debtcur"]:checked') || {}).value === "one";
+  return one ? document.getElementById("tripdebt-currency").value : "";
+}
+
 // What the save sends: undefined where the field is not shown (an older backend), so nothing is overwritten.
 function tripInBudgetsValue_() {
   if (document.getElementById("trip-inbudgets-field").hidden) return undefined;
@@ -26058,6 +26089,8 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
     };
     const inBudgets = tripInBudgetsValue_();
     if (inBudgets !== undefined) fields.in_budgets = inBudgets;
+    const debtCur = tripDebtCurrencyValue_();
+    if (debtCur !== undefined) fields.debt_currency = debtCur;
     // The server checks everything and answers in the person's language.
     const tripId = editingTripId_;
     const forEntry = tripFromEntry_ && !tripId && newEntrySheetOpen_;

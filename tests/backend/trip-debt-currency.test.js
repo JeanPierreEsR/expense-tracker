@@ -1,0 +1,92 @@
+// Trips & events — the group's DEBT CURRENCY (owner, 2026-12-09). A trip may keep every debt with its group in one currency
+// (Trips.debt_currency): an expense in another currency split with the group owes the group's share converted at the
+// expense's month (rate table). The expense itself never changes. Debts nothing has repaid follow a change of the setting;
+// repaid ones keep theirs; a missing rate leaves the debt in its own currency and the trip asks for the rate; cash lent
+// inside the group keeps the currency that changed hands; a friend split directly is never touched.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { freshApp } = require("./helpers");
+
+function setup(debtCurrency) {
+  const { rt, data } = freshApp({ entries: 50 });
+  rt.run(`appendRowObject('Categories', { id: 'cat-a', name: 'Lodging test', type: 'expense', icon: '', color: '#ccc', parent_id: '' });`);
+  rt.api("setExchangeRate", { currency: "USD", month: "2026-12", rate: 4 });
+  const base = { name: "Cusco", kind: "trip", start_date: "2026-12-10", end_date: "2026-12-15", currency: "PEN" };
+  const trip = rt.api("addTrip", Object.assign({}, base, debtCurrency !== undefined ? { debt_currency: debtCurrency } : {}));
+  const group = rt.rows("Friends").find((f) => f.trip_id === trip.id);
+  const pay = data.pms[3].id;
+  const front = (id, amount, currency, groupShare, friendId) => {
+    const e = { id, type: "expense", date: "2026-12-11", amount, currency, category_id: "cat-a", description: id, paid_by: "me", status: "confirmed", source: "manual", trip_id: trip.id };
+    rt.run(`appendRowObject('Entries', ${JSON.stringify(e)});`);
+    rt.api("saveEntrySplits", { entryId: id, splits: [{ friend_id: friendId || group.id, amount: groupShare }] });
+  };
+  const loanOf = (entryId) => rt.rows("Loans").find((l) => l.entry_id === entryId);
+  const setDebt = (cur) => rt.api("updateTrip", Object.assign({ id: trip.id }, base, { debt_currency: cur }));
+  const detail = () => rt.api("getTripDetail", { id: trip.id });
+  return { rt, data, trip, group, pay, front, loanOf, setDebt, detail };
+}
+
+test("no debt currency: each debt keeps its expense's currency (as before)", () => {
+  const { front, loanOf, detail } = setup();
+  front("e1", 100, "USD", 60);
+  front("e2", 200, "PEN", 100);
+  assert.equal(loanOf("e1").currency, "USD");
+  assert.equal(Number(loanOf("e1").amount), 60);
+  assert.equal(detail().group.rows.length, 2, "one balance line per currency");
+});
+
+test("with a debt currency the group's share is converted and the balance is one line", () => {
+  const { front, loanOf, detail } = setup("PEN");
+  front("e1", 100, "USD", 60);   // USD 60 = PEN 240
+  front("e2", 200, "PEN", 100);
+  assert.equal(loanOf("e1").currency, "PEN");
+  assert.equal(Number(loanOf("e1").amount), 240);
+  const d = detail();
+  assert.equal(d.group.debtCurrency, "PEN");
+  assert.equal(d.group.rows.length, 1);
+  assert.equal(d.group.rows[0].pending, 340);
+  assert.equal(d.totalMain, 40 * 4 + 100, "the trip total still counts my share from each expense");
+});
+
+test("changing the setting converts the debts nothing repaid, and back again; a repaid one stays", () => {
+  const { rt, trip, pay, front, loanOf, setDebt } = setup();
+  front("e1", 100, "USD", 60);
+  front("e2", 50, "USD", 20);
+  rt.api("recordRepayment", { friend_id: rt.rows("Friends").find((f) => f.trip_id === trip.id).id, direction: "they_owe_me", amount: 10, currency: "USD", date: "2026-12-20", payment_method_id: pay });
+  const mine = new Set(["e1", "e2"].map((id) => loanOf(id).id));
+  const repaid = rt.rows("Settlements").find((x) => mine.has(x.loan_id)).loan_id;
+  setDebt("PEN");
+  const other = ["e1", "e2"].map(loanOf).find((l) => l.id !== repaid);
+  assert.equal(other.currency, "PEN");
+  assert.equal(rt.rows("Loans").find((l) => l.id === repaid).currency, "USD", "a repaid debt keeps its currency");
+  setDebt("");
+  assert.equal(rt.rows("Loans").find((l) => l.id === other.id).currency, "USD", "back to the expense's own currency");
+  assert.equal(Number(rt.rows("Loans").find((l) => l.id === other.id).amount), other.entry_id === "e1" ? 60 : 20);
+});
+
+test("a missing rate keeps the debt in its own currency, the trip asks for it, and saving it converts", () => {
+  const { rt, front, loanOf, detail } = setup("PEN");
+  front("e1", 1000, "MNT", 400);
+  assert.equal(loanOf("e1").currency, "MNT");
+  assert.ok(detail().missingRates.some((n) => n.currency === "MNT" && n.month === "2026-12"));
+  rt.api("setExchangeRate", { currency: "MNT", month: "2026-12", rate: 0.004 });
+  assert.equal(loanOf("e1").currency, "PEN");
+  assert.equal(Number(loanOf("e1").amount), 1.6);
+});
+
+test("cash lent inside the group and a friend split directly keep their own currency", () => {
+  const { rt, trip, pay, front, loanOf } = setup("PEN");
+  rt.api("addFriend", { name: "Ana Test" });
+  const ana = rt.rows("Friends").find((f) => f.name === "Ana Test");
+  front("e1", 100, "USD", 50, ana.id);
+  assert.equal(loanOf("e1").currency, "USD");
+  rt.api("recordTripSettlement", { trip_id: trip.id, direction: "lent", amount: 30, currency: "USD", date: "2026-12-12", payment_method_id: pay });
+  const cash = rt.rows("Loans").find((l) => l.origin !== "entry" && l.friend_id === rt.rows("Friends").find((f) => f.trip_id === trip.id).id);
+  assert.equal(cash.currency, "USD");
+});
+
+test("an older screen that does not send debt_currency keeps what was chosen", () => {
+  const { rt, trip } = setup("PEN");
+  rt.api("updateTrip", { id: trip.id, name: "Cusco 2", kind: "trip", start_date: "2026-12-10", end_date: "2026-12-15", currency: "PEN" });
+  assert.equal(rt.rows("Trips").find((t) => t.id === trip.id).debt_currency, "PEN");
+});

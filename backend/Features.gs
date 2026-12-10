@@ -185,6 +185,7 @@ function getCapabilities_() {
     annualBudgets: true,   // "Everything marked Annual" yearly budgets (category_id ANNUAL) + one rule for what counts as annual (AnnualTag.gs); an older backend lacks it, so the budget form hides that choice
     tripOpenOnCreate: true,   // addTrip with _open brings the new trip's screen and its "Find expenses" list in the same answer (one call: save → link)
     tripBudgets: true,   // Trips.in_budgets ("In my budgets": as usual / left out / only in chosen budgets) counted by every budget sum; an older backend lacks it, so the trip pop-up hides the field
+    tripDebtCurrency: true,   // Trips.debt_currency: the trip's group debts kept in one currency (2026-12-09); an older backend lacks it, so the trip pop-up hides the field
     tripsBulkDelete: true,   // deleteTrips (several trips / events at once, More → Trips & events → Edit); an older backend lacks it, so the app hides the Edit button
     unitsOwn: true,   // a unit belongs to its project and an entry carries unit_id (Units.gs, 2026-11-27); before, units were tags
     tagsBulkDelete: true,   // deleteTags: several tags in one call (More → Categories & tags → Edit, 2026-11-27)
