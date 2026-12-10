@@ -111,6 +111,7 @@ function saveEntrySplits(entryId, splits) {
         entry_id: entryId,
         amount: debtAmount(s.amount),
         currency: debtCurrency,
+        charged: basis.charged(s.amount),
         date: entry.date,
         due_date: dueFor(s.friend_id, 'i_owe_them'),
         description: entry.description || tr_('label.sharedIncome')
@@ -130,6 +131,7 @@ function saveEntrySplits(entryId, splits) {
         entry_id: entryId,
         amount: debtAmount(s.amount),
         currency: debtCurrency,
+        charged: basis.charged(s.amount),
         date: entry.date,
         due_date: dueFor(s.friend_id, 'they_owe_me'),
         description: entry.description || ''
@@ -178,7 +180,10 @@ function entryDebtBasis_(entry) {
   var paidTotal = Number(entry.paid_amount) > 0 && entry.paid_currency ? Number(entry.paid_amount) : 0;
   return {
     amount: function (amount) { return paidTotal ? Math.round(Number(amount) * paidTotal / Number(entry.amount) * 100) / 100 : Number(amount); },
-    currency: paidTotal ? String(entry.paid_currency) : entry.currency
+    currency: paidTotal ? String(entry.paid_currency) : entry.currency,
+    // The same share as the card charged it (a split is in the charged currency): a trip group that keeps its debts in that
+    // currency takes this exact figure instead of converting what was paid at the month's rate (owner, 2026-12-09).
+    charged: function (amount) { return paidTotal ? { amount: Number(amount), currency: String(entry.currency) } : null; }
   };
 }
 
@@ -196,7 +201,7 @@ function entryLoanNatural_(loan) {
   var mine = splits.find(function (s) { return s.friend_id === loan.friend_id; });
   if (!mine) return null;
   var basis = entryDebtBasis_(entry);
-  return { amount: basis.amount(mine.amount), currency: basis.currency };
+  return { amount: basis.amount(mine.amount), currency: basis.currency, charged: basis.charged(mine.amount) };
 }
 
 // A due date from the split form: 'yyyy-MM-dd' or '' (none); anything else counts as none.
@@ -232,7 +237,8 @@ function upsertEntryLoan_(reusable, fields) {
   });
   if (match && match.forgiven) { match.used = true; return; }
   // A trip's group may keep its debts in one currency (Trips.debt_currency); a debt already repaid keeps the one it has.
-  var inGroup = groupDebtFields_(fields.friend_id, fields.amount, fields.currency, fields.date, match ? String(match.currency || '') : undefined);
+  var inGroup = groupDebtFields_(fields.friend_id, fields.amount, fields.currency, fields.date, match ? String(match.currency || '') : undefined, fields.charged);
+  delete fields.charged;
   fields.amount = inGroup.amount;
   fields.currency = inGroup.currency;
   if (!match) { createLoan_(fields); return; }
