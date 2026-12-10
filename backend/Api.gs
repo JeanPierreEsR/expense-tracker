@@ -1669,8 +1669,11 @@ function checkEntrySplitsBeforeSave_(kind, payload) {
   var splits = Array.isArray(payload.splits) ? payload.splits : [];
   if (splits.some(function (s) { return s && s.amount !== '' && s.amount != null && !(Number(s.amount) >= 0); })) throw new Error(tr_('err.validAmount'));
   var real = splits.filter(function (s) { return s && s.friend_id && Number(s.amount) > 0; });
-  if (!real.length) return;
   var stored = kind === 'create' ? null : getEntryById_(payload.id);
+  // A refund follows its purchase's division; a purchase with refunds must still hold them once divided anew (Refunds.gs).
+  if (stored && String(stored.refund_of || '')) { if (real.length) throw new Error(tr_('refund.splitFollowsPurchase')); return; }
+  if (stored) refundResplitCheck_(Object.assign({}, stored, payload.fields || {}, { id: stored.id }), real);
+  if (!real.length) return;
   var sf = Object.assign({}, stored || {}, payload.fields || {});
   var known = {};
   getAllRows('Friends').forEach(function (f) { known[String(f.id)] = true; });

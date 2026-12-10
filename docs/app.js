@@ -3123,10 +3123,15 @@ function syncIncomeSplitField_() {
   field.hidden = !show;
   if (!show) resetSplitState();
 }
+// A saved refund follows its purchase's division (Refunds.gs): it has no split of its own (owner, 2026-12-09: one tried, it was refused).
+function editingSavedRefund_() {
+  const e = editingRefundEntry_;
+  return !!(e && e.refund_of && editingEntryId === e.id);
+}
 function toggleSplitFieldVisibility() {
   const show = splitTypeOn_();
-  document.getElementById("split-field").hidden = !show;
-  if (!show) resetSplitState();
+  document.getElementById("split-field").hidden = !show || editingSavedRefund_();
+  if (!show || editingSavedRefund_()) resetSplitState();
   // A bill by items is an expense's (a restaurant bill); an income has Equal / % / Custom only.
   document.getElementById("split-items-tab").hidden = selectedType !== "expense";
   // Only an expense can belong to a trip or event, so the picker follows the same rule.
@@ -5705,9 +5710,12 @@ function renderEntryAmountHtml(entry) {
   return html;
 }
 function renderEntryAmountPlainHtml_(entry) {
-  const dir = entryFlowDirection_(entry);
+  // An expense whose own share is below zero after its folded refunds (more came back to the person than their share; owner 2026-12-09,
+  // it read "−PEN −370.23") is money in: one sign, never two.
+  const ownBelowZero = entry.type === "expense" && entry.own_share != null && Number(entry.own_share) < -0.004;
+  const dir = ownBelowZero ? "in" : entryFlowDirection_(entry);
   // A withdrawal is stored negative: show its size, the sign comes from the direction.
-  const shown = (entry.type === "investment" || entry.type === "income" || entry.type === "expense") && Number(entry.amount) < 0
+  const shown = ((entry.type === "investment" || entry.type === "income" || entry.type === "expense") && Number(entry.amount) < 0) || ownBelowZero
     ? (() => {
         const abs = (v) => (v == null ? v : Math.abs(Number(v)));
         return Object.assign({}, entry, {
@@ -5890,6 +5898,9 @@ let entriesShown = ENTRY_PAGE_SIZE;
 // Entries whose delete has been confirmed and is still being sent. Their rows
 // (Home list, drill-downs, trip screen, search) show "Deleting…" meanwhile.
 const deletingEntryIds_ = new Set();
+// Purchases whose refund is being deleted (owner, 2026-12-09): a same-month refund has no row of its own on Home (it is shown inside
+// its purchase), so the purchase's row says so until the server is done.
+const refundRemovingOf_ = new Set();
 
 // A list row that opens something, built as a <div>, made a button for a screen reader and a keyboard (testers 2.89, #25: the Loans
 // rows and the tag rows were never reached by Tab and said nothing): reachable by Tab, opened with Enter or Space, and `name` is
@@ -5955,6 +5966,19 @@ function markPracticeDeleting_() {
   paintDeleting_();
 }
 
+// The purchase's row on screen now: "Removing the refund…" (refundRemovingOf_).
+function markRefundRemoving_(purchaseId) {
+  document.querySelectorAll(".entry[data-entry-id]").forEach((row) => {
+    if (row.dataset.entryId !== String(purchaseId) || row.querySelector(".refund-removing-status")) return;
+    const left = row.querySelector(".entry-left");
+    if (!left) return;
+    const note = document.createElement("div");
+    note.className = "entry-queue-status refund-removing-status";
+    note.textContent = tr("refund.removing");
+    left.appendChild(note);
+  });
+}
+
 function markEntryRowsDeleting_(id) {
   document.querySelectorAll(".entry[data-entry-id]").forEach((row) => {
     if (row.dataset.entryId !== String(id) || row.classList.contains("entry-deleting")) return;
@@ -5981,6 +6005,8 @@ function buildEntryRow_(entry) {
   if (isPracticeCleanupEntry_(entry)) deletingEntryIds_.add(entry.id);   // a practice row drawn after its cleanup started
   const statusLine = deletingEntryIds_.has(entry.id)
     ? `<div class="entry-queue-status">${tr("entry.deleting")}</div>`
+    : refundRemovingOf_.has(entry.id)
+    ? `<div class="entry-queue-status">${tr("refund.removing")}</div>`
     : entry._queueStatus === "saving"
     ? `<div class="entry-queue-status">${tr(entry._queueWaiting || navigator.onLine === false ? "entry.waitingNet" : "entry.saving")}</div>`
     : entry._queueStatus === "failed"
@@ -8861,6 +8887,7 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
   const id = editingEntryId;
   if (!(await closedMonthOk_([editingEntryOriginalDate_]))) return;   // piece 8: a closed month asks first
   const wasPopup = editingViaPopup;
+  const refundOf = editingRefundEntry_ && editingRefundEntry_.id === id ? String(editingRefundEntry_.refund_of || "") : "";
   let ok;
   const delBtn = document.getElementById("delete-entry-btn"), delLabel = delBtn.textContent;
   delBtn.disabled = true;
@@ -8878,10 +8905,12 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
         resetToFreshEntryScreen_();
       }
       markEntryRowsDeleting_(id);
+      if (refundOf) { refundRemovingOf_.add(refundOf); markRefundRemoving_(refundOf); }
     }, () => editingEntryId === id && (!wasPopup || !document.getElementById("edit-entry-modal-backdrop").hidden));
   } catch (err) {
     // The delete failed after the form closed: the entry is still there.
     deletingEntryIds_.delete(id);
+    if (refundOf) refundRemovingOf_.delete(refundOf);
     renderEntryListFromCache_();
     if (wasPopup) await refreshUnderPopup_();   // the window closed when the person confirmed: it may now hold a new entry
     showAppMessage_(err.message);
@@ -8889,8 +8918,9 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
   } finally {
     delBtnBack();
   }
-  if (!ok) return;
-  await refreshEntryList();   // the entry is gone from the server by now
+  if (!ok) { if (refundOf) refundRemovingOf_.delete(refundOf); return; }
+  try { await refreshEntryList(); }   // the entry is gone from the server by now
+  finally { if (refundOf) refundRemovingOf_.delete(refundOf); }
   deletingEntryIds_.delete(id);
   renderEntryListFromCache_();
   refreshExpectedRecurring();
