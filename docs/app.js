@@ -25850,10 +25850,11 @@ function syncTripDebtCurrency_() {
   chips.hidden = !some;
   chips.innerHTML = "";
   if (some) {
-    // The same row as every currency row (renderCurrencyChips): at least three quick buttons — the main currency, USD, then the
-    // ones picked, the trip's currency and the recent ones — and More…; anything picked always shows (owner, 2026-12-09).
+    // The same row as every currency row (renderCurrencyChips): at least three quick buttons — the trip's currency first (owner,
+    // 2026-12-09: a USD trip shows USD first), the main currency, USD, then the ones picked and the recent ones — and More…;
+    // anything picked always shows.
     const tripCur = document.getElementById("trip-currency").value || homeCur();
-    const base = [homeCur(), "USD"].filter((c, i, a) => a.indexOf(c) === i);
+    const base = [tripCur, homeCur(), "USD"].filter((c, i, a) => a.indexOf(c) === i);
     const others = tripDebtPicked_.concat([tripCur], getRecentCurrencies()).filter((c, i, a) => !base.includes(c) && a.indexOf(c) === i);
     const quick = base.concat(others);
     const shown = Math.max(3, base.length + tripDebtPicked_.filter((c) => !base.includes(c)).length);
