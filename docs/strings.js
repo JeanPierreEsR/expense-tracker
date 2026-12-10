@@ -2646,6 +2646,7 @@
     "refund.divided": { en: "Split", es: "Repartido" },
     "refund.splitLike": { en: "As bought", es: "Como la compra" },
     "refund.beforeRefund": { en: "Before refund {amount}", es: "Antes del reembolso {amount}" },
+    "refund.removing": { en: "🗑️ Removing the refund…", es: "🗑️ Quitando el reembolso…" },
     "refund.seeRefunds": { en: "See the refunds", es: "Ver los reembolsos" },
     "refund.listTitle": { en: "Refunds of this purchase", es: "Reembolsos de esta compra" },
     "refund.listNone": { en: "No refunds yet.", es: "Aún no hay reembolsos." },
