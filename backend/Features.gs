@@ -198,6 +198,7 @@ function getCapabilities_() {
     unconfirmShared: true,   // Undo of a confirm also for an entry shared with friends (2026-11-28): their shares and debts go too
     unconfirmEntry: true,   // Undo of a Needs review Confirm (design review 2026-11-12): unconfirmEntry sends a plain confirmed entry back to waiting
     entriesRestore: true,   // a bulk delete keeps a 30-day safety copy: listDeletedEntries / restoreDeletedEntries / forgetDeletedEntries (Undo + More → Recently deleted); an older backend lacks them, so the app shows no Undo and no card
+    entriesBulkSplit: true,   // setEntriesSplit / undoSetEntriesSplit (share several expenses with friends at once, owner 2026-12-10); an older backend lacks them, so the app hides "Split"
     entriesBulkLink: true,   // setEntriesTrip / setEntriesTag + their undo (link several Home entries to a trip or event, add / remove a tag); an older backend lacks them, so the app hides those two choices
     entriesBulkCategory: true,   // setEntriesCategory + undoSetEntriesCategory (change the category of several Home entries at once); an older backend lacks them, so the app hides the Category button
     ownName: true,   // answerOwnName + `ownNameAsk` in getMeta: the Home "Is this you?" card and the welcome name line; an older backend lacks them

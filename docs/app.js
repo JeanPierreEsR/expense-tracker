@@ -1172,6 +1172,7 @@ const ONCE_ACTIONS = new Set([
   // ONCE_ACTIONS_ by tests/backend/once-actions.test.js.
   "addIgvPayment", "assignEntryAccounts", "closeMonth", "reopenMonth", "sendAccountantPackage", "addProjectUnits", "saveUnitStage", "returnUnitDeposit",
   "moveAccountHistory", "undoAccountMove", "restoreAccountMove", "splitAccount",
+  "setEntriesSplit", "undoSetEntriesSplit",   // several expenses shared at once: a resend gets the first answer, so its Undo is never lost
   "recordRefund", "applyRefundMatch"   // Refunds: a resend must not record the same money back twice
 ]);
 // How long the app waits for ONE attempt of a request that is legitimately long (many statements). Everything else keeps 25 s.
@@ -1189,7 +1190,7 @@ const LONG_ACTIONS = { applyStatementDecisions: 150000, undoStatementBatch: 1500
 // Saving or changing any of these can cross a budget, a trip budget or a loan's due date: a few seconds later the app asks the server to
 // look at the alerts (checkAlertsSoon_, in the Alerts section below).
 const ALERT_CHANGING_ACTIONS = new Set(["fillEntryCharge", "createEntry", "saveEntryAll", "saveEntryAllMany", "updateEntry", "deleteEntries", "deleteBudget", "deleteBudgets", "endBudget", "endBudgets", "deleteTrip", "deleteTrips", "deleteLoan", "deleteRepayment", "deleteSettlement", "confirmEntry", "discardEntry", "convertPendingToTransfer",
-  "confirmEntries", "discardEntries", "setEntriesCategory", "undoSetEntriesCategory", "setEntriesTrip", "undoSetEntriesTrip", "restoreDeletedEntries",   // the bulk ones (QA round 1)
+  "confirmEntries", "discardEntries", "setEntriesCategory", "undoSetEntriesCategory", "setEntriesTrip", "undoSetEntriesTrip", "restoreDeletedEntries", "setEntriesSplit", "undoSetEntriesSplit",   // the bulk ones (QA round 1)
   "saveEntrySplits", "linkEntriesToTrip", "applyStatementDecisions", "addBudget", "updateBudget", "addTrip", "updateTrip",
   "addLoan", "updateLoan", "recordRepayment", "forgiveLoan", "convertLoanToEntry", "convertLoanToRepayment", "convertLoanToLoan", "convertRepaymentToEntry", "convertRepaymentToLoan", "convertRepaymentToRepayment"]);
 
@@ -6633,7 +6634,7 @@ function syncEntriesEditBar_() {
   del.textContent = n ? tr("friends.deleteN", { n }) : tr("friends.deletePick");
   const change = document.getElementById("entries-change-selected-btn");
   const caps = (meta && meta.capabilities) || {};
-  change.hidden = !(caps.entriesBulkCategory || caps.entriesBulkLink);
+  change.hidden = !(caps.entriesBulkCategory || caps.entriesBulkLink || caps.entriesBulkSplit);
   change.disabled = n === 0;
   change.textContent = n ? tr("entriesBulk.changeN", { n }) : tr("entriesBulk.change");
   const pool = entriesPool_();
@@ -6736,6 +6737,7 @@ document.getElementById("entries-change-selected-btn").addEventListener("click",
     caps.entriesBulkCategory && ["🏷️", "entriesBulk.menuCategory", openEntriesCategorySheet_],
     caps.entriesBulkLink && ["✈️", "entriesBulk.menuTrip", openEntriesTripSheet_],
     caps.entriesBulkLink && ["🔖", "entriesBulk.menuTag", openEntriesTagSheet_],
+    caps.entriesBulkSplit && ["👥", "entriesBulk.menuSplit", openEntriesSplitSheet_],
     caps.entriesBulkLink && entriesWhere_ === "trip" && ["↩️", "entriesBulk.menuTakeOut", takeOutOfTrip_],
   ].filter(Boolean);
   const backdrop = document.getElementById("entries-bulk-backdrop");
@@ -6803,6 +6805,173 @@ function entriesSetTrip_(sendIds, tripId) {
         refreshTripsList_().catch(() => {});
       });
     }, { busy: "entriesBulk.linking" });
+}
+
+// ---- Stage 5: share several expenses with friends at once (owner, 2026-12-10: "pay every shared expense 60-40 with my partner") ----
+// The ticked expenses get the same division, each worked out on its own amount the "+" form's way (EntriesBulk.gs setEntriesSplit).
+// One person or several, Equal or %, or "Not shared any more". The server leaves alone what is not safe to change in bulk (paid by a
+// friend, a repaid debt, a refund, a bill split by items…) and says which; an Undo puts back each one's own split.
+const BULK_SPLIT_MAX_ = 100;   // the server's limit (EntriesBulk.gs)
+function openEntriesSplitSheet_() {
+  const checked = entriesChecked_();
+  const expenses = checked.filter((e) => e.type === "expense");
+  if (!expenses.length) { showAppMessage_(tr("entriesBulk.splitNothingEligible")); return; }
+  if (expenses.length > BULK_SPLIT_MAX_) { showAppMessage_(tr("entriesBulk.limit", { n: BULK_SPLIT_MAX_ })); return; }
+  // The trip group is offered when every ticked expense is in the same trip (a trip's screen, or Home ticks from one trip).
+  const tripIds = [...new Set(expenses.map((e) => String(e.trip_id || "")))];
+  const tripId = tripIds.length === 1 && tripIds[0] && tripIds[0] !== "-none-" ? tripIds[0] : "";
+  const group = tripId ? (meta.friends || []).find((f) => isGroupFriend_(f) && f.trip_id === tripId) : null;
+  const people = plainFriends_().concat(group ? [group] : []);
+  const items = people.map((f) => ({ id: f.id, label: friendLabel_(f) }));
+  const st = { picked: new Set(), mode: "equal", percents: {}, groupCount: tripGroupSizeSaved_(tripId) || 2 };
+  const body = document.getElementById("entries-bulk-body");
+  document.getElementById("entries-bulk-title").textContent = tr("entriesBulk.splitTitle");
+  const paidByOther = expenses.filter((e) => e.paid_by && e.paid_by !== "me").length;
+  const leftOut = checked.length - expenses.length + paidByOther;
+  body.innerHTML = `
+    <div class="cat-bulk-block">
+      <label><b>${escapeHtml(tr("entriesBulk.splitWith", { n: expenses.length - paidByOther }))}</b></label>
+      <div class="tags-list" id="entries-bulk-split-chips"></div>
+      <div class="type-tabs budget-period-tabs" id="entries-bulk-split-modes">
+        <button type="button" class="type-tab active" data-mode="equal">${escapeHtml(tr("split.equal"))}</button>
+        <button type="button" class="type-tab" data-mode="percent">${escapeHtml(tr("split.percent"))}</button>
+      </div>
+      <div id="entries-bulk-split-group" hidden>
+        <label for="entries-bulk-split-count">${escapeHtml(tr("split.groupCount"))}</label>
+        <div class="interval-row group-count-row">
+          <button type="button" class="icon-btn" id="entries-bulk-split-minus" aria-label="${escapeHtml(tr("split.groupFewer"))}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+          <input type="number" inputmode="numeric" min="2" max="99" step="1" id="entries-bulk-split-count" value="${st.groupCount}">
+          <button type="button" class="icon-btn" id="entries-bulk-split-plus" aria-label="${escapeHtml(tr("split.groupMore"))}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+        </div>
+      </div>
+      <div id="entries-bulk-split-rows"></div>
+      <p class="hint" id="entries-bulk-split-summary"></p>
+    </div>
+    ${leftOut > 0 ? `<p class="hint">${escapeHtml(tr("entriesBulk.splitLeftOut", { n: leftOut }))}</p>` : ""}
+    <p class="hint" id="entries-bulk-split-error" style="color:var(--danger);"></p>
+    <button type="button" class="primary" id="entries-bulk-split-apply">${escapeHtml(tr("entriesBulk.splitGo"))}</button>
+    <button type="button" class="add-inline" id="entries-bulk-unsplit-apply">${escapeHtml(tr("entriesBulk.splitNone"))}</button>
+    <p class="hint">${escapeHtml(tr("entriesBulk.splitHint"))}</p>`;
+  const errorEl = document.getElementById("entries-bulk-split-error");
+  const friendIds = () => [...st.picked];
+  const groupAlone = () => !!group && st.picked.size === 1 && st.picked.has(group.id);
+  const countBox = document.getElementById("entries-bulk-split-count");
+  const groupCount = () => { const n = Math.round(Number(countBox.value)); return n >= 2 ? Math.min(n, 99) : 2; };
+  const percentNow = () => computePercentShares(0, friendIds(), st.percents);
+  const rowEls = {};
+  const drawSummary = () => {
+    errorEl.textContent = "";
+    const sum = document.getElementById("entries-bulk-split-summary");
+    if (!st.picked.size) { sum.textContent = tr("split.pickWho"); return; }
+    if (st.mode === "equal" && groupAlone()) { sum.textContent = tr("entriesBulk.splitSumGroup", { n: groupCount(), k: groupCount() - 1 }); return; }
+    if (st.mode === "equal") { sum.textContent = tr("entriesBulk.splitSumEqual", { n: st.picked.size + 1 }); return; }
+    const p = percentNow();
+    showPercentPlaceholders_(rowEls, p);
+    if (p.over || p.notFull) { sum.textContent = ""; errorEl.textContent = tr(p.over ? "split.errPercentOver" : "split.errPercentNot100"); return; }
+    sum.textContent = tr("entriesBulk.splitSumPercent", { own: String(Math.round(p.pcts.me * 100) / 100), pct: String(p.totalPct) });
+  };
+  const drawRows = () => {
+    const box = document.getElementById("entries-bulk-split-rows");
+    box.innerHTML = "";
+    Object.keys(rowEls).forEach((k) => delete rowEls[k]);
+    document.getElementById("entries-bulk-split-group").hidden = !(st.mode === "equal" && groupAlone());
+    if (st.mode !== "percent" || !st.picked.size) return;
+    const addRow = (key, label) => {
+      const row = document.createElement("div");
+      row.className = "split-row";
+      const name = document.createElement("span");
+      name.className = "split-row-name";
+      name.textContent = label;
+      const input = document.createElement("input");
+      input.type = "text";
+      input.inputMode = "decimal";
+      input.dataset.amountKind = "rate";
+      input.setAttribute("aria-label", label);
+      input.value = st.percents[key] || "";
+      input.addEventListener("input", (e) => { st.percents[key] = e.target.value; drawSummary(); });
+      rowEls[key] = input;
+      row.appendChild(name);
+      row.appendChild(input);
+      box.appendChild(row);
+    };
+    addRow("me", tr("common.me") + " (%)");
+    friendIds().forEach((id) => { const f = people.find((x) => x.id === id); if (f) addRow(id, f.name + " (%)"); });
+  };
+  const drawChips = () => {
+    const chips = renderFriendQuickChips_({
+      box: document.getElementById("entries-bulk-split-chips"), items, selected: st.picked,
+      first: group ? [group.id] : [],
+      onToggle: (id) => {
+        if (st.picked.has(id)) { st.picked.delete(id); delete st.percents[id]; } else st.picked.add(id);
+        redraw();
+      },
+      onMore: () => openFriendScreen_({
+        many: true, items: items.filter((x) => !group || x.id !== group.id),
+        selected: [...st.picked].filter((id) => !group || id !== group.id),
+        onDone: (ids) => {
+          people.forEach((f) => { if (group && f.id === group.id) return; if (ids.includes(f.id)) st.picked.add(f.id); else { st.picked.delete(f.id); delete st.percents[f.id]; } });
+          redraw();
+        },
+      }),
+    });
+    // The trip's group picked: everyone else folds away, as in the "+" form (its other people are counted in the group).
+    if (group && st.picked.has(group.id)) {
+      chips.forEach(({ item, chip }) => { chip.hidden = !st.picked.has(item.id); });
+      const more = document.querySelector("#entries-bulk-split-chips .more-chip");
+      if (more) more.hidden = true;
+    }
+  };
+  const redraw = () => { drawChips(); drawRows(); drawSummary(); };
+  document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((tab) => tab.addEventListener("click", () => {
+    st.mode = tab.dataset.mode;
+    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => t.classList.toggle("active", t === tab));
+    redraw();
+  }));
+  countBox.addEventListener("input", drawSummary);
+  document.getElementById("entries-bulk-split-minus").addEventListener("click", () => { countBox.value = String(Math.max(2, groupCount() - 1)); drawSummary(); });
+  document.getElementById("entries-bulk-split-plus").addEventListener("click", () => { countBox.value = String(Math.min(99, groupCount() + 1)); drawSummary(); });
+  document.getElementById("entries-bulk-split-apply").addEventListener("click", () => {
+    if (!st.picked.size) { errorEl.textContent = tr("entriesBulk.splitPickFriend"); return; }
+    const payload = { ids: expenses.map((e) => e.id), mode: st.mode, friends: friendIds() };
+    if (st.mode === "percent") {
+      const p = percentNow();
+      if (p.over) { errorEl.textContent = tr("split.errPercentOver"); return; }
+      if (p.notFull) { errorEl.textContent = tr("split.errPercentNot100"); return; }
+      if (!(p.totalPct > 0)) { errorEl.textContent = tr("split.errNoAmount"); return; }
+      payload.percents = {};
+      friendIds().forEach((id) => { payload.percents[id] = p.pcts[id]; });
+    }
+    if (st.mode === "equal" && groupAlone()) payload.group_size = groupCount();
+    entriesSendSplit_(payload, expenses);
+  });
+  document.getElementById("entries-bulk-unsplit-apply").addEventListener("click", () => entriesSendSplit_({ ids: expenses.map((e) => e.id), mode: "none", friends: [] }, expenses));
+  redraw();
+  bringModalToFront_(document.getElementById("entries-bulk-backdrop"));
+}
+function entriesSendSplit_(payload, expenses) {
+  closeEntriesBulkSheet_();
+  setEntriesEditing_(false);
+  const known = new Map(expenses.map((e) => [e.id, e]));
+  const label = (id) => { const e = known.get(id); return e ? entriesBulkLabel_(e) : id; };
+  if (payload.group_size) { const t = (meta.trips || []).find((tt) => (meta.friends || []).some((f) => f.trip_id === tt.id && payload.friends.includes(f.id))); if (t) t.group_size = payload.group_size; }
+  let result = null;
+  saveBehindScreen_(async () => {
+    result = await callApi("setEntriesSplit", entriesListThen_(payload));
+  }, async () => {
+    await entriesAfterChange_();
+    refreshTripsList_().catch(() => {});   // the trips' totals follow (only the person's share counts)
+    if (!result) return;
+    const left = result.kept.filter((k) => k.reason !== "same");
+    if (left.length) showAppMessage_(tr("entriesBulk.resultKeptChange", { items: entriesBulkKeptText_(left, label, "entriesBulk.splitWhy.") }));
+    else if (!result.changed.length) { showAppMessage_(tr("entriesBulk.tagNoChange")); return; }
+    if (!result.changed.length) return;
+    showUndoToast_(tr(payload.mode === "none" ? "entriesBulk.splitDoneNone" : "entriesBulk.splitDone", { n: result.changed.length }), async () => {
+      await callApi("undoSetEntriesSplit", entriesListThen_({ changes: result.changed }));
+      showToast_(tr("entriesBulk.catUndone"));
+      await entriesAfterChange_();
+      refreshTripsList_().catch(() => {});
+    });
+  }, { busy: "entriesBulk.linking", what: nsWhat_("split", tr("entriesBulk.splitWhat", { n: payload.ids.length })) });
 }
 
 // Also Needs review's Edit mode "Tag (n)" (owner, 2026-11-19): opts = { checked, stopEditing, send(action, payload), after }.
@@ -6917,13 +7086,13 @@ document.getElementById("review-tag-selected-btn").addEventListener("click", () 
 document.getElementById("entries-bulk-close").addEventListener("click", closeEntriesBulkSheet_);
 
 // Sentence for entries that stay: one line per reason, naming them (up to a few).
-function entriesBulkKeptText_(keptItems, infoOf) {
+function entriesBulkKeptText_(keptItems, infoOf, whyPrefix) {
   const byReason = new Map();
   keptItems.forEach((k) => byReason.set(k.reason, (byReason.get(k.reason) || []).concat(k)));
   return [...byReason].map(([reason, list]) => {
     const labels = list.map((k) => infoOf(k.id));
     const shown = labels.slice(0, 4).join(", ");
-    return tr("entriesBulk.keptLine", { why: tr(`entriesBulk.why.${reason}`), n: list.length, names: labels.length > 4 ? tr("reviewBulk.andMore", { names: shown, n: labels.length - 4 }) : shown });
+    return tr("entriesBulk.keptLine", { why: tr(`${whyPrefix || "entriesBulk.why."}${reason}`), n: list.length, names: labels.length > 4 ? tr("reviewBulk.andMore", { names: shown, n: labels.length - 4 }) : shown });
   }).join("\n");
 }
 const entriesBulkLabel_ = (e) => describeForConfirm_(e.description || (meta.categories.find((c) => c.id === e.category_id) || {}).name || tr("review.noDescription"), formatAmount(e.amount, e.currency), e.date);
@@ -33303,6 +33472,7 @@ const LINK_ICON_RULES_ = [
   [/^(return the deposit|devolver separación|return this payment|devolver este pago)/i, "undo"],   // piece 11
   [/^(refund…|reembolso…)$/i, "undo"],   // Refunds: money back on a purchase
   [/^(see the refunds|ver los reembolsos)$/i, "search"],
+  [/^(not shared any more|ya no compartidos)/i, "undo"],   // bulk split: the ticked expenses are all the person's again
   [/^(it won't come|no va a llegar)$/i, "trash"],
   [/^(prepare a statement to share|preparar un estado para compartir|prepare the statement|preparar el estado)/i, "file"],   // piece 12
   [/^(change the sections|cambiar las secciones)/i, "pencil"],

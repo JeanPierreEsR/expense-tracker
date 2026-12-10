@@ -222,6 +222,7 @@ var ONCE_ACTIONS_ = {
   convertEntryToPartnerMoney: 1, changePartnerMoney: 1, recordDistribution: 1, changeDistribution: 1, addPartnerMoney: 1, saveContract: 1, deleteContract: 1, closeMonth: 1, reopenMonth: 1, sendAccountantPackage: 1, addProjectUnits: 1, saveUnitStage: 1, returnUnitDeposit: 1,   // Business 2 piece 7 (Partners.gs)
   saveBankLoan: 1, recordEarlyPayment: 1, recordInstallment: 1, recordRecurringPayment: 1, recordRepaymentEntry: 1, createStatementAccounts: 1,
   recordRefund: 1, applyRefundMatch: 1,   // Refunds.gs: a resend must not record the same money back twice
+  setEntriesSplit: 1, undoSetEntriesSplit: 1,   // several expenses shared at once (EntriesBulk.gs): a resend gets the first answer, so its Undo is never lost
   moveAccountHistory: 1, undoAccountMove: 1, restoreAccountMove: 1, splitAccount: 1   // Accounts: move an account's history (AccountMove.gs); a resend gets the first answer, never a second move
 };
 
@@ -763,6 +764,8 @@ function routeActionSwitch_(action, payload) {
     case 'undoSetEntriesTrip': return withRowsMemo_(function () { return undoSetEntriesTrip(payload); });
     case 'setEntriesTag': return withRowsMemo_(function () { return setEntriesTag(payload); });
     case 'undoSetEntriesTag': return withRowsMemo_(function () { return undoSetEntriesTag(payload); });
+    case 'setEntriesSplit': return withRowsMemo_(function () { return setEntriesSplit(payload); });
+    case 'undoSetEntriesSplit': return withRowsMemo_(function () { return undoSetEntriesSplit(payload); });
     case 'undoSetEntriesCategory': return withRowsMemo_(function () { return undoSetEntriesCategory(payload); });
     case 'discardEntries': return discardEntries(payload);
     case 'getEntryRepaymentLinks': return getEntryRepaymentLinks(payload);

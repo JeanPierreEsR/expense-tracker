@@ -3771,6 +3771,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .cat-bulk-block { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
 .budget-modal-body > .cat-bulk-block:first-child { border-top: 0; padding-top: 0; margin-top: 0; }   /* first block: no line and gap under the title (Mark) */
 .cat-bulk-block select { width: 100%; margin-top: 6px; }
+#entries-bulk-split-modes { margin-top: 12px; }   /* bulk split: the Equal / % tabs clear of the friend buttons above */
 #screen-business.business-editing .card, #screen-business-people.people-editing .card { padding-bottom: 90px; }
 .business-company-head.friends-check-row { justify-content: flex-start; gap: 12px; }
 .business-company-head.friends-check-row .business-mini { margin-left: auto; }
