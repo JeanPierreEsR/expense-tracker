@@ -145,6 +145,16 @@ test("with the listed currency among the group's, the debt stays in it; an old m
   assert.equal(Number(loanOf("d1").amount), 50);
 });
 
+test("charged in another of the group's currencies: the debt stays in it, at the charged amount", () => {
+  const { rt, trip, group, loanOf } = setup("USD,PEN");   // others convert into USD
+  rt.api("setExchangeRate", { currency: "CRC", month: "2026-12", rate: 0.0075 });
+  const e = { id: "s1", type: "expense", date: "2026-12-11", amount: 380, currency: "PEN", paid_amount: 51500, paid_currency: "CRC", category_id: "cat-a", description: "soles card", paid_by: "me", status: "confirmed", source: "manual", trip_id: trip.id };
+  rt.run(`ensureEntriesChargeColumns_(); appendRowObject('Entries', ${JSON.stringify(e)});`);
+  rt.api("saveEntrySplits", { entryId: "s1", splits: [{ friend_id: group.id, amount: 190 }] });
+  assert.equal(loanOf("s1").currency, "PEN");
+  assert.equal(Number(loanOf("s1").amount), 190);
+});
+
 test("a debt in its own currency is never rewritten by a refresh", () => {
   const { rt, front, loanOf } = setup("PEN,USD");
   front("e1", 100, "USD", 60);

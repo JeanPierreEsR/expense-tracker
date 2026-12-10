@@ -930,7 +930,10 @@ function convertAtMonth_(amount, from, to, month) {
 function groupDebtFields_(friendId, amount, currency, date, keepCurrency, charged) {
   var out = { amount: amount, currency: currency };
   var kept = groupDebtTarget_(friendId);
-  var target = !kept.length || kept.indexOf(currency) !== -1 ? currency : kept[0];
+  // What was paid, if it is one of the group's currencies; else what the card charged, if it is one (owner, 2026-12-09: a CRC
+  // purchase on a soles card owes the group soles); else the first one, converted.
+  var target = !kept.length || kept.indexOf(currency) !== -1 ? currency
+    : charged && kept.indexOf(charged.currency) !== -1 ? charged.currency : kept[0];
   if (keepCurrency !== undefined && keepCurrency !== target) target = currency;
   if (target === currency) return out;
   if (charged && charged.currency === target) return { amount: Math.round(Number(charged.amount) * 100) / 100, currency: target };
