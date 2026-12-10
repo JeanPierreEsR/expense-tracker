@@ -59,7 +59,11 @@ var HEALS_ = [
   { id: 'applepay-foreign-pairs', owner: true, run: function () { healApplePayForeignPairs_(); } },
   // Purchases confirmed from Needs review in a currency their card does not charge in never waited for the charge (owner's Costa Rica
   // trip, 2026-12-06). DELIBERATE EXCEPTION to "a heal never rewrites data" (owner's OK): the last 30 days' get the waiting mark only.
-  { id: 'charges-waiting-recent', ownerOnly: true, run: function () { healChargesWaitingRecent_(); } }
+  { id: 'charges-waiting-recent', ownerOnly: true, run: function () { healChargesWaitingRecent_(); } },
+  // Group debts of a trip kept in the currency the card charged were converted from the listed price at the month's rate (built and
+  // fixed 2026-12-09). DELIBERATE EXCEPTION to "a heal never rewrites data" (owner's OK): only unpaid group debts from shared
+  // expenses, on trips with debt currencies, get the charged figure. Friends never had the feature before the fix.
+  { id: 'trip-group-debts-charged', ownerOnly: true, run: function () { refreshAllTripGroupDebts_(); } }
 ];
 
 function healIsDone_(id) {

@@ -116,3 +116,39 @@ test("adding a currency to the set puts its unpaid debts back in it; the list is
   assert.equal(Number(loanOf("e1").amount), 60);
   assert.throws(() => setDebt("PEN,dollars"));
 });
+
+// A dinner listed at CRC 51,500 and charged USD 100 (Charges.gs: amount/currency = charged, paid_* = listed), half for the group.
+function chargedDinner(rt, trip, group) {
+  rt.api("setExchangeRate", { currency: "CRC", month: "2026-12", rate: 0.0075 });   // CRC 51,500 ≈ PEN 386.25 ≈ USD 96.56 at the month's rate
+  const e = { id: "d1", type: "expense", date: "2026-12-11", amount: 100, currency: "USD", paid_amount: 51500, paid_currency: "CRC", category_id: "cat-a", description: "dinner", paid_by: "me", status: "confirmed", source: "manual", trip_id: trip.id };
+  rt.run(`ensureEntriesChargeColumns_(); appendRowObject('Entries', ${JSON.stringify(e)});`);
+  rt.api("saveEntrySplits", { entryId: "d1", splits: [{ friend_id: group.id, amount: 50 }] });
+}
+
+test("an expense charged in the debt currency owes the group what the card charged, not the month's rate", () => {
+  const { rt, trip, group, loanOf } = setup("USD");
+  chargedDinner(rt, trip, group);
+  assert.equal(loanOf("d1").currency, "USD");
+  assert.equal(Number(loanOf("d1").amount), 50, "half of the USD 100 the card charged");
+});
+
+test("with the listed currency among the group's, the debt stays in it; an old month's-rate debt is corrected", () => {
+  const { rt, trip, group, loanOf, setDebt } = setup("CRC,USD");
+  chargedDinner(rt, trip, group);
+  assert.equal(loanOf("d1").currency, "CRC");
+  assert.equal(Number(loanOf("d1").amount), 25750);
+  setDebt("USD");
+  assert.equal(Number(loanOf("d1").amount), 50);
+  // A debt converted the old way (month's rate) is put right by the next refresh (the owner's one-time heal runs the same).
+  rt.run(`updateRowFields_('Loans', '${loanOf("d1").id}', { amount: 48.28 });`);
+  rt.run(`refreshAllTripGroupDebts_();`);
+  assert.equal(Number(loanOf("d1").amount), 50);
+});
+
+test("a debt in its own currency is never rewritten by a refresh", () => {
+  const { rt, front, loanOf } = setup("PEN,USD");
+  front("e1", 100, "USD", 60);
+  rt.run(`updateRowFields_('Loans', '${loanOf("e1").id}', { amount: 55 });`);   // edited by hand
+  rt.run(`refreshAllTripGroupDebts_();`);
+  assert.equal(Number(loanOf("e1").amount), 55);
+});

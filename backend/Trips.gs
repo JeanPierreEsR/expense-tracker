@@ -924,13 +924,16 @@ function convertAtMonth_(amount, from, to, month) {
 
 // What a debt from a shared expense is kept as: { amount, currency }. Only a trip's group friend whose trip has a debt
 // currency changes it (converted at the expense's month); a missing rate keeps the expense's own currency (the trip
-// screen asks for the rate). keepCurrency (a debt already repaid) never moves to another currency.
-function groupDebtFields_(friendId, amount, currency, date, keepCurrency) {
+// screen asks for the rate). keepCurrency (a debt already repaid) never moves to another currency. `charged` = the same share as the
+// card charged it ({amount, currency}, Charges.gs): when that is the currency the debt goes into, its exact figure is used, never the
+// month's rate (owner, 2026-12-09: a CRC dinner charged in USD owes the group what the card really charged).
+function groupDebtFields_(friendId, amount, currency, date, keepCurrency, charged) {
   var out = { amount: amount, currency: currency };
   var kept = groupDebtTarget_(friendId);
   var target = !kept.length || kept.indexOf(currency) !== -1 ? currency : kept[0];
   if (keepCurrency !== undefined && keepCurrency !== target) target = currency;
   if (target === currency) return out;
+  if (charged && charged.currency === target) return { amount: Math.round(Number(charged.amount) * 100) / 100, currency: target };
   var converted = convertAtMonth_(amount, currency, target, String(date || '').substring(0, 7));
   return converted == null ? out : { amount: converted, currency: target };
 }
@@ -955,8 +958,10 @@ function refreshTripGroupDebts_(trip) {
     if (l.friend_id !== friend.id || l.origin !== 'entry' || !l.entry_id || locked[l.id]) return;
     var natural = entryLoanNatural_(l);
     if (!natural) return;
-    var want = groupDebtFields_(friend.id, natural.amount, natural.currency, l.date);
-    if (want.currency === String(l.currency)) return;
+    var want = groupDebtFields_(friend.id, natural.amount, natural.currency, l.date, undefined, natural.charged);
+    // Same currency: left alone, except a debt this setting converted whose figure is now different (the charged amount instead of
+    // the month's rate, or a rate saved since); a debt in its own currency is never rewritten (it may have been edited by hand).
+    if (want.currency === String(l.currency) && (want.currency === natural.currency || Math.abs(want.amount - Number(l.amount)) < 0.005)) return;
     updateRowFields_('Loans', l.id, { amount: want.amount, currency: want.currency });
     changed++;
   });
