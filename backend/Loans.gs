@@ -88,10 +88,9 @@ function saveEntrySplits(entryId, splits) {
 
   var splitTotal = splits.reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
   var ownShare = Number(entry.amount) - splitTotal;
-  // Charged in another currency than what was paid (Charges.gs): the split follows the charge, the debt stays in what was paid.
-  var paidTotal = Number(entry.paid_amount) > 0 && entry.paid_currency ? Number(entry.paid_amount) : 0;
-  var debtAmount = function (amount) { return paidTotal ? Math.round(Number(amount) * paidTotal / Number(entry.amount) * 100) / 100 : Number(amount); };
-  var debtCurrency = paidTotal ? String(entry.paid_currency) : entry.currency;
+  var basis = entryDebtBasis_(entry);
+  var debtAmount = basis.amount;
+  var debtCurrency = basis.currency;
   var projectId = businessOn_() ? String(entry.project_id || '') : '';   // Business pack: the debt belongs to the entry's project
   // Business 2 piece 7 (company copies only): the debt also carries the entry's company, even with no project ("paid by the partner").
   var companyId = isCompanyCopy_() ? companyIdForLoan_(entry.company_id, entry.project_id) : '';
@@ -168,6 +167,33 @@ function saveEntrySplits(entryId, splits) {
   return { splits: splits };
 }
 
+// Charged in another currency than what was paid (Charges.gs): the split follows the charge, the debt stays in what was paid.
+// { amount(share), currency }: what a friend's share of this entry is owed as, before any trip group's debt currency.
+function entryDebtBasis_(entry) {
+  var paidTotal = Number(entry.paid_amount) > 0 && entry.paid_currency ? Number(entry.paid_amount) : 0;
+  return {
+    amount: function (amount) { return paidTotal ? Math.round(Number(amount) * paidTotal / Number(entry.amount) * 100) / 100 : Number(amount); },
+    currency: paidTotal ? String(entry.paid_currency) : entry.currency
+  };
+}
+
+// The debt a loan made from an entry's split would have in its own currency, worked out again from the entry and its splits
+// (the same rules as saveEntrySplits): { amount, currency }, or null when the entry or the split is gone.
+function entryLoanNatural_(loan) {
+  var entry = getEntryById_(String(loan.entry_id || ''));
+  if (!entry) return null;
+  var splits = getAllRows('Entry Splits').filter(function (s) { return s.entry_id === entry.id; });
+  if (loan.direction === 'i_owe_them' && entry.type !== 'income') {
+    if (entry.paid_by !== loan.friend_id) return null;
+    var splitTotal = splits.reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
+    return { amount: Number(entry.amount) - splitTotal, currency: entry.currency };
+  }
+  var mine = splits.find(function (s) { return s.friend_id === loan.friend_id; });
+  if (!mine) return null;
+  var basis = entryDebtBasis_(entry);
+  return { amount: basis.amount(mine.amount), currency: basis.currency };
+}
+
 // A due date from the split form: 'yyyy-MM-dd' or '' (none); anything else counts as none.
 function splitDueDate_(value) {
   var v = String(value == null ? '' : value).trim();
@@ -179,7 +205,7 @@ function settledEntryLoans_(entryId) {
   var settled = protectedLoanIds_();
   return getAllRows('Loans')
     .filter(function (l) { return l.origin === 'entry' && l.entry_id === entryId && settled[l.id]; })
-    .map(function (l) { return { id: l.id, friend_id: l.friend_id, direction: l.direction, forgiven: l.status === 'forgiven', used: false }; });
+    .map(function (l) { return { id: l.id, friend_id: l.friend_id, direction: l.direction, currency: l.currency, forgiven: l.status === 'forgiven', used: false }; });
 }
 
 // Loans that must never be deleted/re-created when their entry is edited:
@@ -199,11 +225,15 @@ function upsertEntryLoan_(reusable, fields) {
   var match = reusable.find(function (l) {
     return !l.used && l.friend_id === fields.friend_id && l.direction === fields.direction;
   });
+  if (match && match.forgiven) { match.used = true; return; }
+  // A trip's group may keep its debts in one currency (Trips.debt_currency); a debt already repaid keeps the one it has.
+  var inGroup = groupDebtFields_(fields.friend_id, fields.amount, fields.currency, fields.date, match ? String(match.currency || '') : undefined);
+  fields.amount = inGroup.amount;
+  fields.currency = inGroup.currency;
   if (!match) { createLoan_(fields); return; }
   match.used = true;
   // A forgiven loan keeps its amount: the forgiveness expense was booked
-  // for that figure, and nothing is owed any more.
-  if (match.forgiven) return;
+  // for that figure, and nothing is owed any more (handled above).
   var update = {
     amount: fields.amount,
     currency: fields.currency,

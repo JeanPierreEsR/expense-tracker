@@ -4263,6 +4263,20 @@
           <span class="add-inline" id="trip-rate-warning-link" data-i18n="budgetModal.setOne">Set one</span>
         </p>
 
+        <div id="trip-debtcur-field" hidden>
+          <label id="trip-debtcur-label" data-i18n="trips.debtCur">Debts with the group in</label>
+          <div role="radiogroup" aria-labelledby="trip-debtcur-label">
+            <label class="settle-choose-row"><input type="radio" name="trip-debtcur" value="own" checked><span data-i18n="trips.debtCurOwn">Each expense's own currency</span></label>
+            <label class="settle-choose-row"><input type="radio" name="trip-debtcur" value="some"><span data-i18n="trips.debtCurSome">Only these currencies</span></label>
+          </div>
+          <div class="currency-chips currency-row3" id="trip-debtcur-chips" hidden></div>
+          <div id="trip-debtcur-into-field" hidden>
+            <label id="trip-debtcur-into-label" data-i18n="trips.debtCurInto">Anything else converts into</label>
+            <div class="currency-chips" id="trip-debtcur-into" role="radiogroup" aria-labelledby="trip-debtcur-into-label"></div>
+          </div>
+          <p class="hint" id="trip-debtcur-hint"></p>
+        </div>
+
         <label for="trip-budget" data-i18n="trips.budget">Budget (optional)</label>
         <input type="text" inputmode="decimal" id="trip-budget" placeholder="0.00">
         <p class="hint" data-i18n="trips.budgetHint">Only a guide for this trip or event.</p>

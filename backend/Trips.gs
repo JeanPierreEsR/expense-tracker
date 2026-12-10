@@ -26,6 +26,7 @@ function ensureTripsSheet_() {
       ensureColumn_('Trips', 'currency');           // ... and before each trip had its own currency
       ensureColumn_('Trips', 'in_budgets');         // ... and before "In my budgets" (2026-11-14)
       ensureColumn_('Trips', 'group_size');         // ... and before the group's head count (2026-11-15)
+      ensureColumn_('Trips', 'debt_currency');      // ... and before the group's debt currencies (2026-12-09)
     }
     return;
   }
@@ -110,6 +111,18 @@ function cleanTripInput_(p) {
   };
   // Left out when the caller did not send it (an older screen), so an edit keeps what was chosen.
   if (p.in_budgets !== undefined && p.in_budgets !== null) out.in_budgets = cleanTripInBudgets_(p.in_budgets);
+  // The currencies the group's debts are kept in, comma-separated, the first one = what any other converts into ('' = each
+  // expense's own); left out when not sent, like in_budgets.
+  if (p.debt_currency !== undefined && p.debt_currency !== null) {
+    var debtCurs = [];
+    String(p.debt_currency).split(',').forEach(function (c) {
+      c = c.trim().toUpperCase();
+      if (!c) return;
+      if (!/^[A-Z]{3}$/.test(c)) throw new Error(tr_('err.currencyCode'));
+      if (debtCurs.indexOf(c) === -1) debtCurs.push(c);
+    });
+    out.debt_currency = debtCurs.join(',');
+  }
   return out;
 }
 
@@ -183,11 +196,14 @@ function updateTrip(payload) {
   var rowIndex = findRowIndexById(sheet, headers, payload.id);
   if (rowIndex === -1) throw new Error(tr_('trip.notFound'));
   var clean = cleanTripInput_(payload);
+  var before = tripById_(String(payload.id)) || {};
   withWriteBatch_(function () {
     Object.keys(clean).forEach(function (key) { setCellByRow_(sheet, headers, rowIndex, key, clean[key]); });
   });
   clean.id = payload.id;
   renameTripGroupFriend_(clean, payload.id);
+  // A new debt currency (or back to each expense's own): the group's debts not repaid yet follow it.
+  if (clean.debt_currency !== undefined && clean.debt_currency !== tripDebtCurrencies_(before).join(',')) refreshTripGroupDebts_(tripById_(String(payload.id)) || clean);
   return clean;
 }
 
@@ -482,6 +498,14 @@ function getTripDetail(payload) {
     });
   });
 
+  // Group debts waiting for a rate to move into the trip's debt currency are asked for the same way.
+  var group = tripGroupBalance_(trip, cur);
+  (group.waiting || []).forEach(function (need) {
+    var n = needs[need.currency] || (needs[need.currency] = { currency: need.currency, month: need.month, count: 0 });
+    n.count++;
+    if (need.month < n.month) n.month = need.month;
+  });
+
   return {
     trip: trip,
     currency: cur,
@@ -498,7 +522,7 @@ function getTripDetail(payload) {
     byDay: Object.keys(byDay).sort().map(function (d) { return { date: d, amount_main: byDay[d] }; }),
     estimates: estimates,
     unlinkedPayments: unlinkedPayments,
-    group: tripGroupBalance_(trip, cur)
+    group: group
   };
 }
 
@@ -830,12 +854,20 @@ function tripGroupBalance_(trip, cur) {
     var amount = tripAmountIn_(cur, { currency: r.currency, own: r.full, ownMain: r.fullMain, entry: r.entry });
     if (amount == null) paidOutKnown = false; else paidOut += amount;
   });
-  var out = { friend_id: friend ? friend.id : '', paidOut: paidOut, paidOutKnown: paidOutKnown, rows: [] };
+  var debtCurs = tripDebtCurrencies_(trip), debtCur = debtCurs[0] || '';
+  var out = { friend_id: friend ? friend.id : '', paidOut: paidOut, paidOutKnown: paidOutKnown, rows: [], debtCurrency: debtCur, debtCurrencies: debtCurs, waiting: [] };
   if (!friend) return out;
   var settled = buildSettlementTotalsByLoan_();
   var byCur = {};
+  var rates = debtCur ? buildRatesByCurrency_() : null;
   getAllRows('Loans').forEach(function (l) {
     if (l.friend_id !== friend.id || l.status === 'forgiven') return;
+    // A debt from a shared expense still in another currency, nothing repaid: it waits for a rate (cash keeps its own currency).
+    if (debtCur && debtCurs.indexOf(l.currency) === -1 && l.origin === 'entry' && !(settled[l.id] > 0)) {
+      var month = String(l.date || '').substring(0, 7);
+      var missing = rateToMain_(rates, l.currency, month) == null ? l.currency : (rateToMain_(rates, debtCur, month) == null ? debtCur : '');
+      if (missing) out.waiting.push({ currency: missing, month: month });
+    }
     var c = byCur[l.currency] || (byCur[l.currency] = { currency: l.currency, fronted: 0, borrowed: 0, pending: 0 });
     var remaining = Number(l.amount) - (settled[l.id] || 0);
     if (l.direction === 'they_owe_me') { c.fronted += Number(l.amount); c.pending += remaining; }
@@ -846,6 +878,68 @@ function tripGroupBalance_(trip, cur) {
     return byCur[k];
   });
   return out;
+}
+
+// The currencies a trip's group debts are kept in (owner, 2026-12-09, "like Splitwise"): [] = each expense's own currency (as
+// before); else an expense in one of them keeps it and any other converts into the FIRST one.
+function tripDebtCurrencies_(t) {
+  return String((t && t.debt_currency) || '').toUpperCase().split(',')
+    .map(function (c) { return c.trim(); }).filter(function (c) { return /^[A-Z]{3}$/.test(c); });
+}
+
+// `amount` in `from` around `month`, in `to`, rounded to the cent; null when a rate is not on file.
+function convertAtMonth_(amount, from, to, month) {
+  if (from === to) return Number(amount);
+  var rates = buildRatesByCurrency_();
+  var a = rateToMain_(rates, from, month), b = rateToMain_(rates, to, month);
+  if (a == null || b == null || !(a > 0) || !(b > 0)) return null;
+  return Math.round(Number(amount) * a / b * 100) / 100;
+}
+
+// What a debt from a shared expense is kept as: { amount, currency }. Only a trip's group friend whose trip has a debt
+// currency changes it (converted at the expense's month); a missing rate keeps the expense's own currency (the trip
+// screen asks for the rate). keepCurrency (a debt already repaid) never moves to another currency.
+function groupDebtFields_(friendId, amount, currency, date, keepCurrency) {
+  var out = { amount: amount, currency: currency };
+  var kept = groupDebtTarget_(friendId);
+  var target = !kept.length || kept.indexOf(currency) !== -1 ? currency : kept[0];
+  if (keepCurrency !== undefined && keepCurrency !== target) target = currency;
+  if (target === currency) return out;
+  var converted = convertAtMonth_(amount, currency, target, String(date || '').substring(0, 7));
+  return converted == null ? out : { amount: converted, currency: target };
+}
+
+function groupDebtTarget_(friendId) {
+  if (!friendId) return [];
+  var friend = rowsById_(getAllRows('Friends'))[friendId];
+  if (!friend || !friend.trip_id) return [];
+  var trip = tripById_(String(friend.trip_id));
+  return trip ? tripDebtCurrencies_(trip) : [];
+}
+
+// The group's debts from shared expenses that nothing has repaid yet: put into the trip's debt currency, or back into each
+// expense's own currency when there is none. A debt with a repayment, an offset or a forgiven part stays as it is.
+// Only the currency triggers a change (a hand-edited amount in the right currency is left alone).
+function refreshTripGroupDebts_(trip) {
+  var friend = trip && tripGroupFriend_(trip.id);
+  if (!friend) return 0;
+  var locked = protectedLoanIds_();
+  var changed = 0;
+  getAllRows('Loans').forEach(function (l) {
+    if (l.friend_id !== friend.id || l.origin !== 'entry' || !l.entry_id || locked[l.id]) return;
+    var natural = entryLoanNatural_(l);
+    if (!natural) return;
+    var want = groupDebtFields_(friend.id, natural.amount, natural.currency, l.date);
+    if (want.currency === String(l.currency)) return;
+    updateRowFields_('Loans', l.id, { amount: want.amount, currency: want.currency });
+    changed++;
+  });
+  return changed;
+}
+
+// After a rate is saved: every trip with a debt currency converts the group debts that were waiting for it.
+function refreshAllTripGroupDebts_() {
+  getTripRows_().forEach(function (t) { if (tripDebtCurrencies_(t).length) refreshTripGroupDebts_(t); });
 }
 
 // "Group settlement": money that moved between the owner and the trip's group. direction 'borrowed' / 'lent' = cash
