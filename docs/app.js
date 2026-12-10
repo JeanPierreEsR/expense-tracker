@@ -529,6 +529,7 @@ function selectCurrency(code, target, byPerson) {
     if (typeof syncDetractionField_ === "function") syncDetractionField_();   // soles only
   } else if (resolvedTarget === "trip") {
     refreshTripRateWarning_(true);   // a newly chosen trip currency with no rate on file asks for one
+    syncTripDebtCurrency_();   // the group's quick currency buttons start with the trip's currency
   }
 }
 
@@ -25551,8 +25552,14 @@ function renderTripGroup_(d) {
 }
 
 function renderTripGroupForm_(form, d) {
-  const cur = d.group.debtCurrency || d.currency || homeCur();   // a trip that keeps its group debts in one currency settles in it
-  const pending = (d.group.rows.find((r) => r.currency === cur) || { pending: 0 }).pending;
+  // Any currency the group has a balance in, or keeps its debts in, can be settled (each separately, like Splitwise). It starts on
+  // what the group's other currencies convert into, else the trip's currency, else the first one with something owed.
+  const owed = d.group.rows.filter((r) => Math.abs(r.pending) > 0.004).map((r) => r.currency);
+  const curs = [d.group.debtCurrency, d.currency || homeCur()].concat(d.group.debtCurrencies || [], d.group.rows.map((r) => r.currency))
+    .filter((c, i, a) => c && a.indexOf(c) === i);
+  let cur = [d.group.debtCurrency, d.currency || homeCur()].find((c) => c && (owed.includes(c) || !owed.length)) || owed[0] || curs[0];
+  const pendingIn = (c) => (d.group.rows.find((r) => r.currency === c) || { pending: 0 }).pending;
+  const pending = pendingIn(cur);
   const methods = meta.paymentMethods.filter((pm) => pm.type !== "investment" && !pmHidden_(pm));
   form.innerHTML = `
     <label>${escapeHtml(tr("trips.groupWhat"))}</label>
@@ -25563,7 +25570,11 @@ function renderTripGroupForm_(form, d) {
       <option value="lent">${escapeHtml(tr("trips.groupLent"))}</option>
     </select>
     <p class="hint" id="trip-group-dir-hint"></p>
-    <label>${escapeHtml(tr("trips.groupAmount", { cur }))}</label>
+    <div id="trip-group-cur-block"${curs.length > 1 ? "" : " hidden"}>
+      <label for="trip-group-cur">${escapeHtml(tr("trips.groupCurrency"))}</label>
+      <select id="trip-group-cur">${curs.map((c) => `<option value="${escapeHtml(c)}"${c === cur ? " selected" : ""}>${escapeHtml(c)}</option>`).join("")}</select>
+    </div>
+    <label id="trip-group-amount-label">${escapeHtml(tr("trips.groupAmount", { cur }))}</label>
     <input type="text" inputmode="decimal" id="trip-group-amount" placeholder="0.00" value="${Math.abs(pending) > 0.004 ? Math.abs(pending).toFixed(2) : ""}">
     <label>${escapeHtml(tr("trips.groupDate"))}</label>
     <input type="date" id="trip-group-date" value="${escapeHtml(todayLocalISO())}">
@@ -25598,6 +25609,14 @@ function renderTripGroupForm_(form, d) {
   fillCats();
   dirSel.addEventListener("change", () => { dir = dirSel.value; fillCats(); });
   const amountEl = form.querySelector("#trip-group-amount");
+  // Another currency: its own balance fills the amount and the direction (what is owed there), like opening the form did.
+  form.querySelector("#trip-group-cur").addEventListener("change", (e) => {
+    cur = e.target.value;
+    const p = pendingIn(cur);
+    form.querySelector("#trip-group-amount-label").textContent = tr("trips.groupAmount", { cur });
+    amountEl.value = Math.abs(p) > 0.004 ? Math.abs(p).toFixed(2) : "";
+    if (dir === "received" || dir === "paid") { dirSel.value = p >= 0 ? "received" : "paid"; dir = dirSel.value; fillCats(); }
+  });
   amountEl.addEventListener("input", (e) => {
     const clean = sanitizeAmountInputValue(e.target.value);
     if (clean !== e.target.value) e.target.value = clean;
@@ -25813,34 +25832,78 @@ document.querySelectorAll('input[name="trip-inbudgets"]').forEach((r) => r.addEv
   if (tripInBudgetsMode_() === "only") loadTripBudgetChoices_();
   renderTripInBudgets_();
 }));
-// "Debts with the group in" (owner, 2026-12-09): each expense's own currency, or one currency every group debt is kept in (the
-// backend converts the group's share at the expense's month). Shown only where the backend has it (capability tripDebtCurrency).
+// "Debts with the group in" (owner, 2026-12-09, "like Splitwise"): each expense's own currency, or only the currencies picked: an
+// expense in one of them keeps it, any other is converted into the one under "Anything else converts into" (stored first). Shown
+// only where the backend has it (capability tripDebtCurrency).
+let tripDebtPicked_ = [];   // picked currencies, the one others convert into first
 function setTripDebtCurrency_(trip) {
   const field = document.getElementById("trip-debtcur-field");
   field.hidden = !(meta && meta.capabilities && meta.capabilities.tripDebtCurrency);
-  const chosen = String((trip && trip.debt_currency) || "").toUpperCase();
-  document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => { r.checked = r.value === (chosen ? "one" : "own"); });
-  document.getElementById("tripdebt-currency").value = chosen || document.getElementById("trip-currency").value || homeCur();
+  tripDebtPicked_ = String((trip && trip.debt_currency) || "").toUpperCase().split(",").map((c) => c.trim()).filter(Boolean);
+  document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => { r.checked = r.value === (tripDebtPicked_.length ? "some" : "own"); });
   syncTripDebtCurrency_();
 }
+function tripDebtSome_() { return (document.querySelector('input[name="trip-debtcur"]:checked') || {}).value === "some"; }
 function syncTripDebtCurrency_() {
-  const one = (document.querySelector('input[name="trip-debtcur"]:checked') || {}).value === "one";
-  const chips = document.getElementById("tripdebt-currency-chips");
-  chips.hidden = !one;
-  if (one) renderCurrencyChips("tripdebt");
-  document.getElementById("trip-debtcur-hint").textContent = tr(one ? "trips.debtCurOneHint" : "trips.debtCurOwnHint");
+  const some = tripDebtSome_();
+  const chips = document.getElementById("trip-debtcur-chips");
+  chips.hidden = !some;
+  chips.innerHTML = "";
+  if (some) {
+    // Quick buttons: the trip's currency, the main one, USD, then anything picked (up to 5), and More… for the rest.
+    const tripCur = document.getElementById("trip-currency").value || homeCur();
+    const quick = [tripCur, homeCur(), "USD"].concat(tripDebtPicked_).filter((c, i, a) => a.indexOf(c) === i);
+    quick.slice(0, Math.max(5, tripDebtPicked_.length)).forEach((code) => {
+      const on = tripDebtPicked_.includes(code);
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "currency-chip" + (on ? " active" : "");
+      chip.setAttribute("role", "checkbox");
+      chip.setAttribute("aria-checked", on ? "true" : "false");
+      chip.innerHTML = `<span>${findCurrency(code).flag}</span><span>${code}</span>`;
+      chip.addEventListener("click", () => {
+        tripDebtPicked_ = on ? tripDebtPicked_.filter((c) => c !== code) : tripDebtPicked_.concat([code]);
+        syncTripDebtCurrency_();
+      });
+      chips.appendChild(chip);
+    });
+    const more = document.createElement("button");
+    more.type = "button";
+    more.className = "currency-chip more";
+    more.textContent = tr("common.more");
+    more.addEventListener("click", () => openCurrencyScreen_({ many: true, selected: tripDebtPicked_, onDone: (codes) => {
+      // Keep the order already chosen (the first is what others convert into); new ones go last.
+      tripDebtPicked_ = tripDebtPicked_.filter((c) => codes.includes(c)).concat(codes.filter((c) => !tripDebtPicked_.includes(c)));
+      syncTripDebtCurrency_();
+    } }));
+    chips.appendChild(more);
+  }
+  const intoField = document.getElementById("trip-debtcur-into-field");
+  const into = document.getElementById("trip-debtcur-into");
+  intoField.hidden = !(some && tripDebtPicked_.length > 1);
+  into.innerHTML = "";
+  if (!intoField.hidden) tripDebtPicked_.forEach((code, i) => {
+    const chip = document.createElement("button");
+    chip.type = "button";
+    chip.className = "currency-chip" + (i === 0 ? " active" : "");
+    chip.setAttribute("role", "radio");
+    chip.setAttribute("aria-checked", i === 0 ? "true" : "false");
+    chip.innerHTML = `<span>${findCurrency(code).flag}</span><span>${code}</span>`;
+    chip.addEventListener("click", () => { tripDebtPicked_ = [code].concat(tripDebtPicked_.filter((c) => c !== code)); syncTripDebtCurrency_(); });
+    into.appendChild(chip);
+  });
+  const hint = document.getElementById("trip-debtcur-hint");
+  hint.textContent = !some ? tr("trips.debtCurOwnHint") : tripDebtPicked_.length ? tr("trips.debtCurSomeHint", { cur: tripDebtPicked_[0] }) : tr("trips.debtCurPick");
 }
 document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => r.addEventListener("change", () => {
-  // Picking "one currency" for a trip that had none starts on the trip's own currency.
-  const t = editingTripId_ ? (meta.trips || []).find((x) => x.id === editingTripId_) : null;
-  if (r.value === "one" && r.checked && !(t && t.debt_currency)) document.getElementById("tripdebt-currency").value = document.getElementById("trip-currency").value || homeCur();
+  // "Only these currencies" with nothing picked yet starts on the trip's own currency.
+  if (tripDebtSome_() && !tripDebtPicked_.length) tripDebtPicked_ = [document.getElementById("trip-currency").value || homeCur()];
   syncTripDebtCurrency_();
 }));
 // What the save sends: undefined where the field is not shown (an older backend), so nothing is overwritten.
 function tripDebtCurrencyValue_() {
   if (document.getElementById("trip-debtcur-field").hidden) return undefined;
-  const one = (document.querySelector('input[name="trip-debtcur"]:checked') || {}).value === "one";
-  return one ? document.getElementById("tripdebt-currency").value : "";
+  return tripDebtSome_() ? tripDebtPicked_.join(",") : "";
 }
 
 // What the save sends: undefined where the field is not shown (an older backend), so nothing is overwritten.
@@ -26073,6 +26136,7 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
     errorEl.textContent = tr(tripBudgetChoices_ && !tripBudgetChoices_.length ? "trips.inBudgetsNoBudgets" : "trips.inBudgetsPick");
     return;
   }
+  if (!document.getElementById("trip-debtcur-field").hidden && tripDebtSome_() && !tripDebtPicked_.length) { errorEl.textContent = tr("trips.debtCurPick"); return; }
   saveBtn.disabled = true;
   try {
     const budget = document.getElementById("trip-budget").value.trim();

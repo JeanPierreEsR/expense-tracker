@@ -90,3 +90,29 @@ test("an older screen that does not send debt_currency keeps what was chosen", (
   rt.api("updateTrip", { id: trip.id, name: "Cusco 2", kind: "trip", start_date: "2026-12-10", end_date: "2026-12-15", currency: "PEN" });
   assert.equal(rt.rows("Trips").find((t) => t.id === trip.id).debt_currency, "PEN");
 });
+
+test("several currencies: expenses in them keep theirs, any other converts into the first", () => {
+  const { rt, front, loanOf, detail } = setup("PEN,USD");
+  rt.api("setExchangeRate", { currency: "EUR", month: "2026-12", rate: 5 });
+  front("e1", 100, "USD", 60);
+  front("e2", 200, "PEN", 100);
+  front("e3", 20, "EUR", 10);   // EUR 10 = PEN 50
+  assert.equal(loanOf("e1").currency, "USD");
+  assert.equal(loanOf("e2").currency, "PEN");
+  assert.equal(loanOf("e3").currency, "PEN");
+  assert.equal(Number(loanOf("e3").amount), 50);
+  const g = detail().group;
+  assert.deepEqual(g.debtCurrencies, ["PEN", "USD"]);
+  assert.deepEqual(g.rows.map((r) => [r.currency, r.pending]), [["PEN", 150], ["USD", 60]]);
+});
+
+test("adding a currency to the set puts its unpaid debts back in it; the list is cleaned", () => {
+  const { rt, trip, front, loanOf, setDebt } = setup("PEN");
+  front("e1", 100, "USD", 60);
+  assert.equal(loanOf("e1").currency, "PEN");
+  setDebt(" pen, usd ,PEN");
+  assert.equal(rt.rows("Trips").find((t) => t.id === trip.id).debt_currency, "PEN,USD");
+  assert.equal(loanOf("e1").currency, "USD");
+  assert.equal(Number(loanOf("e1").amount), 60);
+  assert.throws(() => setDebt("PEN,dollars"));
+});

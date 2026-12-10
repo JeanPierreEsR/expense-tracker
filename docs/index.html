@@ -4267,10 +4267,13 @@
           <label id="trip-debtcur-label" data-i18n="trips.debtCur">Debts with the group in</label>
           <div role="radiogroup" aria-labelledby="trip-debtcur-label">
             <label class="settle-choose-row"><input type="radio" name="trip-debtcur" value="own" checked><span data-i18n="trips.debtCurOwn">Each expense's own currency</span></label>
-            <label class="settle-choose-row"><input type="radio" name="trip-debtcur" value="one"><span data-i18n="trips.debtCurOne">One currency for every debt</span></label>
+            <label class="settle-choose-row"><input type="radio" name="trip-debtcur" value="some"><span data-i18n="trips.debtCurSome">Only these currencies</span></label>
           </div>
-          <input type="hidden" id="tripdebt-currency" value="PEN">
-          <div class="currency-chips" id="tripdebt-currency-chips" hidden></div>
+          <div class="currency-chips currency-row3" id="trip-debtcur-chips" hidden></div>
+          <div id="trip-debtcur-into-field" hidden>
+            <label id="trip-debtcur-into-label" data-i18n="trips.debtCurInto">Anything else converts into</label>
+            <div class="currency-chips" id="trip-debtcur-into" role="radiogroup" aria-labelledby="trip-debtcur-into-label"></div>
+          </div>
           <p class="hint" id="trip-debtcur-hint"></p>
         </div>
 
