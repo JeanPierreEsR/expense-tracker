@@ -952,11 +952,13 @@
     }
   };
 
-  // Split several expenses at once (2026-12-10): three expenses ticked in Home's Edit mode; after "Split with friends" (60 / 40)
-  // each shows the person's share with its "Total" line, and the ticks go away (Edit mode ends with the save).
+  // Split several expenses at once (2026-12-10): three expenses ticked in Home's Edit mode; the "Split with friends" window slides up,
+  // Ana is picked, % with 60 / 40, "Split them"; the window closes and each row shows the person's share with its "Total" line, and the
+  // ticks go away (Edit mode ends with the save). Owner, 2026-12-11: the picture must show the split being changed, not only the result.
   SCENES["new.bulk-split"] = {
     hold: 3000,
     build(stage, ctx) {
+      const tr = ctx.tr;
       const p = device(stage, ctx, { nav: "entries", h: WN_H });
       p.list = entriesCard(p.scroll, ctx);
       p.rows = [["transport", 30], ["groceries", 50], ["restaurants", 100]].map(([cat, n]) => {
@@ -967,23 +969,56 @@
         return { r, box, n, amt: r.querySelector(".primary-amt"), sub: null };
       }).reverse();
       p.day = p.list.card.querySelector(".day-total");
+      // The window, as the app draws it (app.js openEntriesSplitSheet_), closed until the ticks are done.
+      const S = sheetOpen(p, tr("entriesBulk.splitTitle"));
+      p.sh.back.classList.remove("show");
+      h("label", null, null, S).appendChild(h("b", null, tr("entriesBulk.splitWith", { n: 3 }), null));
+      p.chips = tags(S, ["Ana", "Luis", tr("common.more")]);
+      p.modes = seg(S, [tr("split.equal"), tr("split.percent")], 0);
+      p.pctRows = h("div", null, null, S);
+      p.pct = [[tr("common.me") + " (%)", "60"], ["Ana (%)", "40"]].map(([label, v]) => {
+        const row = h("div", "split-row", null, p.pctRows);
+        h("span", "split-row-name", label, row);
+        const i = h("input", null, null, row); i.type = "text"; i.readOnly = true; i.tabIndex = -1; i.dataset.v = v;
+        return i;
+      });
+      p.sum = h("p", "hint", "", S);
+      p.btn = primary(S, tr("entriesBulk.splitGo"));
       return p;
     },
     timeline(p, ctx) {
-      const total = (n) => ctx.tr("common.total") + " " + ctx.home + " " + ctx.money(n);
+      const tr = ctx.tr;
+      const total = (n) => tr("common.total") + " " + ctx.home + " " + ctx.money(n);
       return [
-        [0, () => p.rows.forEach((x) => { x.box.hidden = false; x.box.checked = false; x.amt.textContent = out(ctx, x.n); x.amt.classList.remove("ts-blink"); if (x.sub) { x.sub.remove(); x.sub = null; } })],
-        [600, () => { p.rows[0].box.checked = true; }],
-        [900, () => { p.rows[1].box.checked = true; }],
-        [1200, () => { p.rows[2].box.checked = true; }],
-        [0, () => { p.day.textContent = "−" + ctx.home + " " + ctx.money(180); }],
-        [2200, () => { p.day.textContent = "−" + ctx.home + " " + ctx.money(108); }],
-        [2200, () => p.rows.forEach((x) => {
-          x.box.hidden = true;
-          x.amt.textContent = out(ctx, x.n * 0.6);
-          x.amt.classList.add("ts-blink");
-          x.sub = h("span", "original-amt", total(x.n), x.amt.parentNode);
-        })]
+        [0, () => {
+          p.rows.forEach((x) => { x.box.hidden = false; x.box.checked = false; x.amt.textContent = out(ctx, x.n); x.amt.classList.remove("ts-blink"); if (x.sub) { x.sub.remove(); x.sub = null; } });
+          p.day.textContent = "−" + ctx.home + " " + ctx.money(180);
+          p.sh.back.classList.remove("show");
+          p.chips[0].classList.remove("selected");
+          p.modes.forEach((m, i) => m.classList.toggle("active", i === 0));
+          p.pctRows.hidden = true; p.pct.forEach((i) => { i.value = ""; i.classList.remove("ts-blink"); });
+          p.sum.textContent = tr("split.pickWho");
+          p.btn.classList.remove("ts-blink");
+        }],
+        [500, () => { p.rows[0].box.checked = true; }],
+        [750, () => { p.rows[1].box.checked = true; }],
+        [1000, () => { p.rows[2].box.checked = true; }],
+        [1500, () => p.sh.back.classList.add("show")],
+        [2300, () => { p.chips[0].classList.add("selected"); p.sum.textContent = tr("entriesBulk.splitSumEqual", { n: 2 }); }],
+        [3000, () => { p.modes.forEach((m, i) => m.classList.toggle("active", i === 1)); p.pctRows.hidden = false; }],
+        [3500, () => { p.pct[0].value = "60"; p.pct[0].classList.add("ts-blink"); }],
+        [3900, () => { p.pct[1].value = "40"; p.pct[1].classList.add("ts-blink"); p.sum.textContent = tr("entriesBulk.splitSumPercent", { own: "60", pct: "40" }); }],
+        [4700, () => p.btn.classList.add("ts-blink")],
+        [5200, () => p.sh.back.classList.remove("show")],
+        [5700, () => {
+          p.day.textContent = "−" + ctx.home + " " + ctx.money(108);
+          p.rows.forEach((x) => {
+            x.box.hidden = true;
+            x.amt.textContent = out(ctx, x.n * 0.6);
+            x.amt.classList.add("ts-blink");
+            x.sub = h("span", "original-amt", total(x.n), x.amt.parentNode);
+          });
+        }]
       ];
     }
   };

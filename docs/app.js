@@ -6834,6 +6834,7 @@ function openEntriesSplitSheet_() {
   const people = plainFriends_().concat(group ? [group] : []);
   const items = people.map((f) => ({ id: f.id, label: friendLabel_(f) }));
   const st = { picked: new Set(), mode: "equal", percents: {}, groupCount: tripGroupSizeSaved_(tripId) || 2 };
+  bulkSplitStartFrom_(st, expenses, people);
   const body = document.getElementById("entries-bulk-body");
   document.getElementById("entries-bulk-title").textContent = tr("entriesBulk.splitTitle");
   const leftOut = checked.length - expenses.length;
@@ -6844,8 +6845,8 @@ function openEntriesSplitSheet_() {
       <label><b>${escapeHtml(tr("entriesBulk.splitWith", { n: expenses.length }))}</b></label>
       <div class="tags-list" id="entries-bulk-split-chips"></div>
       <div class="type-tabs budget-period-tabs" id="entries-bulk-split-modes">
-        <button type="button" class="type-tab active" data-mode="equal">${escapeHtml(tr("split.equal"))}</button>
-        <button type="button" class="type-tab" data-mode="percent">${escapeHtml(tr("split.percent"))}</button>
+        <button type="button" class="type-tab${st.mode === "equal" ? " active" : ""}" data-mode="equal">${escapeHtml(tr("split.equal"))}</button>
+        <button type="button" class="type-tab${st.mode === "percent" ? " active" : ""}" data-mode="percent">${escapeHtml(tr("split.percent"))}</button>
       </div>
       <div id="entries-bulk-split-group" hidden>
         <label for="entries-bulk-split-count">${escapeHtml(tr("split.groupCount"))}</label>
@@ -6966,6 +6967,49 @@ function openEntriesSplitSheet_() {
   document.getElementById("entries-bulk-unsplit-apply").addEventListener("click", () => entriesSendSplit_({ ids: expenses.map((e) => e.id), mode: "none", friends: [] }, expenses));
   redraw();
   bringModalToFront_(document.getElementById("entries-bulk-backdrop"));
+}
+// The window starts from the split the ticked expenses already have (owner, 2026-12-11): when every one is shared with the same people,
+// those people are picked, and Equal or % (with its numbers) is chosen when every expense agrees on it; otherwise it starts empty.
+function bulkSplitStartFrom_(st, expenses, people) {
+  const sets = expenses.map((e) => (Array.isArray(e.splits) ? e.splits : []));
+  if (!sets.length || sets.some((s) => !s.length)) return;
+  const key = (s) => s.map((x) => String(x.friend_id)).sort().join("|");
+  const ids = sets[0].map((x) => String(x.friend_id));
+  if (sets.some((s) => key(s) !== key(sets[0]))) return;
+  if (!ids.every((id) => people.some((f) => String(f.id) === id))) return;   // someone not offered here (another trip's group)
+  const realId = (id) => people.find((f) => String(f.id) === String(id)).id;
+  ids.forEach((id) => st.picked.add(realId(id)));
+  const group = ids.length === 1 ? people.find((f) => String(f.id) === ids[0] && isGroupFriend_(f)) : null;
+  if (group) {
+    // The trip's group alone: the number of people from the person's own share (PEN 100, PEN 25 mine = 4), as the edit form does.
+    const ns = expenses.map((e, i) => {
+      const total = Number(e.amount), own = total - Number(sets[i][0].amount);
+      const n = own > 0 ? Math.round(total / own) : 0;
+      return n >= 2 && n <= 99 && Math.abs(groupEqualShares_(total, n).group - Number(sets[i][0].amount)) < 0.005 ? n : 0;
+    });
+    if (ns[0] && ns.every((n) => n === ns[0])) st.groupCount = ns[0];
+    return;
+  }
+  const equal = expenses.every((e, i) => {
+    const { shareEach } = computeEqualShares(Number(e.amount), sets[i].map((x) => x.friend_id));
+    return sets[i].every((x) => Math.abs(Number(x.amount) - shareEach) < 0.005);
+  });
+  if (equal) return;
+  // The same percentages on every expense (each worked out to the cent): the roundest numbers that give every saved share.
+  const ref = expenses.reduce((best, e, i) => (Math.abs(Number(e.amount)) > Math.abs(Number(expenses[best].amount)) ? i : best), 0);
+  const refTotal = Number(expenses[ref].amount);
+  if (!refTotal) return;
+  for (const dp of [0, 1, 2]) {
+    const pct = {};
+    sets[ref].forEach((x) => { pct[x.friend_id] = Math.round(Number(x.amount) / refTotal * 100 * 10 ** dp) / 10 ** dp; });
+    const fits = expenses.every((e, i) => sets[i].every((x) => Math.abs(Math.round(Number(e.amount) * pct[x.friend_id]) / 100 - Number(x.amount)) < 0.011));
+    if (!fits) continue;
+    st.mode = "percent";
+    const own = Math.round((100 - Object.values(pct).reduce((a, b) => a + b, 0)) * 100) / 100;
+    st.percents.me = String(own);
+    Object.keys(pct).forEach((id) => { st.percents[realId(id)] = String(pct[id]); });
+    return;
+  }
 }
 function entriesSendSplit_(payload, expenses) {
   closeEntriesBulkSheet_();
