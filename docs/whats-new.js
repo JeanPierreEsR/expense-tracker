@@ -31,7 +31,7 @@
     { id: "bill-tip", rank: 5, added: "2026-12-07", go: "bill", needs: "saveMany", ok: true },
     { id: "repay-rest", rank: 6, added: "2026-12-07", go: "repay", needs: "repayLimit", ok: true },
     { id: "pick-account", rank: 7, added: "2026-12-07", go: "account", needs: "entrySaveOne", ok: true },
-    // Split several expenses at once (2026-12-10): DRAFT, waiting for the owner's approval of the words and the picture.
-    { id: "bulk-split", rank: 5, added: "2026-12-10", go: "bulk-split", needs: "entriesBulkSplit", ok: false }
+    // Split several expenses at once (2026-12-10): words and picture approved by the owner on 2026-12-11.
+    { id: "bulk-split", rank: 5, added: "2026-12-10", go: "bulk-split", needs: "entriesBulkSplit", ok: true }
   ];
 })(typeof window !== "undefined" ? window : globalThis);
