@@ -429,9 +429,10 @@ function undoSetEntriesTag(payload) {
 //     follow as if it had been edited by hand. The due date of a debt already there is kept.
 //     -> { changed: [{ id, from: [splits], to: [splits] }], kept: [{ id, reason }] }
 //     Kept, with the reason (the person changes those one by one): missing | type (not an expense) | amount (0 or less) |
-//     paidBy (a friend paid it: its split means what the person owes them) | refund (a refund, or a purchase with money back) |
+//     payerNotPicked (a friend paid it and is not among the people picked; one who is picked gets the person's part as a debt the
+//     person owes them, and 'none' makes the whole amount owed to them) | refund (a refund, or a purchase with money back) |
 //     bill (divided "By items" from a bill) | repaid (one of its debts was repaid or forgiven) | groupTrip (the trip group
-//     chosen, but the expense is not in that trip) | same (already divided that way).
+//     chosen, but the expense is not in that trip) | same (already divided that way) | refused (saveEntrySplits refused it; `message`).
 //   undoSetEntriesSplit({ changes }) each back to the split it had, only while it still has the one this change gave it and
 //     nothing was repaid on it since -> { reverted: [ids] }
 var BULK_SPLIT_MAX_ = 100;   // each expense rewrites its own split and debts: more would not fit in one request to Google
@@ -530,7 +531,9 @@ function setEntriesSplit(payload) {
     if (!entry) reason = 'missing';
     else if (entry.type !== 'expense') reason = 'type';
     else if (!(Number(entry.amount) > 0)) reason = 'amount';
-    else if (String(entry.paid_by || 'me') !== 'me') reason = 'paidBy';
+    // A friend paid (owner, 2026-12-10, choice b): the person's part becomes what they owe the payer, as in the "+" form, but only
+    // when the payer is one of the people picked; otherwise a quiet debt to someone not chosen could appear, so it is left alone.
+    else if (String(entry.paid_by || 'me') !== 'me' && mode !== 'none' && friends.indexOf(String(entry.paid_by)) === -1) reason = 'payerNotPicked';
     else if (String(entry.refund_of || '') || hasRefund[id]) reason = 'refund';
     else if (bills[id]) reason = 'bill';
     else if (repaidEntry[id]) reason = 'repaid';
@@ -539,7 +542,9 @@ function setEntriesSplit(payload) {
     var from = bulkSplitRows_(splitRows, id);
     var to = bulkSplitShares_(entry.amount, plan);
     if (bulkSplitSame_(from, to)) { out.kept.push({ id: id, reason: 'same' }); return; }
-    saveEntrySplits(id, to);
+    // Anything else the split rules refuse (money back on a friend's card…) leaves only that expense out, with the reason.
+    try { saveEntrySplits(id, to); }
+    catch (e) { out.kept.push({ id: id, reason: 'refused', message: String(e && e.message || e) }); return; }
     out.changed.push({ id: id, from: from, to: to });
   });
   return out;

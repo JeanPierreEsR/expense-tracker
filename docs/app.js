@@ -6826,11 +6826,12 @@ function openEntriesSplitSheet_() {
   const st = { picked: new Set(), mode: "equal", percents: {}, groupCount: tripGroupSizeSaved_(tripId) || 2 };
   const body = document.getElementById("entries-bulk-body");
   document.getElementById("entries-bulk-title").textContent = tr("entriesBulk.splitTitle");
-  const paidByOther = expenses.filter((e) => e.paid_by && e.paid_by !== "me").length;
-  const leftOut = checked.length - expenses.length + paidByOther;
+  const leftOut = checked.length - expenses.length;
+  // Paid by a friend (owner, 2026-12-10, choice b): changed only when that friend is among the people picked.
+  const payerOf = (e) => (e.paid_by && e.paid_by !== "me" ? String(e.paid_by) : "");
   body.innerHTML = `
     <div class="cat-bulk-block">
-      <label><b>${escapeHtml(tr("entriesBulk.splitWith", { n: expenses.length - paidByOther }))}</b></label>
+      <label><b>${escapeHtml(tr("entriesBulk.splitWith", { n: expenses.length }))}</b></label>
       <div class="tags-list" id="entries-bulk-split-chips"></div>
       <div class="type-tabs budget-period-tabs" id="entries-bulk-split-modes">
         <button type="button" class="type-tab active" data-mode="equal">${escapeHtml(tr("split.equal"))}</button>
@@ -6846,6 +6847,7 @@ function openEntriesSplitSheet_() {
       </div>
       <div id="entries-bulk-split-rows"></div>
       <p class="hint" id="entries-bulk-split-summary"></p>
+      <p class="hint" id="entries-bulk-split-payers" hidden></p>
     </div>
     ${leftOut > 0 ? `<p class="hint">${escapeHtml(tr("entriesBulk.splitLeftOut", { n: leftOut }))}</p>` : ""}
     <p class="hint" id="entries-bulk-split-error" style="color:var(--danger);"></p>
@@ -6859,7 +6861,14 @@ function openEntriesSplitSheet_() {
   const groupCount = () => { const n = Math.round(Number(countBox.value)); return n >= 2 ? Math.min(n, 99) : 2; };
   const percentNow = () => computePercentShares(0, friendIds(), st.percents);
   const rowEls = {};
+  const drawPayers = () => {
+    const el = document.getElementById("entries-bulk-split-payers");
+    const out = st.picked.size ? expenses.filter((e) => payerOf(e) && !st.picked.has(payerOf(e))).length : 0;
+    el.hidden = !out;
+    if (out) el.textContent = tr("entriesBulk.splitPayerOut", { n: out });
+  };
   const drawSummary = () => {
+    drawPayers();
     errorEl.textContent = "";
     const sum = document.getElementById("entries-bulk-split-summary");
     if (!st.picked.size) { sum.textContent = tr("split.pickWho"); return; }
@@ -6953,6 +6962,7 @@ function entriesSendSplit_(payload, expenses) {
   setEntriesEditing_(false);
   const known = new Map(expenses.map((e) => [e.id, e]));
   const label = (id) => { const e = known.get(id); return e ? entriesBulkLabel_(e) : id; };
+  const keptLabel = (k) => label(k.id) + (k.message ? ` (${k.message})` : "");
   if (payload.group_size) { const t = (meta.trips || []).find((tt) => (meta.friends || []).some((f) => f.trip_id === tt.id && payload.friends.includes(f.id))); if (t) t.group_size = payload.group_size; }
   let result = null;
   saveBehindScreen_(async () => {
@@ -6962,7 +6972,7 @@ function entriesSendSplit_(payload, expenses) {
     refreshTripsList_().catch(() => {});   // the trips' totals follow (only the person's share counts)
     if (!result) return;
     const left = result.kept.filter((k) => k.reason !== "same");
-    if (left.length) showAppMessage_(tr("entriesBulk.resultKeptChange", { items: entriesBulkKeptText_(left, label, "entriesBulk.splitWhy.") }));
+    if (left.length) showAppMessage_(tr("entriesBulk.resultKeptChange", { items: entriesBulkKeptText_(left.map((k) => Object.assign({}, k, { id: keptLabel(k) })), (x) => x, "entriesBulk.splitWhy.") }));
     else if (!result.changed.length) { showAppMessage_(tr("entriesBulk.tagNoChange")); return; }
     if (!result.changed.length) return;
     showUndoToast_(tr(payload.mode === "none" ? "entriesBulk.splitDoneNone" : "entriesBulk.splitDone", { n: result.changed.length }), async () => {

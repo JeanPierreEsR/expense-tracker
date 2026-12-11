@@ -52,18 +52,35 @@ test("not shared any more removes the split and its debts", () => {
   assert.deepEqual(debt("bs-1", ana.id), []);
 });
 
-test("left alone with the reason: income, paid by a friend, unknown, a repaid debt (the repayment covered both), a refund", () => {
-  const { rt, add, ana, splits } = setup();
+test("left alone with the reason: income, paid by a friend not picked, unknown, a repaid debt (the repayment covered both), a refund", () => {
+  const { rt, add, ana, luis, splits } = setup();
   rt.api("setEntriesSplit", { ids: ["bs-1"], mode: "percent", friends: [ana.id], percents: { [ana.id]: 50 } });
   add("bs-repaid", {});
   rt.api("setEntriesSplit", { ids: ["bs-repaid"], mode: "percent", friends: [ana.id], percents: { [ana.id]: 50 } });
   rt.api("recordRepayment", { friend_id: ana.id, direction: "they_owe_me", amount: 100, currency: "PEN", date: today(), payment_method_id: rt.rows("Payment Methods")[0].id });
   rt.run("ensureRefundColumns_();");
   add("bs-refunded", {}); add("bs-refund", { type: "income", refund_of: "bs-refunded" });
-  const res = rt.api("setEntriesSplit", { ids: ["bs-1", "bs-income", "bs-friendpaid", "gone", "bs-repaid", "bs-refunded", "bs-refund"], mode: "percent", friends: [ana.id], percents: { [ana.id]: 50 } });
+  const res = rt.api("setEntriesSplit", { ids: ["bs-1", "bs-income", "bs-friendpaid", "gone", "bs-repaid", "bs-refunded", "bs-refund"], mode: "percent", friends: [luis.id], percents: { [luis.id]: 50 } });
   assert.deepEqual(res.changed, []);
-  assert.deepEqual(Object.fromEntries(res.kept.map((k) => [k.id, k.reason])), { "bs-1": "repaid", "bs-income": "type", "bs-friendpaid": "paidBy", gone: "missing", "bs-repaid": "repaid", "bs-refunded": "refund", "bs-refund": "type" });
+  assert.deepEqual(Object.fromEntries(res.kept.map((k) => [k.id, k.reason])), { "bs-1": "repaid", "bs-income": "type", "bs-friendpaid": "payerNotPicked", gone: "missing", "bs-repaid": "repaid", "bs-refunded": "refund", "bs-refund": "type" });
   assert.deepEqual(splits("bs-repaid"), [[ana.id, 50]], "a repaid one is never touched");
+});
+
+test("paid by a friend who is picked: the person's part becomes what they owe that friend; Undo and 'none' follow", () => {
+  const { rt, ana, luis, splits } = setup();
+  const owe = (id) => rt.rows("Loans").filter((l) => l.origin === "entry" && l.entry_id === id).map((l) => [l.friend_id, l.direction, Number(l.amount)]);
+  const res = rt.api("setEntriesSplit", { ids: ["bs-friendpaid", "bs-1"], mode: "percent", friends: [ana.id], percents: { [ana.id]: 40 } });
+  assert.deepEqual(res.changed.map((c) => c.id).sort(), ["bs-1", "bs-friendpaid"]);
+  assert.deepEqual(owe("bs-friendpaid"), [[ana.id, "i_owe_them", 60]], "Ana paid 100: the person owes her their 60");
+  assert.deepEqual(owe("bs-1"), [[ana.id, "they_owe_me", 40]], "the person paid: Ana owes her 40");
+  const three = rt.api("setEntriesSplit", { ids: ["bs-friendpaid"], mode: "equal", friends: [ana.id, luis.id] });
+  assert.equal(three.changed.length, 1);
+  assert.deepEqual(owe("bs-friendpaid"), [[ana.id, "i_owe_them", 33.34]], "Luis's part is only written down: no debt of his");
+  rt.api("undoSetEntriesSplit", { changes: three.changed });
+  assert.deepEqual(owe("bs-friendpaid"), [[ana.id, "i_owe_them", 60]], "Undo: back to 60 / 40");
+  rt.api("setEntriesSplit", { ids: ["bs-friendpaid"], mode: "none" });
+  assert.deepEqual(splits("bs-friendpaid"), []);
+  assert.deepEqual(owe("bs-friendpaid"), [[ana.id, "i_owe_them", 100]], "not shared: all of it is owed to Ana");
 });
 
 test("the trip group: only for that trip's expenses, divided by its number of people", () => {
