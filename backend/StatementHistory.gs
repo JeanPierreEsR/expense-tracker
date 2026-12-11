@@ -261,6 +261,13 @@ function stmtHistoryPlan_(analysis, platforms) {
       optInReview: { type: 'add_history_pending', stmt: si, line: li },
       // Money into (or out of) an investment platform. Never for the card being paid.
       optInInvestment: cardPaid ? null : { type: 'add_history_investment', stmt: si, line: li, platformId: stmtPlatformGuess_(l.description, platforms) } };
+    // Money back on a card that looked like a card payment (owner, 2026-12-11): counted as a refund by the usual rule, cancelling a
+    // charge of its own month or else income in "Refunds". Worked out on a copy, so a charge is only taken if the person picks it.
+    if (cardPaid) {
+      var rf = stmtRefundDecision_(sts, st, si, li, l.reversal ? l : Object.assign({}, l, { reversal: l.refundCands }), Object.assign({}, usedCharges));
+      row.optInRefund = rf.offset ? { type: 'add_history_reversal', stmt: si, line: li, entryId: rf.entryId || undefined }
+        : { type: 'add_history_refund', stmt: si, line: li, refundOf: rf.entryId || undefined };
+    }
     // A line held back because it looks like an entry already in the app: say which one, so the person can judge.
     if (reason === 'person') {
       var who = stmtPersonLine_(l) || stmtPersonName_(l.description);

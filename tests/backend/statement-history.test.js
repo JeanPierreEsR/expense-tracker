@@ -328,6 +328,37 @@ test("a payment received on a credit card is set aside with no way to count it a
   assert.equal(p.summary.counts.income, 0);
 });
 
+test("money back printed among a card's payments is a refund when its wording is not a payment (owner, 2026-12-11)", () => {
+  const { rt, cardStmt } = setup();
+  const stmt = { ...cardStmt, lines: [
+    { date: "2019-03-08", description: "DIDI DRIVE", amount: -14.73, currency: "PEN" },
+    { date: "2019-03-23", description: "DIDI DRIVE", amount: 14.73, currency: "PEN", section: "payments" },
+    { date: "2019-03-25", description: "PAGO BANCA MOVIL", amount: 300.17, currency: "PEN", section: "payments" }
+  ] };
+  const p = plan(rt, [stmt]);
+  assert.equal(p.summary.counts.refunds, 1, "the Didi money cancels its charge of the same month");
+  assert.equal(p.summary.aside.length, 1, "only the real card payment waits");
+  assert.equal(p.summary.aside[0].description, "PAGO BANCA MOVIL");
+  const res = save(rt, [stmt], p.actions, false);
+  assert.equal(res.created.reversals, 1);
+  assert.ok(made(rt).some((e) => e.type === "expense" && Number(e.amount) === -14.73));
+});
+
+test("money arriving on a card that was set aside as a payment can be counted as a refund", () => {
+  const { rt, cardStmt } = setup();
+  const stmt = { ...cardStmt, lines: [{ date: "2019-03-23", description: "PAGO DIDI DRIVE", amount: 14.71, currency: "PEN", section: "payments" }] };
+  const p = plan(rt, [stmt]);
+  const a = p.summary.aside[0];
+  assert.equal(a.optIn, null, "still no income button");
+  assert.equal(a.optInRefund.type, "add_history_refund", "no charge to cancel: income in Refunds");
+  const actions = p.actions.filter((x) => !(x.type === "wait" && x.stmt === a.stmt && x.line === a.line)).concat([a.optInRefund]);
+  const res = save(rt, [stmt], actions, false);
+  assert.equal(res.created.income, 1);
+  const e = made(rt).find((x) => Number(x.amount) === 14.71);
+  assert.equal(e.type, "income");
+  assert.equal(run(rt, `getAllRows('Categories').filter(function (c) { return c.id === ${JSON.stringify(e.category_id)}; })[0].name`), "Refunds");
+});
+
 test("a waiting line can be opted in: it replaces the wait action, nothing is counted twice", () => {
   const { rt, savingsStmt } = setup();
   const stmt = { ...savingsStmt, lines: [{ date: "2019-03-28", description: "PPA PAGOS", amount: 4321.09, currency: "PEN" }] };

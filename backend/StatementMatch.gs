@@ -21,6 +21,14 @@ var STMT_FEE_MAX = 5;
 // Words a bank uses for money moving between accounts (own or otherwise).
 var STMT_TRANSFER_HINT = /TRANSF|PAGO|DINERS|I-BANC|INTERBANK|BPI|AHORRA|TARJ|CUENTAS|\bTC\b|\bSIP\b/i;
 
+// Money arriving on a credit card that the bank prints with its payments (Interbank's "Pagos realizados" lists refunds there too)
+// is the card being paid only when its wording says so; "DIDI DRIVE" there is money back from a purchase (owner, 2026-12-11).
+var STMT_CARD_PAYMENT_HINT = /ABONO|CARGO|D[EÉ]BITO|DEP[OÓ]SITO|EFECTIVO|CANCELACI/i;
+function stmtCardCreditIsRefund_(pm, source, l, r) {
+  return !!(pm && pm.type === 'credit' && source !== 'app' && l.amount > 0 && l.section === 'payments' && r.guess === 'payment'
+    && !r.pairedWith && !l.transferMark && !stmtLooksLikeTransfer_(l.description) && !STMT_CARD_PAYMENT_HINT.test(String(l.description || '')));
+}
+
 var STMT_DISCOUNT_WINDOW_DAYS = 3;   // owner, 2026-11-10
 var STMT_DISCOUNT_MAX = 0.15;        // the card charged at most 15% less than recorded: pre-filled (owner, 2026-11-10)
 var STMT_DISCOUNT_SUGGEST_MAX = 0.30;   // over 15% and up to 30% less: only suggested, never ticked, after every other method (owner, 2026-11-11)
