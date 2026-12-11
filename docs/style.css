@@ -1539,7 +1539,7 @@ body.sheet-open {
 .review-item-fields input {
   min-height: 44px;
   padding: 8px 10px;
-  font-size: 0.875rem;
+  font-size: 1rem;   /* never below 16px: an iPhone zooms the whole page into a smaller box when it is tapped (owner, 2026-12-11) */
 }
 
 .review-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
