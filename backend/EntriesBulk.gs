@@ -417,3 +417,155 @@ function undoSetEntriesTag(payload) {
   var mode = payload && payload.mode === 'remove' ? 'add' : 'remove';   // the opposite
   return setEntriesTag({ ids: payload && payload.ids, tag_id: payload && payload.tag_id, mode: mode });
 }
+
+// ---- Stage 5: share several expenses with friends at once (owner, 2026-12-10: "pay every shared expense 60-40 with my partner") ----
+//   setEntriesSplit({ ids, mode, friends, percents, group_size })
+//     mode 'equal'   = the person and every friend in `friends` have the same share (the trip's group alone: divided by the
+//                      number of people in the group, `group_size` or the trip's own, like the "+" form's box);
+//     mode 'percent' = `percents` { friend_id: % } for each friend, the person keeps the rest (the friends' total at most 100);
+//     mode 'none'    = not shared any more (all the person's).
+//     Each expense is divided on its own, the "+" form's way (each friend's share rounded to the cent, the leftover cent stays
+//     with the person), and saved through saveEntrySplits, so its debts, the trip group's currencies and everything else
+//     follow as if it had been edited by hand. The due date of a debt already there is kept.
+//     -> { changed: [{ id, from: [splits], to: [splits] }], kept: [{ id, reason }] }
+//     Kept, with the reason (the person changes those one by one): missing | type (not an expense) | amount (0 or less) |
+//     payerNotPicked (a friend paid it and is not among the people picked; one who is picked gets the person's part as a debt the
+//     person owes them, and 'none' makes the whole amount owed to them) | refund (a refund, or a purchase with money back) |
+//     bill (divided "By items" from a bill) | repaid (one of its debts was repaid or forgiven) | groupTrip (the trip group
+//     chosen, but the expense is not in that trip) | same (already divided that way) | refused (saveEntrySplits refused it; `message`).
+//   undoSetEntriesSplit({ changes }) each back to the split it had, only while it still has the one this change gave it and
+//     nothing was repaid on it since -> { reverted: [ids] }
+var BULK_SPLIT_MAX_ = 100;   // each expense rewrites its own split and debts: more would not fit in one request to Google
+
+function bulkSplitError_(key, params) {
+  var err = new Error(tr_(key, params));
+  err.code = 'bad_request';
+  return err;
+}
+
+// What the entry's split rows are now, sorted, as [{ friend_id, amount }].
+function bulkSplitRows_(splitRows, entryId) {
+  return splitRows.filter(function (s) { return String(s.entry_id) === String(entryId) && Number(s.amount) > 0; })
+    .map(function (s) { return { friend_id: String(s.friend_id), amount: round2_(Number(s.amount)) }; })
+    .sort(function (a, b) { return a.friend_id < b.friend_id ? -1 : a.friend_id > b.friend_id ? 1 : 0; });
+}
+function bulkSplitSame_(a, b) {
+  if (a.length !== b.length) return false;
+  var key = function (list) { return list.map(function (s) { return s.friend_id + ':' + Math.round(Number(s.amount) * 100); }).sort().join('|'); };
+  return key(a) === key(b);
+}
+
+// The friends' shares of one expense, in cents of its amount. Mirrors computeEqualShares / groupEqualShares_ /
+// computePercentShares in app.js.
+function bulkSplitShares_(amount, plan) {
+  var totalCents = Math.round(Number(amount) * 100);
+  var ids = plan.friends;
+  var out = [];
+  if (plan.mode === 'none') return out;
+  if (plan.mode === 'equal' && plan.groupSize) {
+    var each = Math.round(totalCents / plan.groupSize);
+    out.push({ friend_id: ids[0], amount: Math.min(each * (plan.groupSize - 1), totalCents) / 100 });
+  } else if (plan.mode === 'equal') {
+    var n = ids.length;
+    var shareCents = Math.min(Math.round(totalCents / (n + 1)), Math.floor(totalCents / n));
+    ids.forEach(function (id) { out.push({ friend_id: id, amount: shareCents / 100 }); });
+  } else {
+    var given = 0;
+    ids.forEach(function (id) {
+      var c = Math.round(totalCents * plan.hund[id] / 10000);
+      if (given + c > totalCents) c = totalCents - given;   // never more than the expense, whatever the rounding
+      given += c;
+      out.push({ friend_id: id, amount: c / 100 });
+    });
+  }
+  return out.filter(function (s) { return s.amount > 0; });
+}
+
+function setEntriesSplit(payload) {
+  var ids = bulkEntryIds_(payload);
+  if (ids.length > BULK_SPLIT_MAX_) throw bulkSplitError_('bulk.tooMany', { n: BULK_SPLIT_MAX_ });
+  var mode = ['equal', 'percent', 'none'].indexOf(payload && payload.mode) === -1 ? '' : payload.mode;
+  if (!mode) throw bulkSplitError_('bulk.splitBadMode');
+  var friendsById = {};
+  getAllRows('Friends').forEach(function (f) { friendsById[String(f.id)] = f; });
+  var friends = mode === 'none' ? [] : uniqueIds_(payload.friends);
+  if (mode !== 'none' && !friends.length) throw bulkSplitError_('bulk.splitNoFriend');
+  if (friends.some(function (id) { return !friendsById[id]; })) throw bulkSplitError_('err.friendNotFound');
+  var groups = friends.filter(function (id) { return String(friendsById[id].trip_id || ''); });
+  if (groups.length > 1) throw bulkSplitError_('bulk.splitOneGroup');
+  var groupTripId = groups.length ? String(friendsById[groups[0]].trip_id) : '';
+  var plan = { mode: mode, friends: friends, hund: {}, groupSize: 0 };
+  if (mode === 'percent') {
+    var sum = 0;
+    friends.forEach(function (id) {
+      var p = Number(payload.percents && payload.percents[id]);
+      if (!isFinite(p) || p < 0) throw bulkSplitError_('err.validAmount');
+      plan.hund[id] = Math.round(p * 100);
+      sum += plan.hund[id];
+    });
+    if (sum > 10000) throw bulkSplitError_('bulk.splitPercentOver');
+    if (sum <= 0) throw bulkSplitError_('bulk.splitNoShare');
+  }
+  if (mode === 'equal' && groupTripId && friends.length === 1) {
+    var sent = Math.round(Number(payload.group_size));
+    var trip = tripById_(groupTripId);
+    var stored = Math.round(Number(trip && trip.group_size));
+    plan.groupSize = sent >= 2 && sent <= 99 ? sent : (stored >= 2 && stored <= 99 ? stored : 2);
+    if (plan.groupSize !== stored) { try { setTripGroupSize_(groupTripId, plan.groupSize); } catch (e) { /* only where the next one starts */ } }
+  }
+
+  var splitRows = getAllRows('Entry Splits');
+  var protectedIds = protectedLoanIds_();
+  var repaidEntry = {};
+  getAllRows('Loans').forEach(function (l) {
+    if (l.origin === 'entry' && protectedIds[l.id]) repaidEntry[String(l.entry_id)] = true;
+  });
+  var hasRefund = {};
+  getAllRows('Entries').forEach(function (e) { if (String(e.refund_of || '')) hasRefund[String(e.refund_of)] = true; });
+  var bills = billEntryIds_();
+
+  var out = { changed: [], kept: [] };
+  ids.forEach(function (id) {
+    var entry = getEntryById_(id);
+    var reason = '';
+    if (!entry) reason = 'missing';
+    else if (entry.type !== 'expense') reason = 'type';
+    else if (!(Number(entry.amount) > 0)) reason = 'amount';
+    // A friend paid (owner, 2026-12-10, choice b): the person's part becomes what they owe the payer, as in the "+" form, but only
+    // when the payer is one of the people picked; otherwise a quiet debt to someone not chosen could appear, so it is left alone.
+    else if (String(entry.paid_by || 'me') !== 'me' && mode !== 'none' && friends.indexOf(String(entry.paid_by)) === -1) reason = 'payerNotPicked';
+    else if (String(entry.refund_of || '') || hasRefund[id]) reason = 'refund';
+    else if (bills[id]) reason = 'bill';
+    else if (repaidEntry[id]) reason = 'repaid';
+    else if (groupTripId && String(entry.trip_id || '') !== groupTripId) reason = 'groupTrip';
+    if (reason) { out.kept.push({ id: id, reason: reason }); return; }
+    var from = bulkSplitRows_(splitRows, id);
+    var to = bulkSplitShares_(entry.amount, plan);
+    if (bulkSplitSame_(from, to)) { out.kept.push({ id: id, reason: 'same' }); return; }
+    // Anything else the split rules refuse (money back on a friend's card…) leaves only that expense out, with the reason.
+    try { saveEntrySplits(id, to); }
+    catch (e) { out.kept.push({ id: id, reason: 'refused', message: String(e && e.message || e) }); return; }
+    out.changed.push({ id: id, from: from, to: to });
+  });
+  return out;
+}
+
+function undoSetEntriesSplit(payload) {
+  var changes = (payload && payload.changes) || [];
+  var protectedIds = protectedLoanIds_();
+  var repaidEntry = {};
+  getAllRows('Loans').forEach(function (l) {
+    if (l.origin === 'entry' && protectedIds[l.id]) repaidEntry[String(l.entry_id)] = true;
+  });
+  var splitRows = getAllRows('Entry Splits');
+  var reverted = [];
+  changes.slice(0, BULK_SPLIT_MAX_).forEach(function (c) {
+    var id = String(c && c.id || '');
+    var entry = id && getEntryById_(id);
+    if (!entry || repaidEntry[id]) return;
+    if (!bulkSplitSame_(bulkSplitRows_(splitRows, id), (c.to || []))) return;   // changed again since: that later change stays
+    saveEntrySplits(id, (c.from || []).map(function (s) { return { friend_id: String(s.friend_id), amount: Number(s.amount) }; }));
+    reverted.push(id);
+  });
+  return { reverted: reverted };
+}

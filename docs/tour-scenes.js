@@ -952,6 +952,42 @@
     }
   };
 
+  // Split several expenses at once (2026-12-10): three expenses ticked in Home's Edit mode; after "Split with friends" (60 / 40)
+  // each shows the person's share with its "Total" line, and the ticks go away (Edit mode ends with the save).
+  SCENES["new.bulk-split"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const p = device(stage, ctx, { nav: "entries", h: WN_H });
+      p.list = entriesCard(p.scroll, ctx);
+      p.rows = [["transport", 30], ["groceries", 50], ["restaurants", 100]].map(([cat, n]) => {
+        const r = p.list.add({ cat, amt: out(ctx, n), net: -n });
+        r.classList.add("entry-check");
+        const box = h("input", "friends-check", null, null); box.type = "checkbox"; box.tabIndex = -1;
+        r.insertBefore(box, r.firstChild);
+        return { r, box, n, amt: r.querySelector(".primary-amt"), sub: null };
+      }).reverse();
+      p.day = p.list.card.querySelector(".day-total");
+      return p;
+    },
+    timeline(p, ctx) {
+      const total = (n) => ctx.tr("common.total") + " " + ctx.home + " " + ctx.money(n);
+      return [
+        [0, () => p.rows.forEach((x) => { x.box.hidden = false; x.box.checked = false; x.amt.textContent = out(ctx, x.n); x.amt.classList.remove("ts-blink"); if (x.sub) { x.sub.remove(); x.sub = null; } })],
+        [600, () => { p.rows[0].box.checked = true; }],
+        [900, () => { p.rows[1].box.checked = true; }],
+        [1200, () => { p.rows[2].box.checked = true; }],
+        [0, () => { p.day.textContent = "−" + ctx.home + " " + ctx.money(180); }],
+        [2200, () => { p.day.textContent = "−" + ctx.home + " " + ctx.money(108); }],
+        [2200, () => p.rows.forEach((x) => {
+          x.box.hidden = true;
+          x.amt.textContent = out(ctx, x.n * 0.6);
+          x.amt.classList.add("ts-blink");
+          x.sub = h("span", "original-amt", total(x.n), x.amt.parentNode);
+        })]
+      ];
+    }
+  };
+
   // The STARTING picture of a scene, with no timers and no motion: used to show every card of the swipeable tour already filled in, so
   // nothing looks empty while a swipe is under way. (The card that is on screen plays its scene with play().)
   function preview(key, stage, ctx) {
