@@ -556,7 +556,9 @@ function analyzeStatements(payload) {
           }
         }
         if (r.guess === 'fee') counts.fees++;
-        if (r.guess === 'income') {
+        var cardRefund = stmtCardCreditIsRefund_(pm, s.source, l, r);
+        if (cardRefund) o.guess = 'income';
+        if (r.guess === 'income' || cardRefund) {
           counts.income++;
           // Interest earned is the one kind of income worth registering.
           if (savingsReturn && /INTER[EÉ]S/i.test(l.description)) {
@@ -567,8 +569,11 @@ function analyzeStatements(payload) {
         }
         // Looks like money moving between accounts but no partner line and no open
         // transfer to complete: its other statement simply isn't here (yet).
-        if (!r.pairedWith && !o.possible && r.guess !== 'fee' && (s.source !== 'app' || l.transfer) && (r.guess === 'payment' || stmtLooksLikeTransfer_(l.description))) {
+        if (!r.pairedWith && !o.possible && r.guess !== 'fee' && (s.source !== 'app' || l.transfer) && !cardRefund && (r.guess === 'payment' || stmtLooksLikeTransfer_(l.description))) {
           o.waiting = true;
+          // Money arriving on a card set aside as a card payment can still be counted as a refund ("Count as a refund"): the
+          // charges it may reverse, kept apart from `reversal` so the balance check does not treat them as explained.
+          if (pm && pm.type === 'credit' && l.amount > 0 && s.source !== 'app') o.refundCands = stmtReversalCandidates_(l, pm, allEntries, reversedIds, refundsCat);
           counts.waiting++;
           // It may really be an ordinary purchase: offer a category in case the owner adds it as an expense.
           if (l.amount < 0) {
