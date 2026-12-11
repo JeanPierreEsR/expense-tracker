@@ -3541,9 +3541,19 @@
       showStep(4);
     } catch (err) {
       stmtSavingMark_(false);   // a refusal is shown here, so nothing is left unsaid
-      // The failure stays on the Preview step, where the Add button is.
-      $("statement-plan-status").innerHTML = `<p class="stmt-verdict bad">${escapeHtml(tr("stmt.nothingSaved"))}</p><p class="hint">${escapeHtml(err.message)}</p>`;
+      // The failure stays on the Preview step, RIGHT UNDER the Add button the person tapped (owner, 2026-12-11: it was written at
+      // the top of the preview, far above a long plan, so the save looked like it silently came back).
+      const failHtml = `<p class="stmt-verdict bad">${escapeHtml(tr("stmt.nothingSaved"))}</p><p class="hint">${escapeHtml(err.message)}</p>`;
+      $("statement-plan-status").innerHTML = "";
       renderHistoryPlan();   // brings the Add button back and drops the loading line
+      const again = $("statement-history-save");
+      if (again) {
+        again.insertAdjacentHTML("afterend", `<div class="stmt-save-failed" role="alert">${failHtml}</div>`);
+        const box = again.nextElementSibling;
+        try { box.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older phone: it is still right there */ }
+      } else {
+        $("statement-plan-status").innerHTML = failHtml;
+      }
     }
   }
 
