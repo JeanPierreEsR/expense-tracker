@@ -1192,7 +1192,7 @@ function getMeta() {
     banks: perfTime_('meta banks', function () { return getAllRowsCached_('Banks'); }),
     paymentMethods: perfTime_('meta paymentMethods', function () { return getAllRowsCached_('Payment Methods').map(function (pm) { return Object.assign({}, pm, { last_4: pmLast4_(pm.last_4) }); }); }),
     tags: perfTime_('meta tags', function () { return localizeTags_(getAllRowsCached_('Tags')); }),
-    trips: perfTime_('meta trips', function () { return getTripRows_(); }),
+    trips: perfTime_('meta trips', function () { var annual = annualTripIdSet_(); return getTripRows_().map(function (t) { return Object.assign({}, t, { counts_annual: annual[t.id] === true }); }); }),
     // Business pack (Business.gs): empty, and no sheet is read, while the person has not turned it on.
     companies: perfTime_('meta companies', function () { return getCompanyRows_(); }),
     projects: perfTime_('meta projects', function () { return getProjectRows_(); }),

@@ -4974,6 +4974,7 @@
     "progTags.annualItemsYes": { en: "Tag them Annual", es: "Ponerles Anual" },
     "progTags.annualItemsNo": { en: "Leave them", es: "Dejarlos así" },
     "progTags.annualItemsLater": { en: "Left as they are. You can tag each one in More → Programmed income/expenses.", es: "Quedaron como estaban. Puedes etiquetar cada uno en Más → Ingresos y gastos programados." },
+    "tags.annualByTrip": { en: "Counts as Annual through “{trip}”: its expenses count in an Annual expenses budget.", es: "Cuenta como Anual por “{trip}”: sus gastos cuentan en un presupuesto de Gastos anuales." },
     "tags.annualHint": { en: "Expenses tagged Annual are left out of Monthly budgets and of the month's figures; Yearly budgets count them.", es: "Los gastos con la etiqueta Anual no cuentan en los presupuestos Mensuales ni en las cifras del mes; los presupuestos Anuales sí los cuentan." },
     "scene.tagAnnual": { en: "Annual", es: "Anual" },
     "scene.tagFamily": { en: "Family", es: "Familia" },

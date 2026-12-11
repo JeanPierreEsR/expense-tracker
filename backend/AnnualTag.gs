@@ -90,6 +90,12 @@ function annualTripsFromRoutes_(routes, budgets) {
   });
   return out;
 }
+// The trips whose "In my budgets" makes every expense on them annual, as { tripId: true } (owner, 2026-12-11): the phone shows
+// the Annual pill on their rows and finds them with the Annual filter, though nothing is stored on the expenses.
+function annualTripIdSet_() {
+  var routes = tripBudgetRoutes_();
+  return Object.keys(routes).length ? annualTripsFromRoutes_(routes) : {};
+}
 // The entry ids that count as annual (the tag decides only for entries outside a trip with its own choice).
 function annualMarkedIdSet_() {
   var tagged = annualEntryIdSet_();
