@@ -297,7 +297,7 @@ function applyStatementDecisionsCore_(payload) {
   var lastRow = sheet.getLastRow();
   var values = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, headers.length).getValues() : [];
   var col = {};
-  ['id', 'type', 'category_id', 'status', 'payment_method_id', 'to_payment_method_id', 'merchant', 'external_id', 'description', 'amount', 'currency', 'date', 'paid_by'].forEach(function (h) { col[h] = headers.indexOf(h); });
+  ['id', 'type', 'category_id', 'status', 'payment_method_id', 'to_payment_method_id', 'merchant', 'external_id', 'description', 'amount', 'currency', 'date', 'paid_by', 'purchase_id'].forEach(function (h) { col[h] = headers.indexOf(h); });
   var rowById = {};
   values.forEach(function (r, i) { rowById[String(r[col.id])] = i; });
   var existingExternal = {};
@@ -649,9 +649,24 @@ function applyStatementDecisionsCore_(payload) {
           (re.payment_method_id && re.payment_method_id !== pmR.id) || repaymentOfEntry_(re.id)) throw new Error(tr_('sa.discountMismatch'));
       if (chargeFills.some(function (x) { return x.entryId === String(a.entryId); })) throw new Error(tr_('sa.chargeTwice'));
       // Recorded in the wrong currency (same digits): only when the digits really are the same; it keeps no "paid" amount.
-      var wrongCur = !!a.wrong && Math.abs(Math.abs(rc.l.amount) - Number(re.amount)) < 0.005;
+      // A purchase split by category (PurchaseParts.gs) is ONE payment the card charged (owner, 2026-12-11: the first part took the whole
+      // charge and the others were left with their soles read as dollars): each part takes its share of the charge, in proportion to
+      // what it cost, the rounding cent on the first part; each keeps what it paid.
+      var pidR = String(re.purchase_id || ''), partsR = [re];
+      if (pidR) values.forEach(function (r) {
+        if (String(r[col.purchase_id] || '') === pidR && String(r[col.id]) !== String(re.id)) partsR.push(getEntryById_(String(r[col.id])));
+      });
+      partsR.slice(1).forEach(function (x) {
+        if (!x || x.type !== 'expense' || x.currency !== re.currency || String(x.charge_pending || '') === '1' || x.paid_currency || repaymentOfEntry_(x.id)) throw new Error(tr_('sa.discountMismatch'));
+      });
+      var wholeR = partsR.reduce(function (sum, x) { return sum + Number(x.amount); }, 0), chargeR = Math.abs(rc.l.amount);
+      var wrongCur = !!a.wrong && Math.abs(chargeR - wholeR) < 0.005;
       if (!re.payment_method_id && !pmR.noAccount) setCell(a.entryId, 'payment_method_id', pmR.id);
-      chargeFills.push({ entryId: String(a.entryId), amount: Math.abs(rc.l.amount), currency: rc.l.currency, force: true, wrong: wrongCur });
+      var sharesR = partsR.map(function (x) { return Math.round(chargeR * Number(x.amount) / wholeR * 100) / 100; });
+      sharesR[0] = Math.round((chargeR - sharesR.slice(1).reduce(function (sum, v) { return sum + v; }, 0)) * 100) / 100;
+      partsR.forEach(function (x, k) {
+        chargeFills.push({ entryId: String(x.id), amount: sharesR[k], currency: rc.l.currency, force: true, wrong: wrongCur, part: k > 0 });
+      });
       report.recharges = (report.recharges || 0) + 1;
       remember(rc, 'charge_filled', a.entryId);
     } else if (a.type === 'use_bank_amount') {
@@ -660,22 +675,28 @@ function applyStatementDecisionsCore_(payload) {
       if (di === undefined) throw new Error(tr_('sa.entryNotFound', { id: a.entryId }));
       var pmD = requirePm(du), charged = Math.round(-Number(du.l.amount) * 100) / 100, recordedAmt = Number(values[di][col.amount]);
       var curFromD = values[di][col.payment_method_id];
-      if (values[di][col.type] !== 'expense' || String(values[di][col.currency] || homeCurrency_()) !== du.l.currency || !(charged > 0) ||
-          Math.abs(recordedAmt - charged) < 0.005 || charged < recordedAmt * (1 - STMT_DISCOUNT_APPLY_MAX_) - 0.004 ||
-          charged > recordedAmt * (1 + STMT_HIGHER_APPLY_MAX_) + 0.004 || (curFromD && curFromD !== pmD.id)) {
+      // A purchase split by category (PurchaseParts.gs) is ONE payment to the bank: the matcher pairs the line with the WHOLE purchase
+      // (stmtCollapsePurchases_), so it is judged here on the whole too, and the difference comes off this first part (owner, 2026-12-11:
+      // a split purchase charged 0.01 less was refused, and so was the whole save).
+      var pidD = col.purchase_id >= 0 ? String(values[di][col.purchase_id] || '') : '';
+      var otherParts = pidD ? values.reduce(function (sum, r, k) { return k !== di && String(r[col.purchase_id] || '') === pidD ? sum + Number(r[col.amount] || 0) : sum; }, 0) : 0;
+      var wholeAmt = Math.round((recordedAmt + otherParts) * 100) / 100, newAmt = Math.round((charged - otherParts) * 100) / 100;
+      if (values[di][col.type] !== 'expense' || String(values[di][col.currency] || homeCurrency_()) !== du.l.currency || !(charged > 0) || !(newAmt > 0) ||
+          Math.abs(wholeAmt - charged) < 0.005 || charged < wholeAmt * (1 - STMT_DISCOUNT_APPLY_MAX_) - 0.004 ||
+          charged > wholeAmt * (1 + STMT_HIGHER_APPLY_MAX_) + 0.004 || (curFromD && curFromD !== pmD.id)) {
         throw new Error(tr_('sa.discountMismatch'));
       }
       if (repaymentOfEntry_(String(a.entryId))) throw new Error(tr_('sa.discountMismatch'));
       if (discountSplits.some(function (x) { return x.entryId === String(a.entryId); })) throw new Error(tr_('sa.chargeTwice'));
-      setCell(a.entryId, 'amount', charged);
+      setCell(a.entryId, 'amount', newAmt);
       if (!curFromD && !pmD.noAccount) setCell(a.entryId, 'payment_method_id', pmD.id);
       if (!values[di][col.merchant] && stmtMerchantKey_(du.l.description)) setCell(a.entryId, 'merchant', stmtMerchantKey_(du.l.description));
-      discountSplits.push({ entryId: String(a.entryId), from: recordedAmt, to: charged });
+      discountSplits.push({ entryId: String(a.entryId), from: recordedAmt, to: newAmt });
       // A purchase INSIDE the account's starting balance (owner, 2026-11-11): the balance was typed with the old amount in it, so it moves
       // by the same difference (else the app stays off by it, since that purchase is not counted again).
       var ownD = (openingsByPm[pmD.id] || []).find(function (o) { return o.currency === du.l.currency; });
       var entD = ownD ? getEntryById_(String(a.entryId)) : null;
-      if (entD && stmtInsideStart_(entD, ownD) && !keepStart[String(a.entryId)]) startOps.push({ pm: pmD, currency: du.l.currency, shift: Math.round((recordedAmt - charged) * 100) / 100, entryId: String(a.entryId) });
+      if (entD && stmtInsideStart_(entD, ownD) && !keepStart[String(a.entryId)]) startOps.push({ pm: pmD, currency: du.l.currency, shift: Math.round((wholeAmt - charged) * 100) / 100, entryId: String(a.entryId) });
       report.discounts = (report.discounts || 0) + 1;
       remember(du, 'matched', a.entryId);
     } else if (a.type === 'fix_entry_type') {
@@ -898,7 +919,9 @@ function applyStatementDecisionsCore_(payload) {
   // changed cell recorded for Undo, plus a marker so Undo can also put a shared expense's split back in what was paid.
   if (chargeFills.length) {
     if (ROWS_MEMO_) delete ROWS_MEMO_['Entries'];
-    chargeFills.forEach(function (f) {
+    var wasSyncing = purchaseSyncing_;
+    purchaseSyncing_ = true;   // a split purchase's parts are each filled here: one part's new currency must not be copied onto the others
+    try { chargeFills.forEach(function (f) {
       var before = getEntryById_(f.entryId);
       // A purchase recorded in another currency with no pending marker (StatementMatch.gs, 'recharge'): marked for this one fill only,
       // so the same code fills it in; Undo then finds the cells as they were before (no marker), and '__recharge__' brings the split back.
@@ -914,7 +937,7 @@ function applyStatementDecisionsCore_(payload) {
       });
       changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: String(f.entryId), field: f.force ? '__recharge__' : '__charge_fill__',
         old_value: String(before.amount), new_value: String(f.amount), created_at: now });
-    });
+    }); } finally { purchaseSyncing_ = wasSyncing; }
   }
 
   var usheet = getSheet('Statement Uploads');
