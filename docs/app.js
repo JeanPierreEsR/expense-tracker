@@ -2495,9 +2495,17 @@ function populateTags() {
     onAdd: () => document.getElementById("add-tag-btn").click()
   });
   // The Annual tag changes what budgets count, and nothing else says so while tagging: a line appears while it is ticked.
+  syncAnnualTagHint_();
+}
+// The line under Tags. With the chip unticked, an expense on a trip that counts in an "Annual expenses" budget is still annual: the
+// line says so, naming the trip, so the unticked chip and the Annual pill on its row do not read as a contradiction (2026-12-11).
+function syncAnnualTagHint_() {
   const annualHint = document.getElementById("annual-tag-hint");
-  annualHint.hidden = !selectedTagIds.has("system-annual");
-  if (!annualHint.hidden) annualHint.textContent = tr("tags.annualHint");
+  const tripId = document.getElementById("entry-trip").value;
+  const trip = !selectedTagIds.has("system-annual") && selectedType === "expense" && tripId && !document.getElementById("trip-field").hidden
+    ? (meta.trips || []).find((t) => t.id === tripId && t.counts_annual) : null;
+  annualHint.hidden = !selectedTagIds.has("system-annual") && !trip;
+  if (!annualHint.hidden) annualHint.textContent = trip ? tr("tags.annualByTrip", { trip: tripLabel_(trip) }) : tr("tags.annualHint");
 }
 
 function togglePaymentMethodVisibility() {
@@ -3137,6 +3145,7 @@ function toggleSplitFieldVisibility() {
   document.getElementById("split-items-tab").hidden = selectedType !== "expense";
   // Only an expense can belong to a trip or event, so the picker follows the same rule.
   document.getElementById("trip-field").hidden = !show || (!(meta.trips || []).length && !tripFieldForced_);
+  syncAnnualTagHint_();
   if (!show) document.getElementById("entry-trip").value = "";
   populateBusinessOptions_();   // an expense or an income may belong to a company / project
   updateRepeatField_();
@@ -3273,6 +3282,7 @@ document.getElementById("trip-auto-chip-x").addEventListener("click", () => {
 
 function syncSplitToTrip_() {
   syncTripAutoChip_();
+  syncAnnualTagHint_();
   const ok = new Set(splitFriendsList_().map((f) => f.id));
   Array.from(splitFriendIds).forEach((id) => {
     if (!ok.has(id)) { splitFriendIds.delete(id); delete customSplitAmounts[id]; }
@@ -5878,7 +5888,7 @@ function paidByLabel(entryOrPaidBy) {
 // deleted since) are skipped.
 function entryMetaHtml_(entry, headline) {
   const tripPill = tripPillHtml_(entry) + businessPillHtml_(entry) + unitPillHtml_(entry) + sharedPillHtml_(entry);
-  const pills = tripPill + (Array.isArray(entry.tagIds) ? entry.tagIds : [])
+  const pills = tripPill + entryShownTagIds_(entry)
     .map((id) => meta.tags.find((t) => t.id === id))
     .filter(Boolean)
     .sort(systemTagsFirst_)
@@ -7294,7 +7304,7 @@ function searchFilterTest_() {
     if (cats.size && !cats.has(e.category_id)) return false;
     if (accts.size && !accts.has(e.payment_method_id) && !accts.has(e.to_payment_method_id)) return false;
     if (friendIds.size && !friendIds.has(e.paid_by) && !(e.link && friendNames.has(e.link.friend))) return false;
-    if (f.tags.length && !(e.tagIds || []).some((id) => f.tags.includes(id)) && !(f.tags.includes(SEARCH_NO_TAG_) && !(e.tagIds || []).some((id) => liveTags.has(id)))) return false;
+    if (f.tags.length && !entryShownTagIds_(e).some((id) => f.tags.includes(id)) && !(f.tags.includes(SEARCH_NO_TAG_) && !entryShownTagIds_(e).some((id) => liveTags.has(id)))) return false;
     if (f.trips.length && !f.trips.includes(e.trip_id)) return false;
     if (min != null || max != null) {
       const v = searchRowMain_(e);
@@ -7551,7 +7561,7 @@ function searchFilterUses_() {
     add(u.accts, e.payment_method_id);
     add(u.accts, e.to_payment_method_id);
     add(u.friends, friendName.get(e.paid_by) || (e.link && e.link.friend));
-    (e.tagIds || []).forEach((id) => add(u.tags, id));
+    entryShownTagIds_(e).forEach((id) => add(u.tags, id));
     add(u.trips, e.trip_id);
   });
   // A main category also counts its subcategories' entries.
@@ -15767,7 +15777,7 @@ function renderCatTagSplit_(entries, key) {
   const tagById = new Map((meta.tags || []).map((t) => [t.id, t]));
   // Only tags that still exist, each once: a link to a deleted tag (a hand edit of the Sheet) counts as no tag, and the same link
   // twice counts once (testers, 2026-11-22).
-  const known = (e) => [...new Set((e.tagIds || []).filter((id) => tagById.has(id)))];
+  const known = (e) => [...new Set(entryShownTagIds_(e).filter((id) => tagById.has(id)))];
   const sums = new Map();
   let all = 0, none = 0, several = false;
   entries.forEach((e) => {
@@ -25382,6 +25392,20 @@ function sharedPillHtml_(entry) {
     if (name && !names.includes(name)) names.push(name);
   });
   return names.length ? `<span class="entry-tag entry-shared">${escapeHtml(tr("trips.sharedWith", { names: names.join(", ") }))}</span>` : "";
+}
+
+// An expense on a trip whose "In my budgets" counts it in an "Annual expenses" budget is annual (the one rule, AnnualTag.gs) with
+// nothing stored on it (owner, 2026-12-11): its row shows the Annual pill, and the Annual filter and tag chips find it. The trip's
+// choice decides, so the pill follows the trip; `counts_annual` comes with getMeta's and listTrips' trips.
+function entryAnnualByTrip_(e) {
+  if (!e || !e.trip_id || e.type !== "expense") return false;
+  const trip = (meta.trips || []).find((t) => t.id === e.trip_id);
+  return !!(trip && trip.counts_annual);
+}
+// The tags a row shows and is found by: its own, plus Annual from its trip.
+function entryShownTagIds_(e) {
+  const ids = Array.isArray(e.tagIds) ? e.tagIds : [];
+  return entryAnnualByTrip_(e) && !ids.includes("system-annual") ? ["system-annual"].concat(ids) : ids;
 }
 
 function tripPillHtml_(entry) {

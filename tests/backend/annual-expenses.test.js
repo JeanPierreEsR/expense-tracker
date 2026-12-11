@@ -150,3 +150,18 @@ test("In my budgets typed by hand in the Sheet as NONE or None means none (Ingri
   assert.equal(listed.in_budgets, "none");
   assert.equal(listed.in_budgets_lost, false);
 });
+
+test("trips carry counts_annual for the phone's Annual pill: only a trip sent to an Annual expenses budget (getMeta and listTrips)", () => {
+  const { rt, food, annual } = setup();
+  const toAnnual = trip(rt, { name: "To annual", in_budgets: annual.id });
+  const toBoth = trip(rt, { name: "To both", in_budgets: food.id + "," + annual.id });
+  const toFood = trip(rt, { name: "To food", in_budgets: food.id });
+  const none = trip(rt, { name: "Left out", in_budgets: "none" });
+  const usual = trip(rt, { name: "As usual" });
+  const want = { [toAnnual.id]: true, [toBoth.id]: true, [toFood.id]: false, [none.id]: false, [usual.id]: false };
+  for (const list of [rt.api("getMeta", {}).trips, rt.api("listTrips", {})]) {
+    for (const [id, flag] of Object.entries(want)) assert.equal(list.find((t) => t.id === id).counts_annual, flag);
+  }
+  // Nothing is stored on the trip itself.
+  assert.equal(rt.run("JSON.stringify(getAllRows('Trips').some(function (t) { return 'counts_annual' in t; }))"), "false");
+});

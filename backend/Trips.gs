@@ -409,6 +409,7 @@ function tripAllRows_(onlyTripId) {
 function listTrips() {
   var trips = getTripRows_().map(function (t) { return Object.assign({}, t); });
   var routes = tripBudgetRoutes_();
+  var annual = Object.keys(routes).length ? annualTripsFromRoutes_(routes) : {};
   var byTrip = {};
   tripAllRows_(null).forEach(function (r) {
     var id = r.entry ? r.entry.trip_id : r.item.trip_id;
@@ -433,6 +434,7 @@ function listTrips() {
     // "In my budgets" named budgets that were all deleted since: it counts as usual again, and the pop-up says so.
     var inBudgets = String(t.in_budgets || '').trim();
     t.in_budgets_lost = !!inBudgets && inBudgets !== TRIP_BUDGETS_NONE_ && !routes[t.id];
+    t.counts_annual = annual[t.id] === true;   // its expenses show the Annual pill on the phone (annualTripIdSet_, AnnualTag.gs)
   });
   return trips;
 }
