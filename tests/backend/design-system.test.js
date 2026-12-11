@@ -26,6 +26,18 @@ test("no fixed colour code outside the named colours in :root", () => {
   assert.deepEqual(bad, [], "use a named colour (var(--…)) from :root; add one there if it is really new");
 });
 
+test("text boxes are never below 1rem (16px): an iPhone zooms the page into a smaller one when it is tapped", () => {
+  const bad = [];
+  for (const [sel, decl] of blocks) {
+    if (!/(^|[\s,>+~(])(input|select|textarea)\b/.test(sel) || /checkbox|radio|range/.test(sel)) continue;
+    for (const m of decl.matchAll(/font-size:\s*([^;}]+?)\s*(?:;|$)/g)) {
+      const mm = m[1].trim().match(/^([\d.]+)(rem|em|px)$/);
+      if (mm && (mm[2] === "px" ? Number(mm[1]) < 16 : Number(mm[1]) < 1)) bad.push(`${sel.slice(-60)} → ${m[1].trim()}`);
+    }
+  }
+  assert.deepEqual(bad, [], "a typing box needs at least 1rem, or the iPhone zooms in when it is tapped");
+});
+
 test("text sizes come from the scale, in rem (em inside a sized parent)", () => {
   const SCALE = ["0.6875", "0.75", "0.8125", "0.875", "1", "1.125", "1.25", "1.5", "2"];
   const bad = [];
