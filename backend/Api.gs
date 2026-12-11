@@ -608,6 +608,7 @@ function routeActionSwitch_(action, payload) {
     case 'applyStatementDecisions': return applyStatementDecisions(payload);
     case 'undoStatementBatch': return undoStatementBatch(payload);
     case 'listStatementBatches': return listStatementBatches(payload);
+    case 'checkStatementSave': return checkStatementSave(payload);   // a save whose answer the phone lost (StatementJournal.gs)
     case 'setBatchOrigin': return setBatchOrigin(payload);
     case 'createStatementAccounts': return createStatementAccounts(payload);
     case 'getStatementBatchDetails': return getStatementBatchDetails(payload);
@@ -1315,11 +1316,15 @@ function getStartupBundle(payload) {
   applyPhoneTimeZone_(payload && payload.tz);   // the person's own zone, before anything works out "today" (PersonDefaults.gs)
   // Ready answer (faster start step C): when nothing changed since it was worked out, hand back the stored one (ReadyAnswers.gs).
   runHealsOnce_();   // still runs on a ready start; it moves the change counter if it changes anything
-  return readyAnswer_('bundle', payload, function () { return getStartupBundleFresh_(payload); }, function (ready) {
+  // A bank statement save Google stopped halfway is undone here, before anything is read, and the phone is told once (StatementJournal.gs).
+  var stmtUndone = stmtUnfinishedNoticeForApp_();
+  if (stmtUndone) payload = Object.assign({}, payload || {}, { fresh: true });   // the history just changed: no answer prepared before it
+  var bundle = readyAnswer_('bundle', payload, function () { return getStartupBundleFresh_(payload); }, function (ready) {
     // The one part worked out from the clock: "no good bank e-mail scan for 6 hours" must show even though nothing changed (a stopped
     // timer is exactly when the counter stops moving). Settings only, no tab read (EmailHealth.gs).
     if (ready.meta && ready.meta.emailInfo) ready.meta.emailInfo.health = featureOn_('gmail') ? emailHealthForApp_() : null;
   });
+  return stmtUndone ? Object.assign({}, bundle, { stmtUndone: stmtUndone }) : bundle;
 }
 
 function getStartupBundleFresh_(payload) {

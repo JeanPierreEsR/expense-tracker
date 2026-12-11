@@ -83,7 +83,9 @@ function deleteEntries(payload) {
   });
   if (!del.length) return out;
   // The safety copy FIRST: if it cannot be written, nothing is deleted (an Undo that might not work is worse than none).
-  out.batch_id = snapshotEntriesForUndo_(del);
+  // A statement save names the safety copy's id beforehand, so its Undo record is written before anything goes (StatementJournal.gs).
+  var givenCopy = payload && typeof payload.snapshotBatchId === 'string' && PURCHASE_ID_RE_.test(payload.snapshotBatchId) ? payload.snapshotBatchId : '';
+  out.batch_id = snapshotEntriesForUndo_(del, givenCopy);
   // What deleteEntry_ does, for all of them at once (one pass per tab instead of one per entry). Splits and loans only for the shared ones, through the
   // same function the single delete uses (settled loans are handled there).
   var shared = entrySharedFriendsMap_(del);
@@ -186,7 +188,7 @@ function purgeOldDeletedEntries_() {
   deleteRowsWhere_('Deleted Entries', function (r) { return String(r.deleted_at) < cutoff; });
 }
 
-function snapshotEntriesForUndo_(ids) {
+function snapshotEntriesForUndo_(ids, givenId) {
   var sheet = ensureDeletedEntriesSheet_();
   purgeOldDeletedEntries_();
   var want = {};
@@ -200,7 +202,7 @@ function snapshotEntriesForUndo_(ids) {
   var tags = group(getAllRows('Entry Tags'), 'entry_id');
   var bills = entryBillsSheetExists_() ? group(getAllRows('Entry Bills'), 'entry_id') : {};
   var loans = group(getAllRows('Loans'), 'entry_id', function (l) { return l.origin === 'entry'; });
-  var batchId = Utilities.getUuid(), stamp = nowStamp_();
+  var batchId = givenId || Utilities.getUuid(), stamp = nowStamp_();
   var rows = [];
   getAllRows('Entries').forEach(function (e) {
     var id = String(e.id);
