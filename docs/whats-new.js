@@ -30,6 +30,8 @@
     // server that keeps the bill with the entry; friends' servers only come from a promote, so the newest capability (saveMany) implies it.
     { id: "bill-tip", rank: 5, added: "2026-12-07", go: "bill", needs: "saveMany", ok: true },
     { id: "repay-rest", rank: 6, added: "2026-12-07", go: "repay", needs: "repayLimit", ok: true },
-    { id: "pick-account", rank: 7, added: "2026-12-07", go: "account", needs: "entrySaveOne", ok: true }
+    { id: "pick-account", rank: 7, added: "2026-12-07", go: "account", needs: "entrySaveOne", ok: true },
+    // Split several expenses at once (2026-12-10): DRAFT, waiting for the owner's approval of the words and the picture.
+    { id: "bulk-split", rank: 5, added: "2026-12-10", go: "bulk-split", needs: "entriesBulkSplit", ok: false }
   ];
 })(typeof window !== "undefined" ? window : globalThis);

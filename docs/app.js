@@ -18542,7 +18542,15 @@ const WHATS_NEW_GO_ = {
   // The + form, More details open: "Split with friends" (then By items holds the tip parts and the bill).
   bill: { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("expense"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
   // The + form's account box, which starts on "Pick the account…".
-  account: { open: () => whatsNewNewEntry_("expense"), target: "#payment_method" }
+  account: { open: () => whatsNewNewEntry_("expense"), target: "#payment_method" },
+  // Home's pencil (Edit mode): tick expenses, then Change → Split with friends (2026-12-10).
+  "bulk-split": {
+    screen: true,
+    ready: () => (lastRenderedEntries_ || []).some((e) => e && e.type === "expense"),
+    open: () => showScreen("entries"),
+    target: "#entries-edit-btn",
+    below: true   // above it sits the card's title; under it, the entries the person will tick
+  }
 };
 function whatsNewNewEntry_(type) {
   const fab = document.getElementById("fab-new-entry");
