@@ -183,7 +183,7 @@ test("older than 30 days: 'more than 30 days ago'; nothing to undo after the hel
   const answer = a.lastId();
   const old = new Date(Date.now() - 31 * 86400000).toISOString();
   a.rt.ctx.__old = old;
-  a.rt.run("var s = getSheet('Bot Actions'), h = getHeaders(s); s.getRange(2, h.indexOf('at') + 1, s.getLastRow() - 1, 1).setValue(__old);");
+  a.rt.run("var s = getSheet('Bot Actions'), h = getHeaders(s); for (var i = 2; i <= s.getLastRow(); i++) s.getRange(i, h.indexOf('at') + 1).setValue(__old);");
   a.text("deshacer", { context_id: answer });
   assert.equal(a.lastBody(), a.rt.run("tr_('botUndo.tooOld')"));
   a.text("help");
@@ -294,7 +294,7 @@ test("old copies are deleted by the hourly job even when the bot is quiet", () =
   a.tap("confirm:" + e.id, a.cardIdOf(e.id));
   assert.ok(a.rt.rows("Bot Actions").length >= 1);
   a.rt.ctx.__old = new Date(Date.now() - 31 * 86400000).toISOString();
-  a.rt.run("var s = getSheet('Bot Actions'), h = getHeaders(s); s.getRange(2, h.indexOf('at') + 1, s.getLastRow() - 1, 1).setValue(__old); purgeOldBotActionsIfAny_();");
+  a.rt.run("var s = getSheet('Bot Actions'), h = getHeaders(s); for (var i = 2; i <= s.getLastRow(); i++) s.getRange(i, h.indexOf('at') + 1).setValue(__old); purgeOldBotActionsIfAny_();");
   assert.equal(a.rt.rows("Bot Actions").length, 0);
 });
 

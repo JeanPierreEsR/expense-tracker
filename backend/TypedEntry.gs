@@ -161,6 +161,7 @@ function typedReadLine_(text, home) {
   else if (TYPED_PAID_ME_.test(s)) type = 'income';
   var num = /\d[\d.,]*/.exec(s);
   if (!num) return null;
+  var glued = false;
   // Description first ("almuerzo con Lucia, Mia 40", "taxi a Miraflores 2 personas 15", "menu 2x1 pizza S/ 35"; owner,
   // 2026-11-16): the amount is the LAST number standing on its own (a sign before it is fine; "2x1" is not one). When the
   // message starts with the amount (or a sign / code and the amount: "S/ 12.50 taxi", "USD 10 Netflix"), that first number is it.
@@ -171,6 +172,7 @@ function typedReadLine_(text, home) {
       last = { index: at, 0: m[3] };
     }
     if (last) num = last;
+    else glued = true;   // no number stands on its own: the first one, glued to other signs ("(~85)"), is only a guess
   }
   var token = num[0].replace(/[.,]+$/, '');
   var amount = parseTypedAmount_(token);
@@ -197,10 +199,19 @@ function typedReadLine_(text, home) {
       if (currency) after = after.slice(post[0].length);
     }
   }
-  var description = (before + ' ' + after).replace(/\s+/g, ' ').replace(/^[\s,.:;-]+|[\s,.:;-]+$/g, '');
+  // The signs that only belonged to the number go with it (owner, 2026-12-11: "(~85)" left "(~ )"): "~", "aprox." just before
+  // it, then brackets left empty; a bracket that still holds words keeps them ("(~85 en efectivo)" -> "(en efectivo)").
+  before = before.replace(TYPED_ABOUT_RE_, '');
+  var description = (before + ' ' + after).replace(/\s+/g, ' ').replace(/\(\s+/g, '(').replace(/\s+\)/g, ')').replace(/\(\)/g, '')
+    .replace(/\s+/g, ' ').replace(/^[\s,.:;-]+|[\s,.:;+~-]+$/g, '');
   if (description) description = description.charAt(0).toUpperCase() + description.slice(1);
-  return { type: type, amount: Math.round(amount * 100) / 100, currency: currency || home, description: description.slice(0, 120) };
+  var out = { type: type, amount: Math.round(amount * 100) / 100, currency: currency || home, description: description.slice(0, 120) };
+  if (glued) out.glued = true;
+  return out;
 }
+
+// "About" right before an amount: "~85", "≈ 45", "aprox. 120", "approx 30", "about 20", "unos 50".
+var TYPED_ABOUT_RE_ = /(?:~|≈|(?<=^|[\s(])(?:aprox(?:\.|imadamente)?|approx(?:\.|imately)?|about|around|unos|unas))\s*$/i;
 
 // The amount is not a plain number (testers 2.94.2: "loan Zed 1e12" saved PEN 1.00, "1e12" read as 1): letters glued to it
 // ("1e12", "12abc") that are not a currency ("10usd", "25soles"), or more than the app's largest amount (MAX_AMOUNT_, Api.gs).
@@ -247,8 +258,10 @@ function saveTypedEntry_(payload, source) {
   if (fields.odd) return { saved: false, reply: tr_('typed.oddAmount') };
 
   var lock = LockService.getScriptLock();
+  // Held already when the bot records this as an action for "deshacer" (BotUndo.gs): kept, never released here.
+  var ownsLock = !lock.hasLock();
   // Busy the whole time (another save): the bot says so in plain words, never Google's own error (owner, 2026-12-03).
-  if (!lock.tryLock(30000)) return { saved: false, busy: true, reply: tr_('notice.busy') };
+  if (ownsLock && !lock.tryLock(30000)) return { saved: false, busy: true, reply: tr_('notice.busy') };
   try {
     var entries = getAllRows('Entries');
     var msgExternalId = source + '-' + sha256Hex_(msgId || text + '|' + createdAt.slice(0, 16)).slice(0, 20);
@@ -318,6 +331,67 @@ function saveTypedEntry_(payload, source) {
       })
     };
   } finally {
-    lock.releaseLock();
+    if (ownsLock) lock.releaseLock();
   }
+}
+
+// ---- An amount glued to other signs: ask before guessing (owner, 2026-12-11; plan "Bot: undo for typed purchases, ask before
+// guessing, clean descriptions") ----
+// "resto del regalo + flores (~85), category shopping", sent without replying right after a waiting card, was saved as a new
+// PEN 85 purchase while it was meant as that card's description. When no number in a typed line stands on its own and the bot's
+// last message is about a transaction (waiting or confirmed), the bot asks with two buttons: "New purchase" or "Description" (the
+// message then goes to that transaction as reply words). A clear amount ("almuerzo con Ana 40") never asks (owner: the wider
+// option is not built). Nothing is saved while it waits; it lasts 15 minutes. An open "send the new amount / date" question is
+// folded into the same message (owner: one message, never two questions): its line is added and a bare number replying to this
+// message answers it too.
+var BOT_GLUED_MS_ = 15 * 60000;
+
+// The line read, when this message's amount is only a guess; null otherwise (a bank notice, a loan, a company copy: as before).
+function typedGluedLine_(text) {
+  if (isCompanyCopy_() || typedReadByRules_(text)) return null;
+  var first = splitEditCommands_(text)[0] || '';
+  if (typedLoanWords_(first)) return null;
+  var r = typedReadLine_(first, homeCurrency_());
+  return r && r.glued && !r.odd ? r : null;
+}
+
+// Asks when the amount is a guess and targetId is a message about a transaction. q: { id (the person's message), ts (seconds),
+// chatId (Telegram) }. True when it asked (the caller stops there).
+function botGluedAskIfUnclear_(text, targetId, q) {
+  // Right after "send the new amount / date", the bot's last message is that question: it is about its transaction.
+  var w0 = whatsappAwaitingRaw_();
+  if (!targetId && w0 && Date.now() - Number(w0.at) < WA_AWAIT_MS_) targetId = whatsappCardFor_(w0.entryId);
+  var read = targetId ? typedGluedLine_(text) : null;
+  var entry = read ? getEntryById_(whatsappCardEntry_(targetId)) : null;
+  if (!entry) return false;
+  var key = Utilities.getUuid().replace(/-/g, '').slice(0, 10);
+  var lines = [tr_('botGlued.ask', { amount: formatAmountText_(read.amount, read.currency), what: botUndoWhat_(entry) })];
+  var w = whatsappAwaitingRaw_();
+  var open = w && Date.now() - Number(w.at) < WA_AWAIT_MS_ && (w.word === 'amount' || w.word === 'date') ? w : null;
+  var waiting = open ? getEntryById_(open.entryId) : null;
+  if (waiting) lines.push(tr_('botGlued.stillNeeds.' + open.word, { what: botUndoWhat_(waiting) }));
+  var res = botChoices_(lines.join('\n\n'), [
+    { id: 'glnew:' + key, title: tr_('botGlued.new') },
+    { id: 'gldesc:' + key, title: tr_('botGlued.desc') }
+  ], q.id, true);
+  var askId = res && res.ok && res.result ? String(res.result.message_id || '') : '';
+  waSetProp_('BOT_GLUED_ASK', JSON.stringify({ key: key, wa: botIsWa_(), text: text, msgId: String(q.id || ''), ts: q.ts || '',
+    chatId: String(q.chatId || ''), target: String(targetId), at: Date.now() }));
+  // The open question now lives in this message: the same 15 minutes for both, and a bare number replying to it answers it.
+  if (waiting) waSetProp_('WA_AWAIT', JSON.stringify({ entryId: open.entryId, word: open.word, at: Date.now(), via: askId }));
+  return true;
+}
+
+// A tap on "New purchase" / "Description". An open "send the new …" question is left as it is (it may still be answered).
+function botGluedTap_(action, key, p) {
+  var q = null;
+  try { q = JSON.parse(waProp_('BOT_GLUED_ASK') || 'null'); } catch (err) { q = null; }
+  if (!q || q.key !== key || Date.now() - Number(q.at) > BOT_GLUED_MS_) return botText_(tr_('botGlued.expired'), p.id);
+  PropertiesService.getScriptProperties().deleteProperty('BOT_GLUED_ASK');
+  if (action === 'glnew') {
+    if (q.wa) return whatsappNewPurchase_(q.text, { id: q.msgId, text: q.text, timestamp: q.ts });
+    return telegramNewTypedEntry_({ chat: { id: q.chatId || getOwnerTelegramChatId_() }, message_id: q.msgId, date: q.ts }, q.text);
+  }
+  if (!getEntryById_(whatsappCardEntry_(q.target))) return botText_(tr_('bot.entryGone'), p.id);
+  whatsappEngineMessage_({ id: q.msgId }, q.text, q.target);   // reply words to that transaction: its description, and any ", category …"
 }

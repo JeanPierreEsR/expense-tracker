@@ -922,6 +922,8 @@ function handleTelegramMessage_(msg) {
     return;
   }
 
+  // A bare number replying to the "new purchase or description?" question that also holds an open "send the new amount" (TypedEntry.gs).
+  if (msg.reply_to_message && String(msg.chat.id) !== WA_CHAT_ID_ && text && botAwaitingText_(text, { id: msg.message_id, context_id: msg.reply_to_message.message_id })) return;
   // The same commands as WhatsApp (ayuda / pendientes / nuevo) and the answer to an open "send the new …" question
   // (WhatsAppBot.gs). Only for a real Telegram message, not a reply (WhatsApp's own messages come here as replies or commands).
   if (!msg.reply_to_message && String(msg.chat.id) !== WA_CHAT_ID_ && text && telegramSharedCommand_(msg, text)) return;
@@ -935,6 +937,8 @@ function handleTelegramMessage_(msg) {
   // and it starts with an amount or is a pasted bank notice ("25 almuerzo, account Interbank"). Before, such a text became the
   // last card's description.
   if (!msg.reply_to_message && !startsWithEditKeyword_(text) && typedIsNewEntry_(text)) {
+    // An amount glued to other signs ("(~85)") right after a message about a transaction: ask which one is meant (TypedEntry.gs).
+    if (String(msg.chat.id) !== WA_CHAT_ID_ && botGluedAskIfUnclear_(text, telegramLastTarget_(), { id: msg.message_id, ts: msg.date, chatId: msg.chat.id })) return;
     telegramNewTypedEntry_(msg, text);
     return;
   }
@@ -1042,8 +1046,13 @@ function handleTelegramMessage_(msg) {
 // The same steps as WhatsApp's whatsappNewPurchase_: the shared block, then the card with its buttons, the engine's note, and the
 // tag question when the keywords confirmed it.
 function telegramNewTypedEntry_(msg, text) {
+  // Recorded for "deshacer" (BotUndo.gs, kind "new"): an undo removes what this message added.
+  botRecorded_('new', [], [msg.message_id], function () { telegramNewTypedEntryNow_(msg, text); });
+}
+function telegramNewTypedEntryNow_(msg, text) {
   telegramTagAskAfter_ = '';
   var r = newTypedEntry_({ id: 'tg:' + msg.chat.id + ':' + msg.message_id, text: text, timestamp: msg.date }, 'telegram');
+  botActionNoteNew_(r);
   if (!r.saved || !r.entry) {
     telegramTagAskAfter_ = '';
     telegramApi_('sendMessage', { chat_id: msg.chat.id, text: r.reply, reply_to_message_id: msg.message_id, allow_sending_without_reply: true });
