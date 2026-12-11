@@ -163,7 +163,7 @@ function botResolveCallback_(data) {
 }
 
 // The list actions both bots share (the native ones — confirm, discard, waitpay, ptags, delrep — stay in handleTelegramCallback_).
-var BOT_LIST_ACTIONS_ = /^(?:waedit|wafield|wapage|wapick|wahelp|wamore|waall|palink|paone|pano|waconv|wafp|wacv|wacvx|warl|wart|wars|warf|wafg):/;
+var BOT_LIST_ACTIONS_ = /^(?:waedit|wafield|wapage|wapick|wahelp|wamore|waall|palink|paone|pano|waconv|wafp|wacv|wacvx|warl|wart|wars|warf|wafg|glnew|gldesc):/;
 
 var WA_TELEGRAM_METHODS_ = { sendMessage: 1, answerCallbackQuery: 1, editMessageReplyMarkup: 1, editMessageText: 1 };
 
@@ -270,7 +270,8 @@ function whatsappValueFor_(field, text) {
 // asked again); false when it is a message of its own, to be handled normally.
 function botAwaitingText_(text, p) {
   var w = whatsappAwaitingRaw_();
-  if (!w || p.context_id) return false;
+  // A reply counts only to the message that holds the question ("new purchase or description?" folds it in, TypedEntry.gs).
+  if (!w || (p.context_id && (!w.via || String(p.context_id) !== String(w.via)))) return false;
   var age = Date.now() - Number(w.at);
   var value = whatsappValueFor_(w.word, text);
   if (age < WA_AWAIT_MS_) {
@@ -316,6 +317,8 @@ function whatsappTextIn_(text, p) {
   // are its description there too). A text with an amount is still a new purchase: typing is how a purchase is added here.
   var last = p.context_id ? '' : p.lastTarget;
   if (last && !typedReadLine_(text, homeCurrency_()) && !typedReadByRules_(text)) return whatsappEngineMessage_(p, text, last);
+  // An amount glued to other signs ("(~85)"): ask whether it is a new purchase or that transaction's description (TypedEntry.gs).
+  if (!p.context_id && botGluedAskIfUnclear_(text, last, { id: p.id, ts: p.timestamp })) return;
   whatsappNewPurchase_(text, p);
 }
 
@@ -330,8 +333,13 @@ function whatsappCaptureOnly_(p) {
 // A new transaction in one message: the shared block (TypedEntry.gs), then its message with its buttons, the engine's note,
 // and the tag question when the keywords confirmed it — the same steps as Telegram's telegramNewTypedEntry_.
 function whatsappNewPurchase_(text, p) {
+  // Recorded for "deshacer" (BotUndo.gs, kind "new"): an undo removes what this message added.
+  botRecorded_('new', [], [p.id], function () { whatsappNewPurchaseNow_(text, p); });
+}
+function whatsappNewPurchaseNow_(text, p) {
   telegramTagAskAfter_ = '';
   var r = newTypedEntry_(p, 'whatsapp');
+  botActionNoteNew_(r);
   if (!r.saved || !r.entry) { telegramTagAskAfter_ = ''; return botText_(r.reply, p.id); }
   var card = sendTelegramEntryNotification_(r.entry, r.categoryName);
   botTourNote_('newEntry', r.entry.id);
@@ -345,7 +353,8 @@ function whatsappNewPurchase_(text, p) {
 function whatsappTap_(id, p) {
   var parts = id.split(':');
   var action = parts[0], entryId = parts[1] || '';
-  whatsappClearAwaiting_();   // any tap cancels an open "send the new …" question (a field tap asks again)
+  // Any tap cancels an open "send the new …" question (a field tap asks again), except the question that holds it (TypedEntry.gs).
+  if (!/^gl(?:new|desc)$/.test(action)) whatsappClearAwaiting_();
   if (/^(?:confirm|discard|waitpay|ptags|ptagsno|plink|plinkno|delrep|unrshow|unrsend|unrno)$/.test(action)) {
     var cardId = p.context_id || whatsappCardFor_(entryId);
     return handleTelegramCallback_({ id: 'whatsapp', data: id, message: { chat: { id: WA_CHAT_ID_ }, message_id: cardId } });
@@ -357,6 +366,7 @@ function whatsappTap_(id, p) {
 function botListTap_(id, p) {
   var parts = id.split(':');
   var action = parts[0], entryId = parts[1] || '';
+  if (action === 'glnew' || action === 'gldesc') return botGluedTap_(action, entryId, p);   // "New purchase" / "Description" (TypedEntry.gs)
   whatsappClearAwaiting_();
   botTourNote_(action === 'wapick' ? 'edited' : 'touched', entryId);
   if (action === 'waedit') return whatsappEditMenu_(entryId, p.context_id);

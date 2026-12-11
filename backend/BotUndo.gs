@@ -309,7 +309,7 @@ function botActionEnd_(kind) {
   } finally {
     if (act.ownsLock) { try { act.lock.releaseLock(); } catch (e) { /* already released */ } }
   }
-  if (diff) BOT_ALERTS_DUE_ = BOT_ALERTS_DUE_ || 'change';
+  if (diff && !act.quiet) BOT_ALERTS_DUE_ = BOT_ALERTS_DUE_ || 'change';
 }
 
 // What the undo answer names: the entry as it was, and the friend whose debts moved.
@@ -343,6 +343,17 @@ function botActionInfo_(entryId, diff, alsoFriends) {
 
 function botUndoWhat_(e) {
   return (e.description || tr_('bot.noDescription')) + ' · ' + formatAmountText_(e.amount, e.currency);
+}
+
+// A purchase typed to the bot ("25 almuerzo", a pasted notice, "loan Ana 36.60"; owner, 2026-12-11): what the undo answer names.
+// The new rows themselves are found by the copy (every entry this run created, BOT_ACTION_.made).
+function botActionNoteNew_(r) {
+  if (!BOT_ACTION_ || BOT_ACTION_.kind !== 'new' || !r || !r.saved) return;
+  if (r.entry) BOT_ACTION_.entryId = String(r.entry.id);
+  BOT_ACTION_.extra = { what: r.entry ? botUndoWhat_(r.entry) : '', loan: !!r.converted };
+  // A purchase that only waits changes no budget: no alert check after it, as before (an alert in between would take the bot's
+  // "last message" away from it). Confirmed by its own words: checked, like a Confirm.
+  BOT_ACTION_.quiet = !r.converted && !(r.entry && r.entry.status === 'confirmed');
 }
 
 // Runs fn as one recorded action (the doors that have no natural "end" of their own).
@@ -429,6 +440,12 @@ function undoBotAction_(row) {
   if (changed) return { refuse: 'changed', text: tr_('botUndo.changed', { what: what }) };
   if (debts) return { refuse: 'debts', text: tr_(info.friend ? 'botUndo.debts' : 'botUndo.debtsNoName', { friend: info.friend }) };
 
+  // A typed purchase taken back: kept 30 days in Recently deleted, like "borrar" (owner, 2026-12-11). Not when it made a loan: a
+  // loan's money entry restored there without its loan would be wrong (the same reason as "Delete the whole repayment").
+  if (row.kind === 'new' && !Object.keys(before.l).some(function (k) { return before.l[k] === null; })) {
+    var gone = Object.keys(before.e).filter(function (k) { return before.e[k] === null && now.e[k]; });
+    if (gone.length) { try { snapshotEntriesForUndo_(gone); } catch (err) { /* the undo still goes ahead */ } }
+  }
   // Entries first (removing an entry row never removes its children here: those are put back group by group below).
   var entryKeys = Object.keys(before.e);
   if (entryKeys.length) {
@@ -522,6 +539,7 @@ function botUndoDoneText_(kind, info) {
   if (kind === 'repayment' || kind === 'loan' || kind === 'waitpay') {
     return tr_(info.friend ? 'botUndo.' + kind : 'botUndo.' + kind + 'NoName', { what: what, friend: info.friend || '' });
   }
+  if (kind === 'new') return info.loan ? tr_(info.friend ? 'botUndo.newLoan' : 'botUndo.newLoanNoName', { friend: info.friend || '' }) : tr_('botUndo.new', { what: what });
   if (kind === 'confirm') return tr_('botUndo.confirm', { what: what });
   if (kind === 'confirmAll') return tr_('botUndo.confirmAll', { n: info.n || 0 });
   if (kind === 'linkAll') return tr_('botUndo.linkAll');
