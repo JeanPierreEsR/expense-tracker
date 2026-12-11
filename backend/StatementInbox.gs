@@ -308,7 +308,8 @@ function listStatementInbox() {
   ensureStatementInboxSheet_();
   ensureStatementUploadsSheet_();
   var rows = getAllRows('Statement Inbox').filter(function (r) { return r.status === 'new' || r.status === 'processed'; });
-  var pms = getAllRows('Payment Methods'), banksById = rowsById_(getAllRows('Banks')), uploads = getAllRows('Statement Uploads').filter(function (u) { return u.source !== 'import'; });
+  var pms = getAllRows('Payment Methods'), banksById = rowsById_(getAllRows('Banks'));
+  var uploads = covKeyedUploads_(getAllRows('Statement Uploads').filter(function (u) { return u.source !== 'import'; }), pms);   // AhorraMás statements by their number
   var items = rows.map(function (r) {
     var accts = stmtInboxAccounts_(r, pms, banksById);
     var last = stmtLastProcessedFor_(accts, uploads);
@@ -394,7 +395,29 @@ function stmtInboxWaitingByAccount_(pms, banksById, uploads) {
     var accts = stmtInboxAccounts_(r, pms, banksById);
     var last = stmtLastProcessedFor_(accts, uploads);
     if (last && String(r.received) <= last) return; // probably already processed
-    accts.forEach(function (pm) { pmLast4List_(pm).forEach(function (k) { waiting[k] = (waiting[k] || 0) + 1; }); });
+    var keys = stmtInboxAhorraKeys_(r, pms);
+    if (!keys) {
+      keys = [];
+      accts.forEach(function (pm) { pmLast4List_(pm).forEach(function (k) { if (keys.indexOf(k) === -1) keys.push(k); }); });
+    }
+    keys.forEach(function (k) { waiting[k] = (waiting[k] || 0) + 1; });
   });
   return waiting;
+}
+
+// An AhorraMás statement e-mail waits for the AhorraMás number of its currency only ("AhorraMás soles" in the subject), or both of its
+// numbers when the subject names none — not for every account of the SIP bank (owner, 2026-12-11: one e-mail showed "1 in inbox" on
+// …1234 AND …5678). Keys as the coverage list uses them (Statements.gs covAhorraDigits_). null = not an AhorraMás e-mail, or no account
+// to put it on: the bank-wide count applies.
+function stmtInboxAhorraKeys_(item, pms) {
+  var isAhorra = STATEMENT_SENDERS_.concat(STATEMENT_LINK_SENDERS_).some(function (s) { return s.label === 'AhorraMás' && s.address === item.sender_key; });
+  if (!isAhorra) return null;
+  var label = String(item.bank_label || '');
+  var cur = /\bsoles\b/i.test(label) ? 'PEN' : (/\bd[oó]lares\b/i.test(label) ? 'USD' : '');
+  var keys = [];
+  (cur ? [cur] : ['PEN', 'USD']).forEach(function (c) {
+    var k = covAhorraDigits_(pms, 'AHORRA-' + c) || (cur ? 'AHORRA-' + c : '');
+    if (k && keys.indexOf(k) === -1) keys.push(k);
+  });
+  return keys.length ? keys : null;
 }

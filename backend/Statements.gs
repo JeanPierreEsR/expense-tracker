@@ -178,12 +178,46 @@ function covLagDays_(pm, bankName) {
   return 1;
 }
 
+// AhorraMás statements are saved by currency (AHORRA-PEN / AHORRA-USD), not by number. When the account they belong to has a number for
+// that currency, they count under that number, so the coverage list and the month table show ONE row per number (owner, 2026-12-11: an
+// account with …1234 and …5678 showed "AhorraMás soles" / "dólares" AND "AhorraMás …1234" / "…5678"). '' = no such number: the row
+// stays as the statement named it.
+function covAhorraDigits_(pms, key) {
+  if (String(key).indexOf('AHORRA-') !== 0) return '';
+  var pm = stmtAhorraAccount_(pms, key);
+  if (!pm) return '';
+  var byCur = pmDigitsByCurrency_(pm), list = pmLast4List_(pm);
+  var cur = String(key).substring('AHORRA-'.length).toUpperCase();
+  return byCur[cur] || (byCur[''] && list.length === 1 ? byCur[''] : '');
+}
+
+// The key a statement counts under: its own (four digits normalised), or the account number of an AhorraMás statement's currency.
+function covUploadKeyFn_(pms) {
+  var memo = {};
+  return function (key) {
+    var k = covKey_(key);
+    if (!(k in memo)) memo[k] = covAhorraDigits_(pms, k) || k;
+    return memo[k];
+  };
+}
+
+// The uploads with account_key replaced by the key they count under (copies; the Sheet is not touched).
+function covKeyedUploads_(uploads, pms) {
+  var keyOf = covUploadKeyFn_(pms);
+  return uploads.map(function (u) {
+    if (!u.account_key) return u;
+    var k = keyOf(u.account_key);
+    return k === covKey_(u.account_key) ? u : Object.assign({}, u, { account_key: k });
+  });
+}
+
 function listStatementCoverage() {
   ensureStatementUploadsSheet_();
-  var uploads = getAllRows('Statement Uploads').filter(function (u) { return u.source !== 'import'; });   // an import is not a statement to keep up to date
+  var pmsAll = getAllRows('Payment Methods');
+  var uploads = covKeyedUploads_(getAllRows('Statement Uploads').filter(function (u) { return u.source !== 'import'; }), pmsAll);   // an import is not a statement to keep up to date
   var banksById = rowsById_(getAllRows('Banks'));
   var accounts = {};
-  getAllRows('Payment Methods').forEach(function (pm) {
+  pmsAll.forEach(function (pm) {
     if ((pm.type !== 'credit' && pm.type !== 'debit') || isPracticeAccount_(pm)) return;
     var bank = banksById[pm.bank_id] ? banksById[pm.bank_id].name : '';
     // One row per number: an account in soles and dollars gets one statement per number from its bank (AccountNumbers.gs).
@@ -215,13 +249,13 @@ function listStatementCoverage() {
     }
     return out;
   });
-  var waiting = stmtInboxWaitingByAccount_(getAllRows('Payment Methods'), banksById, uploads);
+  var waiting = stmtInboxWaitingByAccount_(pmsAll, banksById, uploads);
   rows.forEach(function (r) { r.inbox_waiting = waiting[r.key] || 0; });
   ensureStatementGapsSheet_();
-  var openGaps = {};
+  var openGaps = {}, gapKey = covUploadKeyFn_(pmsAll);
   getAllRows('Statement Gaps').forEach(function (g) {
     if (g.status === 'resolved') return;
-    var gk = covKey_(g.account_key);
+    var gk = gapKey(g.account_key);
     openGaps[gk] = (openGaps[gk] || 0) + 1;
   });
   rows.forEach(function (r) { r.open_gaps = openGaps[r.key] || 0; });
@@ -240,11 +274,12 @@ function listStatementCoverage() {
  */
 function getStatementMonthMatrix() {
   ensureStatementUploadsSheet_();
-  var uploads = getAllRows('Statement Uploads').filter(function (u) {
+  var pmsAll = getAllRows('Payment Methods');
+  var uploads = covKeyedUploads_(getAllRows('Statement Uploads').filter(function (u) {
     return u.source !== 'import' && u.account_key && covKey_(u.account_key) !== STMT_NO_ACCOUNT_KEY_ && String(u.period_end).length >= 7;
-  });
+  }), pmsAll);
   var pmByKey = {};
-  getAllRows('Payment Methods').forEach(function (pm) {
+  pmsAll.forEach(function (pm) {
     pmLast4List_(pm).forEach(function (k) { pmByKey[k] = pm; });
   });
   var accounts = {}, first = '', last = '';
