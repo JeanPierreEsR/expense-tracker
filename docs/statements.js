@@ -3466,9 +3466,16 @@
     const dueProblem = applyDueTyped_();   // a pay-by date typed on or before the close: said here, nothing saved
     if (dueProblem) { status.innerHTML = `<p class="stmt-verdict warn">${escapeHtml(dueProblem)}</p>`; return; }
     if (!practiceNoConfirm_(practiceIOwns_(usable.map((u) => u.group || u.file))) && !await askConfirmApp_(askFull + "\n\n" + tr("stmt.confirmUndoable"), tr("confirmBtn.addToHistory"), { plain: true })) return;   // (the practice's own file asks nothing while the walkthrough runs)
+    // One id per preview for the real save (owner, 2026-12-11): a second tap after an answer that never came is the SAME save, so the
+    // server hands back the first one's result instead of running it again; and the phone can ask what became of it (checkStatementSave).
+    const saveId = historyPlan.saveId || (historyPlan.saveId = newRequestId_());
     btn.insertAdjacentHTML("afterend", loadingHtml(tr("hist.saving")));   // right where the person tapped, not in a box further down
     btn.hidden = true;
     status.innerHTML = "";
+    if (historyPlan.lostSave) {   // the last tap's answer never came: find out first, never save blind
+      const st = await lostSaveState_(saveId);
+      if (st !== "none") { followLostSave_(saveId, st); return; }
+    }
     const payload = (dryRun) => ({
       dryRun,
       filename: `History ${usable.map((u) => u.file).join(", ")}`.slice(0, 200),
@@ -3485,10 +3492,12 @@
       planLinks: planLinks
     });
     const planLinks = planLinksChosen_();   // read before the preview is cleared
+    let sent = false;
     try {
       await callApi("applyStatementDecisions", payload(true));   // validates first, writes nothing
       stmtSavingMark_(true);   // the app closed before the answer? the next visit says so (testers 2.75.0, Nico)
-      const res = await callApi("applyStatementDecisions", payload(false));
+      sent = true;
+      const res = await callApi("applyStatementDecisions", Object.assign(payload(false), { _requestId: saveId }));
       stmtSavingMark_(false);
       lastBatchId = res.batchId;
       practiceINote_("saved", res.batchId);
@@ -3523,28 +3532,101 @@
         ${addedAccountsHtml()}${outcome}${rateNeedsHtml(res.rateNeeds)}
         <div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice stmt-added-btn" data-batch="${escapeHtml(res.batchId)}">${escapeHtml(tr("added.button"))}</button>${uncategorized > 0 ? `<button type="button" class="stmt-choice stmt-tidy-btn" data-n="${res.uncategorized != null ? uncategorized : ""}">${escapeHtml(tr("tidy.fromStatements"))}</button>` : ""}</div>
         <button type="button" class="cancel-edit-btn" id="stmt-undo-btn">${escapeHtml(tr("stmt.undoUpload"))}</button></div>`;
-      historyPlan = null;
-      addedAccounts = [];
-      linkedAccounts = [];
-      $("statement-history").innerHTML = "";
-      // The files just saved leave the Upload step: a next upload counts only its own files (journeys run, 2026-11-17: Lucía read
-      // "2 of 2 ready" with one file left, Julia "4 of 4" with an already-added file still listed).
-      $("statement-results").innerHTML = "";
-      usable = [];
-      coverage = null;
-      refreshStatementCoverage();
-      refreshStatementGaps();
-      refreshStatementBatches();
-      refreshStatementInbox();
-      refreshOtherScreens();
-      savedThisRun = true;
-      showStep(4);
+      clearAfterSave_();
     } catch (err) {
+      // No answer (no connection, or the server still busy with it): the save may have gone through. Never "Nothing was saved" then:
+      // ask the server what became of it (owner, 2026-12-11).
+      if (sent && (err.code === "unreachable" || err.code === "busy")) { historyPlan.lostSave = true; followLostSave_(saveId, "checking"); return; }
       stmtSavingMark_(false);   // a refusal is shown here, so nothing is left unsaid
-      // The failure stays on the Preview step, where the Add button is.
-      $("statement-plan-status").innerHTML = `<p class="stmt-verdict bad">${escapeHtml(tr("stmt.nothingSaved"))}</p><p class="hint">${escapeHtml(err.message)}</p>`;
+      // The failure stays on the Preview step, RIGHT UNDER the Add button the person tapped (owner, 2026-12-11: it was written at
+      // the top of the preview, far above a long plan, so the save looked like it silently came back).
+      const failHtml = `<p class="stmt-verdict bad">${escapeHtml(tr("stmt.nothingSaved"))}</p><p class="hint">${escapeHtml(err.message)}</p>`;
+      $("statement-plan-status").innerHTML = "";
       renderHistoryPlan();   // brings the Add button back and drops the loading line
+      const again = $("statement-history-save");
+      if (again) {
+        again.insertAdjacentHTML("afterend", `<div class="stmt-save-failed" role="alert">${failHtml}</div>`);
+        const box = again.nextElementSibling;
+        try { box.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older phone: it is still right there */ }
+      } else {
+        $("statement-plan-status").innerHTML = failHtml;
+      }
     }
+  }
+
+  // After a save landed: the preview and the files read are done with (also after a late answer, followLostSave_).
+  function clearAfterSave_() {
+    historyPlan = null;
+    addedAccounts = [];
+    linkedAccounts = [];
+    $("statement-history").innerHTML = "";
+    // The files just saved leave the Upload step: a next upload counts only its own files (journeys run, 2026-11-17: Lucía read
+    // "2 of 2 ready" with one file left, Julia "4 of 4" with an already-added file still listed).
+    $("statement-results").innerHTML = "";
+    usable = [];
+    coverage = null;
+    refreshStatementCoverage();
+    refreshStatementGaps();
+    refreshStatementBatches();
+    refreshStatementInbox();
+    refreshOtherScreens();
+    savedThisRun = true;
+    showStep(4);
+  }
+
+  // What became of a save whose answer never came: "done", "writing", "none" (nothing of it is in the history), "undone" (it had started and
+  // was undone, StatementJournal.gs) or "unknown" (the server could not be asked).
+  async function lostSaveState_(saveId) {
+    try {
+      const st = await callApi("checkStatementSave", { requestId: saveId });
+      if (st.state === "done") { lostSaveBatch_ = st.batchId; return "done"; }
+      return st.state === "writing" ? "writing" : st.undone ? "undone" : "none";
+    } catch (err) {
+      return "unknown";
+    }
+  }
+  let lostSaveBatch_ = null;
+
+  // Says, right under the Add button, what became of the save, asking the server every 15 s while it is still writing (Google stops any run
+  // at 6 minutes, and the server then undoes it: 10 minutes is enough to always get an answer while the connection holds).
+  async function followLostSave_(saveId, first) {
+    if (historyPlan) renderHistoryPlan();
+    const btn = $("statement-history-save");
+    if (!btn) return;
+    btn.hidden = true;
+    btn.insertAdjacentHTML("afterend", `<div id="stmt-lost-save" role="status"></div>`);
+    const box = $("stmt-lost-save");
+    const say = (html) => { if (box.isConnected) box.innerHTML = html; };
+    const started = Date.now();
+    let st = first;
+    for (;;) {
+      if (st === "checking" || st === "writing" || st === "unknown") {
+        say(loadingHtml(tr(st === "writing" ? "hist.lost.writing" : "hist.lost.checking")));
+        if (Date.now() - started > 10 * 60 * 1000) break;
+        await sleep(st === "checking" ? 3000 : 15000);
+        if (!box.isConnected || !historyPlan || historyPlan.saveId !== saveId) return;   // the person moved on (read again, left)
+        st = await lostSaveState_(saveId);
+        continue;
+      }
+      stmtSavingMark_(false);
+      if (st === "done") {
+        historyPlan.lostSave = false;
+        lastBatchId = lostSaveBatch_;
+        $("statement-review-status").innerHTML = `<div class="stmt-result"><p class="stmt-verdict good">${escapeHtml(tr("hist.lost.saved"))}</p>
+          <div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice stmt-added-btn" data-batch="${escapeHtml(lastBatchId)}">${escapeHtml(tr("added.button"))}</button></div>
+          <button type="button" class="cancel-edit-btn" id="stmt-undo-btn">${escapeHtml(tr("stmt.undoUpload"))}</button></div>`;
+        clearAfterSave_();
+        return;
+      }
+      historyPlan.lostSave = false;   // "none" / "undone": nothing of it is in the history, a new tap saves normally (same id)
+      say(`<p class="stmt-verdict bad" role="alert">${escapeHtml(tr(st === "undone" ? "hist.lost.undone" : "hist.lost.none"))}</p>`);
+      btn.hidden = false;
+      box.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    // No answer for 10 minutes: said plainly; the next tap asks first (lostSave stays), so nothing can be saved twice.
+    say(`<p class="stmt-note warn" role="alert">${escapeHtml(tr("hist.lost.unknown"))}</p>`);
+    btn.hidden = false;
   }
 
   function lineRow(l, sub) {

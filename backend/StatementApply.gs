@@ -297,7 +297,7 @@ function applyStatementDecisionsCore_(payload) {
   var lastRow = sheet.getLastRow();
   var values = lastRow > 1 ? sheet.getRange(2, 1, lastRow - 1, headers.length).getValues() : [];
   var col = {};
-  ['id', 'type', 'category_id', 'status', 'payment_method_id', 'to_payment_method_id', 'merchant', 'external_id', 'description', 'amount', 'currency', 'date', 'paid_by'].forEach(function (h) { col[h] = headers.indexOf(h); });
+  ['id', 'type', 'category_id', 'status', 'payment_method_id', 'to_payment_method_id', 'merchant', 'external_id', 'description', 'amount', 'currency', 'date', 'paid_by', 'purchase_id'].forEach(function (h) { col[h] = headers.indexOf(h); });
   var rowById = {};
   values.forEach(function (r, i) { rowById[String(r[col.id])] = i; });
   var existingExternal = {};
@@ -649,9 +649,24 @@ function applyStatementDecisionsCore_(payload) {
           (re.payment_method_id && re.payment_method_id !== pmR.id) || repaymentOfEntry_(re.id)) throw new Error(tr_('sa.discountMismatch'));
       if (chargeFills.some(function (x) { return x.entryId === String(a.entryId); })) throw new Error(tr_('sa.chargeTwice'));
       // Recorded in the wrong currency (same digits): only when the digits really are the same; it keeps no "paid" amount.
-      var wrongCur = !!a.wrong && Math.abs(Math.abs(rc.l.amount) - Number(re.amount)) < 0.005;
+      // A purchase split by category (PurchaseParts.gs) is ONE payment the card charged (owner, 2026-12-11: the first part took the whole
+      // charge and the others were left with their soles read as dollars): each part takes its share of the charge, in proportion to
+      // what it cost, the rounding cent on the first part; each keeps what it paid.
+      var pidR = String(re.purchase_id || ''), partsR = [re];
+      if (pidR) values.forEach(function (r) {
+        if (String(r[col.purchase_id] || '') === pidR && String(r[col.id]) !== String(re.id)) partsR.push(getEntryById_(String(r[col.id])));
+      });
+      partsR.slice(1).forEach(function (x) {
+        if (!x || x.type !== 'expense' || x.currency !== re.currency || String(x.charge_pending || '') === '1' || x.paid_currency || repaymentOfEntry_(x.id)) throw new Error(tr_('sa.discountMismatch'));
+      });
+      var wholeR = partsR.reduce(function (sum, x) { return sum + Number(x.amount); }, 0), chargeR = Math.abs(rc.l.amount);
+      var wrongCur = !!a.wrong && Math.abs(chargeR - wholeR) < 0.005;
       if (!re.payment_method_id && !pmR.noAccount) setCell(a.entryId, 'payment_method_id', pmR.id);
-      chargeFills.push({ entryId: String(a.entryId), amount: Math.abs(rc.l.amount), currency: rc.l.currency, force: true, wrong: wrongCur });
+      var sharesR = partsR.map(function (x) { return Math.round(chargeR * Number(x.amount) / wholeR * 100) / 100; });
+      sharesR[0] = Math.round((chargeR - sharesR.slice(1).reduce(function (sum, v) { return sum + v; }, 0)) * 100) / 100;
+      partsR.forEach(function (x, k) {
+        chargeFills.push({ entryId: String(x.id), amount: sharesR[k], currency: rc.l.currency, force: true, wrong: wrongCur, part: k > 0 });
+      });
       report.recharges = (report.recharges || 0) + 1;
       remember(rc, 'charge_filled', a.entryId);
     } else if (a.type === 'use_bank_amount') {
@@ -660,22 +675,28 @@ function applyStatementDecisionsCore_(payload) {
       if (di === undefined) throw new Error(tr_('sa.entryNotFound', { id: a.entryId }));
       var pmD = requirePm(du), charged = Math.round(-Number(du.l.amount) * 100) / 100, recordedAmt = Number(values[di][col.amount]);
       var curFromD = values[di][col.payment_method_id];
-      if (values[di][col.type] !== 'expense' || String(values[di][col.currency] || homeCurrency_()) !== du.l.currency || !(charged > 0) ||
-          Math.abs(recordedAmt - charged) < 0.005 || charged < recordedAmt * (1 - STMT_DISCOUNT_APPLY_MAX_) - 0.004 ||
-          charged > recordedAmt * (1 + STMT_HIGHER_APPLY_MAX_) + 0.004 || (curFromD && curFromD !== pmD.id)) {
+      // A purchase split by category (PurchaseParts.gs) is ONE payment to the bank: the matcher pairs the line with the WHOLE purchase
+      // (stmtCollapsePurchases_), so it is judged here on the whole too, and the difference comes off this first part (owner, 2026-12-11:
+      // a split purchase charged 0.01 less was refused, and so was the whole save).
+      var pidD = col.purchase_id >= 0 ? String(values[di][col.purchase_id] || '') : '';
+      var otherParts = pidD ? values.reduce(function (sum, r, k) { return k !== di && String(r[col.purchase_id] || '') === pidD ? sum + Number(r[col.amount] || 0) : sum; }, 0) : 0;
+      var wholeAmt = Math.round((recordedAmt + otherParts) * 100) / 100, newAmt = Math.round((charged - otherParts) * 100) / 100;
+      if (values[di][col.type] !== 'expense' || String(values[di][col.currency] || homeCurrency_()) !== du.l.currency || !(charged > 0) || !(newAmt > 0) ||
+          Math.abs(wholeAmt - charged) < 0.005 || charged < wholeAmt * (1 - STMT_DISCOUNT_APPLY_MAX_) - 0.004 ||
+          charged > wholeAmt * (1 + STMT_HIGHER_APPLY_MAX_) + 0.004 || (curFromD && curFromD !== pmD.id)) {
         throw new Error(tr_('sa.discountMismatch'));
       }
       if (repaymentOfEntry_(String(a.entryId))) throw new Error(tr_('sa.discountMismatch'));
       if (discountSplits.some(function (x) { return x.entryId === String(a.entryId); })) throw new Error(tr_('sa.chargeTwice'));
-      setCell(a.entryId, 'amount', charged);
+      setCell(a.entryId, 'amount', newAmt);
       if (!curFromD && !pmD.noAccount) setCell(a.entryId, 'payment_method_id', pmD.id);
       if (!values[di][col.merchant] && stmtMerchantKey_(du.l.description)) setCell(a.entryId, 'merchant', stmtMerchantKey_(du.l.description));
-      discountSplits.push({ entryId: String(a.entryId), from: recordedAmt, to: charged });
+      discountSplits.push({ entryId: String(a.entryId), from: recordedAmt, to: newAmt });
       // A purchase INSIDE the account's starting balance (owner, 2026-11-11): the balance was typed with the old amount in it, so it moves
       // by the same difference (else the app stays off by it, since that purchase is not counted again).
       var ownD = (openingsByPm[pmD.id] || []).find(function (o) { return o.currency === du.l.currency; });
       var entD = ownD ? getEntryById_(String(a.entryId)) : null;
-      if (entD && stmtInsideStart_(entD, ownD) && !keepStart[String(a.entryId)]) startOps.push({ pm: pmD, currency: du.l.currency, shift: Math.round((recordedAmt - charged) * 100) / 100, entryId: String(a.entryId) });
+      if (entD && stmtInsideStart_(entD, ownD) && !keepStart[String(a.entryId)]) startOps.push({ pm: pmD, currency: du.l.currency, shift: Math.round((wholeAmt - charged) * 100) / 100, entryId: String(a.entryId) });
       report.discounts = (report.discounts || 0) + 1;
       remember(du, 'matched', a.entryId);
     } else if (a.type === 'fix_entry_type') {
@@ -836,205 +857,233 @@ function applyStatementDecisionsCore_(payload) {
   if (dryRun) return report;
 
   // ---- writes ----
+  // All or nothing (owner, 2026-12-11: a save the phone saw fail had already removed entries). The batch is marked "writing" first
+  // (StatementJournal.gs); the Undo record (Statement Changes) is written AS IT GOES, each change before it is made where Undo can
+  // tell (it only puts back a cell that still holds what the save wrote), else right after; anything that fails undoes the whole
+  // batch before the refusal is sent; a run Google stops halfway is undone the next time the app reaches the server.
   ensureStatementLinesSheet_();
   ensureStatementChangesSheet_();
   report.batchId = batchId;
-  ensureImportBatchRow_(batchId, payload.filename || 'Statement upload', creations.length);
-  // The categories the person asked to create, now that nothing else can fail. Each is recorded for Undo.
-  var createdCategoryIds = {};
-  var placeholders = Object.keys(newCategories);
-  createCategoriesBulk_(placeholders.map(function (ph) { return newCategories[ph]; })).forEach(function (made, i) {
-    createdCategoryIds[placeholders[i]] = made.id;
-    if (made.created) changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Categories', row_id: made.id, field: '__created__', old_value: '', new_value: '', created_at: now });
-  });
-  creations.forEach(function (e) { if (String(e.category_id).indexOf('new-category:') === 0) e.category_id = createdCategoryIds[e.category_id] || ''; });
-  renames.forEach(function (r) {
-    var cur = catsById[r.id];
-    try { saveCategory({ id: r.id, name: r.to, icon: cur.icon, color: cur.color }); } catch (err) { report.categoriesRenameSkipped++; return; }   // keep icon and colour: saveCategory resets what it is not given
-    changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Categories', row_id: r.id, field: 'name', old_value: r.storedFrom, new_value: r.to, created_at: now });
-  });
-  report.categoriesRenamed = report.categoriesRenamed.filter(function (r) { return changes.some(function (c) { return c.sheet === 'Categories' && c.field === 'name' && c.new_value === r.to; }); });
-  report.categoriesCreatedNames = Object.keys(createdCategoryIds).filter(function (ph) { return changes.some(function (c) { return c.sheet === 'Categories' && c.row_id === createdCategoryIds[ph]; }); }).map(function (ph) { return newCategories[ph].name; });
-  if (creations.some(function (e) { return e.exchange_pair; })) { ensureEntriesToPaymentMethodColumn_(); ensureEntriesExchangeColumn_(); ensureColumn_('Entries', 'exchange_pair'); }
-  if (creations.some(function (e) { return e.refund_of; })) ensureRefundColumns_();
-  appendRowsBulk_('Entries', creations);
-  // A refund on its way that arrived: its note goes (Undo puts it back).
-  refundExpectedDone.forEach(function (t) {
-    if (dryRun) return;
-    updateRowFields_('Entries', t.id, { refund_expected: '', refund_expected_by: '' });
-    changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: t.id, field: 'refund_expected', old_value: String(t.refund_expected), new_value: '', created_at: now });
-    if (t.refund_expected_by) changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: t.id, field: 'refund_expected_by', old_value: String(t.refund_expected_by), new_value: '', created_at: now });
-  });
-  if (loanOps.length) stmtWriteLoanOps_(loanOps, batchId, now, changes, remember, report);
-  if (payload.inboxIds && payload.inboxIds.length) {
-    // Read = saved (owner, 2026-11-11). Each one is recorded so Undo puts it back as waiting in the Inbox.
-    markStatementInboxProcessed_(payload.inboxIds, payload.inboxKeys).forEach(function (m) {
-      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Inbox', row_id: m.id, field: 'status',
-        old_value: m.from, new_value: 'processed', created_at: now });
-    });
+  var flushed = 0;
+  function flush() {
+    if (changes.length > flushed) { var part = changes.slice(flushed); flushed = changes.length; appendRowsBulk_('Statement Changes', part); }
   }
-  Object.keys(colChanged).forEach(function (f) {
-    var colValues = values.map(function (r) { return [r[col[f]]]; });
-    if (values.length) sheet.getRange(2, col[f] + 1, values.length, 1).setValues(colValues);
-  });
+  try {
+    stmtJournalStart_(batchId, payload._requestId, payload.filename || 'Statement upload', creations.length);
+    // The categories the person asked to create, now that nothing else can fail. Each is recorded for Undo.
+    var createdCategoryIds = {};
+    var placeholders = Object.keys(newCategories);
+    createCategoriesBulk_(placeholders.map(function (ph) { return newCategories[ph]; })).forEach(function (made, i) {
+      createdCategoryIds[placeholders[i]] = made.id;
+      if (made.created) changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Categories', row_id: made.id, field: '__created__', old_value: '', new_value: '', created_at: now });
+    });
+    creations.forEach(function (e) { if (String(e.category_id).indexOf('new-category:') === 0) e.category_id = createdCategoryIds[e.category_id] || ''; });
+    renames.forEach(function (r) {
+      var cur = catsById[r.id];
+      try { saveCategory({ id: r.id, name: r.to, icon: cur.icon, color: cur.color }); } catch (err) { report.categoriesRenameSkipped++; return; }   // keep icon and colour: saveCategory resets what it is not given
+      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Categories', row_id: r.id, field: 'name', old_value: r.storedFrom, new_value: r.to, created_at: now });
+    });
+    flush();
+    report.categoriesRenamed = report.categoriesRenamed.filter(function (r) { return changes.some(function (c) { return c.sheet === 'Categories' && c.field === 'name' && c.new_value === r.to; }); });
+    report.categoriesCreatedNames = Object.keys(createdCategoryIds).filter(function (ph) { return changes.some(function (c) { return c.sheet === 'Categories' && c.row_id === createdCategoryIds[ph]; }); }).map(function (ph) { return newCategories[ph].name; });
+    if (creations.some(function (e) { return e.exchange_pair; })) { ensureEntriesToPaymentMethodColumn_(); ensureEntriesExchangeColumn_(); ensureColumn_('Entries', 'exchange_pair'); }
+    if (creations.some(function (e) { return e.refund_of; })) ensureRefundColumns_();
+    appendRowsBulk_('Entries', creations);
+    // A refund on its way that arrived: its note goes (Undo puts it back).
+    refundExpectedDone.forEach(function (t) {
+      if (dryRun) return;
+      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: t.id, field: 'refund_expected', old_value: String(t.refund_expected), new_value: '', created_at: now });
+      if (t.refund_expected_by) changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: t.id, field: 'refund_expected_by', old_value: String(t.refund_expected_by), new_value: '', created_at: now });
+      flush();   // recorded BEFORE the write: Undo only puts back a cell that still holds what the save wrote
+      updateRowFields_('Entries', t.id, { refund_expected: '', refund_expected_by: '' });
+    });
+    if (loanOps.length) { stmtWriteLoanOps_(loanOps, batchId, now, changes, remember, report); flush(); }
+    if (payload.inboxIds && payload.inboxIds.length) {
+      // Read = saved (owner, 2026-11-11). Each one is recorded so Undo puts it back as waiting in the Inbox.
+      markStatementInboxProcessed_(payload.inboxIds, payload.inboxKeys).forEach(function (m) {
+        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Inbox', row_id: m.id, field: 'status',
+          old_value: m.from, new_value: 'processed', created_at: now });
+      });
+      flush();
+    }
+    flush();   // every cell the column writes below change (setCell) is recorded before they are written
+    Object.keys(colChanged).forEach(function (f) {
+      var colValues = values.map(function (r) { return [r[col[f]]]; });
+      if (values.length) sheet.getRange(2, col[f] + 1, values.length, 1).setValues(colValues);
+    });
 
-  // Purchases that took the bank's lower amount: a shared one's split shrinks in the same proportion (its debts follow), and a marker
-  // lets Undo put the split back too.
-  if (discountSplits.length) {
-    if (ROWS_MEMO_) { delete ROWS_MEMO_['Entries']; delete ROWS_MEMO_['Entry Splits']; }
-    discountSplits.forEach(function (d) {
-      var factor = d.to / d.from;
-      var splits = getAllRows('Entry Splits').filter(function (sp) { return sp.entry_id === d.entryId; })
-        .map(function (sp) { return { friend_id: sp.friend_id, amount: Math.round(Number(sp.amount) * factor * 100) / 100 }; });
-      if (splits.length) {
-        saveEntrySplits(d.entryId, splits);
-        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: d.entryId, field: '__discount__',
-          old_value: String(d.from), new_value: String(d.to), created_at: now });
+    // Purchases that took the bank's lower amount: a shared one's split shrinks in the same proportion (its debts follow), and a marker
+    // lets Undo put the split back too.
+    if (discountSplits.length) {
+      if (ROWS_MEMO_) { delete ROWS_MEMO_['Entries']; delete ROWS_MEMO_['Entry Splits']; }
+      discountSplits.forEach(function (d) {
+        var factor = d.to / d.from;
+        var splits = getAllRows('Entry Splits').filter(function (sp) { return sp.entry_id === d.entryId; })
+          .map(function (sp) { return { friend_id: sp.friend_id, amount: Math.round(Number(sp.amount) * factor * 100) / 100 }; });
+        if (splits.length) {
+          saveEntrySplits(d.entryId, splits);
+          changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: d.entryId, field: '__discount__',
+            old_value: String(d.from), new_value: String(d.to), created_at: now });
+          flush();
+        }
+      });
+    }
+
+    // Charges filled in from the statement: after the column writes above, through the same code as Home's "Charges to fill in", each
+    // changed cell recorded for Undo, plus a marker so Undo can also put a shared expense's split back in what was paid.
+    if (chargeFills.length) {
+      if (ROWS_MEMO_) delete ROWS_MEMO_['Entries'];
+      var wasSyncing = purchaseSyncing_;
+      purchaseSyncing_ = true;   // a split purchase's parts are each filled here: one part's new currency must not be copied onto the others
+      try { chargeFills.forEach(function (f) {
+        var before = getEntryById_(f.entryId);
+        // A purchase recorded in another currency with no pending marker (StatementMatch.gs, 'recharge'): marked for this one fill only,
+        // so the same code fills it in; Undo then finds the cells as they were before (no marker), and '__recharge__' brings the split back.
+        if (f.force) { ensureEntriesChargeColumns_(); updateEntryFields(f.entryId, { charge_pending: '1' }); }
+        fillEntryCharge({ id: f.entryId, amount: f.amount, currency: f.currency });
+        if (f.wrong) updateEntryFields(f.entryId, { paid_amount: '', paid_currency: '' });
+        var after = getEntryById_(f.entryId);
+        ['amount', 'currency', 'paid_amount', 'paid_currency', 'charge_pending', 'charge_told'].forEach(function (field) {
+          var o = before[field], n = after[field];
+          if (String(o === undefined || o === null ? '' : o) === String(n === undefined || n === null ? '' : n)) return;
+          changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: String(f.entryId), field: field,
+            old_value: String(o === undefined || o === null ? '' : o), new_value: String(n === undefined || n === null ? '' : n), created_at: now });
+        });
+        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: String(f.entryId), field: f.force ? '__recharge__' : '__charge_fill__',
+          old_value: String(before.amount), new_value: String(f.amount), created_at: now });
+        flush();
+      }); } finally { purchaseSyncing_ = wasSyncing; }
+    }
+
+    var usheet = getSheet('Statement Uploads');
+    var uheaders = getHeaders(usheet);
+    var newUploadRows = [];   // written in ONE call after the loop: a year of statements is dozens of rows
+    uploadOps.forEach(function (op) {
+      // A card's pay-by date travels with its closing balance (`_due`; only the card's own screens read it, Balances.gs).
+      var closing = JSON.stringify(Object.assign({}, op.s.balances || {}, /^\d{4}-\d{2}-\d{2}$/.test(String(op.s.due || '')) ? { _due: String(op.s.due) } : {}));
+      var fields = { closing_json: closing, file_name: op.s.file_name || '', processed_at: today, batch_id: batchId,
+        lines_total: (op.s.lines || []).length, verified: op.s.verified === false ? 'false' : 'true', source: op.isImport ? 'import' : 'upload' };
+      if (op.existing) {
+        var ri = findRowIndexById(usheet, uheaders, op.existing.id);
+        Object.keys(fields).forEach(function (f) {
+          var old = op.existing[f];
+          changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Uploads', row_id: op.existing.id, field: f,
+            old_value: String(old === undefined || old === null ? '' : old), new_value: String(fields[f]), created_at: now });
+          setCellByRow_(usheet, uheaders, ri, f, fields[f]);
+        });
+      } else {
+        var newId = Utilities.getUuid();
+        newUploadRows.push(Object.assign({ id: newId, account_key: op.acctKey,
+          account_label: (accounts[op.si] ? accounts[op.si].nickname + (accounts[op.si].noAccount || String(op.acctKey).indexOf(STMT_ACCT_KEY_PREFIX_) === 0 ? '' : ' …' + op.acctKey) : op.acctKey),
+          payment_method_id: accounts[op.si] ? accounts[op.si].id : '', kind: op.s.kind,
+          period_start: (op.s.period || {}).start || '', period_end: op.s.period.end }, fields));
+        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Uploads', row_id: newId, field: '__created__',
+          old_value: '', new_value: '', created_at: now });
       }
     });
-  }
+    flush();
+    appendRowsBulk_('Statement Uploads', newUploadRows);
 
-  // Charges filled in from the statement: after the column writes above, through the same code as Home's "Charges to fill in", each
-  // changed cell recorded for Undo, plus a marker so Undo can also put a shared expense's split back in what was paid.
-  if (chargeFills.length) {
-    if (ROWS_MEMO_) delete ROWS_MEMO_['Entries'];
-    chargeFills.forEach(function (f) {
-      var before = getEntryById_(f.entryId);
-      // A purchase recorded in another currency with no pending marker (StatementMatch.gs, 'recharge'): marked for this one fill only,
-      // so the same code fills it in; Undo then finds the cells as they were before (no marker), and '__recharge__' brings the split back.
-      if (f.force) { ensureEntriesChargeColumns_(); updateEntryFields(f.entryId, { charge_pending: '1' }); }
-      fillEntryCharge({ id: f.entryId, amount: f.amount, currency: f.currency });
-      if (f.wrong) updateEntryFields(f.entryId, { paid_amount: '', paid_currency: '' });
-      var after = getEntryById_(f.entryId);
-      ['amount', 'currency', 'paid_amount', 'paid_currency', 'charge_pending', 'charge_told'].forEach(function (field) {
-        var o = before[field], n = after[field];
-        if (String(o === undefined || o === null ? '' : o) === String(n === undefined || n === null ? '' : n)) return;
-        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: String(f.entryId), field: field,
-          old_value: String(o === undefined || o === null ? '' : o), new_value: String(n === undefined || n === null ? '' : n), created_at: now });
+    // Balances: the newest balance prevails, so a statement only ever replaces an OLDER
+    // snapshot (checked above). The replaced row is logged so undo can bring it back.
+    balanceOps.forEach(function (b) {
+      var oldRows = getAllRows('Account Opening Balances').filter(function (r) {
+        return r.payment_method_id === b.pm.id && String(r.currency).toUpperCase() === b.currency;
       });
-      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: String(f.entryId), field: f.force ? '__recharge__' : '__charge_fill__',
-        old_value: String(before.amount), new_value: String(f.amount), created_at: now });
-    });
-  }
-
-  var usheet = getSheet('Statement Uploads');
-  var uheaders = getHeaders(usheet);
-  var newUploadRows = [];   // written in ONE call after the loop: a year of statements is dozens of rows
-  uploadOps.forEach(function (op) {
-    // A card's pay-by date travels with its closing balance (`_due`; only the card's own screens read it, Balances.gs).
-    var closing = JSON.stringify(Object.assign({}, op.s.balances || {}, /^\d{4}-\d{2}-\d{2}$/.test(String(op.s.due || '')) ? { _due: String(op.s.due) } : {}));
-    var fields = { closing_json: closing, file_name: op.s.file_name || '', processed_at: today, batch_id: batchId,
-      lines_total: (op.s.lines || []).length, verified: op.s.verified === false ? 'false' : 'true', source: op.isImport ? 'import' : 'upload' };
-    if (op.existing) {
-      var ri = findRowIndexById(usheet, uheaders, op.existing.id);
-      Object.keys(fields).forEach(function (f) {
-        var old = op.existing[f];
-        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Uploads', row_id: op.existing.id, field: f,
-          old_value: String(old === undefined || old === null ? '' : old), new_value: String(fields[f]), created_at: now });
-        setCellByRow_(usheet, uheaders, ri, f, fields[f]);
+      oldRows.forEach(function (r) {
+        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Account Opening Balances', row_id: r.id, field: '__deleted__',
+          old_value: JSON.stringify(r), new_value: '', created_at: now });
       });
-    } else {
-      var newId = Utilities.getUuid();
-      newUploadRows.push(Object.assign({ id: newId, account_key: op.acctKey,
-        account_label: (accounts[op.si] ? accounts[op.si].nickname + (accounts[op.si].noAccount || String(op.acctKey).indexOf(STMT_ACCT_KEY_PREFIX_) === 0 ? '' : ' …' + op.acctKey) : op.acctKey),
-        payment_method_id: accounts[op.si] ? accounts[op.si].id : '', kind: op.s.kind,
-        period_start: (op.s.period || {}).start || '', period_end: op.s.period.end }, fields));
-      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Uploads', row_id: newId, field: '__created__',
+      flush();
+      if (oldRows.length) deleteRowsWhere_('Account Opening Balances', function (row) {
+        return row.payment_method_id === b.pm.id && String(row.currency).toUpperCase() === b.currency;
+      });
+      var newRowId = addOpeningRow_(b.pm.id, b.currency, b.amount, b.date, b.date + 'T23:59:59');
+      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Account Opening Balances', row_id: newRowId, field: '__created__',
         old_value: '', new_value: '', created_at: now });
-    }
-  });
-  appendRowsBulk_('Statement Uploads', newUploadRows);
-
-  // Balances: the newest balance prevails, so a statement only ever replaces an OLDER
-  // snapshot (checked above). The replaced row is logged so undo can bring it back.
-  balanceOps.forEach(function (b) {
-    var oldRows = getAllRows('Account Opening Balances').filter(function (r) {
-      return r.payment_method_id === b.pm.id && String(r.currency).toUpperCase() === b.currency;
+      flush();
     });
-    oldRows.forEach(function (r) {
-      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Account Opening Balances', row_id: r.id, field: '__deleted__',
+
+    // Starting-balance corrections (owner, 2026-11-11): "Not yet" marks and amount shifts, each cell recorded so Undo puts it back. A
+    // currency whose balance this statement replaced is left alone (the newer balance prevails).
+    var startByRow = {};
+    startOps.forEach(function (o) {
+      var k = o.pm.id + '|' + o.currency;
+      var g = startByRow[k] || (startByRow[k] = { pm: o.pm, currency: o.currency, ids: [], shift: 0 });
+      (o.ids || []).forEach(function (id) { if (g.ids.indexOf(id) === -1) g.ids.push(id); });
+    });
+    // Every shift adds up: a correction moves the number by the entries' recorded effect, a bank amount by its difference (Elena's case,
+    // 2026-11-11: −100 − 50 + 5 = −145, the statement's figure).
+    startOps.forEach(function (o) { if (o.shift) startByRow[o.pm.id + '|' + o.currency].shift += o.shift; });
+    Object.keys(startByRow).forEach(function (k) {
+      var o = startByRow[k];
+      if (balanceOps.some(function (b) { return b.pm.id === o.pm.id && b.currency === o.currency; })) return;
+      var row = getAllRows('Account Opening Balances').find(function (r) { return r.payment_method_id === o.pm.id && String(r.currency).toUpperCase() === o.currency; });
+      if (!row) return;
+      var fields = {};
+      if (o.ids.length) {
+        var list = notYetList_(row.not_yet);
+        o.ids.forEach(function (id) { if (list.indexOf(id) === -1) list.push(id); });
+        fields.not_yet = list.join(',');
+      }
+      if (Math.abs(o.shift) > 0.004) fields.amount = Math.round((Number(row.amount) + o.shift) * 100) / 100;
+      Object.keys(fields).forEach(function (f) {
+        if (String(row[f] === undefined ? '' : row[f]) === String(fields[f])) return;
+        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Account Opening Balances', row_id: row.id, field: f,
+          old_value: String(row[f] === undefined ? '' : row[f]), new_value: String(fields[f]), created_at: now });
+        flush();
+        updateRowFields_('Account Opening Balances', row.id, (function () { var x = {}; x[f] = fields[f]; return x; })());
+      });
+    });
+
+    // Gap notes (see Statement Gaps, above).
+    if (gapOps.length) {
+      ensureStatementGapsSheet_();
+      gapOps.forEach(function (g) {
+        var gid = Utilities.getUuid();
+        appendRowObject('Statement Gaps', { id: gid, payment_method_id: g.pm.id, account_key: g.accountKey, account_label: g.pm.nickname,
+          currency: g.currency, period_end: g.period_end, closing: g.closing, app_balance: g.app_balance, gap: g.gap,
+          status: 'open', note: '', batch_id: batchId, created_at: now, resolved_at: '', likely: g.likely || '' });
+        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Gaps', row_id: gid, field: '__created__',
+          old_value: '', new_value: '', created_at: now });
+        flush();
+      });
+    }
+
+    // Entries the bank never charged (Part B): removed LAST of the entry writes (a deleted row would shift the column writes above), through
+    // Home's bulk delete, so each has its safety copy in Recently deleted; Undo restores it from there.
+    if (notChargedRemove.length) {
+      if (ROWS_MEMO_) { delete ROWS_MEMO_['Entries']; delete ROWS_MEMO_['Entry Splits']; delete ROWS_MEMO_['Loans']; }
+      // Recorded BEFORE they go, under the safety copy's id chosen here: a save stopped right after the delete is still undone in full.
+      var removeIds = expandPurchaseIds_(notChargedRemove), copyId = Utilities.getUuid();
+      removeIds.forEach(function (id) {
+        var r = getEntryById_(id);
+        var what = r ? JSON.stringify({ description: String(r.description || ''), amount: Number(r.amount), currency: r.currency || homeCurrency_(), date: String(r.date || '').slice(0, 10) }) : '';
+        changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: String(id), field: '__removed__', old_value: what, new_value: copyId, created_at: now });
+      });
+      flush();
+      var gone = deleteEntries({ ids: notChargedRemove, snapshotBatchId: copyId });
+      report.notChargedRemoved = (gone.deleted || []).length;
+      if ((gone.kept || []).length) report.warnings.push(tr_('sa.notChargedLinked'));
+    }
+
+    // Remember the lines. A line decided before is replaced, not duplicated.
+    var newKeys = {};
+    outcomes.forEach(function (o) { newKeys[o.line_key] = true; });
+    var oldLines = getAllRows('Statement Lines').filter(function (r) { return newKeys[r.line_key]; });
+    oldLines.forEach(function (r) {
+      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Lines', row_id: r.id, field: '__deleted__',
         old_value: JSON.stringify(r), new_value: '', created_at: now });
     });
-    if (oldRows.length) deleteRowsWhere_('Account Opening Balances', function (row) {
-      return row.payment_method_id === b.pm.id && String(row.currency).toUpperCase() === b.currency;
-    });
-    var newRowId = addOpeningRow_(b.pm.id, b.currency, b.amount, b.date, b.date + 'T23:59:59');
-    changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Account Opening Balances', row_id: newRowId, field: '__created__',
-      old_value: '', new_value: '', created_at: now });
-  });
-
-  // Starting-balance corrections (owner, 2026-11-11): "Not yet" marks and amount shifts, each cell recorded so Undo puts it back. A
-  // currency whose balance this statement replaced is left alone (the newer balance prevails).
-  var startByRow = {};
-  startOps.forEach(function (o) {
-    var k = o.pm.id + '|' + o.currency;
-    var g = startByRow[k] || (startByRow[k] = { pm: o.pm, currency: o.currency, ids: [], shift: 0 });
-    (o.ids || []).forEach(function (id) { if (g.ids.indexOf(id) === -1) g.ids.push(id); });
-  });
-  // Every shift adds up: a correction moves the number by the entries' recorded effect, a bank amount by its difference (Elena's case,
-  // 2026-11-11: −100 − 50 + 5 = −145, the statement's figure).
-  startOps.forEach(function (o) { if (o.shift) startByRow[o.pm.id + '|' + o.currency].shift += o.shift; });
-  Object.keys(startByRow).forEach(function (k) {
-    var o = startByRow[k];
-    if (balanceOps.some(function (b) { return b.pm.id === o.pm.id && b.currency === o.currency; })) return;
-    var row = getAllRows('Account Opening Balances').find(function (r) { return r.payment_method_id === o.pm.id && String(r.currency).toUpperCase() === o.currency; });
-    if (!row) return;
-    var fields = {};
-    if (o.ids.length) {
-      var list = notYetList_(row.not_yet);
-      o.ids.forEach(function (id) { if (list.indexOf(id) === -1) list.push(id); });
-      fields.not_yet = list.join(',');
-    }
-    if (Math.abs(o.shift) > 0.004) fields.amount = Math.round((Number(row.amount) + o.shift) * 100) / 100;
-    Object.keys(fields).forEach(function (f) {
-      if (String(row[f] === undefined ? '' : row[f]) === String(fields[f])) return;
-      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Account Opening Balances', row_id: row.id, field: f,
-        old_value: String(row[f] === undefined ? '' : row[f]), new_value: String(fields[f]), created_at: now });
-      updateRowFields_('Account Opening Balances', row.id, (function () { var x = {}; x[f] = fields[f]; return x; })());
-    });
-  });
-
-  // Gap notes (see Statement Gaps, above).
-  if (gapOps.length) {
-    ensureStatementGapsSheet_();
-    gapOps.forEach(function (g) {
-      var gid = Utilities.getUuid();
-      appendRowObject('Statement Gaps', { id: gid, payment_method_id: g.pm.id, account_key: g.accountKey, account_label: g.pm.nickname,
-        currency: g.currency, period_end: g.period_end, closing: g.closing, app_balance: g.app_balance, gap: g.gap,
-        status: 'open', note: '', batch_id: batchId, created_at: now, resolved_at: '', likely: g.likely || '' });
-      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Gaps', row_id: gid, field: '__created__',
-        old_value: '', new_value: '', created_at: now });
-    });
+    flush();
+    if (oldLines.length) deleteRowsWhere_('Statement Lines', function (row) { return newKeys[row.line_key]; });
+    appendRowsBulk_('Statement Lines', outcomes);
+    flush();
+    if (!payload._journalOpen) stmtJournalDone_(batchId);   // a save that makes accounts first closes it itself (StatementAccounts.gs)
+  } catch (err) {
+    stmtJournalRollback_(batchId, function () { flush(); });
+    throw err;
   }
-
-  // Entries the bank never charged (Part B): removed LAST of the entry writes (a deleted row would shift the column writes above), through
-  // Home's bulk delete, so each has its safety copy in Recently deleted; Undo restores it from there.
-  if (notChargedRemove.length) {
-    if (ROWS_MEMO_) { delete ROWS_MEMO_['Entries']; delete ROWS_MEMO_['Entry Splits']; delete ROWS_MEMO_['Loans']; }
-    var removedWhat = {};
-    notChargedRemove.forEach(function (id) {
-      var r = getEntryById_(id);
-      if (r) removedWhat[id] = JSON.stringify({ description: String(r.description || ''), amount: Number(r.amount), currency: r.currency || homeCurrency_(), date: String(r.date || '').slice(0, 10) });
-    });
-    var gone = deleteEntries({ ids: notChargedRemove });
-    (gone.deleted || []).forEach(function (id) {
-      changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: id, field: '__removed__', old_value: removedWhat[id] || '', new_value: String(gone.batch_id || ''), created_at: now });
-    });
-    report.notChargedRemoved = (gone.deleted || []).length;
-    if ((gone.kept || []).length) report.warnings.push(tr_('sa.notChargedLinked'));
-  }
-
-  // Remember the lines. A line decided before is replaced, not duplicated.
-  var newKeys = {};
-  outcomes.forEach(function (o) { newKeys[o.line_key] = true; });
-  var oldLines = getAllRows('Statement Lines').filter(function (r) { return newKeys[r.line_key]; });
-  oldLines.forEach(function (r) {
-    changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Statement Lines', row_id: r.id, field: '__deleted__',
-      old_value: JSON.stringify(r), new_value: '', created_at: now });
-  });
-  if (oldLines.length) deleteRowsWhere_('Statement Lines', function (row) { return newKeys[row.line_key]; });
-  appendRowsBulk_('Statement Lines', outcomes);
-  appendRowsBulk_('Statement Changes', changes);
   return report;
 }
 
@@ -1139,6 +1188,10 @@ function undoStatementBatch(payload) {
   });
   res.restoredEntries = 0;
   res.notRestored = [];
+  // Recorded before the delete (StatementJournal.gs): one still in Entries was never removed (a save stopped first), nothing to bring back.
+  var stillThere = {};
+  if (Object.keys(removedByBatch).length) evalues.forEach(function (r) { stillThere[String(r[eid])] = true; });
+  Object.keys(removedByBatch).forEach(function (b) { removedByBatch[b] = removedByBatch[b].filter(function (id) { return !stillThere[id]; }); if (!removedByBatch[b].length) delete removedByBatch[b]; });
   Object.keys(removedByBatch).forEach(function (b) {
     var back = restoreDeletedEntries({ batch_id: b, ids: removedByBatch[b] });
     var ok = {};
@@ -1300,6 +1353,7 @@ function undoStatementBatch(payload) {
 
   deleteRowsWhere_('Import Batches', function (row) { return row.id === batchId; });
   deleteRowsWhere_('Statement Changes', function (row) { return row.batch_id === batchId; });
+  stmtJournalForget_(batchId);   // a batch undone while still listed as writing is no longer waiting to be undone
   return res;
 }
 

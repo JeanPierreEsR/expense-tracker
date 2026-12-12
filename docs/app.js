@@ -17842,6 +17842,8 @@ async function init() {
     if (bundleOutcome.status === "rejected") throw bundleOutcome.reason;
 
     if (!pendingCheckSucceeded) latestPending = bundle.pending;
+    // A bank statement save that stopped halfway was undone by the server just now (StatementJournal.gs): said once.
+    if (bundle.stmtUndone) showAppMessage_(tr("stmt.undoneUnfinished"));
     saveStartupCache_({ meta: bundle.meta, entries: bundle.entries, pending: latestPending, expectedRecurring: bundle.expectedRecurring });
 
     await timedStep("init:getMeta", () => loadMeta(bundle.meta, formBusyNow()));

@@ -295,7 +295,9 @@ function applyStatementDecisions(payload) {
     return c;
   }) });
   var report;
+  real._journalOpen = true;   // the batch stays "writing" until the accounts are recorded too (StatementJournal.gs)
   try { report = applyStatementDecisionsCore_(real); } catch (err) { stmtUnmakeFileAccounts_(made); throw err; }
+  try {
   var now = nowTimestamp_(), rows = [];
   // Yape / Plin in the file: the account behind it now carries it (owner, 2026-11-21), recorded so Undo puts the old link back.
   real.statements.forEach(function (s, i) {
@@ -308,6 +310,14 @@ function applyStatementDecisions(payload) {
   made.created.forEach(function (pm) { rows.push({ id: Utilities.getUuid(), batch_id: report.batchId, sheet: 'Payment Methods', row_id: pm.id, field: '__created__', old_value: '', new_value: '', created_at: now }); });
   made.shown.forEach(function (pm) { rows.push({ id: Utilities.getUuid(), batch_id: report.batchId, sheet: 'Payment Methods', row_id: pm.id, field: 'hidden', old_value: 'yes', new_value: '', created_at: now }); });
   if (rows.length) { ensureStatementChangesSheet_(); appendRowsBulk_('Statement Changes', rows); }
+  rows = [];
+  stmtJournalDone_(report.batchId);
+  } catch (err) {   // all or nothing (StatementJournal.gs): the batch is undone, and with it the accounts it recorded
+    try { if (rows.length) { ensureStatementChangesSheet_(); appendRowsBulk_('Statement Changes', rows); } } catch (e) { /* what is recorded is undone */ }
+    stmtJournalRollback_(report.batchId);
+    try { stmtUnmakeFileAccounts_(made); } catch (e) { /* already removed by the Undo */ }
+    throw err;
+  }
   // `incomplete`: a bank account or card with no bank or no last 4 digits yet — the saved message offers to complete it (owner, 2026-11-21).
   report.accountsCreated = made.created.concat(made.shown).map(function (pm) {
     var card = pm.type === 'debit' || pm.type === 'credit', noBank = card && !pm.bank_id, noDigits = card && pmHasNoDigits_(pm);
