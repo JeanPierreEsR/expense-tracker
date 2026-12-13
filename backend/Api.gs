@@ -596,6 +596,7 @@ function routeActionSwitch_(action, payload) {
     case 'listPerfPhones': return listPerfPhones_();
     case 'listStatementSamples': return listStatementSamples_(payload);
     case 'rulePackTwinCheck': return rulePackTwinCheck_(payload);
+    case 'cardPaymentCount': return cardPaymentCount_(payload);
     case 'programmedGuessBacktest': return programmedGuessBacktest_(payload);
     case 'programmedPaidCheck': return programmedPaidCheck_(payload);
     case 'findStatementEmails': return findStatementEmails(payload);

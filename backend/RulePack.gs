@@ -32,6 +32,9 @@ var RULE_PACK_RULE_KEYS_ = ['id', 'bank', 'sender', 'label', 'skip', 'cardIsDest
   // 2026-11-26 (twins of Plin, Yape, SIP "Enviar a celular", BCP "a otros bancos", Crecer Seguros): new keys ONLY, never a new meaning for an old
   // one, so an older backend skips just the rules that use them (rulePackNewerOnly_) and keeps the rest of the file.
   'rail', 'review', 'category', 'accountsOfBank',
+  // 2026-12-13: `cardPayments: true` = this rule reads purchases that may be the payment of a card (`cardPayments` list, CardPayments.gs). An
+  // older backend does not know that list, so it must skip the rule (in front it would count a card payment as a purchase).
+  'cardPayments',
   // 2026-11-27: `cardName` {subjectAfter} = the card's product name, read from the subject after that word, picks the card when there are no digits.
   'cardName',
   // 2026-11-30: `paidFrom` {label, kind} = the digits of the person's account that paid a card bill (`cardIsDestination`): From.
@@ -80,7 +83,7 @@ function rulePackCheckRule_(r, where, errors, strict) {
   if (rulePackText_(r.sender, where + '.sender', errors, { address: true }) && !RULE_PACK_ADDRESS_.test(String(r.sender))) errors.push(where + '.sender: not an e-mail address in lower case');
   if (r.replaces !== undefined) rulePackText_(r.replaces, where + '.replaces', errors);
   if (r.subjectIs !== undefined) rulePackText_(r.subjectIs, where + '.subjectIs', errors);
-  ['skip', 'cardIsDestination', 'first', 'accountByCurrency', 'fromByCurrency', 'review'].forEach(function (k) { if (r[k] !== undefined && typeof r[k] !== 'boolean') errors.push(where + '.' + k + ': true or false'); });
+  ['skip', 'cardIsDestination', 'first', 'accountByCurrency', 'fromByCurrency', 'review', 'cardPayments'].forEach(function (k) { if (r[k] !== undefined && typeof r[k] !== 'boolean') errors.push(where + '.' + k + ': true or false'); });
   ['subjectHas', 'subjectHasAny', 'bodyHas', 'bodyHasAny'].forEach(function (k) { if (r[k] !== undefined) rulePackWords_(r[k], where + '.' + k, errors); });
   if (r.subjectEndsWith !== undefined) rulePackText_(r.subjectEndsWith, where + '.subjectEndsWith', errors);
   // `rail` (2026-11-26): the money moved by Yape / Plin, so when the e-mail names no account it is the one the person linked to that rail.
@@ -249,8 +252,9 @@ function rulePackValidate_(text, opts) {
   if (!pack || typeof pack !== 'object' || Array.isArray(pack)) return { ok: false, errors: ['not a pack'] };
   var scan = rulePackScan_(pack, '', 0);
   if (scan) return { ok: false, errors: [scan] };
-  if (strict) Object.keys(pack).forEach(function (k) { if (k !== 'version' && k !== 'rules' && k !== 'pairs') errors.push('unknown field ' + k); });
+  if (strict) Object.keys(pack).forEach(function (k) { if (k !== 'version' && k !== 'rules' && k !== 'pairs' && k !== 'cardPayments') errors.push('unknown field ' + k); });
   var pairs = rulePackCheckPairs_(pack.pairs, errors, strict);
+  var cardPayments = rulePackCheckCardPayments_(pack.cardPayments, errors, strict);
   if (typeof pack.version !== 'number' || Math.floor(pack.version) !== pack.version || pack.version < 1 || pack.version > 1000000) errors.push('version: a whole number');
   var kept = [], skipped = [];
   if (!Array.isArray(pack.rules)) errors.push('rules: a list is needed');
@@ -274,7 +278,7 @@ function rulePackValidate_(text, opts) {
       kept.push(r);
     });
   }
-  return errors.length ? { ok: false, errors: errors.slice(0, 8) } : { ok: true, pack: { version: pack.version, rules: kept, pairs: pairs }, skipped: skipped };
+  return errors.length ? { ok: false, errors: errors.slice(0, 8) } : { ok: true, pack: { version: pack.version, rules: kept, pairs: pairs, cardPayments: cardPayments }, skipped: skipped };
 }
 
 // Pairs (2026-11-05, owner's design): a shop that e-mails its own receipt AND a bank that e-mails the same charge. Both e-mails are read, and the
@@ -302,6 +306,31 @@ function rulePackCheckPairs_(list, errors, strict) {
   return kept;
 }
 
+// Card payments (2026-12-13, owner: "generalize the Diners Club rule to other banks"): paying a card bill with another bank's debit card
+// makes that bank e-mail a PURCHASE whose shop is the card company. Each line names the card's bank (as the app names it) and the words the
+// shop shows; such a purchase, from any bank, is the payment of that card, never an expense (CardPayments.gs):
+//   { "id": "diners", "bank": "Diners", "merchantHas": ["diners club"] }
+var RULE_PACK_MAX_CARD_PAYMENTS_ = 20;
+var RULE_PACK_CARD_PAYMENT_KEYS_ = ['id', 'bank', 'merchantHas'];
+
+function rulePackCheckCardPayments_(list, errors, strict) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.length > RULE_PACK_MAX_CARD_PAYMENTS_) { errors.push('cardPayments: a short list is needed'); return []; }
+  var kept = [], ids = {};
+  list.forEach(function (c, i) {
+    var where = 'card payment ' + (i + 1);
+    if (!c || typeof c !== 'object' || Array.isArray(c)) { errors.push(where + ': not a card payment'); return; }
+    var unknown = Object.keys(c).filter(function (k) { return RULE_PACK_CARD_PAYMENT_KEYS_.indexOf(k) === -1; });
+    if (unknown.length) { if (strict) errors.push(where + ': unknown field ' + unknown[0]); return; }
+    rulePackText_(c.id, where + '.id', errors);
+    rulePackText_(c.bank, where + '.bank', errors);
+    rulePackWords_(c.merchantHas, where + '.merchantHas', errors);
+    if (typeof c.id === 'string') { if (ids[c.id]) errors.push(where + ': id used twice'); ids[c.id] = true; }
+    kept.push({ id: c.id, bank: c.bank, merchantHas: c.merchantHas });
+  });
+  return kept;
+}
+
 // ---- compiling a rule into the shape the code rules have: { bank, sender, label, match(subject, body), extract(subject, body), ... } ----
 
 function rulePackAllIn_(words, haystack) { return words.every(function (w) { return haystack.indexOf(rulePackFold_(w)) !== -1; }); }
@@ -319,6 +348,7 @@ function rulePackCompile_(r) {
   // `fromByCurrency: true` = an e-mail that names no account: the person's one account at the bank holding the payment's currency (2026-11-25).
   if (r.fromByCurrency === true) rule.fromByCurrency = true;
   if (r.skip === true) rule.skip = true;
+  if (r.cardPayments === true) rule.cardPayments = true;
   if (r.cardIsDestination === true) rule.cardIsDestination = true;
   rule.match = function (subject, body) {
     var s = rulePackFold_(subject), b = rulePackFold_(body);
@@ -423,29 +453,33 @@ function rulePackCompile_(r) {
 
 // ---- storage ----
 
-var rulePackCache_ = { raw: null, rules: [], pairs: [] };
+var rulePackCache_ = { raw: null, rules: [], pairs: [], cardPayments: [] };
 
 function rulePackLoad_() {
   var raw = '';
   try { raw = String(getSettingsMap()[RULE_PACK_SETTING_] || ''); } catch (err) { raw = ''; }
   if (rulePackCache_.raw === raw) return rulePackCache_;
-  var rules = [], pairs = [];
+  var rules = [], pairs = [], cardPayments = [];
   if (raw) {
     var v = rulePackValidate_(raw);   // checked again on every read: a hand-edited Settings cell can never reach the reader unchecked
-    if (v.ok) { rules = v.pack.rules.map(rulePackCompile_); pairs = v.pack.pairs || []; }
+    if (v.ok) { rules = v.pack.rules.map(rulePackCompile_); pairs = v.pack.pairs || []; cardPayments = v.pack.cardPayments || []; }
   }
-  rulePackCache_ = { raw: raw, rules: rules, pairs: pairs };
+  rulePackCache_ = { raw: raw, rules: rules, pairs: pairs, cardPayments: cardPayments };
   return rulePackCache_;
 }
 
 function rulePackRules_() { return rulePackLoad_().rules; }
 function rulePackPairs_() { return rulePackLoad_().pairs; }
+function rulePackCardPayments_() { return rulePackLoad_().cardPayments || []; }
 
 // Every rule the app can read an e-mail with: the ones written in code first (they keep winning), then the pack's.
 // A pack rule marked `first` (a twin whose code rule has been proven identical) goes in front of the code rules, which stay behind it as the fallback.
 function emailRules_() {
   var pack = rulePackRules_();
-  return pack.filter(function (r) { return r.first; }).concat(EMAIL_RULES, pack.filter(function (r) { return !r.first; }));
+  // A rule that relies on the card-payment list never goes in front without it (it would read a card payment as a purchase).
+  var noCardPayments = !rulePackCardPayments_().length;
+  var inFront = function (r) { return r.first && !(r.cardPayments && noCardPayments); };
+  return pack.filter(inFront).concat(EMAIL_RULES, pack.filter(function (r) { return !inFront(r); }));
 }
 
 function rulePackStatus_() {
@@ -485,7 +519,8 @@ function rulePackTwinCheck_(p) {
     var messages = gmailSearchMessages_('from:' + sender + ' newer_than:' + days + 'd', { max: 200 });
     bySender[sender].forEach(function (twin) {
       var code = EMAIL_RULES.filter(function (r) { return r.sender === sender && r.label === twin.replaces; })[0];
-      var row = { id: twin.packId, replaces: twin.replaces, codeRuleFound: !!code, emails: 0, both: 0, identical: 0, different: 0, onlyCode: 0, onlyTwin: 0, fieldsDiffering: {}, ruleAttributesDiffering: [], examples: [] };
+      var row = { id: twin.packId, replaces: twin.replaces, codeRuleFound: !!code, emails: 0, both: 0, identical: 0, different: 0, onlyCode: 0, onlyTwin: 0, fieldsDiffering: {}, ruleAttributesDiffering: [], examples: [],
+        codeIgnores: 0, cardPayments: 0 };
       if (code) {
         // What the rule says about the entry besides the fields it reads (which bank, which account when the e-mail names none, a card-bill payment...)
         ['bank', 'cardIsDestination', 'skip', 'rail', 'exchange', 'accountByCurrency', 'fromByCurrency'].forEach(function (k) {
@@ -497,6 +532,17 @@ function rulePackTwinCheck_(p) {
           var codeMatches = !!code.match(subject, body), twinMatches = !!twin.match(subject, body);
           if (!codeMatches && !twinMatches) return;
           row.emails++;
+          // An e-mail ANOTHER code rule ignores in front of this one (Interbank's "Diners Club" purchase): in front, the twin would read it
+          // unless the card-payment list (CardPayments.gs) turns it back into a card payment. Counted so a flip to `first` is judged on it.
+          if (twinMatches) {
+            var codeWinner = EMAIL_RULES.filter(function (r) { return r.sender === sender && r.match(subject, body); })[0];
+            if (codeWinner && codeWinner !== code && codeWinner.skip) {
+              row.codeIgnores++;
+              var read = twin.skip ? null : twin.extract(subject, body);
+              if (read && cardPaymentLineFor_(read, twin.bank)) row.cardPayments++;
+              else if (row.examples.length < 5) row.examples.push({ kind: 'ignored by another code rule, the twin would read it', subject: unreadSubjectShape_(subject, body), wouldTakeFrom: codeWinner.label });
+            }
+          }
           var shape = unreadSubjectShape_(subject, body);
           if (codeMatches && twinMatches) {
             row.both++;
