@@ -29,6 +29,8 @@ test("pack v11 holds the seven new twins, none of them in front of its code rule
     const t = twin(id);
     assert.ok(t, id + " is in the pack");
     assert.ok(t.replaces, id + " is a twin");
+    // Pack v17 (2026-12-13, owner's go): Interbank's Plin twin passed its checks and reads first.
+    if (id === "interbank-pago-plin") continue;
     assert.notEqual(t.first, true, id + " waits behind its code rule until the twin check passes");
   }
 });
