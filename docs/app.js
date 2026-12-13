@@ -6835,6 +6835,8 @@ function openEntriesSplitSheet_() {
   const items = people.map((f) => ({ id: f.id, label: friendLabel_(f) }));
   const st = { picked: new Set(), mode: "equal", percents: {}, groupCount: tripGroupSizeSaved_(tripId) || 2 };
   bulkSplitStartFrom_(st, expenses, people);
+  // Split in different ways now (owner, 2026-12-13): a short list of how, biggest group first; a tap starts from that one.
+  const ways = bulkSplitWays_(expenses, people);
   const body = document.getElementById("entries-bulk-body");
   document.getElementById("entries-bulk-title").textContent = tr("entriesBulk.splitTitle");
   const leftOut = checked.length - expenses.length;
@@ -6842,6 +6844,7 @@ function openEntriesSplitSheet_() {
   const payerOf = (e) => (e.paid_by && e.paid_by !== "me" ? String(e.paid_by) : "");
   body.innerHTML = `
     <div class="cat-bulk-block">
+      ${ways.length > 1 ? `<div class="split-ways" id="entries-bulk-split-ways"></div>` : ""}
       <label><b>${escapeHtml(tr("entriesBulk.splitWith", { n: expenses.length }))}</b></label>
       <div class="tags-list" id="entries-bulk-split-chips"></div>
       <div class="type-tabs budget-period-tabs" id="entries-bulk-split-modes">
@@ -6923,6 +6926,7 @@ function openEntriesSplitSheet_() {
       first: group ? [group.id] : [],
       onToggle: (id) => {
         if (st.picked.has(id)) { st.picked.delete(id); delete st.percents[id]; } else st.picked.add(id);
+        leaveWay();
         redraw();
       },
       onMore: () => openFriendScreen_({
@@ -6930,6 +6934,7 @@ function openEntriesSplitSheet_() {
         selected: [...st.picked].filter((id) => !group || id !== group.id),
         onDone: (ids) => {
           people.forEach((f) => { if (group && f.id === group.id) return; if (ids.includes(f.id)) st.picked.add(f.id); else { st.picked.delete(f.id); delete st.percents[f.id]; } });
+          leaveWay();
           redraw();
         },
       }),
@@ -6941,10 +6946,47 @@ function openEntriesSplitSheet_() {
       if (more) more.hidden = true;
     }
   };
+  let wayOn = -1;   // the "split now" row the window was started from, if any
+  const leaveWay = () => { if (wayOn >= 0) { wayOn = -1; drawWays(); } };   // changed by hand: no row is "the" start any more
+  const drawWays = () => {
+    const box = document.getElementById("entries-bulk-split-ways");
+    if (!box) return;
+    const SHOWN = 4;
+    const list = ways.length > SHOWN ? ways.slice(0, SHOWN - 1) : ways;
+    box.innerHTML = `<p class="split-ways-title"><b>${escapeHtml(tr("entriesBulk.splitWaysTitle", { n: expenses.length, k: ways.length }))}</b></p>`
+      + list.map((w, i) => {
+        const label = `<span class="split-way-n">${w.count}</span> · ${escapeHtml(w.label)}`;
+        return w.start
+          ? `<button type="button" class="split-way-row${i === wayOn ? " on" : ""}" data-way="${i}" aria-pressed="${i === wayOn}">${i === wayOn ? "✓ " : ""}${label}</button>`
+          : `<div class="split-way-row plain">${label}</div>`;
+      }).join("")
+      + (ways.length > SHOWN ? `<p class="split-way-row plain">${escapeHtml(tr("entriesBulk.splitWaysMore", { n: ways.length - list.length }))}</p>` : "")
+      + (ways.some((w) => w.start) ? `<p class="hint">${escapeHtml(tr("entriesBulk.splitWaysHint"))}</p>` : "");
+  };
+  const waysBox = document.getElementById("entries-bulk-split-ways");
+  if (waysBox) waysBox.addEventListener("click", (ev) => {
+    const b = ev.target.closest("[data-way]");
+    if (!b) return;
+    const i = Number(b.dataset.way), w = ways[i];
+    st.picked = new Set(); st.percents = {}; st.mode = "equal";
+    if (wayOn === i) wayOn = -1;
+    else {
+      wayOn = i;
+      w.start.picked.forEach((id) => st.picked.add(id));
+      st.mode = w.start.mode;
+      Object.assign(st.percents, w.start.percents || {});
+      if (w.start.groupCount) { st.groupCount = w.start.groupCount; countBox.value = String(w.start.groupCount); }
+    }
+    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === st.mode));
+    drawWays();
+    redraw();
+  });
   const redraw = () => { drawChips(); drawRows(); drawSummary(); };
+  drawWays();
   document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((tab) => tab.addEventListener("click", () => {
     st.mode = tab.dataset.mode;
     document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => t.classList.toggle("active", t === tab));
+    leaveWay();
     redraw();
   }));
   countBox.addEventListener("input", drawSummary);
@@ -6967,6 +7009,59 @@ function openEntriesSplitSheet_() {
   document.getElementById("entries-bulk-unsplit-apply").addEventListener("click", () => entriesSendSplit_({ ids: expenses.map((e) => e.id), mode: "none", friends: [] }, expenses));
   redraw();
   bringModalToFront_(document.getElementById("entries-bulk-backdrop"));
+}
+// How the ticked expenses are split now, grouped (owner, 2026-12-13): [{ key, count, label, start }], biggest group first. `start` is
+// what the window is filled with when the row is tapped (null for "not shared", which "Not shared any more" covers, and for a person
+// not offered here). Each expense is read on its own: the same people, then equal, the trip group's number of people, the same
+// percentages (the roundest that give its shares to the cent) or, failing all, "other amounts" (split by hand or from a bill).
+function bulkSplitWays_(expenses, people) {
+  const byId = (id) => people.find((f) => String(f.id) === String(id)) || (meta.friends || []).find((f) => String(f.id) === String(id));
+  const nameOf = (id) => { const f = byId(id); return f ? f.name : "?"; };
+  const names = (ids) => {
+    const n = ids.map(nameOf);
+    return n.length <= 1 ? (n[0] || "") : tr("entriesBulk.splitWaysAnd", { list: n.slice(0, -1).join(", "), last: n[n.length - 1] });
+  };
+  const groups = new Map();
+  const add = (key, make) => { if (!groups.has(key)) groups.set(key, Object.assign({ key, count: 0 }, make())); groups.get(key).count++; };
+  expenses.forEach((e) => {
+    const sp = Array.isArray(e.splits) ? e.splits : [];
+    if (!sp.length) { add("none", () => ({ label: tr("entriesBulk.splitWaysNone"), start: null })); return; }
+    const total = Number(e.amount);
+    const ids = sp.map((x) => String(x.friend_id)).sort((a, b) => nameOf(a).localeCompare(nameOf(b)));
+    const offered = ids.every((id) => people.some((f) => String(f.id) === id));
+    const realIds = offered ? ids.map((id) => people.find((f) => String(f.id) === id).id) : [];
+    const shareOf = (id) => Number(sp.find((x) => String(x.friend_id) === id).amount);
+    const g = ids.length === 1 && byId(ids[0]) && isGroupFriend_(byId(ids[0])) ? byId(ids[0]) : null;
+    if (g) {
+      const own = total - shareOf(ids[0]);
+      let n = own > 0 ? Math.round(total / own) : 0;
+      if (!(n >= 2 && n <= 99 && Math.abs(groupEqualShares_(total, n).group - shareOf(ids[0])) < 0.005)) n = 0;
+      add(`group:${ids[0]}:${n}`, () => ({ label: n ? tr("entriesBulk.splitWaysGroup", { name: g.name, n }) : g.name,
+        start: offered ? { picked: realIds, mode: "equal", groupCount: n || 0 } : null }));
+      return;
+    }
+    const { shareEach } = computeEqualShares(total, ids);
+    if (ids.every((id) => Math.abs(shareOf(id) - shareEach) < 0.005)) {
+      add(`eq:${ids.join("|")}`, () => ({ label: tr("entriesBulk.splitWaysEqual", { names: names(ids) }), start: offered ? { picked: realIds, mode: "equal" } : null }));
+      return;
+    }
+    for (const dp of [0, 1, 2]) {
+      const pct = {};
+      ids.forEach((id) => { pct[id] = total ? Math.round(shareOf(id) / total * 100 * 10 ** dp) / 10 ** dp : 0; });
+      if (!total || !ids.every((id) => Math.abs(Math.round(total * pct[id]) / 100 - shareOf(id)) < 0.011)) continue;
+      const own = Math.round((100 - ids.reduce((a, id) => a + pct[id], 0)) * 100) / 100;
+      const fmt = (v) => String(v).replace(".", tr("entriesBulk.splitWaysDecimal"));
+      add(`pct:${ids.map((id) => id + "=" + pct[id]).join("|")}`, () => {
+        const percents = { me: String(own) };
+        if (offered) ids.forEach((id, k) => { percents[realIds[k]] = String(pct[id]); });
+        return { label: [tr("entriesBulk.splitWaysMePct", { pct: fmt(own) })].concat(ids.map((id) => `${nameOf(id)} ${fmt(pct[id])}%`)).join(" · "),
+          start: offered ? { picked: realIds, mode: "percent", percents } : null };
+      });
+      return;
+    }
+    add(`amt:${ids.join("|")}`, () => ({ label: tr("entriesBulk.splitWaysAmounts", { names: names(ids) }), start: offered ? { picked: realIds, mode: "equal" } : null }));
+  });
+  return [...groups.values()].sort((a, b) => b.count - a.count);
 }
 // The window starts from the split the ticked expenses already have (owner, 2026-12-11): when every one is shared with the same people,
 // those people are picked, and Equal or % (with its numbers) is chosen when every expense agrees on it; otherwise it starts empty.
