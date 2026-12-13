@@ -6955,7 +6955,7 @@ function openEntriesSplitSheet_() {
     const list = ways.length > SHOWN ? ways.slice(0, SHOWN - 1) : ways;
     box.innerHTML = `<p class="split-ways-title"><b>${escapeHtml(tr("entriesBulk.splitWaysTitle", { n: expenses.length, k: ways.length }))}</b></p>`
       + list.map((w, i) => {
-        const label = `<span class="split-way-n">${w.count}</span> · ${escapeHtml(w.label)}`;
+        const label = `<span class="split-way-n">${w.count}</span> · ${escapeHtml(w.label)}<span class="split-way-items">${escapeHtml(bulkSplitWayItems_(w.items))}</span>`;
         return w.start
           ? `<button type="button" class="split-way-row${i === wayOn ? " on" : ""}" data-way="${i}" aria-pressed="${i === wayOn}">${i === wayOn ? "✓ " : ""}${label}</button>`
           : `<div class="split-way-row plain">${label}</div>`;
@@ -7022,8 +7022,10 @@ function bulkSplitWays_(expenses, people) {
     return n.length <= 1 ? (n[0] || "") : tr("entriesBulk.splitWaysAnd", { list: n.slice(0, -1).join(", "), last: n[n.length - 1] });
   };
   const groups = new Map();
-  const add = (key, make) => { if (!groups.has(key)) groups.set(key, Object.assign({ key, count: 0 }, make())); groups.get(key).count++; };
+  let cur = null;   // the expense being read, so its group can list it
+  const add = (key, make) => { if (!groups.has(key)) groups.set(key, Object.assign({ key, count: 0, items: [] }, make())); const g = groups.get(key); g.count++; g.items.push(cur); };
   expenses.forEach((e) => {
+    cur = e;
     const sp = Array.isArray(e.splits) ? e.splits : [];
     if (!sp.length) { add("none", () => ({ label: tr("entriesBulk.splitWaysNone"), start: null })); return; }
     const total = Number(e.amount);
@@ -7062,6 +7064,15 @@ function bulkSplitWays_(expenses, people) {
     add(`amt:${ids.join("|")}`, () => ({ label: tr("entriesBulk.splitWaysAmounts", { names: names(ids) }), start: offered ? { picked: realIds, mode: "equal" } : null }));
   });
   return [...groups.values()].sort((a, b) => b.count - a.count);
+}
+// Which expenses a "split now" row holds, very short (owner, 2026-12-13): up to 3 descriptions (or categories), then "+ N more".
+function bulkSplitWayItems_(items) {
+  const name = (e) => {
+    const t = String(e.description || (meta.categories.find((c) => c.id === e.category_id) || {}).name || tr("review.noDescription")).trim();
+    return t.length > 22 ? t.slice(0, 21).trim() + "…" : t;
+  };
+  const shown = items.slice(0, 3).map(name).join(", ");
+  return items.length > 3 ? tr("entriesBulk.splitWaysItemsMore", { list: shown, n: items.length - 3 }) : shown;
 }
 // The window starts from the split the ticked expenses already have (owner, 2026-12-11): when every one is shared with the same people,
 // those people are picked, and Equal or % (with its numbers) is chosen when every expense agrees on it; otherwise it starts empty.

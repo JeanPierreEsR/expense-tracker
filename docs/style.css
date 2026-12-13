@@ -2730,6 +2730,7 @@ body.income-revealed .sens-mask { display: none; }
 .split-way-row.on { background: var(--accent-bg); font-weight: 600; }
 .split-way-row.plain { color: var(--text); cursor: default; min-height: 0; padding: 6px; }
 .split-way-n { font-weight: 600; }
+.split-way-items { display: block; font-size: 0.75rem; font-weight: 400; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .stmt-match-row {
   display: block; width: 100%; text-align: left; font-family: inherit; font-size: 0.8125rem;
   background: none; border: none; border-bottom: 1px solid var(--border); padding: 10px 4px; cursor: pointer; color: var(--text);

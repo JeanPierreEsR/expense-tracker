@@ -909,6 +909,7 @@
     "entriesBulk.splitWaysGroup": { en: "{name}, {n} people", es: "{name}, {n} personas" },
     "entriesBulk.splitWaysAmounts": { en: "{names}, other amounts", es: "{names}, otros montos" },
     "entriesBulk.splitWaysAnd": { en: "{list} and {last}", es: "{list} y {last}" },
+    "entriesBulk.splitWaysItemsMore": { en: {"one": "{list} + 1 more", "other": "{list} + {n} more"}, es: {"one": "{list} + 1 más", "other": "{list} + {n} más"} },
     "entriesBulk.splitWaysMore": { en: {"one": "+ 1 other way", "other": "+ {n} other ways"}, es: {"one": "+ 1 forma más", "other": "+ {n} formas más"} },
     "entriesBulk.splitWaysHint": { en: "Tap one to start from it. What you choose below goes to all of them.", es: "Toca una para empezar desde ella. Lo que elijas abajo se aplica a todos." },
     "entriesBulk.splitNone": { en: "Not shared any more (all mine)", es: "Ya no compartidos (todo mío)" },
