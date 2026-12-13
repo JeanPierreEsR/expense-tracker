@@ -7,7 +7,8 @@ Usage:   tools/rule-twin-check.py [DAYS]        default 30 (1-90)
   override the file with env RULE_TWIN_CONFIG). Only the OWNER's copy answers; it changes nothing.
   Prints one line per twin: e-mails seen, read the same, read differently (which fields), only the code rule matches, only the twin matches.
   The answer holds no amount, name or number: field names, counts, and the subject's wording with its digits hidden.
-  A twin is ready to go in front of its code rule (`first`) when: same = emails, and different, only code, only twin are all 0.
+  A twin is ready to go in front of its code rule (`first`) when: same = emails, and different, only code, only twin are all 0, and every
+  e-mail another code rule ignores is caught by the card-payment list (the "another code rule ignores" line, when shown).
 """
 import json, os, subprocess, sys
 
@@ -57,6 +58,10 @@ def render(data):
             "OK " if same else "...", t["id"], t["emails"], t["identical"], t["different"],
             ("(" + ",".join(sorted(t["fieldsDiffering"])) + ")") if t["fieldsDiffering"] else "", t["onlyCode"], t["onlyTwin"],
             (" | RULE ATTRIBUTES DIFFER: " + ",".join(t["ruleAttributesDiffering"])) if t["ruleAttributesDiffering"] else ""))
+        if t.get("codeIgnores"):
+            safe = t.get("cardPayments", 0) == t["codeIgnores"]
+            lines.append("       %d e-mail(s) another code rule ignores; %d of them the card-payment list catches%s" % (
+                t["codeIgnores"], t.get("cardPayments", 0), "" if safe else "  <- NOT safe to put this twin first"))
         for ex in t["examples"]:
             extra = (" -> would take it from: " + ex["wouldTakeFrom"]) if ex.get("wouldTakeFrom") else (" fields: " + ",".join(ex["fields"]) if ex.get("fields") else "")
             lines.append("       %s: \"%s\"%s" % (ex["kind"], ex["subject"], extra))

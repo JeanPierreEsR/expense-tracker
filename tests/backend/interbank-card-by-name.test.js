@@ -96,7 +96,8 @@ test("the pack twin reads the masked digits the same way", () => {
   const s = { subject: "Ana, realizaste un consumo con tu Tarjeta Interbank Visa Prueba", body: body("24.40", "1111", "Interbank Visa Prueba") };
   const got = (pack) => {
     const { rt } = freshApp({ small: true });
-    if (pack) rt.api("setRulePack", { text: js({ version: 99, rules: [Object.assign({}, TWIN, { first: true })] }) });
+    // With the card-payment list: a rule marked `cardPayments` only goes in front with it (CardPayments.gs, 2026-12-13).
+    if (pack) rt.api("setRulePack", { text: js({ version: 99, rules: [Object.assign({}, TWIN, { first: true })], cardPayments: PACK.cardPayments }) });
     return rt.run(`(function(){ var r = readEmailWithRules_(${js(SENDER)}, ${js(s.subject)}, ${js(s.body)}); return [r.rule.packId || 'code', r.fields.last4, r.fields.cardName]; })()`);
   };
   const a = got(true), b = got(false);

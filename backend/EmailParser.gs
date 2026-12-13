@@ -1146,7 +1146,7 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
 
   if (!rule) logUnreadEmail_(sender, subject, 'no_rule', dateStr, message);   // ManualGaps.gs; a rule with skip:true is a deliberate ignore, not logged
   if (rule && rule.skip && rule.dinersPaidFrom && UNREAD_LOGGING_) {
-    try { dinersPaidFromBankEmail_(rule, rule.dinersPaidFrom(subject, body), createdAt, banks, paymentMethods); }
+    try { dinersPaidFromBankEmail_(rule, rule.dinersPaidFrom(subject, body), createdAt, banks, paymentMethods, 'Diners'); }
     catch (err) { console.error('dinersPaidFromBankEmail_: ' + err); }
   }
   if (!rule || rule.skip) { results.skipped++; return; }
@@ -1182,6 +1182,18 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     fields.type = 'transfer';
     fields.merchant = '';
     fields.exchangeLeg = true;
+  }
+
+  // A purchase whose shop is a card company (any bank's e-mail, the rule pack's `cardPayments`): it is the payment of that card, which the card
+  // company's own e-mail makes; this one only says which account paid (CardPayments.gs, DinersPaidFrom.gs).
+  var cardPaidBank = cardPaymentBankFor_(rule, fields, banks, paymentMethods);
+  if (cardPaidBank) {
+    if (UNREAD_LOGGING_) {
+      try { dinersPaidFromBankEmail_(rule, fields, createdAt, banks, paymentMethods, cardPaidBank); }
+      catch (err) { console.error('dinersPaidFromBankEmail_: ' + err); }
+    }
+    results.skipped++;
+    return;
   }
 
   var externalId = computeEmailExternalId_(sender, dateStr, fields, message.getId());
@@ -1331,9 +1343,10 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     var payers = pmsWithLast4_(paymentMethods.filter(function (pm) { return !paymentMethod || pm.id !== paymentMethod.id; }), fields.fromLast4, {});
     if (payers.length === 1) entry.payment_method_id = payers[0].id;
   }
-  // A Diners bill payment: the paying bank's own e-mail for it may already have come and said which account paid (DinersPaidFrom.gs).
-  if (rule.cardIsDestination && rule.bank === 'Diners' && !entry.payment_method_id) {
-    var dinersFrom = takeDinersPaidFrom_(fields, createdAt, paymentMethods);
+  // A card bill payment (Diners, or any card in the pack's `cardPayments`): the paying bank's own e-mail for it may already have come and
+  // said which account paid (DinersPaidFrom.gs, CardPayments.gs).
+  if (rule.cardIsDestination && cardPaymentBanks_().indexOf(rulePackFold_(rule.bank)) >= 0 && !entry.payment_method_id) {
+    var dinersFrom = takeDinersPaidFrom_(fields, createdAt, paymentMethods, rule.bank);
     if (dinersFrom) entry.payment_method_id = dinersFrom.id;
   }
 
