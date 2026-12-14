@@ -5707,8 +5707,14 @@ function renderEntryAmountHtml(entry) {
   if (Number(entry.refund_folded) > 0) {
     const f = Number(entry.refund_folded), fp = Number(entry.refund_folded_pen || 0);
     const less = (v, by) => (v == null ? v : refundR2_(Number(v) - by));
-    const net = Object.assign({}, entry, { refund_folded: 0, amount: less(entry.amount, f), amount_pen: less(entry.amount_pen, fp),
+    // The "Total" line also leaves out what came back to the friends (their refund loans, owner 2026-12-14: a fully refunded shared
+    // purchase read "PEN 0.00 · Total USD 105.78", the friends' half still counted).
+    const fr = refundFriendsPart_(entry), frp = Number(entry.amount) ? refundR2_(Number(entry.amount_pen || 0) * fr / Number(entry.amount)) : 0;
+    const net = Object.assign({}, entry, { refund_folded: 0, amount: less(entry.amount, f + fr), amount_pen: less(entry.amount_pen, fp + frp),
       own_share: less(entry.own_share, f), own_share_pen: less(entry.own_share_pen, fp), own_share_usd: undefined });
+    // Nothing left in the purchase's currency = nothing left in the main one (the two are converted apart: it read "−PEN -0.01").
+    if (net.amount != null && Math.abs(net.amount) < 0.005 && net.amount_pen != null) net.amount_pen = 0;
+    if (net.own_share != null && Math.abs(net.own_share) < 0.005 && net.own_share_pen != null) net.own_share_pen = 0;
     const before = entry.own_share != null ? Number(entry.own_share) : Number(entry.amount);
     // The grey line never widens the amount column (testers 2.89.1: in Spanish it squeezed the date/account line until it wrapped):
     // it takes the column's width and breaks between its words, the amount itself kept on one line.
@@ -5719,6 +5725,12 @@ function renderEntryAmountHtml(entry) {
   if (String(entry.charge_pending || "") === "1") return html.replace(/<span class="primary-amt">/, `<span class="primary-amt">≈ `);
   if (Number(entry.paid_amount) > 0 && entry.paid_currency) return `${html}<span class="original-amt charge-paid-line">${escapeHtml(tr("charge.paid", { amount: formatAmount(entry.paid_amount, entry.paid_currency) }))}</span>`;
   return html;
+}
+// What came back on a purchase to the friends who shared it (their "I owe them" refund loans), not to the person.
+function refundFriendsPart_(entry) {
+  if (entry.refund_friends != null) return Number(entry.refund_friends) || 0;
+  const parts = entry.refund_parts || {};
+  return refundR2_(Object.keys(parts).reduce((n, k) => (k === "me" ? n : n + Number(parts[k] || 0)), 0));
 }
 function renderEntryAmountPlainHtml_(entry) {
   // An expense whose own share is below zero after its folded refunds (more came back to the person than their share; owner 2026-12-09,
@@ -6124,6 +6136,7 @@ function joinPurchaseParts_(list) {
     const sum0 = (k) => Math.round(parts.reduce((t, x) => t + Number(x[k] || 0), 0) * 100) / 100;   // refunds on any part (step 3)
     out.push(Object.assign({}, parts[0], {
       refunded: sum0("refunded"), refund_folded: sum0("refund_folded"), refund_folded_pen: sum0("refund_folded_pen"), refund_expected: sum0("refund_expected"),
+      refund_friends: Math.round(parts.reduce((t, x) => t + refundFriendsPart_(x), 0) * 100) / 100,
       amount: sum("amount"), own_share: sum("own_share"), amount_pen: sum("amount_pen"), own_share_pen: sum("own_share_pen"),
       splits: parts.flatMap((x) => x.splits || []), _parts: parts,
       _queueStatus: queued ? queued._queueStatus : parts[0]._queueStatus, _queueError: queued ? queued._queueError : parts[0]._queueError
@@ -6348,6 +6361,7 @@ async function refreshEntryList(prefetchedEntries) {
   lastRenderedEntries_ = hasMore ? fetched.slice(0, entriesShown) : fetched;
   lastRenderedHasMore_ = hasMore;
   renderEntryListFromCache_();
+  if (tidyEditOpened_ && !document.getElementById("screen-tidy").hidden) { tidyEditOpened_ = false; loadTidy_().catch(() => {}); }   // an entry opened from Tidy was saved
 }
 
 // A change made somewhere else (a repayment or loan in the Loans tab) can
@@ -22265,6 +22279,7 @@ function tidyAmountHtml_(e) {
 const tidyPicked_ = new Map();
 function renderTidy_() {
   const data = tidyData_;
+  const linesOpen = new Set([...document.querySelectorAll("#tidy-list .tidy-group")].filter((r) => { const x = r.querySelector(".tidy-samples"); return x && !x.hidden; }).map((r) => r.dataset.key));
   const groups = tidyGroups_.filter((g) => !tidySkipped_.has(g.key));
   const list = document.getElementById("tidy-list");
   const visibleEntries = groups.reduce((n, g) => n + g.count, 0);
@@ -22301,9 +22316,35 @@ function renderTidy_() {
         <button type="button" class="add-inline tidy-skip">${escapeHtml(tr("tidy.skip"))}</button>
       </div>
       <ul class="tidy-samples" hidden>${g.samples.map((e) =>
-        `<li><span>${escapeHtml(I18n.fmtDateMedium(new Date(e.date + "T00:00:00")))} · ${escapeHtml(e.description)}</span>${tidyAmountHtml_({ ...e, type: "expense" })}</li>`).join("")}</ul>
+        `<li${g.person ? ` class="tidy-person-row"` : ""}><span>${escapeHtml(I18n.fmtDateMedium(new Date(e.date + "T00:00:00")))} · ${escapeHtml(e.description)}</span>${tidyAmountHtml_({ ...e, type: "expense" })}${g.person
+          ? `<button type="button" class="add-inline tidy-open-entry" data-id="${escapeHtml(e.id)}">${escapeHtml(tr("tidy.openEntry"))}</button>` : ""}</li>`).join("")}</ul>
     </div>`;
   }).join("");
+  // Lines that were open stay open when the list is drawn again (an entry opened from them was saved).
+  list.querySelectorAll(".tidy-group").forEach((r) => { if (linesOpen.has(r.dataset.key)) tidyLinesToggle_(r, true); });
+}
+// Money paid to a person (owner, 2026-12-14): a category is not always the answer (a loan, a repayment, a shared expense), so each entry
+// of such a group opens in the usual edit form, which already turns an entry into any of those. Tidy reloads once the entry list does
+// (after the save), so a settled entry leaves its group.
+let tidyEditOpened_ = false;
+async function tidyOpenEntry_(btn) {
+  if (btn.disabled) return;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = tr("common.loading");
+  try {
+    const entry = await callApi("getEntry", { id: btn.dataset.id });
+    if (!entry) throw new Error(tr("tidy.entryGone"));
+    if (blockedWhileSavingEdit_(entry.id)) return;
+    tidyEditOpened_ = true;
+    openEditPopup(entry);
+  } catch (err) {
+    showAppMessage_(err.message || String(err));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+    linkIconize_(btn);
+  }
 }
 
 // ---- Entries with no account (owner, 2026-11-11): newest first, grouped by month; each gets an account, saved together ----
@@ -22665,7 +22706,9 @@ document.getElementById("tidy-list").addEventListener("click", (ev) => {
   const row = ev.target.closest(".tidy-group");
   if (!row) return;
   const key = row.dataset.key;
-  if (ev.target.closest(".tidy-lines")) {
+  if (ev.target.closest(".tidy-open-entry")) {
+    tidyOpenEntry_(ev.target.closest(".tidy-open-entry"));
+  } else if (ev.target.closest(".tidy-lines")) {
     tidyLinesToggle_(row);
   } else if (ev.target.closest(".tidy-skip")) {
     tidySkipped_.add(key);
@@ -33679,6 +33722,7 @@ const LINK_ICON_RULES_ = [
   [/^(profit distribution|distribución de utilidades)$/i, "coin"],
   [/^(it's a contribution|es aporte)$/i, "check"],   // the Partners card: decide a "to be decided" one
   [/^(it's a loan|es préstamo)$/i, "swap"],
+  [/^(loan, repayment or split|préstamo, repago o repartición)/i, "swap"],   // Tidy: money paid to a person opens in the edit form (2026-12-14)
   [/^(create units|crear unidades)/i, "plus"],   // a project's Add units sheet (testers 2.68.2)
   [/^(add|agregar|añadir)\b|^\+ /i, "plus"],
   [/^(discount on the whole bill|descuento a toda la boleta|extra charge|cargo adicional)$/i, "plus"],   // Split by items' "+ …" (real buttons since 2.94.2)
