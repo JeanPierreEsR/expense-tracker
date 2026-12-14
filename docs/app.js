@@ -37925,6 +37925,11 @@ async function refreshLoans() {
   const firstLoad = !loansLoadedOnce_;
   if (firstLoad) { screen.classList.add("first-loading"); firstLoading.hidden = false; }
   const endFirstLoad = () => { screen.classList.remove("first-loading"); firstLoading.hidden = true; };
+  // A later refresh keeps the old figures on screen, so a small "Updating…" says newer ones are on the way (owner, 2026-12-14: after
+  // reopening the app, a debt already settled showed for a while with nothing saying so). Only the newest load takes it away.
+  const updating = document.getElementById("loans-updating");
+  if (!firstLoad) updating.hidden = false;
+  const endUpdating = () => { if (seq === loansRefreshSeq_) updating.hidden = true; };
   let balances;
   // The settled people are asked at the same time (speed sweep 2026-11-21: they waited for the balances), drawn after them.
   const settledCall = callApi("listSettledLoanFriends", loansScopePayload_()).catch(() => []);
@@ -37932,9 +37937,11 @@ async function refreshLoans() {
     balances = await callApi("listLoanBalances", { ...loansScopePayload_(), withUnreadable: true });
   } catch (err) {
     if (seq === loansRefreshSeq_ && !loansLoadedOnce_) { endFirstLoad(); setLoadFailed_("loans", err); }
+    endUpdating();
     throw err;
   }
   if (seq !== loansRefreshSeq_) return;
+  endUpdating();
   const unreadable = (balances && balances.unreadable) || [];   // (an older backend answers with the plain list)
   const sheetCheck = (balances && balances.sheet_check) || { over: [], orphan_repayments: 0 };
   if (balances && balances.balances) balances = balances.balances;
