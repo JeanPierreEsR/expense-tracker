@@ -35,12 +35,12 @@ const interbankMail = (rt, { amount, last4 = "2573", at }) => rt.svc.gmail.addEm
   body: ["Ana, realizaste un consumo con tu Tarjeta Interbank Visa Débito Clásica", "Conoce el detalle:", "Tarjeta: ****" + last4,
     "Comercio: Diners Club", "Monto: " + amount, "Fecha: 26/11/2026", "Hora: 12:25 PM"].join("\n") });
 
-test("the live pack lists Diners as a card payment, and Interbank's purchase twin carries the marker but is not first yet", () => {
+test("the live pack lists Diners as a card payment, and Interbank's purchase twin carries the marker and reads first", () => {
   const pack = JSON.parse(PACK_TEXT);
   assert.deepEqual(pack.cardPayments, [{ id: "diners", bank: "Diners", merchantHas: ["diners club"] }]);
   const ib = pack.rules.find((r) => r.id === "interbank-consumo");
   assert.equal(ib.cardPayments, true);
-  assert.notEqual(ib.first, true);
+  assert.equal(ib.first, true);
 });
 
 test("a BCP purchase at Diners Club is the Diners payment: no expense, and it fills From on the Diners payment", () => {
@@ -132,7 +132,7 @@ test("the read-only count finds which banks e-mail a purchase at Diners Club", (
   const rows = res.cards[0].rows;
   const bcp = rows.find((r) => r.bank === "BCP"), ib = rows.find((r) => r.bank === "Interbank");
   assert.equal(bcp.purchases, 1);
-  assert.equal(ib.ignoredByCode, 1);
+  assert.equal(ib.purchases, 1, "Interbank's purchase twin reads first since pack v18; the list then makes it a card payment");
   assert.ok(!rows.some((r) => r.bank === "Diners"), "the card company's own e-mails are not counted");
   assert.ok(!JSON.stringify(res).includes("10.00"), "no amounts in the answer");
 });

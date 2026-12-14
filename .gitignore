@@ -30,3 +30,4 @@ secrets.env
 *.secrets.env
 .dev.vars
 whatsapp-secrets*
+__pycache__/
