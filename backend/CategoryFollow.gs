@@ -34,6 +34,7 @@
 
 var FOLLOW_MIN_SHARE = 0.8;      // same as MERCHANT_MIN_SHARE (category guessing)
 var FOLLOW_SAMPLES = 3;          // sample lines shown per group in Tidy my history
+var FOLLOW_PERSON_LINES = 30;    // a group of money paid to a person lists its entries, each with "Loan, repayment or split"
 var FOLLOW_SIMILAR_MIN = 2;      // a family of similar places needs this many categorized entries before it guesses
 
 // Words a bank puts in front of the place ("COMPRA WONG SURCO", "PAGO EN LA BODEGA"): skipped to find the brand.
@@ -340,12 +341,15 @@ function listTidyGroups(payload) {
     });
     var label = Object.keys(labels).sort(function (a, b) { return labels[b] - labels[a]; })[0] || key;
     var s = categorySuggestion_(scan, key);
+    // Money paid to a person (Plin, Yape, a transfer with a name; owner, 2026-12-14): it may be a loan, a repayment or a shared
+    // expense, not just a category, so the phone offers to open each entry in the edit form. Every entry is listed then (up to 30).
+    var person = sorted.some(function (e) { return !!stmtPersonLine_({ description: e.description || '' }); });
     out.push({
       key: key, label: label, count: sorted.length, totalMain: Math.round(total * 100) / 100,
-      practice: sorted.some(isPracticeTidy_),
+      practice: sorted.some(isPracticeTidy_), person: person || undefined,
       firstDate: sorted[sorted.length - 1].date, lastDate: sorted[0].date,
       suggestion: s ? { categoryId: s.categoryId, categoryName: categoryNameForMessage_(s.categoryId), n: s.n, total: s.total, similar: !!s.similar } : null,
-      samples: sorted.slice(0, FOLLOW_SAMPLES).map(function (e) {
+      samples: sorted.slice(0, person ? FOLLOW_PERSON_LINES : FOLLOW_SAMPLES).map(function (e) {
         return { id: e.id, date: e.date, description: e.description || '', amount: Number(e.amount), currency: e.currency };
       })
     });
