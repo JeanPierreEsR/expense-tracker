@@ -1001,6 +1001,7 @@ function processEmails(opts) {
 
   var senders = opts.senders || uniqueSenders_();
   EXCHANGE_HOUSES_MEMO_ = null;   // learned from the entries as they are NOW (CurrencyExchange.gs)
+  MAIL_REPEATS_RUN_ = {};   // this run's bank e-mails, for spotting one sent twice (MailRepeats.gs)
   EXCHANGE_HOUSE_LEGS_MEMO_ = null;
   // Per-email memory (the "Processed Emails" tab): the one-off back-check
   // (opts.days) deliberately re-reads everything, so it skips it.
@@ -1198,6 +1199,8 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
 
   var externalId = computeEmailExternalId_(sender, dateStr, fields, message.getId());
 
+  // The bank sent the same e-mail again a few minutes later (rule pack `repeats`, MailRepeats.gs): one charge, one entry.
+  if (isMailRepeat_(rule, fields, message.getId(), createdAt)) { results.duplicates++; return; }
   if (existingExternalIds[externalId]) { results.duplicates++; return; }
   if (BACKCHECK_OVERLAPS_) {
     var twin = takeOverlap_(BACKCHECK_OVERLAPS_, fields.currency, fields.amount, dateStr);

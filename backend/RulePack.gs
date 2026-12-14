@@ -252,9 +252,10 @@ function rulePackValidate_(text, opts) {
   if (!pack || typeof pack !== 'object' || Array.isArray(pack)) return { ok: false, errors: ['not a pack'] };
   var scan = rulePackScan_(pack, '', 0);
   if (scan) return { ok: false, errors: [scan] };
-  if (strict) Object.keys(pack).forEach(function (k) { if (k !== 'version' && k !== 'rules' && k !== 'pairs' && k !== 'cardPayments') errors.push('unknown field ' + k); });
+  if (strict) Object.keys(pack).forEach(function (k) { if (k !== 'version' && k !== 'rules' && k !== 'pairs' && k !== 'cardPayments' && k !== 'repeats') errors.push('unknown field ' + k); });
   var pairs = rulePackCheckPairs_(pack.pairs, errors, strict);
   var cardPayments = rulePackCheckCardPayments_(pack.cardPayments, errors, strict);
+  var repeats = rulePackCheckRepeats_(pack.repeats, errors, strict, pack.rules);
   if (typeof pack.version !== 'number' || Math.floor(pack.version) !== pack.version || pack.version < 1 || pack.version > 1000000) errors.push('version: a whole number');
   var kept = [], skipped = [];
   if (!Array.isArray(pack.rules)) errors.push('rules: a list is needed');
@@ -278,7 +279,7 @@ function rulePackValidate_(text, opts) {
       kept.push(r);
     });
   }
-  return errors.length ? { ok: false, errors: errors.slice(0, 8) } : { ok: true, pack: { version: pack.version, rules: kept, pairs: pairs, cardPayments: cardPayments }, skipped: skipped };
+  return errors.length ? { ok: false, errors: errors.slice(0, 8) } : { ok: true, pack: { version: pack.version, rules: kept, pairs: pairs, cardPayments: cardPayments, repeats: repeats }, skipped: skipped };
 }
 
 // Pairs (2026-11-05, owner's design): a shop that e-mails its own receipt AND a bank that e-mails the same charge. Both e-mails are read, and the
@@ -327,6 +328,32 @@ function rulePackCheckCardPayments_(list, errors, strict) {
     rulePackWords_(c.merchantHas, where + '.merchantHas', errors);
     if (typeof c.id === 'string') { if (ids[c.id]) errors.push(where + ': id used twice'); ids[c.id] = true; }
     kept.push({ id: c.id, bank: c.bank, merchantHas: c.merchantHas });
+  });
+  return kept;
+}
+
+// Repeats (2026-12-14, owner: Interbank e-mailed one DiDi charge twice, two minutes apart): a rule whose bank may send the same e-mail
+// again. A second e-mail of that rule with the same card digits, shop, currency and amount within `minutes` makes no entry (MailRepeats.gs):
+//   { "rule": "interbank-pago-recurrente", "minutes": 10 }
+// A list of its own (not a field on the rule), so an older backend ignores it and keeps reading the rule as before.
+var RULE_PACK_MAX_REPEATS_ = 20;
+var RULE_PACK_REPEAT_KEYS_ = ['rule', 'minutes'];
+
+function rulePackCheckRepeats_(list, errors, strict, rules) {
+  if (list === undefined) return [];
+  if (!Array.isArray(list) || list.length > RULE_PACK_MAX_REPEATS_) { errors.push('repeats: a short list is needed'); return []; }
+  var kept = [], seen = {};
+  var ruleIds = Array.isArray(rules) ? rules.map(function (r) { return r && r.id; }) : [];
+  list.forEach(function (x, i) {
+    var where = 'repeat ' + (i + 1);
+    if (!x || typeof x !== 'object' || Array.isArray(x)) { errors.push(where + ': not a repeat'); return; }
+    var unknown = Object.keys(x).filter(function (k) { return RULE_PACK_REPEAT_KEYS_.indexOf(k) === -1; });
+    if (unknown.length) { if (strict) errors.push(where + ': unknown field ' + unknown[0]); return; }
+    rulePackText_(x.rule, where + '.rule', errors);
+    if (typeof x.minutes !== 'number' || Math.floor(x.minutes) !== x.minutes || x.minutes < 1 || x.minutes > 60) errors.push(where + '.minutes: a whole number from 1 to 60');
+    if (strict && typeof x.rule === 'string' && ruleIds.indexOf(x.rule) === -1) errors.push(where + '.rule: no rule with that id');
+    if (typeof x.rule === 'string') { if (seen[x.rule]) errors.push(where + ': rule used twice'); seen[x.rule] = true; }
+    kept.push({ rule: x.rule, minutes: x.minutes });
   });
   return kept;
 }
@@ -453,24 +480,25 @@ function rulePackCompile_(r) {
 
 // ---- storage ----
 
-var rulePackCache_ = { raw: null, rules: [], pairs: [], cardPayments: [] };
+var rulePackCache_ = { raw: null, rules: [], pairs: [], cardPayments: [], repeats: [] };
 
 function rulePackLoad_() {
   var raw = '';
   try { raw = String(getSettingsMap()[RULE_PACK_SETTING_] || ''); } catch (err) { raw = ''; }
   if (rulePackCache_.raw === raw) return rulePackCache_;
-  var rules = [], pairs = [], cardPayments = [];
+  var rules = [], pairs = [], cardPayments = [], repeats = [];
   if (raw) {
     var v = rulePackValidate_(raw);   // checked again on every read: a hand-edited Settings cell can never reach the reader unchecked
-    if (v.ok) { rules = v.pack.rules.map(rulePackCompile_); pairs = v.pack.pairs || []; cardPayments = v.pack.cardPayments || []; }
+    if (v.ok) { rules = v.pack.rules.map(rulePackCompile_); pairs = v.pack.pairs || []; cardPayments = v.pack.cardPayments || []; repeats = v.pack.repeats || []; }
   }
-  rulePackCache_ = { raw: raw, rules: rules, pairs: pairs, cardPayments: cardPayments };
+  rulePackCache_ = { raw: raw, rules: rules, pairs: pairs, cardPayments: cardPayments, repeats: repeats };
   return rulePackCache_;
 }
 
 function rulePackRules_() { return rulePackLoad_().rules; }
 function rulePackPairs_() { return rulePackLoad_().pairs; }
 function rulePackCardPayments_() { return rulePackLoad_().cardPayments || []; }
+function rulePackRepeats_() { return rulePackLoad_().repeats || []; }
 
 // Every rule the app can read an e-mail with: the ones written in code first (they keep winning), then the pack's.
 // A pack rule marked `first` (a twin whose code rule has been proven identical) goes in front of the code rules, which stay behind it as the fallback.
