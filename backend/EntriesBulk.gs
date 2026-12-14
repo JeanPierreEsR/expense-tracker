@@ -33,8 +33,19 @@ function entryBulkVerdict_(entry) {
   if (links.repayment) return 'repayment';
   if (links.repaymentExtra) return 'repaymentExtra';
   if (links.refunds && links.refunds.length) return 'repaidLoans';
+  if (entryDebtNetted_(entry.id)) return 'repaidLoans';
   if (links.exchangePartner) return 'exchange';
   return '';
+}
+
+// A debt from this entry that was cancelled against a debt the other way (an auto-offset: no money moved). The repaid check above counts
+// only real money, so it let a statement save remove such an expense, which quietly undid the netting and left the friend's balance off
+// by that amount (owner, 2026-12-14).
+function entryDebtNetted_(entryId) {
+  var mine = {};
+  getAllRows('Loans').forEach(function (l) { if (l.origin === 'entry' && l.entry_id === entryId && l.status !== 'forgiven') mine[l.id] = true; });
+  if (!Object.keys(mine).length) return false;
+  return getAllRows('Settlements').some(function (s) { return mine[s.loan_id] && s.offset_loan_id; });
 }
 
 // entry id -> { friendId: true } for the friends whose split or loan comes from that entry.
@@ -297,6 +308,9 @@ function restoreDeletedEntries(payload) {
   appendObjectsBatch_('Entry Tags', tags);
   if (bills.length && entryBillsSheetExists_()) appendObjectsBatch_('Entry Bills', bills);
   appendObjectsBatch_('Loans', loans);
+  // A restored debt is counted again from the repayments on record: the copy kept its old status, and a netting undone by the delete does
+  // not come back, so a copied "repaid" could stand with nothing paying it (owner, 2026-12-14).
+  loans.forEach(function (l) { updateLoanStatusFromSettlements_(String(l.id)); });
   var back = {};
   out.restored.forEach(function (id) { back[id] = true; });
   if (Object.keys(back).length) deleteRowsWhere_('Entry Deletions', function (r) { return back[String(r.entry_id)] === true; });
