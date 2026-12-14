@@ -119,3 +119,36 @@ test("waiting entries: the ones the statement shows are counted, the ones it doe
   const cena = p.summary.notCharged.find((n) => n.description === "Cena");
   assert.equal(cena.shares[0].amount, 30);
 });
+
+// A shared expense whose friend's share was cancelled against a debt the other way (no money moved): the repaid check counted only
+// real money, so a statement save removed it and quietly undid the netting (owner, 2026-12-14).
+function nettedShare() {
+  const t = setup();
+  const fr = t.rt.api("addFriend", { name: "Zed Prueba" });
+  const id = t.add({ date: "2019-03-12", amount: 100, description: "Cena" }, { splits: [{ friend_id: fr.id, amount: 50 }] });
+  const taxi = t.rt.api("saveEntryAll", { kind: "create", fields: { type: "expense", currency: "PEN", paid_by: fr.id, date: "2019-03-13", amount: 100, description: "Taxi" } });
+  t.rt.api("saveEntrySplits", { entryId: taxi.id, splits: [] });   // the "I owe them" debt
+  t.rt.api("recordRepayment", { friend_id: fr.id, direction: "i_owe_them", amount: 50, currency: "PEN", date: "2019-03-20", payment_method_id: t.bank.id });
+  const loans = () => t.rt.rows("Loans").filter((l) => l.friend_id === fr.id).map((l) => [l.description, l.status]).sort();
+  return Object.assign(t, { fr, id, loans });
+}
+
+test("a shared expense whose share was netted against another debt is refused, like one repaid with money", () => {
+  const t = nettedShare();
+  const before = t.loans();
+  assert.deepEqual(before, [["Cena", "repaid"], ["Taxi", "repaid"]]);
+  assert.throws(() => save(t.rt, [t.stmt("4321", [LINE])], [{ type: "remove_not_charged", stmt: 0, entryId: t.id }], false), /loan, a repayment/);
+  assert.ok(row(t.rt, t.id), "still there");
+  assert.deepEqual(t.loans(), before, "the netting stays");
+  assert.equal(run(t.rt, `previewEntriesDelete({ ids: [${JSON.stringify(t.id)}] })`).items[0].reason, "repaidLoans", "Home's delete of several says so too");
+});
+
+test("restoring an expense removed before this check: its share is counted again, never left 'repaid' with nothing paying it", () => {
+  const t = nettedShare();
+  // What an earlier release did: removed it, netting undone (simulated by the delete underneath the check).
+  t.rt.run(`(function () { var copy = snapshotEntriesForUndo_([${JSON.stringify(t.id)}]); deleteEntry_(${JSON.stringify(t.id)}); return copy; })()`);
+  assert.deepEqual(t.loans(), [["Taxi", "partially_repaid"]]);
+  const b = run(t.rt, "listDeletedEntries()").batches[0];
+  run(t.rt, `restoreDeletedEntries({ batch_id: ${JSON.stringify(b.batch_id)} })`);
+  assert.deepEqual(t.loans(), [["Cena", "outstanding"], ["Taxi", "partially_repaid"]], "both owed again: the balance between them is right");
+});
