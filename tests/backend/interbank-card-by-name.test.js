@@ -51,11 +51,11 @@ test("no shortcut to anyone's own card is left in the code", () => {
   assert.ok(!/visa infinite\/i\.test\(subject\)/.test(src));
 });
 
-test("the pack twin sits behind its code rule and reads the same card", () => {
-  assert.ok(TWIN && TWIN.replaces === "Consumo" && TWIN.first !== true);
+test("the pack twin reads first (pack v18, with the card-payment list) and reads the same card", () => {
+  assert.ok(TWIN && TWIN.replaces === "Consumo" && TWIN.first === true && TWIN.cardPayments === true);
   const viaTwin = (() => {
     const { rt } = freshApp({ small: true });
-    const res = rt.api("setRulePack", { text: js({ version: 99, rules: [Object.assign({}, TWIN, { first: true })] }) });
+    const res = rt.api("setRulePack", { text: js({ version: 99, rules: [TWIN], cardPayments: PACK.cardPayments }) });
     assert.deepEqual([res.count, res.skipped], [1, 0]);
     return read(rt, "Ana, realizaste un consumo con tu Tarjeta Interbank Visa Prueba", "85.70");
   })();

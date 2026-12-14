@@ -14,7 +14,8 @@ const PACK_TEXT = fs.readFileSync(path.join(__dirname, "..", "..", "docs", "rule
 const PACK = JSON.parse(PACK_TEXT);
 const sample = (bank) => JSON.parse(fs.readFileSync(path.join(__dirname, "..", "rule-samples", bank + ".json"), "utf8"));
 const FIRST = ["diners-consumo", "diners-pago-tarjeta", "sip-consumo", "sip-pago-tarjeta", "sip-agora-pago-tarjeta-ignorado", "sip-transferencia-otro-banco",
-  "interbank-pago-servicios", "interbank-pago-tarjeta", "interbank-transferencia", "interbank-pago-deuda", "interbank-pago-plin"];
+  "interbank-pago-servicios", "interbank-pago-tarjeta", "interbank-transferencia", "interbank-pago-deuda", "interbank-pago-plin",
+  "interbank-consumo"];
 
 test("the live pack passes the owner's strict check", () => {
   const { rt } = freshApp({ small: true });
@@ -22,11 +23,12 @@ test("the live pack passes the owner's strict check", () => {
   assert.equal(res.ok, true, (res.errors || []).join("; "));
 });
 
-test("exactly the Diners, SIP and five Interbank twins are first; BCP twins and Interbank's purchase twin stay behind", () => {
+test("exactly the Diners, SIP and six Interbank twins are first; BCP twins stay behind", () => {
   const first = PACK.rules.filter((r) => r.first === true).map((r) => r.id).sort();
   assert.deepEqual(first, FIRST.slice().sort());
   PACK.rules.filter((r) => r.replaces && r.bank === "BCP").forEach((r) => assert.notEqual(r.first, true, r.id));
-  assert.notEqual(PACK.rules.find((r) => r.id === "interbank-consumo").first, true);
+  // Pack v18 (2026-12-14, owner's go): the purchase twin goes first too, safe because of the card-payment list (CardPayments.gs).
+  assert.equal(PACK.rules.find((r) => r.id === "interbank-consumo").cardPayments, true);
 });
 
 test("each first twin still matches its made-up samples and reads them like its code rule", () => {
@@ -67,9 +69,10 @@ test("with the live pack loaded, Interbank e-mails still reach the right rule", 
     var r = emailRules_().filter(function (x) { return x.sender === s && x.match(su, b); })[0]; return r ? (r.packId || r.label) : null; })()`);
   // A bill paid with a credit card names both "Empresa" and "Tarjeta de crédito": still a bill payment, never a card payment.
   assert.equal(winner(IB, "Constancia de Pago", "Empresa: Luz Ejemplo\nTarjeta de crédito: ****0000\nMoneda y monto: S/ 10.00"), "interbank-pago-servicios");
-  // The "Diners Club" purchase is still left to the code rule that ignores it (it is the duplicate of the Diners payment).
-  assert.equal(winner(IB, "Realizaste un consumo con tu Tarjeta Interbank", "Comercio: Diners Club\nMonto: S/ 50.00\nTarjeta: ****0000"),
-    'Consumo en "Diners Club" — IGNORED, duplicate of the Diners payment email');
+  // The "Diners Club" purchase is now read by the purchase twin; the card-payment list then makes it the Diners payment, never an
+  // expense (tests/backend/card-payments.test.js).
+  assert.equal(winner(IB, "Realizaste un consumo con tu Tarjeta Interbank", "Comercio: Diners Club\nMonto: S/ 50.00\nTarjeta: ****0000"), "interbank-consumo");
+  assert.ok(rt.run(`cardPaymentLineFor_(readEmailWithRules_(${js(IB)}, "Realizaste un consumo con tu Tarjeta Interbank", "Comercio: Diners Club\\nMonto: S/ 50.00\\nTarjeta: ****0000").fields, "Interbank")`));
   // Other Interbank e-mails the twins do not know still reach their code or pack rules.
   assert.equal(winner(IB, "Solicitud de retiro sin tarjeta", "Monto y moneda: S/ 100.00"), "Retiro sin tarjeta (solicitud)");
   assert.equal(winner(IB, "Constancia de aviso de viaje", "Destino: Ejemplo"), "interbank-aviso-de-viaje-ignorado");

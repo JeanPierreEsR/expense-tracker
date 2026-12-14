@@ -113,7 +113,7 @@
       "label": "Pago Plin (pack)", "subjectHas": ["constancia de pago plin"], "type": "transferIfOwn", "amount": { "label": "Monto y moneda" },
       "recipient": { "label": "Destinatario" }, "description": { "prefix": "Plin a ", "ownText": "Plin (propio)" },
       "last4": { "label": "Cuenta cargo", "orLabel": "Tarjeta cargo", "kind": "account" }, "externalId": { "label": "Código de operación" } },
-    { "id": "interbank-consumo", "cardPayments": true, "replaces": "Consumo", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe",
+    { "id": "interbank-consumo", "first": true, "cardPayments": true, "replaces": "Consumo", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe",
       "label": "Consumo (pack)", "subjectHas": ["realizaste un consumo"], "type": "expense", "amount": { "label": "Monto" },
       "merchant": { "label": "Comercio" }, "last4": { "label": "Tarjeta", "kind": "masked" }, "cardName": { "subjectAfter": "tarjeta" } },
     { "id": "sip-enviar-a-celular", "replaces": "Enviar a celular", "bank": "SIP", "sender": "no-reply@operaciones.agora.pe",
