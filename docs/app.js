@@ -5707,8 +5707,14 @@ function renderEntryAmountHtml(entry) {
   if (Number(entry.refund_folded) > 0) {
     const f = Number(entry.refund_folded), fp = Number(entry.refund_folded_pen || 0);
     const less = (v, by) => (v == null ? v : refundR2_(Number(v) - by));
-    const net = Object.assign({}, entry, { refund_folded: 0, amount: less(entry.amount, f), amount_pen: less(entry.amount_pen, fp),
+    // The "Total" line also leaves out what came back to the friends (their refund loans, owner 2026-12-14: a fully refunded shared
+    // purchase read "PEN 0.00 · Total USD 105.78", the friends' half still counted).
+    const fr = refundFriendsPart_(entry), frp = Number(entry.amount) ? refundR2_(Number(entry.amount_pen || 0) * fr / Number(entry.amount)) : 0;
+    const net = Object.assign({}, entry, { refund_folded: 0, amount: less(entry.amount, f + fr), amount_pen: less(entry.amount_pen, fp + frp),
       own_share: less(entry.own_share, f), own_share_pen: less(entry.own_share_pen, fp), own_share_usd: undefined });
+    // Nothing left in the purchase's currency = nothing left in the main one (the two are converted apart: it read "−PEN -0.01").
+    if (net.amount != null && Math.abs(net.amount) < 0.005 && net.amount_pen != null) net.amount_pen = 0;
+    if (net.own_share != null && Math.abs(net.own_share) < 0.005 && net.own_share_pen != null) net.own_share_pen = 0;
     const before = entry.own_share != null ? Number(entry.own_share) : Number(entry.amount);
     // The grey line never widens the amount column (testers 2.89.1: in Spanish it squeezed the date/account line until it wrapped):
     // it takes the column's width and breaks between its words, the amount itself kept on one line.
@@ -5719,6 +5725,12 @@ function renderEntryAmountHtml(entry) {
   if (String(entry.charge_pending || "") === "1") return html.replace(/<span class="primary-amt">/, `<span class="primary-amt">≈ `);
   if (Number(entry.paid_amount) > 0 && entry.paid_currency) return `${html}<span class="original-amt charge-paid-line">${escapeHtml(tr("charge.paid", { amount: formatAmount(entry.paid_amount, entry.paid_currency) }))}</span>`;
   return html;
+}
+// What came back on a purchase to the friends who shared it (their "I owe them" refund loans), not to the person.
+function refundFriendsPart_(entry) {
+  if (entry.refund_friends != null) return Number(entry.refund_friends) || 0;
+  const parts = entry.refund_parts || {};
+  return refundR2_(Object.keys(parts).reduce((n, k) => (k === "me" ? n : n + Number(parts[k] || 0)), 0));
 }
 function renderEntryAmountPlainHtml_(entry) {
   // An expense whose own share is below zero after its folded refunds (more came back to the person than their share; owner 2026-12-09,
@@ -6124,6 +6136,7 @@ function joinPurchaseParts_(list) {
     const sum0 = (k) => Math.round(parts.reduce((t, x) => t + Number(x[k] || 0), 0) * 100) / 100;   // refunds on any part (step 3)
     out.push(Object.assign({}, parts[0], {
       refunded: sum0("refunded"), refund_folded: sum0("refund_folded"), refund_folded_pen: sum0("refund_folded_pen"), refund_expected: sum0("refund_expected"),
+      refund_friends: Math.round(parts.reduce((t, x) => t + refundFriendsPart_(x), 0) * 100) / 100,
       amount: sum("amount"), own_share: sum("own_share"), amount_pen: sum("amount_pen"), own_share_pen: sum("own_share_pen"),
       splits: parts.flatMap((x) => x.splits || []), _parts: parts,
       _queueStatus: queued ? queued._queueStatus : parts[0]._queueStatus, _queueError: queued ? queued._queueError : parts[0]._queueError
