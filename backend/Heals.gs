@@ -63,8 +63,43 @@ var HEALS_ = [
   // Group debts of a trip kept in the currency the card charged were converted from the listed price at the month's rate (built and
   // fixed 2026-12-09). DELIBERATE EXCEPTION to "a heal never rewrites data" (owner's OK): only unpaid group debts from shared
   // expenses, on trips with debt currencies, get the charged figure. Friends never had the feature before the fix.
-  { id: 'trip-group-debts-charged', ownerOnly: true, run: function () { refreshAllTripGroupDebts_(); } }
+  { id: 'trip-group-debts-charged', ownerOnly: true, run: function () { refreshAllTripGroupDebts_(); } },
+  // A restored expense whose friend's share had been FORGIVEN came back without its debt linked, and its next save made a second, open
+  // debt for the same share (fixed 2026-12-14). DELIBERATE EXCEPTION to "a heal never rewrites data" (owner's OK): only a pair that
+  // matches exactly is repaired (the forgiven debt is linked back, the duplicate removed).
+  { id: 'relink-forgiven-shares', owner: true, run: function () { healRelinkForgivenShares_(); } }
 ];
+
+// A forgiven debt left unlinked by a delete (entry_id empty) + an open debt from an expense, same friend, direction, currency, amount
+// and date, with nothing repaid or forgiven on it: that open debt is the duplicate. Only when each side has exactly one match.
+function healRelinkForgivenShares_() {
+  var loans = getAllRows('Loans');
+  var paid = {};
+  getAllRows('Settlements').forEach(function (st) { paid[String(st.loan_id)] = true; });
+  var same = function (a, b) {
+    return String(a.friend_id) === String(b.friend_id) && a.direction === b.direction && String(a.currency) === String(b.currency) &&
+      Math.abs(Number(a.amount) - Number(b.amount)) < 0.005 && String(a.date || '').slice(0, 10) === String(b.date || '').slice(0, 10);
+  };
+  var kept = loans.filter(function (l) { return l.origin === 'entry' && l.status === 'forgiven' && !String(l.entry_id || ''); });
+  var open = loans.filter(function (l) {
+    return l.origin === 'entry' && String(l.entry_id || '') && l.status === 'outstanding' && !paid[String(l.id)] && !loanForgivenParts_(l).length &&
+      !!getEntryById_(String(l.entry_id));
+  });
+  var fixes = [];
+  kept.forEach(function (f) {
+    var dups = open.filter(function (d) { return same(f, d); });
+    if (dups.length !== 1) return;
+    if (kept.filter(function (k) { return same(k, dups[0]); }).length !== 1) return;
+    // The expense must not already carry a debt for this friend other than the duplicate.
+    var d = dups[0];
+    if (loans.some(function (l) { return l.id !== d.id && l.origin === 'entry' && String(l.entry_id) === String(d.entry_id) && String(l.friend_id) === String(d.friend_id) && l.direction === d.direction; })) return;
+    fixes.push({ keep: f.id, drop: d.id, entry: String(d.entry_id) });
+  });
+  if (!fixes.length) return;
+  var drop = {};
+  fixes.forEach(function (x) { updateRowFields_('Loans', x.keep, { entry_id: x.entry }); drop[x.drop] = true; });
+  deleteRowsWhere_('Loans', function (l) { return drop[String(l.id)] === true; });
+}
 
 function healIsDone_(id) {
   return String(PropertiesService.getScriptProperties().getProperty(HEALS_DONE_PROPERTY_) || '').split(',').indexOf(id) !== -1;

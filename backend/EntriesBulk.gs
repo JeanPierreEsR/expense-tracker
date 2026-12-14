@@ -281,10 +281,10 @@ function restoreDeletedEntries(payload) {
   var rows = deletedEntryRowsFor_(payload);
   var out = { restored: [], lostDebt: [], skipped: [] };
   if (!rows.length) return out;
-  var existing = {}, friends = {}, loanIds = {}, tagIds = {};
+  var existing = {}, friends = {}, loanIds = {}, tagIds = {}, relink = [];
   getAllRows('Entries').forEach(function (e) { existing[String(e.id)] = true; });
   getAllRows('Friends').forEach(function (f) { friends[String(f.id)] = true; });
-  getAllRows('Loans').forEach(function (l) { loanIds[String(l.id)] = true; });
+  getAllRows('Loans').forEach(function (l) { loanIds[String(l.id)] = l; });
   getAllRows('Tags').forEach(function (t) { tagIds[String(t.id)] = true; });
   var entries = [], splits = [], tags = [], bills = [], loans = [], doneKeys = {};
   rows.forEach(function (r) {
@@ -296,7 +296,15 @@ function restoreDeletedEntries(payload) {
     entries.push(p.entry);
     var lost = false;
     (p.splits || []).forEach(function (sp) { if (friends[String(sp.friend_id)]) splits.push(sp); else lost = true; });
-    (p.loans || []).forEach(function (l) { if (!friends[String(l.friend_id)]) lost = true; else if (!loanIds[String(l.id)]) loans.push(l); });
+    (p.loans || []).forEach(function (l) {
+      var now = loanIds[String(l.id)];
+      if (!friends[String(l.friend_id)]) lost = true;
+      else if (!now) loans.push(l);
+      // A FORGIVEN debt is kept when its expense is deleted, unlinked (its forgiveness entry keeps the history; Loans.gs). Linked back
+      // here: left unlinked, the next save of the expense found no debt for the friend's share and made a new one, so the friend owed
+      // again what was forgiven (owner, 2026-12-14: Fitrex, removed by a statement and restored).
+      else if (now.origin === 'entry' && now.status === 'forgiven' && !String(now.entry_id || '')) relink.push({ id: String(now.id), entry_id: id });
+    });
     (p.tags || []).forEach(function (t) { if (tagIds[String(t.tag_id)]) tags.push(t); });
     (p.bills || []).forEach(function (b) { bills.push(b); });
     if (lost) out.lostDebt.push(id);
@@ -308,6 +316,7 @@ function restoreDeletedEntries(payload) {
   appendObjectsBatch_('Entry Tags', tags);
   if (bills.length && entryBillsSheetExists_()) appendObjectsBatch_('Entry Bills', bills);
   appendObjectsBatch_('Loans', loans);
+  relink.forEach(function (r) { updateRowFields_('Loans', r.id, { entry_id: r.entry_id }); });
   // A restored debt is counted again from the repayments on record: the copy kept its old status, and a netting undone by the delete does
   // not come back, so a copied "repaid" could stand with nothing paying it (owner, 2026-12-14).
   loans.forEach(function (l) { updateLoanStatusFromSettlements_(String(l.id)); });
