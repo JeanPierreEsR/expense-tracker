@@ -4422,7 +4422,8 @@
       // my history, on these very purchases (owner, 2026-11-09). Its buttons can be tapped; any other one ends the walkthrough
       // (startStmtReal_), so it never waits for a screen the person left.
       { keep: true, target: () => [$("statement-review-status"), tidyBtn()].filter(Boolean), wait: 30000, waitText: () => tr("rt.saving"),
-        text: () => (tidyBtn() ? tidyDoneText_(imp, tidyBtn()) : tr(imp ? "rt.imp.done" : "rt.stmt.done")) + (pendingBtn() ? " " + tr("rt.stmt.pending") : ""), button: done,
+        text: () => (tidyBtn() ? tidyDoneText_(imp, tidyBtn()) + (pendingBtn() ? " " + tr("rt.stmt.pending") : "")   // a few lines with no category went to Needs review, none to Tidy (2026-12-14)
+          : !imp && pendingBtn() ? tr("rt.stmt.doneReview") : tr(imp ? "rt.imp.done" : "rt.stmt.done") + (pendingBtn() ? " " + tr("rt.stmt.pending") : "")), button: done,
         until: () => !$("screen-tidy").hidden, before: async () => savedThisRun },
       { keep: true, text: () => tr(usable.length ? "rt.stmt.endNone" : "rt.stmt.endBad"), button: done, before: async () => !savedThisRun }
     );
