@@ -2262,7 +2262,7 @@
     const nLines = forPlan.reduce((n, st) => n + ((st && st.lines) || []).length, 0);
     out.innerHTML = loadingHtml(nLines >= 200 ? tr("hist.planningN", { n: nLines }) : tr("hist.planning")) + `<p class="hint">${escapeHtml(tr("hist.keepOpen"))}</p>`;
     try {
-      historyPlan = await callApi("planStatementHistory", { statements: forPlan, startBank: true, flips: true, notCharged: true });
+      historyPlan = await callApi("planStatementHistory", { statements: forPlan, startBank: true, flips: true, notCharged: true, filed: screenMode !== "import" });
       // Lines whose file category the person already sent to a place in the app (Loans, another account…) are not offered again as income.
       // Another app's export: every line already went through its category ("Goes into"), so these two lists would ask it again (owner, 2026-11-21).
       const fromApp = (x) => !!(usable[x.stmt] && usable[x.stmt].result && usable[x.stmt].result.source === "app");
@@ -2286,6 +2286,7 @@
       // A line that looks like an entry already in the app goes to Needs review by default (the person decides there whether it is
       // a duplicate); tapping the button again leaves it out instead.
       (historyPlan.summary.aside || []).forEach((a, i) => { if (a.reason === "possible" && a.optInReview) historyPlan.chosen.set(i, "review"); });
+      fewToReview_(historyPlan);
       historyPlan.bal = new Set();         // balance checks (index into historyPlan.checks) the person wants set from the statement
       historyPlan.startFix = new Set();    // balance checks whose starting-balance correction the person accepted (owner's plan, step 3)
       historyPlan.checks = balanceChecks(historyPlan.balance_checks || []);
@@ -2567,6 +2568,24 @@
     }
     return a;
   }
+  // A few lines with no category go to Needs review, many go to Tidy my history (owner, 2026-12-14: two Plins to people waited
+  // unseen in Tidy, where they could not even become a loan). Decided once, when the preview is built, from the lines counted by
+  // default that the server says will NOT get a category by themselves (`filed`; an older backend sends none: nothing changes).
+  // Bank statements only: another app's export brings its own categories and is a big history. Money paid to people and income
+  // become a real choice in their groups ("Send to Needs review", the person can switch it back); other purchases are sent in
+  // historyActions. The practice's made-up statement keeps the old way.
+  const FEW_TO_REVIEW_ = 20;
+  function fewToReview_(p) {
+    p.fewReview = null;
+    if (screenMode === "import" || !Array.isArray(p.filed) || practiceIOwns_(usable.map((u) => u.group || u.file))) return;
+    const filed = new Set(p.filed);
+    const blank = (p.actions || []).filter((a) => (a.type === "add_history_expense" || a.type === "add_history_income") && !filed.has(lineKey(a)));
+    if (!blank.length || blank.length > FEW_TO_REVIEW_) return;
+    p.fewReview = new Set(blank.map(lineKey));
+    (p.summary.peopleOut || []).forEach((o, j) => { if (p.fewReview.has(lineKey(o)) && o.optInReview) p.outMode.set(j, "review"); });
+    (p.summary.incomeLines || []).forEach((o, k) => { if (p.fewReview.has(lineKey(o)) && o.optInReview) p.incMode.set(k, "review"); });
+  }
+
   function historyActions(withBalances = true) {
     const p = historyPlan, aside = p.summary.aside || [];
     const linked = linkedKeys();
@@ -2628,7 +2647,7 @@
       if (chargeKeys[lineKey(a)]) return false;                 // a transfer pair carries out/in instead of stmt/line
       const k = lineKey(a);
       return !linked[k] && !(a.type === "wait" && taken[k]) && !(a.type === "add_history_expense" && takenOut[k]) && !(a.type === "add_history_income" && takenInc[k]);
-    }).map(destAction);
+    }).map(destAction).map((a) => (p.fewReview && a.type === "add_history_expense" && p.fewReview.has(lineKey(a)) ? { type: "add_history_pending", stmt: a.stmt, line: a.line } : a));
     const optIns = [];
     // The action each choice stands for on a line that is counted by default (a payment you made to a person, or income).
     const choiceAction = (line, mode) => (mode === "transfer" ? line.optInTransfer : mode === "investment" ? line.optInInvestment : mode === "review" ? line.optInReview : line.optInLeave);
@@ -3381,7 +3400,7 @@
     const proposedKeys = new Set(proposals.map((p) => p.key));
     const stillUnknown = (summary.unknownAccounts || []).filter((k) => !proposedKeys.has(k));
     const notes = [];
-    if (c.reviewTotal) notes.push(tr("hist.sum.pendingTotal", { n: c.reviewTotal }));
+    if (c.reviewTotal) notes.push(tr("hist.sum.pendingTotal", { n: c.reviewTotal }) + (historyPlan.fewReview ? " " + tr("hist.sum.fewReview") : ""));
     if (left.waiting) notes.push(tr("hist.left.waiting", { n: left.waiting }));
     if (left.possible) notes.push(tr("hist.left.possible", { n: left.possible }));
     if (left.noAccount && stillUnknown.length) notes.push(tr("hist.left.noAccount", { n: left.noAccount, keys: stillUnknown.join(", ") }));

@@ -6361,6 +6361,7 @@ async function refreshEntryList(prefetchedEntries) {
   lastRenderedEntries_ = hasMore ? fetched.slice(0, entriesShown) : fetched;
   lastRenderedHasMore_ = hasMore;
   renderEntryListFromCache_();
+  if (tidyEditOpened_ && !document.getElementById("screen-tidy").hidden) { tidyEditOpened_ = false; loadTidy_().catch(() => {}); }   // an entry opened from Tidy was saved
 }
 
 // A change made somewhere else (a repayment or loan in the Loans tab) can
@@ -22278,6 +22279,7 @@ function tidyAmountHtml_(e) {
 const tidyPicked_ = new Map();
 function renderTidy_() {
   const data = tidyData_;
+  const linesOpen = new Set([...document.querySelectorAll("#tidy-list .tidy-group")].filter((r) => { const x = r.querySelector(".tidy-samples"); return x && !x.hidden; }).map((r) => r.dataset.key));
   const groups = tidyGroups_.filter((g) => !tidySkipped_.has(g.key));
   const list = document.getElementById("tidy-list");
   const visibleEntries = groups.reduce((n, g) => n + g.count, 0);
@@ -22314,9 +22316,35 @@ function renderTidy_() {
         <button type="button" class="add-inline tidy-skip">${escapeHtml(tr("tidy.skip"))}</button>
       </div>
       <ul class="tidy-samples" hidden>${g.samples.map((e) =>
-        `<li><span>${escapeHtml(I18n.fmtDateMedium(new Date(e.date + "T00:00:00")))} · ${escapeHtml(e.description)}</span>${tidyAmountHtml_({ ...e, type: "expense" })}</li>`).join("")}</ul>
+        `<li${g.person ? ` class="tidy-person-row"` : ""}><span>${escapeHtml(I18n.fmtDateMedium(new Date(e.date + "T00:00:00")))} · ${escapeHtml(e.description)}</span>${tidyAmountHtml_({ ...e, type: "expense" })}${g.person
+          ? `<button type="button" class="add-inline tidy-open-entry" data-id="${escapeHtml(e.id)}">${escapeHtml(tr("tidy.openEntry"))}</button>` : ""}</li>`).join("")}</ul>
     </div>`;
   }).join("");
+  // Lines that were open stay open when the list is drawn again (an entry opened from them was saved).
+  list.querySelectorAll(".tidy-group").forEach((r) => { if (linesOpen.has(r.dataset.key)) tidyLinesToggle_(r, true); });
+}
+// Money paid to a person (owner, 2026-12-14): a category is not always the answer (a loan, a repayment, a shared expense), so each entry
+// of such a group opens in the usual edit form, which already turns an entry into any of those. Tidy reloads once the entry list does
+// (after the save), so a settled entry leaves its group.
+let tidyEditOpened_ = false;
+async function tidyOpenEntry_(btn) {
+  if (btn.disabled) return;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = tr("common.loading");
+  try {
+    const entry = await callApi("getEntry", { id: btn.dataset.id });
+    if (!entry) throw new Error(tr("tidy.entryGone"));
+    if (blockedWhileSavingEdit_(entry.id)) return;
+    tidyEditOpened_ = true;
+    openEditPopup(entry);
+  } catch (err) {
+    showAppMessage_(err.message || String(err));
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+    linkIconize_(btn);
+  }
 }
 
 // ---- Entries with no account (owner, 2026-11-11): newest first, grouped by month; each gets an account, saved together ----
@@ -22678,7 +22706,9 @@ document.getElementById("tidy-list").addEventListener("click", (ev) => {
   const row = ev.target.closest(".tidy-group");
   if (!row) return;
   const key = row.dataset.key;
-  if (ev.target.closest(".tidy-lines")) {
+  if (ev.target.closest(".tidy-open-entry")) {
+    tidyOpenEntry_(ev.target.closest(".tidy-open-entry"));
+  } else if (ev.target.closest(".tidy-lines")) {
     tidyLinesToggle_(row);
   } else if (ev.target.closest(".tidy-skip")) {
     tidySkipped_.add(key);
@@ -33692,6 +33722,7 @@ const LINK_ICON_RULES_ = [
   [/^(profit distribution|distribución de utilidades)$/i, "coin"],
   [/^(it's a contribution|es aporte)$/i, "check"],   // the Partners card: decide a "to be decided" one
   [/^(it's a loan|es préstamo)$/i, "swap"],
+  [/^(loan, repayment or split|préstamo, repago o repartición)/i, "swap"],   // Tidy: money paid to a person opens in the edit form (2026-12-14)
   [/^(create units|crear unidades)/i, "plus"],   // a project's Add units sheet (testers 2.68.2)
   [/^(add|agregar|añadir)\b|^\+ /i, "plus"],
   [/^(discount on the whole bill|descuento a toda la boleta|extra charge|cargo adicional)$/i, "plus"],   // Split by items' "+ …" (real buttons since 2.94.2)

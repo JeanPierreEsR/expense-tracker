@@ -463,8 +463,32 @@ function planStatementHistory(payload) {
     var st = (analysis.statements || [])[c.stmt];
     return Object.assign({}, c, { accountName: st && st.account ? st.account.nickname : '' });
   });
-  return { actions: plan.actions, summary: plan.summary, balance_checks: checks, plan_matches: stmtPlanMatches_((payload && payload.statements) || [], plan.actions),
+  var out = { actions: plan.actions, summary: plan.summary, balance_checks: checks, plan_matches: stmtPlanMatches_((payload && payload.statements) || [], plan.actions),
     due_asks: stmtDueAsks_(analysis, (payload && payload.statements) || []) };
+  if (payload && payload.filed) out.filed = stmtFiledLines_((payload && payload.statements) || [], plan);
+  return out;
+}
+
+// Lines that will be saved WITH a category by themselves (owner, 2026-12-14): an expense the person's history files (the same guess the
+// save makes, CategoryFollow.gs), a line whose file names a category, interest earned. The phone counts the others: a few go to Needs
+// review instead of being saved without a category (they used to wait unseen in Tidy my history). Keys "stmt:line".
+function stmtFiledLines_(statements, plan) {
+  var out = [], scan = null;
+  var hasInterestCat = getAllRows('Categories').some(function (c) { return c.type === 'income' && c.name === 'Savings return'; });
+  function check(si, li, money) {
+    var l = ((statements[si] || {}).lines || [])[li];
+    if (!l) return;
+    if (String(l.category || '').trim()) { out.push(si + ':' + li); return; }
+    if (money === 'in') { if (hasInterestCat && /INTER[EÉ]S/i.test(l.description)) out.push(si + ':' + li); return; }
+    if (!scan) scan = scanFollow_();
+    if (categorySuggestion_(scan, stmtMerchantKey_(l.description))) out.push(si + ':' + li);
+  }
+  // The lines counted by default (money paid to people is among them).
+  (plan.actions || []).forEach(function (a) {
+    if (a.type === 'add_history_expense') check(a.stmt, a.line, 'out');
+    else if (a.type === 'add_history_income') check(a.stmt, a.line, 'in');
+  });
+  return out;
 }
 
 // Card statements whose pay-by date was not read from the file (owner's plan, 2026-11-18): the preview offers a box for it, filled with
