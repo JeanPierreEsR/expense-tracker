@@ -67,6 +67,9 @@ function deleteEntries(payload) {
   var out = { deleted: [], kept: [] };
   var del = [];
   var keptPurchase = {};
+  // The checks only look: each list is read once for all the entries, not once per entry (owner, 2026-12-14: a statement save that
+  // removed two entries read the whole history over and over). The writes below run outside, as before.
+  withRowsMemo_(function () {
   ids.forEach(function (id) {
     var entry = getEntryById_(id);
     if (!entry) { out.kept.push({ id: id, reason: 'missing' }); return; }
@@ -80,6 +83,7 @@ function deleteEntries(payload) {
     if (!pid || !keptPurchase[pid]) return true;
     out.kept.push({ id: id, reason: 'repaidLoans' });
     return false;
+  });
   });
   if (!del.length) return out;
   // The safety copy FIRST: if it cannot be written, nothing is deleted (an Undo that might not work is worse than none).

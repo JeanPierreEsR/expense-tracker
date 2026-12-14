@@ -373,6 +373,18 @@ function applyStatementDecisionsCore_(payload) {
     return true;
   }
 
+  // The "is it tied to a loan, a repayment, a refund or an exchange?" check for every entry the person removes or moves as "not charged",
+  // done for all of them at once with each list read ONCE (owner, 2026-12-14: removing two entries read the whole history 26 times and
+  // the save took almost 4 minutes on Google). The check itself is the same one the loop below and deleteEntries use.
+  var ncVerdicts = {};
+  withRowsMemo_(function () {
+    actions.forEach(function (a) {
+      if ((a.type !== 'remove_not_charged' && a.type !== 'move_not_charged') || !a.entryId) return;
+      var e = getEntryById_(String(a.entryId));
+      if (e && !(e.id in ncVerdicts)) ncVerdicts[e.id] = entryBulkVerdict_(e);
+    });
+  });
+
   actions.forEach(function (a) {
     if (a.type === 'record_transfer') {
       var out = line(a.out), inn = line(a.in);
@@ -747,7 +759,7 @@ function applyStatementDecisionsCore_(payload) {
           date: String(ne.date || '').slice(0, 10), description: String(ne.description || ''), amount: Number(ne.amount), currency: ne.currency || homeCurrency_(),
           outcome: 'kept', entry_id: ne.id, batch_id: batchId, created_at: now });
         report.notChargedKept = (report.notChargedKept || 0) + 1;
-      } else if (entryBulkVerdict_(ne)) {
+      } else if (ne.id in ncVerdicts ? ncVerdicts[ne.id] : entryBulkVerdict_(ne)) {
         throw new Error(tr_('sa.notChargedLinked'));
       } else if (a.type === 'move_not_charged') {
         var to = pmsById[String(a.pmId || '')];
@@ -916,7 +928,7 @@ function applyStatementDecisionsCore_(payload) {
     // lets Undo put the split back too.
     if (discountSplits.length) {
       if (ROWS_MEMO_) { delete ROWS_MEMO_['Entries']; delete ROWS_MEMO_['Entry Splits']; }
-      discountSplits.forEach(function (d) {
+      withSaveMemo_(function () { discountSplits.forEach(function (d) {
         var factor = d.to / d.from;
         var splits = getAllRows('Entry Splits').filter(function (sp) { return sp.entry_id === d.entryId; })
           .map(function (sp) { return { friend_id: sp.friend_id, amount: Math.round(Number(sp.amount) * factor * 100) / 100 }; });
@@ -926,7 +938,7 @@ function applyStatementDecisionsCore_(payload) {
             old_value: String(d.from), new_value: String(d.to), created_at: now });
           flush();
         }
-      });
+      }); });
     }
 
     // Charges filled in from the statement: after the column writes above, through the same code as Home's "Charges to fill in", each
@@ -935,7 +947,9 @@ function applyStatementDecisionsCore_(payload) {
       if (ROWS_MEMO_) delete ROWS_MEMO_['Entries'];
       var wasSyncing = purchaseSyncing_;
       purchaseSyncing_ = true;   // a split purchase's parts are each filled here: one part's new currency must not be copied onto the others
-      try { chargeFills.forEach(function (f) {
+      // Where each purchase's row sits is read once for all of them, as in an ordinary save (withSaveMemo_, Api.gs): each fill used to look its
+      // row up about ten times (owner, 2026-12-14: three purchases charged in dollars read the history's id column ~30 times).
+      try { withSaveMemo_(function () { chargeFills.forEach(function (f) {
         var before = getEntryById_(f.entryId);
         // A purchase recorded in another currency with no pending marker (StatementMatch.gs, 'recharge'): marked for this one fill only,
         // so the same code fills it in; Undo then finds the cells as they were before (no marker), and '__recharge__' brings the split back.
@@ -952,7 +966,7 @@ function applyStatementDecisionsCore_(payload) {
         changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: String(f.entryId), field: f.force ? '__recharge__' : '__charge_fill__',
           old_value: String(before.amount), new_value: String(f.amount), created_at: now });
         flush();
-      }); } finally { purchaseSyncing_ = wasSyncing; }
+      }); }); } finally { purchaseSyncing_ = wasSyncing; }
     }
 
     var usheet = getSheet('Statement Uploads');
@@ -1062,7 +1076,7 @@ function applyStatementDecisionsCore_(payload) {
         changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Entries', row_id: String(id), field: '__removed__', old_value: what, new_value: copyId, created_at: now });
       });
       flush();
-      var gone = deleteEntries({ ids: notChargedRemove, snapshotBatchId: copyId });
+      var gone = withSaveMemo_(function () { return deleteEntries({ ids: notChargedRemove, snapshotBatchId: copyId }); });   // row positions read once
       report.notChargedRemoved = (gone.deleted || []).length;
       if ((gone.kept || []).length) report.warnings.push(tr_('sa.notChargedLinked'));
     }

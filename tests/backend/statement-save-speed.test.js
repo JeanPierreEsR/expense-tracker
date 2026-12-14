@@ -1,0 +1,59 @@
+// A statement save that removes "not charged" entries or takes what the card charged in another currency must not read the whole
+// history over and over (owner, 2026-12-14: one such save took almost 4 minutes on Google; two removals read the history 26 times,
+// three dollar charges 37 times). Same results as before, far fewer reads. Made-up data only.
+const test = require("node:test");
+const assert = require("node:assert/strict");
+const { freshApp } = require("./helpers");
+
+const run = (rt, js) => JSON.parse(rt.run(`JSON.stringify(${js})`));
+const save = (rt, statements, actions) => run(rt, `applyStatementDecisions(${JSON.stringify({ dryRun: false, filename: "s", statements, actions })})`);
+// Whole-tab reads of one sheet during `fn` (a one-row read, the column names or one entry, is not counted).
+function bigReads(rt, sheet, fn) {
+  rt.resetStats(); const by = {}; rt.stats.bySheet = by;
+  try { fn(); } finally { delete rt.stats.bySheet; }
+  return by[sheet] || 0;
+}
+
+test("removing two 'not charged' entries (one shared): removed as before, the history read a handful of times, not once per check", () => {
+  const { rt } = freshApp({ entries: 400 });
+  const bank = rt.api("savePaymentMethod", { nickname: "Ahorros Prueba", type: "debit", currencies: ["PEN"], last_4: "4321" });
+  const friend = rt.api("addFriend", { name: "Ana Lo Prueba" });
+  const add = (fields, splits) => rt.api("saveEntryAll", { kind: "create", fields: Object.assign({ type: "expense", currency: "PEN", paid_by: "me", payment_method_id: bank.id }, fields), splits }).id;
+  const a = add({ date: "2019-03-12", amount: 50, description: "Seguro" }, [{ friend_id: friend.id, amount: 10 }]);
+  const b = add({ date: "2019-03-14", amount: 30, description: "Gimnasio" });
+  add({ date: "2019-03-03", amount: 12, description: "Tambo" });
+  const stmt = { key: "4321", kind: "savings", verified: true, period: { start: "2019-03-01", end: "2019-03-31" }, balances: {}, file_name: "s.pdf",
+    lines: [{ date: "2019-03-03", description: "TAMBO", amount: -12, currency: "PEN" }] };
+  let res;
+  const n = bigReads(rt, "Entries", () => { res = save(rt, [stmt], [{ type: "remove_not_charged", stmt: 0, entryId: a }, { type: "remove_not_charged", stmt: 0, entryId: b }]); });
+  assert.equal(res.notChargedRemoved, 2);
+  const left = rt.rows("Entries").map((e) => e.id);
+  assert.ok(!left.includes(a) && !left.includes(b));
+  assert.ok(!rt.rows("Entry Splits").some((s) => s.entry_id === a), "the shared one's split went with it");
+  assert.ok(n <= 14, "history read " + n + " times (was 26)");
+  run(rt, `undoStatementBatch({ batchId: ${JSON.stringify(res.batchId)} })`);
+  assert.ok(rt.rows("Entries").some((e) => e.id === a) && rt.rows("Entries").some((e) => e.id === b), "Undo brings both back");
+});
+
+test("three purchases charged in dollars: each takes the charge and keeps what was paid, with far fewer reads", () => {
+  const { rt } = freshApp({ entries: 400 });
+  const card = rt.api("savePaymentMethod", { nickname: "Visa Prueba", type: "credit", currencies: ["PEN", "USD"], last_4: "2468" });
+  rt.api("setExchangeRate", { currency: "USD", month: "2019-03", rate: 3.4 });
+  const friend = rt.api("addFriend", { name: "Ana Lo Prueba" });
+  const add = (date, amount, description, splits) => rt.api("saveEntryAll", { kind: "create", fields: { type: "expense", date, amount, currency: "PEN", description,
+    paid_by: "me", payment_method_id: card.id }, splits }).id;
+  const ids = [add("2019-03-12", 20.9, "Spotify"), add("2019-03-13", 12.9, "Apple.com/bill"), add("2019-03-14", 24.9, "Apple.com/bill", [{ friend_id: friend.id, amount: 5 }])];
+  const stmt = { key: "2468", kind: "visa", verified: true, period: { start: "2019-03-01", end: "2019-03-31" }, balances: {}, file_name: "v.pdf", lines: [
+    { date: "2019-03-12", description: "Spotify P48099FD25", amount: -6.15, currency: "USD" },
+    { date: "2019-03-13", description: "Apple.com/bill", amount: -3.79, currency: "USD" },
+    { date: "2019-03-14", description: "Apple.com/bill", amount: -7.32, currency: "USD" }] };
+  const plan = run(rt, `planStatementHistory(${JSON.stringify({ statements: [stmt] })})`);
+  assert.deepEqual(plan.actions.map((x) => x.type), ["use_bank_charge", "use_bank_charge", "use_bank_charge"]);
+  let res;
+  const n = bigReads(rt, "Entries", () => { res = save(rt, [stmt], plan.actions); });
+  assert.equal(res.recharges, 3);
+  const rows = ids.map((id) => rt.rows("Entries").find((e) => e.id === id));
+  assert.deepEqual(rows.map((e) => [e.currency, Number(e.amount), Number(e.paid_amount), e.paid_currency]),
+    [["USD", 6.15, 20.9, "PEN"], ["USD", 3.79, 12.9, "PEN"], ["USD", 7.32, 24.9, "PEN"]]);
+  assert.ok(n <= 16, "history read " + n + " times (was 37)");
+});
