@@ -2781,8 +2781,9 @@ body.income-revealed .sens-mask { display: none; }
 }
 .entry-search-card .hint { margin: 6px 2px 0; }
 /* The search box on a list screen (owner, 2026-12-15): the same box as Home's, inside the screen's card (on Loans, on the page). */
-.list-search { margin: 10px 0 4px; }
-#screen-loans > .list-search { margin: 0 0 12px; }
+/* Pinned to the top while the list scrolls under it, like Home's (owner, 2026-12-15): on the card's colour inside a card, on the page's grey on Loans. */
+.list-search { position: sticky; top: 0; z-index: 5; background: var(--card); margin: 4px 0 0; padding: 6px 0; }
+#screen-loans > .list-search { background: var(--bg); margin: 0 0 6px; }
 #screen-loans > #loans-search-none { margin: 0 4px 12px; }
 .search-miss { display: none !important; }   /* left out by a list's search (Loans: cards whose own code sets `hidden`) */
 .entry-search-row input[type="search"] { -webkit-appearance: none; appearance: none; }
