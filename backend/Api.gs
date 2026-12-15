@@ -604,8 +604,10 @@ function routeActionSwitch_(action, payload) {
     case 'rememberStatementSender': return rememberStatementSender(payload);
     case 'dismissStatement': return dismissStatement(payload);
     case 'admin_scanStatementInbox': return scanStatementInbox_();
-    case 'analyzeStatements': return analyzeStatements(payload);
-    case 'planStatementHistory': return planStatementHistory(payload);
+    // They only look (the name learned from a statement's holder is written through getSheet, which drops that sheet's copy): each sheet is
+    // read once (owner, 2026-12-14: "Working out what to add" for one card statement took 46 s; it read the history 5 times).
+    case 'analyzeStatements': return withRowsMemo_(function () { return analyzeStatements(payload); });
+    case 'planStatementHistory': return withRowsMemo_(function () { return planStatementHistory(payload); });
     case 'applyStatementDecisions': return applyStatementDecisions(payload);
     case 'undoStatementBatch': return undoStatementBatch(payload);
     case 'listStatementBatches': return listStatementBatches(payload);

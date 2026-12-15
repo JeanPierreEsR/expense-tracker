@@ -57,3 +57,23 @@ test("three purchases charged in dollars: each takes the charge and keeps what w
     [["USD", 6.15, 20.9, "PEN"], ["USD", 3.79, 12.9, "PEN"], ["USD", 7.32, 24.9, "PEN"]]);
   assert.ok(n <= 16, "history read " + n + " times (was 37)");
 });
+
+test("working out what to add reads each sheet once (owner, 2026-12-14: one card statement took 46 s)", () => {
+  const { rt } = freshApp({ entries: 400 });
+  const card = rt.api("savePaymentMethod", { nickname: "Tarjeta Prueba", type: "credit", currencies: ["PEN"], last_4: "8765" });
+  const lines = [];
+  for (let i = 0; i < 10; i++) {
+    const d = "2019-03-" + String(11 + i).padStart(2, "0"), amt = 10 + i;
+    rt.api("saveEntryAll", { kind: "create", fields: { type: "expense", date: d, amount: amt, currency: "PEN", description: "Tienda " + i, paid_by: "me", payment_method_id: card.id } });
+    lines.push({ date: d, description: "TIENDA " + i, amount: -amt, currency: "PEN" });
+  }
+  const stmt = { key: "8765", kind: "sip", verified: true, period: { start: "2019-03-01", end: "2019-03-31" }, balances: { PEN: { closing: -145 } }, file_name: "c.pdf", lines };
+  rt.resetStats(); const by = {}; rt.stats.bySheet = by;
+  let plan;
+  try { plan = rt.api("planStatementHistory", { statements: [stmt], startBank: true, flips: true, notCharged: true, filed: true }); } finally { delete rt.stats.bySheet; }
+  assert.ok(plan.actions.length >= 10);
+  assert.equal(by.Entries, 1, "the history is read once");
+  // two small tables are read twice (a "make sure the column exists" check drops them); nothing more than that
+  const many = Object.entries(by).filter(([k, v]) => !/1 row/.test(k) && v > 2);
+  assert.deepEqual(many, [], "read more than twice: " + JSON.stringify(many));
+});
