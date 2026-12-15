@@ -91,7 +91,8 @@ function buildOpeningsByPm_(pms) {
       amount: Number(r.amount) || 0,
       date: r.date || '',
       as_of: r.as_of || '',
-      not_yet: notYetList_(r.not_yet)
+      not_yet: notYetList_(r.not_yet),
+      pm_id: r.payment_method_id
     });
   });
   pms.forEach(function (pm) {
@@ -139,6 +140,7 @@ function entryCountsAfterOpening_(entry, opening) {
   if (!opening || !opening.date) return true;
   if (entry.date > opening.date) return true;
   if (opening.not_yet && opening.not_yet.indexOf(String(entry.id)) !== -1) return true;   // marked "Not yet" when the balance was saved
+  if (statementChargedAfter_(entry.id, opening)) return true;   // charged by the card on a LATER statement than the one closing that day
   // A BANK E-MAIL that arrived after the balance was saved, for a purchase of the balance's last days (owner's option C, 2026-11-11):
   // the bank was still processing it when the balance was typed, so it counts after the balance. An entry typed by hand later stays
   // inside (it usually catches up on something already posted). Only for a balance with a saved moment, and never for an entry a
@@ -158,17 +160,57 @@ function entryCountsAfterOpening_(entry, opening) {
 var STMT_COVERAGE_MEMO_ = null;
 var STMT_COVERING_OUTCOMES_ = { matched: true, added: true, recorded: true, completed: true };
 
+// Built with it (and reset with it): which ACCOUNT's statement covers the entry (entry id -> period end -> account id), and which
+// statements of each account were saved (account id -> period end -> true). Read by statementChargedAfter_.
+var STMT_COVERAGE_PM_MEMO_ = null;
+var STMT_UPLOAD_ENDS_MEMO_ = null;
+
 function statementCoversEntry_(entryId, periodEnd) {
   if (!STMT_COVERAGE_MEMO_) {
     STMT_COVERAGE_MEMO_ = {};
-    if (SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Statement Lines')) {
+    STMT_COVERAGE_PM_MEMO_ = {};
+    STMT_UPLOAD_ENDS_MEMO_ = {};
+    var ss = SpreadsheetApp.getActiveSpreadsheet();
+    var pmByKey = {};
+    if (ss.getSheetByName('Statement Uploads')) {
+      getAllRows('Statement Uploads').forEach(function (u) {
+        if (!u.payment_method_id) return;
+        var end = String(u.period_end || '').slice(0, 10);
+        if (u.account_key !== "" && u.account_key !== undefined) pmByKey[covKey_(u.account_key)] = u.payment_method_id;
+        if (end) (STMT_UPLOAD_ENDS_MEMO_[u.payment_method_id] = STMT_UPLOAD_ENDS_MEMO_[u.payment_method_id] || {})[end] = true;
+      });
+    }
+    if (ss.getSheetByName('Statement Lines')) {
       getAllRows('Statement Lines').forEach(function (r) {
         if (!r.entry_id || !STMT_COVERING_OUTCOMES_[r.outcome]) return;
         (STMT_COVERAGE_MEMO_[r.entry_id] = STMT_COVERAGE_MEMO_[r.entry_id] || {})[String(r.period_end)] = true;
+        var pmId = pmByKey[covKey_(r.account_key)];
+        var end = String(r.period_end || '').slice(0, 10);
+        if (pmId && end) ((STMT_COVERAGE_PM_MEMO_[r.entry_id] = STMT_COVERAGE_PM_MEMO_[r.entry_id] || {})[end] = STMT_COVERAGE_PM_MEMO_[r.entry_id][end] || {})[pmId] = true;
       });
     }
   }
   return !!(STMT_COVERAGE_MEMO_[entryId] && STMT_COVERAGE_MEMO_[entryId][periodEnd]);
+}
+
+// A purchase the card charged LATE (owner, 2026-12-14: SIP's statement closing 8 Nov did not have three purchases dated 5 and 8 Nov;
+// they came on the 9 Nov - 8 Dec statement, and the app, taking them as inside the 8 Nov balance, left their total unexplained). An entry
+// dated on or before a balance counts AFTER it when: a statement of the balance's account ended on the balance's day (so the bank's
+// closing that day is known), no statement of that account up to that day has the entry, and a LATER statement of that account does.
+// A balance typed mid-period never qualifies (no statement ended that day), so a line of a statement that spans it says nothing.
+// `savingEnd`: the closing day of a statement of that account being saved right now, whose line is this entry (not in the memo yet).
+function statementChargedAfter_(entryId, opening, savingEnd) {
+  if (!opening || !opening.pm_id || !opening.date || !entryId) return false;
+  statementCoversEntry_('', '');   // builds the memos
+  var byEnd = STMT_COVERAGE_PM_MEMO_[entryId] || {};
+  var day = String(opening.date).slice(0, 10), pmId = opening.pm_id, later = !!(savingEnd && String(savingEnd).slice(0, 10) > day);
+  if (!later && !STMT_COVERAGE_PM_MEMO_[entryId]) return false;
+  for (var end in byEnd) {
+    if (!byEnd[end][pmId]) continue;
+    if (end <= day) return false;   // the bank had it by the balance's day
+    later = true;
+  }
+  return later && !!(STMT_UPLOAD_ENDS_MEMO_[pmId] && STMT_UPLOAD_ENDS_MEMO_[pmId][day]);
 }
 
 // A line of any saved statement is this entry (whatever its period): the bank posted it.

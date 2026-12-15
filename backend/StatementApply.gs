@@ -708,7 +708,8 @@ function applyStatementDecisionsCore_(payload) {
       // by the same difference (else the app stays off by it, since that purchase is not counted again).
       var ownD = (openingsByPm[pmD.id] || []).find(function (o) { return o.currency === du.l.currency; });
       var entD = ownD ? getEntryById_(String(a.entryId)) : null;
-      if (entD && stmtInsideStart_(entD, ownD) && !keepStart[String(a.entryId)]) startOps.push({ pm: pmD, currency: du.l.currency, shift: Math.round((wholeAmt - charged) * 100) / 100, entryId: String(a.entryId) });
+      // …unless this statement closes after that balance and is the first to charge it: then it was never inside (statementChargedAfter_).
+      if (entD && stmtInsideStart_(entD, ownD) && !statementChargedAfter_(String(a.entryId), ownD, (du.s.period || {}).end) && !keepStart[String(a.entryId)]) startOps.push({ pm: pmD, currency: du.l.currency, shift: Math.round((wholeAmt - charged) * 100) / 100, entryId: String(a.entryId) });
       report.discounts = (report.discounts || 0) + 1;
       remember(du, 'matched', a.entryId);
     } else if (a.type === 'fix_entry_type') {
