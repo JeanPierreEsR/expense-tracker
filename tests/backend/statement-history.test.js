@@ -411,6 +411,7 @@ test("a balance chosen on the plan is set with the batch, and Undo restores it",
   const res = save(rt, stmts, p.actions.concat([action]), false);
   assert.equal(res.balancesSet.length, 1);
   assert.equal(res.balancesSet[0].amount, 1000);
+  assert.ok(res.balancesSet[0].id, "the account's id comes back, so the phone stops asking for its starting balance");
   assert.notDeepEqual(openings(), before);
   run(rt, `undoStatementBatch(${JSON.stringify({ batchId: res.batchId })})`);
   assert.deepEqual(openings(), before);

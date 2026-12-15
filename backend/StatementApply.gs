@@ -858,7 +858,7 @@ function applyStatementDecisionsRun_(payload) {
   });
   report.statementsRecorded = uploadOps.length;
   report.startFixes = startOps.filter(function (o) { return !balanceOps.some(function (b) { return b.pm.id === o.pm.id && b.currency === o.currency; }); }).length;
-  report.balancesSet = balanceOps.map(function (b) { return { account: b.pm.nickname, currency: b.currency, amount: b.amount, date: b.date }; });
+  report.balancesSet = balanceOps.map(function (b) { return { id: b.pm.id, account: b.pm.nickname, currency: b.currency, amount: b.amount, date: b.date }; });
   report.gapsRecorded = gapOps.map(function (g) { return { account: g.pm.nickname, currency: g.currency, gap: g.gap, date: g.period_end }; });
   report.linesRemembered = outcomes.length;
   report.batchEntries = creations.slice(0, 20).map(function (e) { return { type: e.type, date: e.date, amount: e.amount, currency: e.currency, description: e.description, status: e.status }; });
