@@ -69,6 +69,9 @@ function stmtBalanceCheck_(args) {
   if (own && args.end > own.date) ((args.sameDayLines || {})[own.date] || []).forEach(function (lines) {
     undos.push(stmtForeseeCoverage_({ lines: lines }, own.date));
   });
+  // A statement closing AFTER the balance: its lines are foreseen as covering their entries on its own closing day, so a purchase dated
+  // before the balance that only this statement charges counts after the balance (statementChargedAfter_, owner 2026-12-14).
+  if (own && args.end > own.date) undos.push(stmtForeseeCoverage_(args, args.end, args.pm && args.pm.id));
   try {
     return stmtBalanceCheckFrom_(args, out, own, governing);
   } finally {
@@ -78,13 +81,18 @@ function stmtBalanceCheck_(args) {
 
 // The lines of THIS statement that saving will remember as covering an entry (matched, a discount taken, a transfer completed: the
 // covering outcomes of Balances.gs), added to the coverage memo under `day` for the time of the check. Returns the undo.
-function stmtForeseeCoverage_(args, day) {
+function stmtForeseeCoverage_(args, day, pmId) {
   statementCoversEntry_('', day);   // fills the memo
-  var added = [];
+  var added = [], addedPm = [];
   var cover = function (id) {
     if (!id) return;
     var m = STMT_COVERAGE_MEMO_[id] || (STMT_COVERAGE_MEMO_[id] = {});
     if (!m[day]) { m[day] = true; added.push(id); }
+    if (pmId) {
+      var pm = STMT_COVERAGE_PM_MEMO_[id] || (STMT_COVERAGE_PM_MEMO_[id] = {});
+      var d = pm[day] || (pm[day] = {});
+      if (!d[pmId]) { d[pmId] = true; addedPm.push(id); }
+    }
   };
   (args.lines || []).forEach(function (l) {
     if (l.status === 'matched' && l.entry && l.entry.id) cover(l.entry.id);
@@ -94,6 +102,13 @@ function stmtForeseeCoverage_(args, day) {
   });
   return function () {
     if (!STMT_COVERAGE_MEMO_) return;   // the memo was reset meanwhile: nothing of ours is left in it
+    addedPm.forEach(function (id) {
+      var pm = STMT_COVERAGE_PM_MEMO_ && STMT_COVERAGE_PM_MEMO_[id];
+      if (!pm || !pm[day]) return;
+      delete pm[day][pmId];
+      if (!Object.keys(pm[day]).length) delete pm[day];
+      if (!Object.keys(pm).length) delete STMT_COVERAGE_PM_MEMO_[id];
+    });
     added.forEach(function (id) {
       var m = STMT_COVERAGE_MEMO_[id];
       if (!m) return;
@@ -155,9 +170,14 @@ function stmtBalanceCheckFrom_(args, out, own, governing) {
     // (owner, 2026-11-11): then it counts after the balance, like the entry.
     var notYet = {};
     ((own && own.not_yet) || []).forEach(function (id) { notYet[id] = true; });
+    // …and likewise when its entry counts after the balance for another reason: a purchase the card charged late, on this statement
+    // rather than on the one that closed on the balance's day (statementChargedAfter_, owner 2026-12-14).
     var lineNotYet = function (l) {
       var id = l.entry ? l.entry.id : (l.handled && l.handled.entryId) || (l.discount && l.discount.entryId) || '';
-      return !!(id && notYet[id]);
+      if (!id) return false;
+      if (notYet[id]) return true;
+      var le = own && args.entryById[id];
+      return !!(le && le.status === 'confirmed' && entryCountsAfterOpening_(le, own));
     };
     (args.lines || []).forEach(function (l, li) {
       if (l.currency !== cur || (l.date <= after && !lineNotYet(l))) return;
