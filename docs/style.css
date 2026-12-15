@@ -3470,6 +3470,7 @@ a.add-inline { display: inline-flex; align-items: center; }
 input[type="checkbox"], input[type="radio"] { min-height: 0; }
 .checkbox-row input[type="checkbox"] { width: 22px; height: 22px; }
 .tag-chip { min-width: 44px; }
+.tag-chip.friend-adding { opacity: 0.6; cursor: progress; }   /* a friend on the way to the server (addFriendShown_) */
 .tags-list + .add-inline, .tags-list + div.add-inline { margin-top: 8px; }
 #bill-open-btn { margin-top: 8px; }
 .drilldown-projection-split-row + .drilldown-projection-split-row { margin-top: 8px; }
