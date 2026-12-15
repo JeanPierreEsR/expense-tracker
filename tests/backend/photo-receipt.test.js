@@ -252,3 +252,14 @@ test("plin photo to someone else stays a pending expense", () => {
   assert.equal(e.type, "expense");
   assert.equal(e.description, "Plin a Ana Lopez Tor");
 });
+
+// The amount lines of all 11 passes the new Mac helper made of the owner's real Plin image (S/ 53.35; the old helper's
+// 5 passes gave 53.55). Name and code made up.
+test("plin photo: the 11 passes of a real reading give 53.35 soles", () => {
+  const { rt } = freshApp({ small: true });
+  const text = ["s/53.559 9", "s/53.559 9", "555.39 Y", "$53.35 4", "$53.35 4", "$53.35 4", "53,350", "$53.35 4", "", "s/53.35", "Ss"]
+    .map(plinPass).join("\n\f\n");
+  const r = parse(rt, text);
+  assert.equal(r.currency, "PEN");
+  assert.equal(r.amount, 53.35);
+});
