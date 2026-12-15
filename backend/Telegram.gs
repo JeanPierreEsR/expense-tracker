@@ -1069,6 +1069,25 @@ function telegramNewTypedEntryNow_(msg, text) {
   telegramTagAskAfter_ = '';
 }
 
+// The Telegram cards already sent for an entry (their message ids), oldest first.
+function telegramCardIdsFor_(entryId) {
+  return getAllRows('Telegram Messages').filter(function (m) { return m.entry_id === entryId && !isWamid_(m.message_id); })
+    .map(function (m) { return String(m.message_id); });
+}
+
+// An entry's earlier cards are rewritten as a note, buttons gone, when the entry became part of something with a newer card (owner,
+// 2026-12-14: a bank e-mail's "Inversiones <x> S." expense became the exchange's left side, and its old card still offered Confirm, as if it
+// were a second item). Telegram only: a WhatsApp message cannot be changed.
+function retireTelegramCards_(messageIds, note) {
+  if (!messageIds || !messageIds.length || reviewBotIsWhatsApp_()) return;
+  var chatId = getOwnerTelegramChatId_();
+  if (!chatId) return;
+  messageIds.forEach(function (id) {
+    try { telegramApi_('editMessageText', { chat_id: chatId, message_id: Number(id), text: note }); }
+    catch (err) { console.error('retireTelegramCards_: ' + err); }
+  });
+}
+
 function removeCardButtons_(chatId, messageId) {
   telegramApi_('editMessageReplyMarkup', {
     chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] }

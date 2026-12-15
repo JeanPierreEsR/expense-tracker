@@ -1021,6 +1021,7 @@ var BACKEND_STRINGS_ = {
   "bot.waitingFailed": { en: "❌ Nothing was changed: {error}", es: "❌ No se cambió nada: {error}" },
   "bot.confirmButton": { en: "✅ Confirm", es: "✅ Confirmar" },
   "bot.discardButton": { en: "❌ Discard", es: "❌ Descartar" },
+  "bot.cardJoinedExchange": { en: "🔁 {what}: now part of the {house} currency exchange below. Confirm it there.", es: "🔁 {what}: ahora es parte del cambio de moneda con {house} de abajo. Confírmalo ahí." },
   "bot.alreadyConfirmed": { en: "ℹ️ Already confirmed.", es: "ℹ️ Ya estaba confirmado." },
   "bot.entryGone": { en: "ℹ️ This entry no longer exists.", es: "ℹ️ Este movimiento ya no existe." },
   "bot.needCategoryFirst": { en: "⚠️ Not confirmed — it needs a category first. Reply to this message with, for example, “category groceries”, then tap Confirm.", es: "⚠️ No se confirmó: primero necesita una categoría. Responde a este mensaje con, por ejemplo, “categoría supermercado” y luego toca Confirmar." },
