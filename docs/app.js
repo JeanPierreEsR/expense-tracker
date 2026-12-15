@@ -3162,6 +3162,7 @@ function resetSplitState() {
   billOnEntry_ = false;
   billFromSaved_ = false;
   billSavedLoad_ = null;
+  billNone_ = false;
   splitFriendIds = new Set();
   splitMode = "equal";
   customSplitAmounts = {};
@@ -9009,7 +9010,7 @@ async function startEditEntry(entry) {
       if (entry.split_due_date === undefined) splitDueKnown_ = false;
       else if (entry.split_due_date) showSplitDue_(entry.split_due_date);
       noteEntryBill_(Object.assign({}, entry, { splits }), loadSeq);
-    }
+    } else billNone_ = true;   // a bill lives only with a split (saving without one deletes it)
   }
 
   // Split by category: the Amount is the whole purchase and each part shows with its own category, amount and friends.
@@ -43561,6 +43562,15 @@ let billApplied = false;        // "Use this split" was pressed in this form ses
 let billOnEntry_ = false;       // the entry being edited has a bill stored with it (has_bill, or it arrived)
 let billFromSaved_ = false;     // billState came from the stored bill, not typed in this session
 let billSavedLoad_ = null;      // { entryId, promise } of the stored bill: fetched once, used by the form's line and the sheet
+let billNone_ = false;          // the entry being edited is known to have no stored bill (not split, has_bill false, or none came back)
+
+// The bill sheet while its saved bill is on its way: only "Loading…", nothing half-drawn.
+function setBillLoading_(on) {
+  document.getElementById("bill-loading").hidden = !on;
+  document.querySelector("#bill-modal-backdrop .bill-scroll").hidden = on;
+  document.getElementById("bill-error").hidden = on;
+  document.getElementById("bill-apply").hidden = on;
+}
 let billNextId = 1;
 
 function newBillState_() {
@@ -43671,13 +43681,13 @@ function loadSavedBill_(entryId) {
 // is easy"): the form says so at once (the entry list carries has_bill) and the bill is fetched in the background, so one tap
 // opens it with every item. Rows from an older list have no has_bill: a Custom split may hide a bill, so it is asked for.
 function noteEntryBill_(entry, loadSeq) {
-  if (!entry || entry.type !== "expense" || !(Array.isArray(entry.splits) ? entry.splits.length : true)) return;
-  if (entry.has_bill === false || entry.has_bill === 0) return;
+  if (!entry || entry.type !== "expense" || !(Array.isArray(entry.splits) ? entry.splits.length : true)) { billNone_ = true; return; }
+  if (entry.has_bill === false || entry.has_bill === 0) { billNone_ = true; return; }
   if (entry.has_bill === undefined && splitMode !== "custom") return;
   if (entry.has_bill) { billOnEntry_ = true; renderBillLine_(); }
   loadSavedBill_(entry.id).then((j) => {
     if (loadSeq !== entryLoadSeq_ || editingEntryId !== entry.id || billState) return;
-    if (j) { billState = billFromJSON_(j); billFromSaved_ = true; billOnEntry_ = true; } else billOnEntry_ = false;
+    if (j) { billState = billFromJSON_(j); billFromSaved_ = true; billOnEntry_ = true; } else { billOnEntry_ = false; billNone_ = true; }
     renderBillLine_();
   });
 }
@@ -43708,17 +43718,19 @@ document.getElementById("split-bill-line").addEventListener("keydown", (e) => { 
 async function openBillModal() {
   // Reopening a saved entry: the bill that was stored with it (fetched in the background as the entry opened, or now; the entry
   // list never carries the bill itself).
-  if (!billState && editingEntryId) {
-    const btn = document.getElementById("bill-open-btn");
-    const label = btn.textContent;
-    btn.disabled = true;
-    btn.textContent = tr("bill.loadingSaved");
+  // The sheet opens at once with "Loading…" (loading standard; owner 2026-12-15: the wait used to show only on a hidden button, so
+  // "By items" looked dead). An entry known to have no bill asks the server nothing.
+  const back = document.getElementById("bill-modal-backdrop");
+  if (!billState && editingEntryId && !billNone_) {
     const seq = entryLoadSeq_;
+    setBillLoading_(true);
+    bringModalToFront_(back);
+    back.hidden = false;
     const j = await loadSavedBill_(editingEntryId);
-    btn.disabled = false;
-    btn.textContent = label;
-    if (seq !== entryLoadSeq_) return;   // the entry was closed meanwhile
+    setBillLoading_(false);
+    if (seq !== entryLoadSeq_ || back.hidden) { if (seq !== entryLoadSeq_) back.hidden = true; return; }   // closed meanwhile
     if (!billState && j) { billState = billFromJSON_(j); billFromSaved_ = true; billOnEntry_ = true; }
+    if (!j) billNone_ = true;
   }
   if (!billState) {
     billState = newBillState_();
@@ -43748,7 +43760,6 @@ async function openBillModal() {
   const stale = document.getElementById("bill-stale-note");
   stale.hidden = !(billFromSaved_ && !billApplied && !billMatchesForm_());
   // Above whatever opened it (owner's walk, 2026-11-12: it opened UNDER the new-entry form, so the tutorial lit up the form's date instead)
-  const back = document.getElementById("bill-modal-backdrop");
   bringModalToFront_(back);
   back.hidden = false;
 }
