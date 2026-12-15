@@ -39,12 +39,15 @@ function photoNumber_(raw) {
   return parseFloat(raw.replace(/,/g, ''));
 }
 
-function photoAmount_(text, allowBareDollar) {
+// `solesOnly` (Plin: it moves soles only, owner 2026-12-15): a bare "$" in front of the amount is the stylised "S/" misread —
+// Tesseract read a real S/ 53.35 Plin as "$53.35" on most small copies — so it counts as soles, never dollars.
+function photoAmount_(text, allowBareDollar, solesOnly) {
   // "S/ 70", "S/5.00", "S/.12.50" — OCR sometimes reads the stylised "S/"
-  // as "s/" or "5/", so be lenient about the prefix. Soles are tried first.
-  var m = text.match(/([Ss5])\s*\/\s*\.?\s*(\d[\d,]*(?:[.,]\d{1,2})?)/);
+  // as "s/", "5/", "8/" or "$/", so be lenient about the prefix. Soles are tried first.
+  var m = text.match(/([Ss58$])\s*\/\s*\.?\s*(\d[\d,]*(?:[.,]\d{1,2})?)/);
   var currency = 'PEN';
-  if (!m) {
+  if (!m && solesOnly) m = text.match(/(\$)\s*(\d[\d,]*(?:[.,]\d{1,2})?)/);
+  if (!m && !solesOnly) {
     // Dollars only when explicit ("US$"), or a bare "$" on screens that
     // carry no ads (a Yape screen has "*$150 y gana" further down, which
     // must never be mistaken for the payment if the soles amount is lost).
@@ -202,6 +205,16 @@ function parsePhotoReceipt_(text) {
   var passes = String(text).split('\f').filter(function (p) { return /\S/.test(p); });
   if (passes.length < 2) return parsePhotoOne_(text);
   var results = passes.map(parsePhotoOne_).filter(Boolean);
+  // The "S/" read as a digit glued to the amount ("S/53.35" as "553.35" or "853.35") votes for the amount another pass read
+  // without it (found on the owner's Plin, 2026-12-15: one stray pass turned S/ 53.35 into a wrong figure).
+  var amounts = results.map(function (r) { return r.error ? null : r.amount; });
+  results.forEach(function (r) {
+    if (r.error || !(r.amount > 0)) return;
+    var str = String(r.amount);
+    if (!/^[58]\d/.test(str)) return;
+    var rest = parseFloat(str.slice(1));
+    if (amounts.indexOf(rest) !== -1) r.amount = rest;
+  });
   var counts = {}, best = null;
   results.forEach(function (r) {
     if (r.error || !(r.amount > 0)) return;
@@ -221,7 +234,7 @@ function parsePhotoOne_(text) {
 
   // Interbank Plin image sent from WhatsApp: money OUT.
   if (/pl[i1l]neaste/i.test(clean)) {
-    var amt = photoAmount_(clean, true) || photoLooseAmount_(lines, /pl[i1l]neaste/i);
+    var amt = photoAmount_(clean, true, true) || photoLooseAmount_(lines, /pl[i1l]neaste/i);
     if (!amt) return { kind: 'plin_sent', error: 'amount' };
     var recipient = photoLineAfter_(lines, /pl[i1l]neaste/i);
     return {
@@ -341,6 +354,16 @@ function processPhotoText_(chatId, replyToMessageId, text) {
     parsed.type = 'income';
     parsed.description = 'Yape recibido' + (parsed.note ? ' — ' + parsed.note : '');
   }
+  // A "Plineaste" to the person's OWN name is money moved to their own other account (a Plin to their own phone), like the
+  // Interbank Plin e-mail's "Plin (propio)": a transfer, never an expense (owner, 2026-12-15). Interbank cuts the name
+  // ("Ana Lopez Tor"), so a cut last word counts (photoIsOwnerName_), and so does a name holding every word of a saved one.
+  var ownTransfer = false;
+  if (parsed.kind === 'plin_sent' && parsed.counterparty &&
+      (photoIsOwnerName_(parsed.counterparty, getSettingsMap().owner_names) || isOwnFullName_(parsed.counterparty))) {
+    ownTransfer = true;
+    parsed.type = 'transfer';
+    parsed.description = 'Plin (propio)';
+  }
 
   var tz = personTz_();
   var now = new Date();
@@ -399,6 +422,7 @@ function processPhotoText_(chatId, replyToMessageId, text) {
   autoTagTravelEntry_(entry);   // Travel is Annual by default
   sendTelegramEntryNotification_(entry, null, autoReason);
   if (ownerMatched) photoReply_(chatId, replyToMessageId, tr_('photo.ownerName'));
+  if (ownTransfer) photoReply_(chatId, replyToMessageId, tr_('photo.ownTransfer'));
 }
 
 // ---- Job queue for the Mac Mini's Tesseract helper ----

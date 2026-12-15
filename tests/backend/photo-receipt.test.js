@@ -199,3 +199,67 @@ test("plin photo: a single misread pass is outvoted by the other passes", () => 
   const r = parse(rt, text);
   assert.equal(r.amount, 30);
 });
+
+// Plin moves soles only. The small copies the Mac reads often show the stylised "S/" as "$" or "$/", and a full-size
+// pass can glue it to the amount ("553.35") or misread the big digits ("5/55.55"). Shapes taken from a real reading
+// (owner, 2026-12-15), with made-up data.
+const plinPass = (amt) => ["Interbank", "¡Plineaste!", "Ana Lopez Tor", "... ... 334 - Plin", amt,
+  "15 Dic 2026 | 2:43 PM", "Código de operación: 01234567"].join("\n");
+
+test("plin photo: a '$' or '$/' in front of the amount is soles, never dollars", () => {
+  const { rt } = freshApp({ small: true });
+  for (const amt of ["$53.35 4", "$/53.35 4", "8/53.35"]) {
+    const r = parse(rt, plinPass(amt));
+    assert.equal(r.currency, "PEN", amt);
+    assert.equal(r.amount, 53.35, amt);
+  }
+});
+
+test("plin photo: full-size misreads are outvoted by the small copies", () => {
+  const { rt } = freshApp({ small: true });
+  const text = ["5/55.55 4", "5/55.55 4", "s/55.33 Y", "553.35 Y", "s/53.35 4", "$53.35 4", "$53.35 4", "s/53.35 4", "$/53.35 4"]
+    .map(plinPass).join("\n\f\n");
+  const r = parse(rt, text);
+  assert.equal(r.currency, "PEN");
+  assert.equal(r.amount, 53.35);
+});
+
+test("plin photo: the 'S/' glued on as a digit ('553.35') votes for the amount read without it", () => {
+  const { rt } = freshApp({ small: true });
+  const text = ["553.35 Y", "553.35 Y", "s/53.35 4"].map(plinPass).join("\n\f\n");
+  assert.equal(parse(rt, text).amount, 53.35);
+});
+
+test("plin photo to the person's own (cut) name is a pending TRANSFER, not an expense, and says so", () => {
+  const { rt } = freshApp({ small: true });
+  const e = processYapeaste(rt, "Ana Lopez Torres", plinPass("s/53.35 4"));
+  assert.equal(e.type, "transfer");
+  assert.equal(e.status, "pending");
+  assert.equal(e.description, "Plin (propio)");
+  assert.equal(String(e.category_id || ""), "");
+  const sent = rt.svc.fetchLog.map((f) => String(f.options.payload)).join(" ");
+  assert.match(sent, /transfer between your own accounts/);
+});
+
+test("plin photo: a saved name without the second surname still matches the longer name on the image", () => {
+  const { rt } = freshApp({ small: true });
+  assert.equal(processYapeaste(rt, "Ana Lopez", plinPass("s/53.35 4")).type, "transfer");
+});
+
+test("plin photo to someone else stays a pending expense", () => {
+  const { rt } = freshApp({ small: true });
+  const e = processYapeaste(rt, "Eva Ramos", plinPass("s/53.35 4"));
+  assert.equal(e.type, "expense");
+  assert.equal(e.description, "Plin a Ana Lopez Tor");
+});
+
+// The amount lines of all 11 passes the new Mac helper made of the owner's real Plin image (S/ 53.35; the old helper's
+// 5 passes gave 53.55). Name and code made up.
+test("plin photo: the 11 passes of a real reading give 53.35 soles", () => {
+  const { rt } = freshApp({ small: true });
+  const text = ["s/53.559 9", "s/53.559 9", "555.39 Y", "$53.35 4", "$53.35 4", "$53.35 4", "53,350", "$53.35 4", "", "s/53.35", "Ss"]
+    .map(plinPass).join("\n\f\n");
+  const r = parse(rt, text);
+  assert.equal(r.currency, "PEN");
+  assert.equal(r.amount, 53.35);
+});

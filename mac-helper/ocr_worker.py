@@ -22,8 +22,9 @@ ENV = dict(os.environ, TESSDATA_PREFIX=os.path.join(HERE, 'tessdata'))
 # Different layout modes read different parts of a receipt best: 11 (sparse)
 # catches the big stylised amount, 3 (auto) and 6 (block) catch the rest.
 # The server's parser reads the joined text, first match wins. ocr() also adds
-# two passes on a shrunk copy of the image (see shrunk_copy).
+# two passes on each of several shrunk copies (see SMALL_WIDTHS).
 PSM_MODES = ['11', '3', '6']
+SMALL_WIDTHS = [320, 360, 420, 480]
 
 
 def call(action, payload=None, tries=4):
@@ -57,7 +58,7 @@ def shrunk_copy(path, width=420):
     """A small copy of the image (macOS's built-in `sips`, nothing to install).
     Tesseract often cannot read the huge stylised amount on a Yape/Plin screen at
     full size ("S/ 4" comes out as noise) but reads it at about this width."""
-    out = path + '.small.png'
+    out = '%s.small%d.png' % (path, width)
     r = subprocess.run(['/usr/bin/sips', '--resampleWidth', str(width), path, '--out', out],
                        capture_output=True)
     return out if r.returncode == 0 and os.path.exists(out) else None
@@ -69,10 +70,15 @@ def ocr(path):
         r = subprocess.run([TESSERACT, path, '-', '-l', 'spa', '--psm', psm],
                            capture_output=True, env=ENV)
         texts.append(r.stdout.decode('utf-8', 'replace'))
-    # Extra passes on a shrunk copy, for the big amount. If this fails the
-    # full-size text above is still sent.
-    small = shrunk_copy(path)
-    if small:
+    # Extra passes on shrunk copies, for the big amount. If one fails the
+    # rest is still sent. Several widths, because at full size Tesseract
+    # often misreads the big digits ("S/53.35" as "55.55" or "553.35") while
+    # copies about 320-480 px wide read them right: their votes now outnumber
+    # the full-size ones (owner's Plin, 2026-12-15).
+    for width in SMALL_WIDTHS:
+        small = shrunk_copy(path, width)
+        if not small:
+            continue
         try:
             for psm in ('6', '11'):
                 r = subprocess.run([TESSERACT, small, '-', '-l', 'spa', '--psm', psm],
