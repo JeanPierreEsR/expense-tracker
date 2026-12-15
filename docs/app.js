@@ -855,6 +855,47 @@ document.getElementById("friend-screen-close").addEventListener("click", () => c
 document.getElementById("friend-screen-done").addEventListener("click", () => closeFriendScreen_());
 document.getElementById("friend-search").addEventListener("input", (e) => renderFriendOptionList_(e.target.value));
 
+// Adding a friend goes to the server (a few seconds). Until it answers, the name shows at once where it was asked for, marked
+// "Adding…" (owner, 2026-12-15: a friend added in Split by items showed nothing, not even that it was loading). where: { chips: the
+// quick-chips box's id, redraw() } or { select, back (its value if it fails) }. Resolves with the friend (kept in meta.friends) or
+// null when it failed (a short message says why). A form's Save waits for these first (friendAddsDone_).
+const FRIEND_ADDING_ = "__adding__";
+const friendsAdding_ = [];
+async function addFriendShown_(name, extra, where) {
+  const job = { name, key: where.chips || "" };
+  job.promise = (async () => {
+    try {
+      const friend = await saveTurn_(() => callApi("addFriend", Object.assign({ name }, extra || {})));
+      rememberPerson_(friend);
+      return friend;
+    } catch (err) {
+      showToast_(tr("friends.addFailed", { name, error: (err && err.message) || String(err) }), false, 7000);
+      return null;
+    }
+  })();
+  friendsAdding_.push(job);
+  let opt = null;
+  if (where.select) {
+    opt = document.createElement("option");
+    opt.value = FRIEND_ADDING_;
+    opt.textContent = tr("friends.adding", { name });
+    opt.disabled = true;
+    where.select.appendChild(opt);
+    selectValue_.set.call(where.select, FRIEND_ADDING_);
+  }
+  if (where.redraw) where.redraw();
+  const friend = await job.promise;
+  friendsAdding_.splice(friendsAdding_.indexOf(job), 1);
+  if (opt) opt.remove();
+  if (!friend) {
+    if (where.select && where.back !== undefined) where.select.value = where.back;
+    if (where.redraw) where.redraw();
+  }
+  return friend;
+}
+// A Save tapped while a friend is still being added waits for them (else the entry would be saved without them).
+function friendAddsDone_() { return Promise.all(friendsAdding_.map((j) => j.promise)); }
+
 // Quick buttons for choosing SEVERAL people (Shared with, a Programmed item's split, Split a bill): the five used most recently,
 // anyone already picked (so a pick never hides behind More), then "More…". opts: { box, items, selected (Set), first (ids that always
 // lead, e.g. a trip's group), lastUsed, onToggle(id), onMore(), chip(item, el) (extra set-up of each chip) }. Returns the chips.
@@ -877,6 +918,14 @@ function renderFriendQuickChips_(opts) {
     if (opts.chip) opts.chip(item, chip);
     box.appendChild(chip);
     return { item, chip };
+  });
+  // A friend just added, still on the way to the server: shown at once, picked and greyed (addFriendShown_).
+  friendsAdding_.filter((j) => box.id && j.key === box.id).forEach((j) => {
+    const chip = chipButton_("tag-chip selected friend-adding", true);
+    chip.textContent = tr("friends.adding", { name: j.name });
+    chip.disabled = true;
+    chip.setAttribute("aria-busy", "true");
+    box.appendChild(chip);
   });
   if (items.length > chips.length) {
     const more = chipButton_("tag-chip more-chip");
@@ -1064,15 +1113,8 @@ function addNewClientOption_(sel, plainName) {
     const back = (sel._personShort && sel._personShort.last) || "";
     const name = await askName_(tr("business.newClientPrompt"));
     if (!name || !name.trim()) { sel.value = back; return; }
-    try {
-      const friend = await callApi("addFriend", { name: name.trim(), role: "client" });
-      rememberPerson_(friend);
-      addPersonToShortList_(sel, friend, plainName);   // (a project's client list shows plain names)
-    } catch (err) {
-      sel.value = back;
-      const where = document.getElementById(sel.id === "project-client" ? "project-form-error" : "expected-form-error");
-      if (where) where.textContent = err.message;   // the form's own error line
-    }
+    const friend = await addFriendShown_(name.trim(), { role: "client" }, { select: sel, back });   // (a failure says why in a short message)
+    if (friend) addPersonToShortList_(sel, friend, plainName);   // (a project's client list shows plain names)
   });
 }
 // "More…" chosen: the box goes back to what it held, and the friends screen opens. The box's own listeners never see "More…".
@@ -2867,8 +2909,8 @@ document.getElementById("repayment-friend").addEventListener("change", async (e)
   const name = await askName_(tr("prompt.friendName"));
   e.target.value = meta.friends.length ? meta.friends[0].id : "";
   if (name && name.trim()) {
-    const friend = await callApi("addFriend", { name: name.trim() });
-    rememberPerson_(friend);
+    const friend = await addFriendShown_(name.trim(), null, { select: e.target, back: e.target.value });
+    if (!friend) return;
     refreshFriendChips_();
     populateRepaymentFriendOptions_();
     document.getElementById("repayment-friend").value = friend.id;
@@ -4079,8 +4121,9 @@ document.querySelectorAll("#split-mode-tabs .type-tab").forEach((tab) => {
 document.getElementById("split-add-friend-btn").addEventListener("click", async () => {
   const name = await askName_(tr("prompt.friendName"));
   if (!name || !name.trim()) return;
-  const friend = await callApi("addFriend", { name: name.trim() });
-  rememberPerson_(friend);   // a hidden friend with this name comes back instead of a second one being made
+  // a hidden friend with this name comes back instead of a second one being made (rememberPerson_)
+  const friend = await addFriendShown_(name.trim(), null, { chips: "split-friend-chips", redraw: renderSplitFriendChips });
+  if (!friend) return;
   refreshFriendChips_();
   const paidBy = document.getElementById("paid_by").value;
   populatePaidByOptions();   // the new friend can be the one who paid, without saving first
@@ -4158,8 +4201,8 @@ document.getElementById("paid_by").addEventListener("change", async (e) => {
     const name = await askName_(tr("prompt.friendName"));
     e.target.value = "me";
     if (name && name.trim()) {
-      const friend = await callApi("addFriend", { name: name.trim() });
-      rememberPerson_(friend);
+      const friend = await addFriendShown_(name.trim(), null, { select: e.target, back: "me" });
+      if (!friend) return;
       refreshFriendChips_();
       populatePaidByOptions();
       document.getElementById("paid_by").value = friend.id;
@@ -4788,6 +4831,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
   if (document.getElementById("entry-card").classList.contains("entry-loading")) { e.preventDefault(); return; }
   e.preventDefault();
   if (e.target.closest("[hidden]")) return;   // its window already closed (a late tap or Go key): never a second, half-formed copy
+  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
   if (await saveRefundFromEntryForm_()) return;   // "+" Income in Refunds with "Which purchase?" chosen: saved as that purchase's refund
   if (entryRepayTooQuick_()) return;   // a repayment amount the form filled in, saved too quickly to have been read
   if (!(await closedMonthOk_([editingEntryId ? editingEntryOriginalDate_ : "", document.getElementById("date").value]))) return;   // piece 8
@@ -27981,6 +28025,7 @@ document.getElementById("expected-amount").addEventListener("input", (e) => {
 });
 document.getElementById("expected-save-btn").addEventListener("click", async () => {
   if (!editingExpected_) return;
+  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
   const errorEl = document.getElementById("expected-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("expected-save-btn");
@@ -28706,6 +28751,7 @@ document.getElementById("project-modal-backdrop").addEventListener("click", (e) 
   if (e.target.id === "project-modal-backdrop") closeProjectModal_();
 });
 document.getElementById("project-save-btn").addEventListener("click", async () => {
+  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
   const errorEl = document.getElementById("project-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("project-save-btn");
@@ -30090,14 +30136,8 @@ document.getElementById("split-client-select").addEventListener("change", async 
   if (value !== "__new__") { applyClientRepays_(value); return; }
   const name = await askName_(tr("business.newClientPrompt"));
   if (!name || !name.trim()) { e.target.value = ""; return; }
-  try {
-    const friend = await callApi("addFriend", { name: name.trim(), role: "client" });
-    rememberPerson_(friend);
-    applyClientRepays_(friend.id);
-  } catch (err) {
-    document.getElementById("form-error").textContent = err.message;
-    e.target.value = "";
-  }
+  const friend = await addFriendShown_(name.trim(), { role: "client" }, { select: e.target, back: "" });   // (a failure says why in a short message)
+  if (friend) applyClientRepays_(friend.id);
 });
 document.getElementById("entry-business").addEventListener("change", syncClientButton_);
 
@@ -30859,8 +30899,8 @@ document.querySelectorAll("#recurring-split-mode-tabs .type-tab").forEach((tab) 
 document.getElementById("recurring-split-add-friend-btn").addEventListener("click", async () => {
   const name = await askName_(tr("prompt.friendName"));
   if (!name || !name.trim()) return;
-  const friend = await callApi("addFriend", { name: name.trim() });
-  meta.friends.push(friend);
+  const friend = await addFriendShown_(name.trim(), null, { chips: "recurring-split-friend-chips", redraw: renderRecurringSplitFriendChips });
+  if (!friend) return;
   refreshFriendChips_();
   recurringSplitFriendIds.add(friend.id);
   renderRecurringSplitFriendChips();
@@ -31424,6 +31464,7 @@ document.getElementById("recurring-amount").addEventListener("input", (e) => {
 });
 
 document.getElementById("recurring-save-btn").addEventListener("click", async () => {
+  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
   const errorEl = document.getElementById("recurring-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("recurring-save-btn");
@@ -35882,7 +35923,7 @@ function startConvDebt_(mode) {
   markTaught_(mode === "repay" ? "conv-repay" : "conv-loan", "real");
   const el = (id) => document.getElementById(id);
   const back = el("review-transfer-modal-backdrop");
-  const friendOk = () => { const v = el("review-transfer-friend").value; return !!v && v !== "__add__"; };
+  const friendOk = () => { const v = el("review-transfer-friend").value; return !!v && !v.startsWith("__"); };
   const accountBlank = !el("review-transfer-payment-method").value;
   const err = () => el("review-transfer-form-error").textContent.trim();
   const next = () => tr("spot.g.next");
@@ -40674,8 +40715,8 @@ document.getElementById("loan-friend").addEventListener("change", async (e) => {
   if (name && name.trim()) {
     loanFriendAdding_ = true;   // (the first-use loan practice waits for the new friend to be picked)
     try {
-      const friend = await callApi("addFriend", { name: name.trim() });
-      meta.friends.push(friend);
+      const friend = await addFriendShown_(name.trim(), null, { select: e.target, back: e.target.value });
+      if (!friend) return;
       refreshFriendChips_();
       populateLoanFriendOptions();
       document.getElementById("loan-friend").value = friend.id;
@@ -41127,6 +41168,7 @@ document.getElementById("loan-modal-backdrop").addEventListener("click", (e) => 
 });
 
 document.getElementById("loan-save-btn").addEventListener("click", async () => {
+  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
   const errorEl = document.getElementById("loan-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("loan-save-btn");
@@ -42538,8 +42580,8 @@ document.getElementById("review-transfer-friend").addEventListener("change", asy
   const name = await askName_(tr("prompt.friendName"));
   e.target.value = "";
   if (name && name.trim()) {
-    const friend = await callApi("addFriend", { name: name.trim() });
-    meta.friends.push(friend);
+    const friend = await addFriendShown_(name.trim(), null, { select: e.target, back: "" });
+    if (!friend) return;
     refreshFriendChips_();
     populateReviewTransferFriendOptions();
     document.getElementById("review-transfer-friend").value = friend.id;
@@ -42765,6 +42807,7 @@ document.getElementById("review-transfer-modal-backdrop").addEventListener("clic
 });
 
 document.getElementById("review-transfer-save-btn").addEventListener("click", async () => {
+  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
   const errorEl = document.getElementById("review-transfer-form-error");
   errorEl.textContent = "";
   if (!reviewTransferEntry) return;
@@ -44310,9 +44353,8 @@ document.getElementById("bill-add-charge").addEventListener("click", () => {
 document.getElementById("bill-add-friend").addEventListener("click", async () => {
   const name = await askName_(tr("prompt.friendName"));
   if (!name || !name.trim()) return;
-  const friend = await callApi("addFriend", { name: name.trim() });
-  friend.last_used = todayLocalISO();
-  meta.friends.push(friend);
+  const friend = await addFriendShown_(name.trim(), null, { chips: "bill-people-chips", redraw: renderBillPeople_ });
+  if (!friend) return;
   refreshFriendChips_();
   billState.people.add(friend.id);
   renderBillPeople_();
