@@ -191,6 +191,38 @@ function photoMaskedNameAfter_(lines, markerRe) {
   return null;
 }
 
+var PHOTO_WALLET_LINE_RE_ = /\d{3}\s*[-–]\s*(?:plin|yape)\b/i;
+
+// The name printed just above the phone line ("Ana Lopez Tor" over "··· ··· 334 - Plin"): letters only, a grey "Enviado a"
+// in front dropped when the reader caught it.
+function photoNameBeforeWallet_(lines) {
+  for (var i = 1; i < lines.length; i++) {
+    if (!PHOTO_WALLET_LINE_RE_.test(lines[i])) continue;
+    var l = lines[i - 1].replace(/^enviado\s+a\s*:?\s*/i, '').trim();
+    if (/\d/.test(l) || ownerNameTokens_(l).length < 2) return null;
+    return l.replace(/\s+/g, ' ');
+  }
+  return null;
+}
+
+// "Plineo exitoso": the operation code is a bare number on its own line below the phone line (its grey label is often lost).
+function photoBareCodeAfterWallet_(lines) {
+  for (var i = 0; i < lines.length; i++) {
+    if (!PHOTO_WALLET_LINE_RE_.test(lines[i])) continue;
+    for (var j = i + 1; j < lines.length && j <= i + 3; j++) {
+      var m = lines[j].match(/^(?:c[oó]digo\s+de\s+operaci[oó]n\s*:?\s*)?(\d{6,12})$/i);
+      if (m) return m[1];
+    }
+  }
+  return null;
+}
+
+function photoDescription_(kind, name, note) {
+  if (kind === 'plin_sent') return name ? 'Plin a ' + name : 'Plin';
+  if (kind === 'yape_received') return name ? 'Yape de ' + name : 'Yape recibido';
+  return (name ? 'Yape a ' + name : 'Yape') + (note ? ' — ' + note : '');
+}
+
 // The wallet the money reached, printed after the phone's last digits ("··· ··· 334 - Plin" / "334 - Yape") or, on a Yape
 // screen, as "Destino Yape". null when the image doesn't say.
 function photoDestWallet_(text) {
@@ -229,7 +261,22 @@ function parsePhotoReceipt_(text) {
     counts[k] = (counts[k] || 0) + 1;
     if (!best || counts[k] > counts[best.currency + ' ' + best.amount]) best = r;
   });
-  return best || results[0] || null;
+  if (!best) return results[0] || null;
+  // The name, date, time and code by vote too, over every pass that read the same kind of receipt: the pass that read the amount
+  // right can miss the date or misread the name (one letter of the name wrong — owner's "Plineo exitoso", 2026-12-15).
+  var same = results.filter(function (r) { return !r.error && r.kind === best.kind; });
+  ['counterparty', 'date', 'time', 'externalId', 'destWallet', 'note'].forEach(function (f) {
+    var c = {}, top = null;
+    same.forEach(function (r) {
+      if (r[f] == null || r[f] === '') return;
+      var v = String(r[f]);
+      c[v] = (c[v] || 0) + 1;
+      if (top === null || c[v] > c[top]) top = v;
+    });
+    if (top !== null) best[f] = top;
+  });
+  best.description = photoDescription_(best.kind, best.counterparty, best.note);
+  return best;
 }
 
 function parsePhotoOne_(text) {
@@ -239,18 +286,21 @@ function parsePhotoOne_(text) {
   var when = photoDateTime_(clean);
   var opCode = photoOperationCode_(clean);
 
-  // Interbank Plin image sent from WhatsApp: money OUT.
-  if (/pl[i1l]neaste/i.test(clean)) {
-    var amt = photoAmount_(clean, true, true) || photoLooseAmount_(lines, /pl[i1l]neaste/i);
+  // Interbank Plin image: money OUT. Two layouts: "¡Plineaste!" (sent from WhatsApp) and "Plineo exitoso" (owner, 2026-12-15:
+  // name on the right of a grey "Enviado a", the code on the right of a grey "Código de operación"; the reader often loses
+  // the grey labels, so the name is the line just above "900 000 334 - Plin" and the code a bare number below it).
+  var plinTitle = /pl[i1l]neaste|pl[i1l]neo\s+exitoso/i;
+  if (plinTitle.test(clean)) {
+    var amt = photoAmount_(clean, true, true) || photoLooseAmount_(lines, plinTitle);
     if (!amt) return { kind: 'plin_sent', error: 'amount' };
-    var recipient = photoLineAfter_(lines, /pl[i1l]neaste/i);
+    var recipient = photoNameBeforeWallet_(lines) || photoLineAfter_(lines, plinTitle);
     return {
       kind: 'plin_sent', type: 'expense',
       amount: amt.amount, currency: amt.currency,
-      description: recipient ? 'Plin a ' + recipient : 'Plin',
+      description: photoDescription_('plin_sent', recipient),
       counterparty: recipient, destWallet: photoDestWallet_(clean),
       date: when && when.date, time: when && when.time,
-      externalId: opCode, rail: 'plin', accountByCurrency: PLIN_ACCOUNTS
+      externalId: opCode || photoBareCodeAfterWallet_(lines), rail: 'plin', accountByCurrency: PLIN_ACCOUNTS
     };
   }
 
