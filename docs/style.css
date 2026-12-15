@@ -1665,6 +1665,9 @@ body.sheet-open {
   line-height: 1.4;
 }
 
+/* A "With …" label that still wraps (two long names) keeps soft corners instead of turning into an oval. */
+.entry-tag.entry-shared { border-radius: var(--r-sm); }
+
 /* A background edit to this specific entry is saving, or failed — see
    applyQueuedEditOverlay_/buildEntryRow_ in app.js. */
 .entry-queue-status {
