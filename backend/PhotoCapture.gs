@@ -191,6 +191,13 @@ function photoMaskedNameAfter_(lines, markerRe) {
   return null;
 }
 
+// The wallet the money reached, printed after the phone's last digits ("··· ··· 334 - Plin" / "334 - Yape") or, on a Yape
+// screen, as "Destino Yape". null when the image doesn't say.
+function photoDestWallet_(text) {
+  var m = String(text).match(/\d{3}\s*[-–]\s*(plin|yape)\b/i) || String(text).match(/destino\s*:?\s*(plin|yape)\b/i);
+  return m ? m[1].toLowerCase() : null;
+}
+
 /**
  * Returns null when the text isn't a recognised receipt, otherwise
  * { kind, type, amount, currency, description, date, time, externalId,
@@ -241,7 +248,7 @@ function parsePhotoOne_(text) {
       kind: 'plin_sent', type: 'expense',
       amount: amt.amount, currency: amt.currency,
       description: recipient ? 'Plin a ' + recipient : 'Plin',
-      counterparty: recipient,
+      counterparty: recipient, destWallet: photoDestWallet_(clean),
       date: when && when.date, time: when && when.time,
       externalId: opCode, rail: 'plin', accountByCurrency: PLIN_ACCOUNTS
     };
@@ -277,7 +284,7 @@ function parsePhotoOne_(text) {
       kind: 'yape_sent', type: 'expense',
       amount: amtOut.amount, currency: amtOut.currency,
       description: (recipientY ? 'Yape a ' + recipientY : 'Yape') + (note ? ' — ' + note : ''),
-      counterparty: recipientY, note: note,
+      counterparty: recipientY, note: note, destWallet: photoDestWallet_(clean),
       date: when && when.date, time: when && when.time,
       externalId: opCode, rail: 'yape', accountByCurrency: BCP_ACCOUNTS
     };
@@ -347,22 +354,19 @@ function processPhotoText_(chatId, replyToMessageId, text) {
     return;
   }
 
-  // A "Yapeaste" image whose name is the owner's was a payment TO him: income, not expense.
+  // A "¡Yapeaste!" or "¡Plineaste!" image whose name is the person's own is someone else's receipt sent as proof of paying
+  // THEM: income, not an expense (owner, 2026-12-15: a Plin one came in as an expense). It arrives in the wallet printed after
+  // the phone digits ("653 - Plin" -> the account Plin is linked to, "653 - Yape" / "Destino Yape" -> Yape's); none printed,
+  // no account. Interbank cuts the name ("Ana Lopez Tor"), so a cut last word counts, and so does a name holding every word
+  // of a saved one.
   var ownerMatched = false;
-  if (parsed.kind === 'yape_sent' && photoIsOwnerName_(parsed.counterparty, getSettingsMap().owner_names)) {
+  if ((parsed.kind === 'yape_sent' || parsed.kind === 'plin_sent') && parsed.counterparty &&
+      (photoIsOwnerName_(parsed.counterparty, getSettingsMap().owner_names) || isOwnFullName_(parsed.counterparty))) {
     ownerMatched = true;
     parsed.type = 'income';
-    parsed.description = 'Yape recibido' + (parsed.note ? ' — ' + parsed.note : '');
-  }
-  // A "Plineaste" to the person's OWN name is money moved to their own other account (a Plin to their own phone), like the
-  // Interbank Plin e-mail's "Plin (propio)": a transfer, never an expense (owner, 2026-12-15). Interbank cuts the name
-  // ("Ana Lopez Tor"), so a cut last word counts (photoIsOwnerName_), and so does a name holding every word of a saved one.
-  var ownTransfer = false;
-  if (parsed.kind === 'plin_sent' && parsed.counterparty &&
-      (photoIsOwnerName_(parsed.counterparty, getSettingsMap().owner_names) || isOwnFullName_(parsed.counterparty))) {
-    ownTransfer = true;
-    parsed.type = 'transfer';
-    parsed.description = 'Plin (propio)';
+    parsed.description = (parsed.kind === 'plin_sent' ? 'Plin recibido' : 'Yape recibido') + (parsed.note ? ' — ' + parsed.note : '');
+    parsed.rail = parsed.destWallet || null;
+    parsed.accountByCurrency = {};
   }
 
   var tz = personTz_();
@@ -386,7 +390,7 @@ function processPhotoText_(chatId, replyToMessageId, text) {
 
   var allPaymentMethods = withoutPracticeAccounts_(getAllRows('Payment Methods'));
   var pm = (parsed.rail ? railAccount_(parsed.rail, parsed.currency, allPaymentMethods) : null) || allPaymentMethods.find(function (p) {
-    return plainNickname_(p.nickname) === plainNickname_(parsed.accountByCurrency[parsed.currency]);
+    return !!parsed.accountByCurrency[parsed.currency] && plainNickname_(p.nickname) === plainNickname_(parsed.accountByCurrency[parsed.currency]);
   });
 
   ensureEntriesMerchantColumn_();
@@ -422,7 +426,6 @@ function processPhotoText_(chatId, replyToMessageId, text) {
   autoTagTravelEntry_(entry);   // Travel is Annual by default
   sendTelegramEntryNotification_(entry, null, autoReason);
   if (ownerMatched) photoReply_(chatId, replyToMessageId, tr_('photo.ownerName'));
-  if (ownTransfer) photoReply_(chatId, replyToMessageId, tr_('photo.ownTransfer'));
 }
 
 // ---- Job queue for the Mac Mini's Tesseract helper ----

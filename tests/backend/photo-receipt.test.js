@@ -230,20 +230,56 @@ test("plin photo: the 'S/' glued on as a digit ('553.35') votes for the amount r
   assert.equal(parse(rt, text).amount, 53.35);
 });
 
-test("plin photo to the person's own (cut) name is a pending TRANSFER, not an expense, and says so", () => {
+// Someone else's "¡Plineaste!" sent to the person as proof of paying them (owner, 2026-12-15): their own name is on it.
+// Income, arriving in the wallet printed after the phone digits; nothing leaves any of the person's accounts.
+function linkWallets(rt) {
+  const pms = rt.rows("Payment Methods");
+  rt.run(`appendRowObject('Settings', { key: 'plin_pen', value: ${JSON.stringify(String(pms[0].id))} })`);
+  rt.run(`appendRowObject('Settings', { key: 'yape_pen', value: ${JSON.stringify(String(pms[1].id))} })`);
+  return { plin: String(pms[0].id), yape: String(pms[1].id) };
+}
+
+test("plin photo to the person's own (cut) name is a pending INCOME into the Plin account, and says so", () => {
   const { rt } = freshApp({ small: true });
+  const ids = linkWallets(rt);
   const e = processYapeaste(rt, "Ana Lopez Torres", plinPass("s/53.35 4"));
-  assert.equal(e.type, "transfer");
+  assert.equal(e.type, "income");
   assert.equal(e.status, "pending");
-  assert.equal(e.description, "Plin (propio)");
-  assert.equal(String(e.category_id || ""), "");
+  assert.equal(e.description, "Plin recibido");
+  assert.equal(e.paid_by, "");
+  assert.equal(String(e.payment_method_id), ids.plin);
+  assert.equal(String(e.to_payment_method_id || ""), "");
   const sent = rt.svc.fetchLog.map((f) => String(f.options.payload)).join(" ");
-  assert.match(sent, /transfer between your own accounts/);
+  assert.match(sent, /matches yours/);
+});
+
+test("own-name plin photo showing '- Yape' after the number arrives in the Yape account", () => {
+  const { rt } = freshApp({ small: true });
+  const ids = linkWallets(rt);
+  const e = processYapeaste(rt, "Ana Lopez Torres", plinPass("s/53.35 4").replace("334 - Plin", "334 - Yape"));
+  assert.equal(e.type, "income");
+  assert.equal(String(e.payment_method_id), ids.yape);
+});
+
+test("own-name plin photo with no wallet printed: income with no account", () => {
+  const { rt } = freshApp({ small: true });
+  linkWallets(rt);
+  const e = processYapeaste(rt, "Ana Lopez Torres", plinPass("s/53.35 4").replace("... ... 334 - Plin", ""));
+  assert.equal(e.type, "income");
+  assert.equal(String(e.payment_method_id || ""), "");
 });
 
 test("plin photo: a saved name without the second surname still matches the longer name on the image", () => {
   const { rt } = freshApp({ small: true });
-  assert.equal(processYapeaste(rt, "Ana Lopez", plinPass("s/53.35 4")).type, "transfer");
+  assert.equal(processYapeaste(rt, "Ana Lopez", plinPass("s/53.35 4")).type, "income");
+});
+
+test("own-name yapeaste photo ('Destino Yape') arrives in the Yape account", () => {
+  const { rt } = freshApp({ small: true });
+  const ids = linkWallets(rt);
+  const e = processYapeaste(rt, "Eva Ramos", YAPEASTE);
+  assert.equal(e.type, "income");
+  assert.equal(String(e.payment_method_id), ids.yape);
 });
 
 test("plin photo to someone else stays a pending expense", () => {
