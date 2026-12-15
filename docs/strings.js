@@ -2507,6 +2507,7 @@
     "trips.groupToReceive": { en: "Still to receive", es: "Falta recibir" },
     "trips.groupToPay": { en: "Still to pay", es: "Falta pagar" },
     "trips.sharedWith": { en: "With {names}", es: "Con {names}" },
+    "trips.sharedWithMore": { en: "With {names} +{n}", es: "Con {names} +{n}" },
     "trips.sharedGroup": { en: "the group", es: "el grupo" },
     "trips.groupBalanceNow": { en: "Balance with the group", es: "Saldo con el grupo" },
     "trips.groupSettled": { en: "All settled ✓", es: "Todo liquidado ✓" },

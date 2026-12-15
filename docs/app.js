@@ -25542,7 +25542,12 @@ function sharedPillHtml_(entry) {
     const name = !f ? "" : isGroupFriend_(f) ? tr("trips.sharedGroup") : f.name;
     if (name && !names.includes(name)) names.push(name);
   });
-  return names.length ? `<span class="entry-tag entry-shared">${escapeHtml(tr("trips.sharedWith", { names: names.join(", ") }))}</span>` : "";
+  if (!names.length) return "";
+  // Many friends: the first one and "+N", so the pill stays one short line (owner, 2026-12-15: seven names wrapped into a
+  // big oval). The full list stays in its spoken name.
+  const full = tr("trips.sharedWith", { names: names.join(", ") });
+  const shown = names.length > 2 ? tr("trips.sharedWithMore", { names: names[0], n: names.length - 1 }) : full;
+  return `<span class="entry-tag entry-shared" aria-label="${escapeHtml(full)}" title="${escapeHtml(full)}">${escapeHtml(shown)}</span>`;
 }
 
 // An expense on a trip whose "In my budgets" counts it in an "Annual expenses" budget is annual (the one rule, AnnualTag.gs) with
