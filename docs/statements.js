@@ -2750,11 +2750,13 @@
       const pick = ncOf_(k), moving = pick === "move" || pick.startsWith("move:");
       const whyTxt = [n.reason && n.reason !== "twice" ? tr("hist.nc.why." + n.reason) : "", n.twinDate ? tr("hist.nc.why.twiceOf", { date: fmtDate(n.twinDate, true) }) : ""].filter(Boolean).join(" ");
       const why = whyTxt ? `<p class="stmt-note warn" style="margin:6px 0 0">${escapeHtml(whyTxt)}</p>` : "";
+      // A purchase refunded in full to this account, whose other side falls outside this statement's dates (owner, 2026-12-15).
+      const pair = n.refundPair ? `<p class="stmt-note warn" style="margin:6px 0 0">${escapeHtml(tr("hist.nc.pair." + n.refundPair.kind, { date: fmtDate(n.refundPair.date, true) }))}</p>` : "";
       // Who owes how much less once it goes (testers 2.75.0, Lucho): named when the server sent the shares.
       const sharesTxt = (n.shares || []).map((x) => `${x.name} ${fmtMoney(n.currency, x.amount)}`).join(", ");
       const shared = n.shared ? `<p class="hint">${escapeHtml(sharesTxt ? tr("hist.nc.sharedWho", { list: sharesTxt }) : tr("hist.nc.shared"))}</p>` : "";
       const picker = moving ? `<select class="stmt-nc-account" data-ncpm="${k}" style="margin-top:6px">${ncAccountOptions_(n, pick.startsWith("move:") ? pick.slice(5) : "")}</select>` : "";
-      const body = `${why}<div class="stmt-choices" style="padding-left:0">${modeButton(`data-nc="${k}" data-pick="remove"`, pick === "remove", tr("hist.nc.remove"))}${modeButton(`data-nc="${k}" data-pick="move"`, pick.startsWith("move:"), tr("hist.nc.move"))}${modeButton(`data-nc="${k}" data-pick="keep"`, pick === "keep", tr("hist.nc.keep"))}</div>${picker}${pick === "remove" ? shared : ""}`;
+      const body = `${why}${pair}<div class="stmt-choices" style="padding-left:0">${modeButton(`data-nc="${k}" data-pick="remove"`, pick === "remove", tr("hist.nc.remove"))}${modeButton(`data-nc="${k}" data-pick="move"`, pick.startsWith("move:"), tr("hist.nc.move"))}${modeButton(`data-nc="${k}" data-pick="keep"`, pick === "keep", tr("hist.nc.keep"))}</div>${picker}${pick === "remove" ? shared : ""}`;
       return { n, html: lineRow({ date: n.date, description: n.description || tr("type." + n.type), amount: n.effect, currency: n.currency }, `${oneAccount ? "" : escapeHtml(n.account)}${body}`) };
     });
     // Strongest first (the server's order: a bank e-mail or Apple Pay, a possible double), then oldest first.

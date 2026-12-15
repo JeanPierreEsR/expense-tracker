@@ -1463,6 +1463,8 @@
     "hist.nc.why.email": { en: "The bank emailed about it, but never charged it.", es: "El banco envió un correo sobre este movimiento, pero nunca lo cobró." },
     "hist.nc.why.twice": { en: "Possibly saved twice: another entry has the same amount and place.", es: "Posiblemente guardado dos veces: otro movimiento tiene el mismo monto y lugar." },
     "hist.nc.why.twiceOf": { en: "Same amount and place as your {date} entry: one of the two may be extra.", es: "Mismo monto y lugar que tu movimiento del {date}: uno de los dos puede sobrar." },
+    "hist.nc.pair.purchase": { en: "Refunded in full on {date}, outside this statement's dates. If the bank canceled it, choose Keep it: the purchase and its refund already cancel out.", es: "Reembolsado por completo el {date}, fuera de las fechas de este estado de cuenta. Si el banco lo anuló, elige Conservarlo: la compra y su reembolso ya se compensan." },
+    "hist.nc.pair.refund": { en: "Refund of a purchase on {date}, outside this statement's dates. If the bank canceled it, choose Keep it: the purchase and its refund already cancel out.", es: "Reembolso de una compra del {date}, fuera de las fechas de este estado de cuenta. Si el banco la anuló, elige Conservarlo: la compra y su reembolso ya se compensan." },
     "hist.nc.remove": { en: "Remove it", es: "Eliminarlo" },
     "hist.nc.move": { en: "Paid from another account…", es: "Pagado con otra cuenta…" },
     "hist.nc.keep": { en: "Keep it", es: "Conservarlo" },
