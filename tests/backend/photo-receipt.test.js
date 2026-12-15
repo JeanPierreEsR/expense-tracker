@@ -299,3 +299,49 @@ test("plin photo: the 11 passes of a real reading give 53.35 soles", () => {
   assert.equal(r.currency, "PEN");
   assert.equal(r.amount, 53.35);
 });
+
+// Interbank's "Plineo exitoso" layout (owner, 2026-12-15). The grey labels "Enviado a" and "Código de operación" are usually
+// lost by the reader: the name is the line above the phone line, the code a bare number below it. The passes mirror a real
+// reading (one with a letter of the name wrong, some with no date); made-up name, number and code.
+const plineoPass = (amt, date, name) => ["Interbank", "Plineo exitoso", amt, date, name, "900 000 334 - Plin", "01234567"]
+  .filter((l) => l !== null).join("\n");
+
+test("plineo exitoso: read as a Plin, name, date, time and code voted across passes", () => {
+  const { rt } = freshApp({ small: true });
+  const text = [
+    plineoPass("s/ B3.30", "15 Dic 2026 4:38 PM", "Ana lopez Torres Vil"),
+    plineoPass("s/ 53.35", null, "Ena lopez Torres Vil"),
+    plineoPass("s/ 53.35", "1501 4:38 Pm", "Ana lopez Torres Vil"),
+    plineoPass("s/ 53.35", "15 Dic 2026 4:38 PM", "Ana lopez Torres Vil"),
+    plineoPass("s/ 53.35", "15 Dic 2026 4:38 PM", "Ana lopez Torres Vil")
+  ].join("\n\f\n");
+  const r = parse(rt, text);
+  assert.equal(r.kind, "plin_sent");
+  assert.equal(r.amount, 53.35);
+  assert.equal(r.currency, "PEN");
+  assert.equal(r.counterparty, "Ana lopez Torres Vil");
+  assert.equal(r.description, "Plin a Ana lopez Torres Vil");
+  assert.equal(r.date, "2026-12-15");
+  assert.equal(r.time, "16:38:00");
+  assert.equal(r.externalId, "01234567");
+  assert.equal(r.destWallet, "plin");
+});
+
+test("plineo exitoso: labels kept by the reader are dropped from the name and the code", () => {
+  const { rt } = freshApp({ small: true });
+  const text = ["Plineo exitoso", "S/ 20.00", "15 Dic 2026 4:38 PM", "Enviado a Ana Lopez Torres",
+    "900 000 334 - Plin", "Código de operación 01234567"].join("\n");
+  const r = parse(rt, text);
+  assert.equal(r.counterparty, "Ana Lopez Torres");
+  assert.equal(r.externalId, "01234567");
+});
+
+test("plineo exitoso with the person's own name is income into the Plin account", () => {
+  const { rt } = freshApp({ small: true });
+  const ids = linkWallets(rt);
+  const e = processYapeaste(rt, "Ana Lopez Torres", plineoPass("s/ 53.35", "15 Dic 2026 4:38 PM", "Ana lopez Torres Vil"));
+  assert.equal(e.type, "income");
+  assert.equal(e.description, "Plin recibido");
+  assert.equal(String(e.payment_method_id), ids.plin);
+  assert.equal(String(e.external_id).replace(/^0+/, ""), "1234567");
+});
