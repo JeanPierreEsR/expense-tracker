@@ -44063,7 +44063,7 @@ function renderBillItems_() {
       renderBillItems_();
       recomputeBill_();
       const names = document.querySelectorAll("#bill-items .bill-item-name");
-      if (names[at]) names[at].focus();
+      if (names[at]) { names[at].focus(); billRevealLine_(names[at]); }
     });
     chips.appendChild(ins);
 
@@ -44078,7 +44078,27 @@ function addBillItem_() {
   renderBillItems_();
   recomputeBill_();
   const names = document.querySelectorAll("#bill-items .bill-item-name");
-  if (names.length) names[names.length - 1].focus();
+  if (names.length) { names[names.length - 1].focus(); billRevealLine_(names[names.length - 1]); }
+}
+
+// The items scroll inside their own box (.bill-scroll), above "Use this split"; iPhone only scrolls the page to show a focused box, so a
+// new line added at the bottom stayed hidden behind that button and the keyboard (owner's screenshot, 2026-12-15). Scroll the box so the
+// whole new line (its name, price and people) shows above both, measuring again while the keyboard slides up and the sheet is lifted.
+function billRevealLine_(input) {
+  const scroller = input.closest(".bill-scroll");
+  const row = input.closest(".bill-item") || input;
+  if (!scroller) return;
+  const fit = () => {
+    if (document.activeElement !== input || !row.isConnected) return;
+    const vv = window.visualViewport;
+    const s = scroller.getBoundingClientRect(), r = row.getBoundingClientRect();
+    const top = s.top + 8;
+    const bottom = Math.min(s.bottom, vv ? vv.offsetTop + vv.height : window.innerHeight) - 8;
+    if (r.bottom > bottom) scroller.scrollTop += Math.max(0, Math.min(r.bottom - bottom, r.top - top));
+    else if (r.top < top) scroller.scrollTop -= top - r.top;
+  };
+  requestAnimationFrame(fit);
+  [150, 350, 600, 900, 1300].forEach((ms) => setTimeout(fit, ms));
 }
 
 function renderBillAdjs_() {
