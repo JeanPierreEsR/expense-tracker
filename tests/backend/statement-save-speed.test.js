@@ -77,3 +77,49 @@ test("working out what to add reads each sheet once (owner, 2026-12-14: one card
   const many = Object.entries(by).filter(([k, v]) => !/1 row/.test(k) && v > 2);
   assert.deepEqual(many, [], "read more than twice: " + JSON.stringify(many));
 });
+
+test("the save itself reads each big table about once (owner, 2026-12-15: a card statement's save took 51 s, plus a 16 s check first)", () => {
+  const { rt } = freshApp({ entries: 400 });
+  const card = rt.api("savePaymentMethod", { nickname: "Tarjeta Prueba", type: "credit", currencies: ["PEN"], last_4: "8765" });
+  rt.api("setPaymentMethodOpeningBalance", { id: card.id, balances: [{ currency: "PEN", amount: 0, date: "2019-02-28" }] });
+  rt.run("ensureSettlementsTransferEntryColumn_(); ensureSettlementsGapColumn_();");   // as on a copy that has used Loans
+  rt.run(`getAllRows('Categories').filter(function (c) { return c.name === 'Bank fees' || c.key === 'bank_fees'; }).forEach(function (c) { updateRowFields_('Categories', c.id, { name: 'Comisiones viejas', key: '' }); })`);
+  const lines = [], ids = [];
+  let total = 0;
+  for (let i = 0; i < 12; i++) {
+    const d = "2019-03-" + String(1 + i).padStart(2, "0"), amt = 20 + i;
+    ids.push(rt.api("saveEntryAll", { kind: "create", fields: { type: "expense", date: d, amount: i < 4 ? amt + 3 : amt, currency: "PEN", description: "Tienda " + i,
+      paid_by: "me", payment_method_id: card.id } }).id);
+    lines.push({ date: d, description: "TIENDA " + i, amount: -amt, currency: "PEN" });
+    total -= amt;
+  }
+  lines.push({ date: "2019-03-28", description: "COMISION MEMBRESIA", amount: -5, currency: "PEN" });
+  total -= 5;
+  const stmt = { key: "8765", kind: "sip", verified: true, period: { start: "2019-03-01", end: "2019-03-31" }, balances: { PEN: { closing: total } }, file_name: "c.pdf", lines };
+  // four purchases the card charged less, the rest matched, one bank fee (its category is made by the save), the balance set
+  const actions = lines.map((l, i) => i === 12 ? { type: "record_fee", stmt: 0, line: i } : i < 4 ? { type: "use_bank_amount", stmt: 0, line: i, entryId: ids[i] }
+    : { type: "match", stmt: 0, line: i, entryId: ids[i] });
+  actions.push({ type: "set_balance", stmt: 0, currency: "PEN" });
+  rt.resetStats(); const by = {}; rt.stats.bySheet = by;
+  let res;
+  try { res = rt.api("applyStatementDecisions", { dryRun: false, filename: "c", statements: [stmt], actions, _requestId: "speed-1" }); } finally { delete rt.stats.bySheet; }
+  assert.equal(res.discounts, 4);
+  assert.equal(res.created.fees, 1);
+  assert.ok(rt.rows("Categories").some((c) => c.name === "Bank fees"), "the fee's category is made by the save");
+  assert.ok((by.Entries || 0) <= 2, "the history read " + by.Entries + " times (was 5, plus 5 more in the check call)");
+  assert.ok((by.Settlements || 0) <= 1, "repayments read " + by.Settlements + " times (was once per purchase charged less)");
+  assert.ok((by["Entry Splits"] || 0) <= 1, "splits read " + by["Entry Splits"] + " times (was once per purchase charged less)");
+  assert.ok(rt.stats.reads <= 34, "calls to the Sheet to read: " + rt.stats.reads + " (was 59)");
+});
+
+test("a save the server refuses leaves no category behind (the check call before it is gone)", () => {
+  const { rt } = freshApp({ entries: 50 });
+  // no "Bank fees" yet (renamed away), so the fee line would need it made
+  rt.run(`getAllRows('Categories').filter(function (c) { return c.name === 'Bank fees' || c.key === 'bank_fees'; }).forEach(function (c) { updateRowFields_('Categories', c.id, { name: 'Comisiones viejas', key: '' }); })`);
+  const card = rt.api("savePaymentMethod", { nickname: "Tarjeta Prueba", type: "credit", currencies: ["PEN"], last_4: "8765" });
+  const stmt = { key: "8765", kind: "sip", verified: true, period: { start: "2019-03-01", end: "2019-03-31" }, balances: {}, file_name: "c.pdf",
+    lines: [{ date: "2019-03-28", description: "COMISION MEMBRESIA", amount: -5, currency: "PEN" }] };
+  assert.throws(() => rt.api("applyStatementDecisions", { dryRun: false, filename: "c", statements: [stmt],
+    actions: [{ type: "record_fee", stmt: 0, line: 0 }, { type: "match", stmt: 0, line: 7, entryId: "nope" }] }));
+  assert.ok(!rt.rows("Categories").some((c) => c.name === "Bank fees"), "no Bank fees category made by a refused save");
+});

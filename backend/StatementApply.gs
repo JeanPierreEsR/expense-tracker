@@ -201,7 +201,22 @@ function stmtRateNeeds_(creations) {
  * payload: { dryRun, filename, statements: [{ key, kind, period, file_name, verified, balances, lines }],
  *            actions: [...] }
  */
+// Working out the save reads each sheet once (owner, 2026-12-15: a card statement's save took 51 s on Google, plus a 16 s check first).
+// Everything up to the writes runs with the request's remembered rows (withRowsMemo_, Api.gs); the writes run without them, as before.
+var STMT_APPLY_MEMO_OWNED_ = false;
 function applyStatementDecisionsCore_(payload) {
+  if (ROWS_MEMO_) return applyStatementDecisionsRun_(payload);
+  ROWS_MEMO_ = {};
+  STMT_APPLY_MEMO_OWNED_ = true;
+  try { return applyStatementDecisionsRun_(payload); } finally { stmtApplyMemoEnd_(); }
+}
+function stmtApplyMemoEnd_() {
+  if (!STMT_APPLY_MEMO_OWNED_) return;
+  STMT_APPLY_MEMO_OWNED_ = false;
+  ROWS_MEMO_ = null;
+}
+
+function applyStatementDecisionsRun_(payload) {
   var dryRun = !payload || payload.dryRun !== false;
   var stmts = payload.statements || [];
   var actions = payload.actions || [];
@@ -466,7 +481,7 @@ function applyStatementDecisionsCore_(payload) {
         if (!plat || plat.type !== 'investment') throw new Error(tr_('sa.unknownPlatform'));
         platformId = plat.id;
       }
-      var invCat = catByName['investment:Investments'] || (dryRun ? 'investments-to-be-created' : defaultInvestmentCategoryId_());
+      var invCat = catByName['investment:Investments'] || 'investments-to-be-created';
       catByName['investment:Investments'] = invCat;
       var madeIv = newEntry({ type: 'investment', date: iv.l.date, amount: iv.l.amount < 0 ? Math.abs(iv.l.amount) : -iv.l.amount, currency: iv.l.currency,
         category_id: invCat, description: stmtCleanDescription_(iv.l.description), payment_method_id: requirePm(iv).id, to_payment_method_id: platformId,
@@ -514,7 +529,7 @@ function applyStatementDecisionsCore_(payload) {
       if (!feeCat) {
         // A new account has no "Bank fees" category (only the owner's copy got it, from a one-off migration): make it the first
         // time a fee needs it, like "Refunds". A dry run writes nothing, so it only borrows a placeholder id.
-        feeCat = dryRun ? 'bank-fees-to-be-created' : ensureBankFeesCategory_().id;
+        feeCat = 'bank-fees-to-be-created';   // made in the write phase, once nothing can be refused
         catByName['expense:Bank fees'] = feeCat;
       }
       var madeFee = newEntry({ type: 'expense', date: f.l.date, amount: Math.abs(f.l.amount), currency: f.l.currency, category_id: feeCat,
@@ -563,7 +578,7 @@ function applyStatementDecisionsCore_(payload) {
       var rfp = line(a); useLine(rfp);
       var target = stmtRefundTarget_(a.refundOf, rfp.l, refundTargets);
       var sameMonthRf = String(rfp.l.date).substring(0, 7) === String(target.date).substring(0, 7);
-      var rfpCat = sameMonthRf ? (target.category_id || '') : (catByName['income:Refunds'] || (dryRun ? 'refunds-to-be-created' : refundsCategory_().id));
+      var rfpCat = sameMonthRf ? (target.category_id || '') : (catByName['income:Refunds'] || 'refunds-to-be-created');
       if (!sameMonthRf) catByName['income:Refunds'] = rfpCat;
       var madeRp = newEntry({ type: sameMonthRf ? 'expense' : 'income', date: rfp.l.date, amount: sameMonthRf ? -rfp.l.amount : rfp.l.amount, currency: rfp.l.currency,
         category_id: rfpCat, description: tr_('refund.desc', { what: String(target.description || '') || stmtCleanDescription_(rfp.l.description) }),
@@ -579,7 +594,7 @@ function applyStatementDecisionsCore_(payload) {
       // A refund that does not cancel a charge of its own month: income in the category "Refunds" (the line-by-line comparison's rule).
       var rfd = line(a); useLine(rfd);
       if (rfd.l.amount <= 0) throw new Error(tr_('sa.reversalIn'));
-      var rfCat = catByName['income:Refunds'] || (dryRun ? 'refunds-to-be-created' : ensureRefundsCategory_().id);
+      var rfCat = catByName['income:Refunds'] || 'refunds-to-be-created';
       catByName['income:Refunds'] = rfCat;
       var madeRf = newEntry({ type: 'income', date: rfd.l.date, amount: rfd.l.amount, currency: rfd.l.currency, category_id: rfCat,
         description: tr_('desc.reversal', { text: stmtCleanDescription_(String(rfd.l.description).replace(/^\s*REV\.?\s*/i, '')) }),
@@ -868,6 +883,7 @@ function applyStatementDecisionsCore_(payload) {
   report.categoriesRenamed = renames.map(function (r) { return { from: r.from, to: r.to }; });
   report.categoriesRenameSkipped = renamesSkipped;
   if (dryRun) return report;
+  stmtApplyMemoEnd_();   // the writes below read what is really in the Sheet
 
   // ---- writes ----
   // All or nothing (owner, 2026-12-11: a save the phone saw fail had already removed entries). The batch is marked "writing" first
@@ -891,6 +907,14 @@ function applyStatementDecisionsCore_(payload) {
       if (made.created) changes.push({ id: Utilities.getUuid(), batch_id: batchId, sheet: 'Categories', row_id: made.id, field: '__created__', old_value: '', new_value: '', created_at: now });
     });
     creations.forEach(function (e) { if (String(e.category_id).indexOf('new-category:') === 0) e.category_id = createdCategoryIds[e.category_id] || ''; });
+    // The app's own categories a line needs (Bank fees, Refunds, Investments): made only now, so a refused save leaves no category
+    // behind (owner, 2026-12-15: the separate check call that used to catch a refusal first is gone).
+    var ownCats = { 'investments-to-be-created': defaultInvestmentCategoryId_, 'bank-fees-to-be-created': function () { return ensureBankFeesCategory_().id; },
+      'refunds-to-be-created': function () { return refundsCategory_().id; } }, ownCatIds = {};
+    creations.forEach(function (e) {
+      var make = ownCats[e.category_id];
+      if (make) e.category_id = ownCatIds[e.category_id] || (ownCatIds[e.category_id] = make());
+    });
     renames.forEach(function (r) {
       var cur = catsById[r.id];
       try { saveCategory({ id: r.id, name: r.to, icon: cur.icon, color: cur.color }); } catch (err) { report.categoriesRenameSkipped++; return; }   // keep icon and colour: saveCategory resets what it is not given
@@ -929,9 +953,11 @@ function applyStatementDecisionsCore_(payload) {
     // lets Undo put the split back too.
     if (discountSplits.length) {
       if (ROWS_MEMO_) { delete ROWS_MEMO_['Entries']; delete ROWS_MEMO_['Entry Splits']; }
+      var splitsOf = {};   // read once for all of them (each purchase is here once: sa.chargeTwice)
+      getAllRows('Entry Splits').forEach(function (sp) { (splitsOf[sp.entry_id] = splitsOf[sp.entry_id] || []).push(sp); });
       withSaveMemo_(function () { discountSplits.forEach(function (d) {
         var factor = d.to / d.from;
-        var splits = getAllRows('Entry Splits').filter(function (sp) { return sp.entry_id === d.entryId; })
+        var splits = (splitsOf[d.entryId] || [])
           .map(function (sp) { return { friend_id: sp.friend_id, amount: Math.round(Number(sp.amount) * factor * 100) / 100 }; });
         if (splits.length) {
           saveEntrySplits(d.entryId, splits);
