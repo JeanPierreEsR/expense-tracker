@@ -526,7 +526,7 @@ function processExchangeEmail_(rule, message, sender, dateStr, createdAt, result
   ensureEntriesToPaymentMethodColumn_();
   ensureEntriesExchangeColumn_();
   ensureColumn_('Entries', 'exchange_pair');
-  var made = 0, turned = false;
+  var made = 0, turned = false, oldCards = [], oldWhat = '';
   var legsBySide = { out: null, in: null };   // the two sides of THIS exchange, new or found, paired below (owner, 2026-11-20)
 
   [['out', parsed.out], ['in', parsed.in]].forEach(function (pair) {
@@ -539,6 +539,8 @@ function processExchangeEmail_(rule, message, sender, dateStr, createdAt, result
       results.duplicates++;
       // A bank e-mail that read as a plain pending expense becomes the leg itself, so it is not left behind as spending.
       if (twin.type === 'expense') {
+        oldCards = telegramCardIdsFor_(twin.id);   // its card offered Confirm as a spending item: rewritten below, once the exchange's card is out
+        oldWhat = String(twin.description || '') + ' · ' + twin.currency + ' ' + moneyFmt_(Number(twin.amount));
         updateRowFields_('Entries', twin.id, { type: 'transfer', category_id: transferCat ? transferCat.id : '', description: description, merchant: '', to_payment_method_id: '', exchange: '1' });
         turned = true;
       }
@@ -570,6 +572,7 @@ function processExchangeEmail_(rule, message, sender, dateStr, createdAt, result
     var card = [outLeg, inLeg].map(function (e) { return e ? getEntryById_(e.id) : null; }).filter(function (e) { return e && e.status === 'pending'; })[0];
     if (card) { try { sendTelegramEntryNotification_(card, null, null); } catch (err) { console.error('Telegram notification failed: ' + err); } }
   }
+  if (oldCards.length) retireTelegramCards_(oldCards, tr_('bot.cardJoinedExchange', { what: oldWhat, house: rule.house }));
   EXCHANGE_HOUSES_MEMO_ = null;
   return made;
 }

@@ -89,3 +89,27 @@ test("'type investments' (plural) and 'platform …' in one reply turn an expens
   rt.rawPost(JSON.stringify({ update_id: 9005, message: { chat: { id: chat }, message_id: 9105, text: "tipo gastos", reply_to_message: { message_id: 700 } } }));
   assert.equal(rt.rows("Entries").find((x) => x.id === pending.id).type, "expense");
 });
+
+// The bank's e-mail came first (the house by its legal name: a waiting expense with its own card), then the house's e-mail turned that
+// expense into the exchange's left side. Its old card must not keep offering Confirm as if it were a second item (owner, 2026-12-14).
+test("a bank expense that became the exchange's left side: its old card is rewritten as a note, without buttons", () => {
+  const { rt } = setup();
+  rt.svc.gmail.addEmail({
+    from: require("./helpers").BCP_SENDER, subject: "Constancia de Transferencia a Terceros - Servicio de Notificaciones BCP",
+    body: ["Realizaste una transferencia", "Monto transferido *S/ 3500.00*", "Enviado a *Inversiones Prueba S.*", "Desde *Clasica*", "**** 0005", "Número de operación *05550099*"].join("\n")
+  });
+  rt.run("processEmails()");
+  const expense = rt.rows("Entries").find((e) => e.type === "expense" && /Inversiones Prueba/.test(e.description || ""));
+  assert.ok(expense, "the bank e-mail made a waiting expense");
+  const oldCard = rt.rows("Telegram Messages").find((m) => m.entry_id === expense.id);
+  assert.ok(oldCard, "with its own card");
+  confirmation(rt, "05550099");
+  rt.run("processEmails()");
+  const edits = rt.svc.fetchLog.filter((f) => /editMessageText/.test(f.url)).map((f) => JSON.parse(f.options.payload));
+  const edit = edits.find((p) => String(p.message_id) === String(oldCard.message_id));
+  assert.ok(edit, "the old card is rewritten");
+  assert.match(edit.text, /Inversiones Prueba S\. · PEN 3,500\.00: now part of the Cambio Mundial currency exchange below/);
+  assert.ok(!edit.reply_markup, "and loses its buttons");
+  const exchangeText = sentTexts(rt).map((p) => p.text).find((t) => /PEN 3,500\.00 → USD 1,000\.00/.test(t || ""));
+  assert.ok(exchangeText, "the exchange still gets its own card");
+});
