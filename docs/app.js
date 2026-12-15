@@ -37979,10 +37979,14 @@ async function refreshLoans() {
   // Rows typed in the Sheet that do not add up (testers 2.68.2, Ingrid; owner 2026-11-24): flagged, nothing changed.
   const checkBox = document.getElementById("loans-sheetcheck");
   const checkLines = [];
-  if ((sheetCheck.over || []).length) checkLines.push(tr("loans.sheetOver", { list: sheetCheck.over.map((o) => `${o.friend_name} ${formatAmount(o.extra, o.currency)}`).join(", ") }));
-  if (sheetCheck.orphan_repayments) checkLines.push(tr("loans.sheetOrphan", { n: sheetCheck.orphan_repayments }));
+  // Each name opens that person's screen (owner, 2026-12-15): the text is escaped first, then the marker becomes the links.
+  const LIST_MARK = "\u0000list\u0000";
+  if ((sheetCheck.over || []).length) checkLines.push(escapeHtml(tr("loans.sheetOver", { list: LIST_MARK })).replace(LIST_MARK, sheetCheck.over.map((o) =>
+    `<button type="button" class="loans-sheetover-friend" data-friend-id="${escapeHtml(o.friend_id)}" data-name="${escapeHtml(o.friend_name)}">${escapeHtml(o.friend_name)}</button> ${escapeHtml(formatAmount(o.extra, o.currency))}`).join(", ")));
+  if (sheetCheck.orphan_repayments) checkLines.push(escapeHtml(tr("loans.sheetOrphan", { n: sheetCheck.orphan_repayments })));
   checkBox.hidden = !checkLines.length;
-  checkBox.innerHTML = checkLines.map((t) => `<span class="loans-sheetcheck-line">${escapeHtml(t)}</span>`).join("<br>");
+  checkBox.innerHTML = checkLines.map((t) => `<span class="loans-sheetcheck-line">${t}</span>`).join("<br>");
+  checkBox.querySelectorAll(".loans-sheetover-friend").forEach((b) => b.addEventListener("click", () => openLoanDetail(b.dataset.friendId, b.dataset.name)));
   if (firstLoad) { await renderSettledPeople_(settledCall).catch(() => {}); endFirstLoad(); }
   else renderSettledPeople_(settledCall);
   offerLoansTip_();   // only now that everything has arrived (loading standard)

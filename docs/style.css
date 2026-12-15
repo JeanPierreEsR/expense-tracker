@@ -3631,6 +3631,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 #screen-loans.first-loading #loans-owed-card, #screen-loans.first-loading #loans-i-owe-card,
 #screen-loans.load-failed #loans-owed-card, #screen-loans.load-failed #loans-i-owe-card { display: none; }
 .loans-unreadable { color: var(--warn-text); margin: 0 0 12px; }
+.loans-sheetover-friend { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 .sheet-loading .budget-modal-body > :not(#settlement-loading) { display: none; }
 
 /* repayment history: the loans a repayment paid, as detail under "On loans" */
