@@ -2601,6 +2601,8 @@
     "trips.purchaseRatesOne": { en: "from 1 purchase", es: "de 1 compra" },
     "trips.purchaseRatesMany": { en: "from {n} purchases", es: "de {n} compras" },
     "trips.byDay": { en: "By day", es: "Por día" },
+    "trips.drillEstimates": { en: { one: "This figure also counts {n} estimate not paid yet; it is listed under Estimates on the trip.", other: "This figure also counts {n} estimates not paid yet; they are listed under Estimates on the trip." }, es: { one: "Esta cifra también cuenta {n} estimación aún no pagada; está en Estimaciones del viaje.", other: "Esta cifra también cuenta {n} estimaciones aún no pagadas; están en Estimaciones del viaje." } },
+    "trips.drillOnlyEstimates": { en: "No recorded expenses here yet.", es: "Aún no hay gastos registrados aquí." },
     "trips.expenses": { en: "Expenses", es: "Gastos" },
     "trips.noEntries": { en: "No expenses linked yet. Open an expense and pick this one under \"Trip / event\".", es: "Aún no hay gastos vinculados. Abre un gasto y elige este en \"Viaje / evento\"." },
     "trips.setRateRow": { en: { one: "Set the {currency} rate from {month} ({n} expense waiting)", other: "Set the {currency} rate from {month} ({n} expenses waiting)" }, es: { one: "Registrar el tipo de cambio de {currency} desde {month} ({n} gasto esperando)", other: "Registrar el tipo de cambio de {currency} desde {month} ({n} gastos esperando)" } },
