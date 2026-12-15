@@ -23,6 +23,10 @@
     "search.placeholder": { en: "Search entries…", es: "Buscar movimientos…" },   // the magnifier is drawn inside the box
     "search.aria": { en: "Search entries", es: "Buscar movimientos" },
     "search.clear": { en: "Clear search", es: "Borrar búsqueda" },
+    // The search box on a list screen (owner, 2026-12-15): Friends, Loans, Categories & tags, Accounts, Programmed items, Trips.
+    "listSearch.placeholder": { en: "Search…", es: "Buscar…" },
+    "listSearch.aria": { en: "Search this list", es: "Buscar en esta lista" },
+    "listSearch.none": { en: "Nothing matches your search.", es: "Nada coincide con tu búsqueda." },
     "search.reloadAll": { en: "Reload all entries", es: "Recargar todos los movimientos" },
     "search.updating": { en: "Updating…", es: "Actualizando…" },
     "search.minChars": { en: "Type at least {n} letters…", es: "Escribe al menos {n} letras…" },
