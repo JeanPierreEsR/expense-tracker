@@ -726,6 +726,29 @@ document.getElementById("currency-screen-done").addEventListener("click", closeC
 // (topTitle names it); onAdd(): a "+ Add a friend…" row at the bottom (the screen closes first).
 const FRIEND_QUICK_ = 5;
 const friendSearchText_ = currencySearchText_;   // (accents and capitals do not count)
+
+// ---- A search box on a list screen (owner, 2026-12-15): More → Friends, Loans, Categories & tags, Accounts, Programmed items, Trips &
+// events. Shown with more than five items (like the friend picker) and kept while something is typed; accents and capitals do not count.
+// Each screen filters its own rows with listSearchHit_ and redraws on every letter. HTML: #<key>-search-box, -search, -search-clear, -search-none.
+const listSearchEl_ = (key) => document.getElementById(key + "-search");
+const listSearchQ_ = (key) => { const el = listSearchEl_(key); return el ? friendSearchText_(el.value.trim()) : ""; };
+const listSearchHit_ = (key, ...texts) => { const q = listSearchQ_(key); return !q || texts.some((t) => friendSearchText_(t).includes(q)); };
+function listSearchSync_(key, count, shown) {
+  const q = listSearchQ_(key);
+  document.getElementById(key + "-search-box").hidden = count <= FRIEND_QUICK_ && !q;
+  document.getElementById(key + "-search-none").hidden = !q || shown > 0;
+}
+function listSearchReset_(key) {
+  listSearchEl_(key).value = "";
+  document.getElementById(key + "-search-clear").hidden = true;
+  document.getElementById(key + "-search-none").hidden = true;
+}
+function wireListSearch_(key, redraw) {
+  const input = listSearchEl_(key), clear = document.getElementById(key + "-search-clear");
+  input.addEventListener("input", () => { clear.hidden = !input.value; redraw(); });
+  input.addEventListener("keydown", (e) => { if (e.key === "Enter") input.blur(); });   // the keyboard's Search key only closes the keyboard
+  clear.addEventListener("click", () => { input.value = ""; clear.hidden = true; redraw(); input.focus(); });
+}
 // By the name itself: a 👥 group or 🏢 business mark in front does not count.
 const nameKey_ = (label) => String(label || "").replace(/^[^\p{L}\p{N}]+/u, "");
 // Built-in tags (id "system-…": Annual, and any added later) lead every list of tags, ahead of the person's own (owner, 2026-12-07).
@@ -18166,7 +18189,8 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
 // — nothing else keeps this in sync automatically.
 // ---- More tab ----
 
-document.getElementById("more-recurring-btn").addEventListener("click", showRecurringScreen);
+document.getElementById("more-recurring-btn").addEventListener("click", () => { listSearchReset_("recurring"); showRecurringScreen(); });
+wireListSearch_("recurring", () => renderRecurringLists_());
 document.getElementById("recurring-back-btn").addEventListener("click", () => { setRecurringEditing_(false); showScreen("more"); });
 document.getElementById("more-exchange-rates-btn").addEventListener("click", showExchangeRatesScreen);
 document.getElementById("more-perf-btn").addEventListener("click", showPerfScreen);
@@ -23694,6 +23718,7 @@ function showAccountsScreen() {
   document.querySelectorAll(".nav-btn").forEach((btn) => {
     btn.classList.toggle("active", btn.dataset.screen === "more");
   });
+  listSearchReset_("accounts");
   renderAccountsList_();
   // The list is built from what the phone already holds (nothing to wait for): offer the first-use practices, Accounts first
   // (Investments is offered only once the Accounts one was seen, so the two cards never show together).
@@ -23767,15 +23792,17 @@ function pmTypeLabel_(type) { const key = `accounts.type.${type}`, text = tr(key
 function renderAccountsList_() {
   const list = document.getElementById("accounts-list");
   const bankName = (id) => { const b = (meta.banks || []).find((x) => x.id === id); return b ? b.name : ""; };
-  const rows = meta.paymentMethods.slice().sort((a, b) => String(a.nickname).localeCompare(String(b.nickname)));
-  document.getElementById("accounts-empty-note").hidden = rows.length > 0;
-  const selectable = rows.filter((pm) => !isBasicCashPm_(pm));
+  const all = meta.paymentMethods.slice().sort((a, b) => String(a.nickname).localeCompare(String(b.nickname)));
+  document.getElementById("accounts-empty-note").hidden = all.length > 0;
+  const rows = accountsInSearch_(all);   // the search box (owner, 2026-12-15): by name, bank, kind or last digits
+  listSearchSync_("accounts", all.length, rows.length);
+  const selectable = all.filter((pm) => !isBasicCashPm_(pm));
   document.getElementById("accounts-edit-btn").hidden = !(pmBulkRemove_() && selectable.length);
   if (accountsEditing_ && !selectable.length) setAccountsEditing_(false, false);
   const stillThere = new Set(selectable.map((pm) => pm.id));
   accountsSelected_ = new Set([...accountsSelected_].filter((id) => stillThere.has(id)));
   list.innerHTML = "";
-  fillBankNote_(document.getElementById("accounts-bank-note"), rows.filter((pm) => pm.type === "credit" || pm.type === "debit").map((pm) => bankName(pm.bank_id)));
+  fillBankNote_(document.getElementById("accounts-bank-note"), all.filter((pm) => pm.type === "credit" || pm.type === "debit").map((pm) => bankName(pm.bank_id)));
   // Three groups (owner, 2026-10-19): bank accounts + credit cards, wallets + cash + transfer, investment platforms.
   const groupOf = (pm) => (pm.type === "investment" ? "platform" : pm.type === "credit" || pm.type === "debit" ? "bank" : "wallet");
   const addRow_ = (pm, parent) => {
@@ -23823,9 +23850,10 @@ function renderAccountsList_() {
     head.type = "button";
     head.className = "accounts-group-title accounts-hidden-toggle";
     const box = document.createElement("div");
-    box.hidden = !accountsHiddenOpen_ && !accountsEditing_;
-    const paint = () => { const open = accountsHiddenOpen_ || accountsEditing_; head.textContent = `${open ? "▾" : "▸"} ${tr("accounts.group.hidden")} (${hiddenRows.length})`; };
-    head.addEventListener("click", () => { if (accountsEditing_) return; accountsHiddenOpen_ = !accountsHiddenOpen_; box.hidden = !accountsHiddenOpen_; paint(); });   // (every account stays reachable while Edit is on)
+    const found = !!listSearchQ_("accounts");   // a hidden account found by the search shows at once
+    box.hidden = !accountsHiddenOpen_ && !accountsEditing_ && !found;
+    const paint = () => { const open = accountsHiddenOpen_ || accountsEditing_ || found; head.textContent = `${open ? "▾" : "▸"} ${tr("accounts.group.hidden")} (${hiddenRows.length})`; };
+    head.addEventListener("click", () => { if (accountsEditing_ || found) return; accountsHiddenOpen_ = !accountsHiddenOpen_; box.hidden = !accountsHiddenOpen_; paint(); });   // (every account stays reachable while Edit is on)
     paint();
     hiddenRows.forEach((pm) => addRow_(pm, box));
     list.appendChild(head);
@@ -24627,7 +24655,12 @@ function placeAccountsEditBar_() {
 window.addEventListener("resize", () => { if (accountsEditing_) placeAccountsEditBar_(); });
 // Only where the backend can show accounts again in bulk is a hidden account a different kind of tick (otherwise it is one more account to delete).
 const accountTickHidden_ = (id) => { const pm = ((meta && meta.paymentMethods) || []).find((x) => x.id === id); return bulkShowAgain_() && !!pm && pmHidden_(pm); };
-const accountsSelectable_ = () => ((meta && meta.paymentMethods) || []).filter((pm) => !isBasicCashPm_(pm));
+// What the search box leaves on screen; Edit mode's Select all and its count only take those (nobody unseen is ever ticked).
+function accountsInSearch_(list) {
+  const bankName = (id) => { const b = ((meta && meta.banks) || []).find((x) => x.id === id); return b ? b.name : ""; };
+  return list.filter((pm) => listSearchHit_("accounts", pm.nickname, pmTypeLabel_(pm.type), bankName(pm.bank_id), ...pmWallets_(pm), ...pmLast4All_(pm)));
+}
+const accountsSelectable_ = () => accountsInSearch_(((meta && meta.paymentMethods) || []).filter((pm) => !isBasicCashPm_(pm)));
 function syncAccountsEditBar_() {
   const n = accountsSelected_.size;
   const hiddenKind = n > 0 && [...accountsSelected_].some(accountTickHidden_);
@@ -24712,6 +24745,7 @@ document.getElementById("pm-modal-backdrop").addEventListener("click", (e) => {
   if (e.target.id === "pm-modal-backdrop") closePmModal_();
 });
 document.getElementById("more-accounts-btn").addEventListener("click", showAccountsScreen);
+wireListSearch_("accounts", renderAccountsList_);
 document.getElementById("accounts-back-btn").addEventListener("click", () => showScreen("more"));
 document.getElementById("accounts-add-btn").addEventListener("click", () => openPmModal_(null));
 
@@ -24745,9 +24779,34 @@ function showCategoriesScreen() {
   document.querySelectorAll(".nav-btn").forEach((btn) => btn.classList.toggle("active", btn.dataset.screen === "more"));
   catFoldOpen_("cats", false);   // both parts closed each time the screen opens (owner, 2026-11-14)
   catFoldOpen_("tags", false);
+  listSearchReset_("categories");
   renderCategoriesList_();
   renderTagsList_();
 }
+
+// ---- Categories & tags: the search box (owner, 2026-12-15) ----
+// One box for both parts. While something is typed, a part with matches opens and a part with none is left out; clearing it leaves
+// the parts as they are. Edit mode's Select all and its count only take what the search leaves on screen.
+const catSearchName_ = (c, bothTypes) => categoryShownName_(c, bothTypes || categoryNamesInBothTypes_());
+const catsInSearch_ = (list) => { const both = categoryNamesInBothTypes_(); return list.filter((c) => listSearchHit_("categories", catSearchName_(c, both))); };
+const tagsInSearch_ = (list) => list.filter((t) => listSearchHit_("categories", t.name));
+function syncCategoriesSearch_() {
+  const cats = ((meta && meta.categories) || []).filter(categoryListed_);
+  const tags = tagsSorted_();
+  const catHits = catsInSearch_(cats).length, tagHits = tagsInSearch_(tags).length;
+  listSearchSync_("categories", cats.length + tags.length, catHits + tagHits);
+  const q = !!listSearchQ_("categories");
+  document.getElementById("cats-fold-toggle").hidden = q && !catHits;
+  document.getElementById("tags-fold-toggle").hidden = q && !tagHits;
+  return { q, catHits, tagHits };
+}
+function categoriesSearchRedraw_() {
+  renderCategoriesList_({ noCounts: true });
+  renderTagsList_();
+  const { q, catHits, tagHits } = syncCategoriesSearch_();
+  if (q) { catFoldOpen_("cats", catHits > 0); catFoldOpen_("tags", tagHits > 0); }
+}
+wireListSearch_("categories", categoriesSearchRedraw_);
 
 // ---- Categories & tags: the two folded parts (owner, 2026-11-14) ----
 // "Categories · 24 ›" and "Tags · 5 ›" open and close like the cards of My profile.
@@ -24782,7 +24841,7 @@ function renderTagsList_() {
   const ticking = categoriesEditing_ && tagsBulkOn_();
   const stillThere = new Set(tags.map((t) => t.id));
   tagsSelected_ = new Set([...tagsSelected_].filter((id) => stillThere.has(id)));
-  tags.forEach((t) => {
+  tagsInSearch_(tags).forEach((t) => {
     const builtIn = t.id === "system-annual";
     const row = document.createElement("div");
     row.className = "recurring-row" + (ticking ? " friends-check-row" : "");
@@ -24812,6 +24871,7 @@ function renderTagsList_() {
     if (opens) rowAsButton_(row, [t.name, sub].filter(Boolean).join(", "));
     list.appendChild(row);
   });
+  syncCategoriesSearch_();
   if (manage && !tagCounts_) loadTagCounts_();
 }
 async function loadTagCounts_() {
@@ -24993,7 +25053,7 @@ function categoryNamesInBothTypes_() {
 
 // Two categories of the same type with one name can only come from a hand-edited Sheet: say so, or they cannot be told apart.
 function isDuplicateCategoryName_(c) { const n = String(c.name || "").trim().toLowerCase(); return !!n && meta.categories.filter((o) => o.type === c.type && String(o.name || "").trim().toLowerCase() === n).length > 1; }
-function renderCategoriesList_() {
+function renderCategoriesList_(opts) {
   const list = document.getElementById("categories-list");
   list.innerHTML = "";
   const bothTypes = categoryNamesInBothTypes_();
@@ -25005,11 +25065,13 @@ function renderCategoriesList_() {
   const stillThere = new Set(selectable.map((c) => c.id));
   categoriesSelected_ = new Set([...categoriesSelected_].filter((id) => stillThere.has(id)));
   ["expense", "income"].forEach((type) => {
+    const ofType = catsInSearch_(meta.categories.filter((c) => c.type === type));   // (the search box: a kind with no match has no heading)
+    if (!ofType.length && listSearchQ_("categories")) return;
     const head = document.createElement("h3");
     head.className = "accounts-group-title";
     head.textContent = tr(`categories.group.${type}`);
     list.appendChild(head);
-    sortedCategories_(meta.categories.filter((c) => c.type === type)).forEach((c) => {
+    sortedCategories_(ofType).forEach((c) => {
       const row = document.createElement("div");
       const isOther = isOtherCategory_(c);   // the built-in "Other" is the fallback everywhere: it has no checkbox in Edit mode
       row.className = "recurring-row" + (catHidden_(c) ? " inactive" : "") + (categoriesEditing_ ? " friends-check-row" : "");
@@ -25038,7 +25100,8 @@ function renderCategoriesList_() {
     });
   });
   syncCategoriesEditBar_();
-  loadCategoryCounts_();
+  syncCategoriesSearch_();
+  if (!(opts && opts.noCounts)) loadCategoryCounts_();   // (not on every letter typed in the search box)
   const shown = meta.categories.filter((c) => categoryListed_(c) && !catHidden_(c)).length;
   document.getElementById("cats-fold-count").textContent = tr("categories.foldCount", { n: shown });
 }
@@ -25068,14 +25131,14 @@ window.addEventListener("resize", () => { if (categoriesEditing_) placeCategorie
 const categoryTickHidden_ = (id) => { const c = ((meta && meta.categories) || []).find((x) => x.id === id); return bulkShowAgain_() && !!c && catHidden_(c); };
 // Only the two kinds the screen lists (expense / income) can be checked: the bar's count used to include the investment and transfer categories, which have no row.
 const categoryListed_ = (c) => c.type === "expense" || c.type === "income";
-const categoriesSelectable_ = () => ((meta && meta.categories) || []).filter((c) => categoryListed_(c) && !isOtherCategory_(c));
+const categoriesSelectable_ = () => catsInSearch_(((meta && meta.categories) || []).filter((c) => categoryListed_(c) && !isOtherCategory_(c)));
 function syncCategoriesEditBar_() {
   const hiddenKind = categoriesSelected_.size > 0 && [...categoriesSelected_].some(categoryTickHidden_);
   if (hiddenKind && tagsSelected_.size) { tagsSelected_ = new Set(); renderTagsList_(); }   // "show again" is for categories only
   const n = categoriesSelected_.size + tagsSelected_.size;
   // "Select all" counts what it would tick: the categories (when their part is open or the tags' is closed) and the tags (when theirs is open).
   const catsTotal = hiddenKind ? categoriesSelectable_().filter((c) => categoryTickHidden_(c.id)).length : bulkShowAgain_() ? categoriesSelectable_().filter((c) => !catHidden_(c)).length : categoriesSelectable_().length;
-  const tagsTotal = hiddenKind || !tagsBulkOn_() || !catFoldIsOpen_("tags") ? 0 : tagsDeletable_().length;
+  const tagsTotal = hiddenKind || !tagsBulkOn_() || !catFoldIsOpen_("tags") ? 0 : tagsInSearch_(tagsDeletable_()).length;
   syncOneKindBar_(document.getElementById("categories-delete-selected-btn"), document.getElementById("categories-selectall-btn"), n, hiddenKind,
     (selectAllTakesCats_() ? catsTotal : 0) + tagsTotal);
 }
@@ -25090,7 +25153,7 @@ document.getElementById("categories-back-btn").addEventListener("click", () => s
 document.getElementById("categories-selectall-btn").addEventListener("click", () => {
   const sel = categoriesSelectable_();
   // Everything already ticked: "Select none" clears both parts.
-  const tagIds = tagsBulkOn_() && catFoldIsOpen_("tags") ? tagsDeletable_().map((t) => t.id) : [];
+  const tagIds = tagsBulkOn_() && catFoldIsOpen_("tags") ? tagsInSearch_(tagsDeletable_()).map((t) => t.id) : [];
   const catsAll = !selectAllTakesCats_() || (categoriesSelected_.size > 0 && sel.filter((c) => !categoryTickHidden_(c.id)).every((c) => categoriesSelected_.has(c.id)));
   const tagsAll = tagIds.every((id) => tagsSelected_.has(id));
   if ((categoriesSelected_.size || tagsSelected_.size) && catsAll && tagsAll) {
@@ -25711,17 +25774,21 @@ async function refreshTripsList_() {
   }
 }
 
+// What the search box leaves on screen (owner, 2026-12-15): by name; Select all and its count only take those.
+const tripsInSearch_ = (list) => list.filter((t) => listSearchHit_("trips", tripLabel_(t), t.name));
 function renderTripsList_(trips) {
   const list = document.getElementById("trips-list");
   list.innerHTML = "";
   document.getElementById("trips-empty-note").hidden = trips.length > 0;
+  const found = tripsInSearch_(trips);
+  listSearchSync_("trips", trips.length, found.length);
   document.getElementById("trips-edit-btn").hidden = !(meta && meta.capabilities && meta.capabilities.tripsBulkDelete && trips.length);
   if (tripsEditing_ && !trips.length) setTripsEditing_(false, false);
   const stillThere = new Set(trips.map((t) => t.id));
   tripsSelected_ = new Set([...tripsSelected_].filter((id) => stillThere.has(id)));
   const today = todayLocalISO();
   const groups = { active: [], upcoming: [], past: [] };
-  trips.forEach((t) => groups[tripGroupOf_(t, today)].push(t));
+  found.forEach((t) => groups[tripGroupOf_(t, today)].push(t));
   groups.active.sort((a, b) => a.end_date.localeCompare(b.end_date));
   groups.upcoming.sort((a, b) => a.start_date.localeCompare(b.start_date));
   groups.past.sort((a, b) => b.end_date.localeCompare(a.end_date));
@@ -25797,13 +25864,13 @@ function syncTripsEditBar_() {
   const del = document.getElementById("trips-delete-selected-btn");
   del.disabled = n === 0;
   del.textContent = n ? tr("friends.deleteN", { n }) : tr("friends.deletePick");
-  document.getElementById("trips-selectall-btn").textContent = tr(n && n === (meta.trips || []).length ? "friends.selectNone" : "friends.selectAll");
+  document.getElementById("trips-selectall-btn").textContent = tr(n && n === tripsInSearch_(meta.trips || []).length ? "friends.selectNone" : "friends.selectAll");
 }
 document.getElementById("trips-edit-btn").addEventListener("click", () => setTripsEditing_(!tripsEditing_));
 document.getElementById("trips-done-btn").addEventListener("click", () => setTripsEditing_(false));
 document.getElementById("trips-back-btn").addEventListener("click", () => setTripsEditing_(false));
 document.getElementById("trips-selectall-btn").addEventListener("click", () => {
-  const all = (meta.trips || []).map((t) => t.id);
+  const all = tripsInSearch_(meta.trips || []).map((t) => t.id);
   tripsSelected_ = tripsSelected_.size === all.length ? new Set() : new Set(all);
   renderTripsList_(meta.trips || []);
 });
@@ -26571,7 +26638,8 @@ async function loadTripFinder_(lookBack, preFound) {
   }
 }
 
-document.getElementById("more-trips-btn").addEventListener("click", showTripsScreen);
+document.getElementById("more-trips-btn").addEventListener("click", () => { listSearchReset_("trips"); showTripsScreen(); });   // (a trip's Back keeps the search)
+wireListSearch_("trips", () => renderTripsList_(meta.trips || []));
 document.getElementById("trips-back-btn").addEventListener("click", () => showScreen("more"));
 document.getElementById("trips-add-btn").addEventListener("click", () => openTripModal_(null));
 document.getElementById("trip-detail-back-btn").addEventListener("click", () => { tripDetailId_ = null; showTripsScreen(); });
@@ -28834,6 +28902,8 @@ function showFriendsScreen_() {
   document.getElementById("friends-empty-note").hidden = true;
   document.getElementById("friends-hidden-box").hidden = true;
   friendsShowHidden_ = false;
+  listSearchReset_("friends");
+  document.getElementById("friends-search-box").hidden = true;   // shown again once the list has arrived (with more than five)
   setFriendsEditing_(false, false);
   document.getElementById("friends-edit-btn").hidden = true;   // shown again once the list has arrived
   refreshFriendsList_();
@@ -28852,6 +28922,7 @@ async function refreshFriendsList_() {
 let friendsShowHidden_ = false;
 const shownFriends_ = () => friends_.filter((p) => !p.hidden);
 const hiddenFriends_ = () => friends_.filter((p) => p.hidden);
+const friendsInSearch_ = (list) => list.filter((p) => listSearchHit_("friends", p.name));   // what the search box leaves on screen
 const friendHidden_ = (id) => { const f = friends_.find((x) => x.id === id); return !!(f && f.hidden); };
 // With Show again built in, Edit also works on a list that holds only hidden friends.
 const friendsEditable_ = () => (bulkShowAgain_() ? friends_.length : shownFriends_().length);
@@ -28876,7 +28947,7 @@ function syncFriendsEditBar_() {
   const n = friendsSelected_.size;
   const hiddenKind = n > 0 && [...friendsSelected_].some(friendHidden_);
   syncOneKindBar_(document.getElementById("friends-delete-selected-btn"), document.getElementById("friends-selectall-btn"), n, hiddenKind,
-    (hiddenKind ? hiddenFriends_() : shownFriends_()).length);
+    friendsInSearch_(hiddenKind ? hiddenFriends_() : shownFriends_()).length);
 }
 function tickFriend_(id, row) {
   const { next, switched } = tickOneKind_(friendsSelected_, id, friendHidden_);
@@ -28888,9 +28959,11 @@ function tickFriend_(id, row) {
 function renderFriendsList_() {
   const box = document.getElementById("friends-list");
   box.innerHTML = "";
-  const shown = shownFriends_();
-  const hidden = friends_.filter((p) => p.hidden).sort((x, y) => x.name.localeCompare(y.name));
+  const shown = friendsInSearch_(shownFriends_());
+  const hidden = friendsInSearch_(hiddenFriends_()).sort((x, y) => x.name.localeCompare(y.name));
+  const searching = !!listSearchQ_("friends");
   document.getElementById("friends-empty-note").hidden = friends_.length > 0;
+  listSearchSync_("friends", friends_.length, shown.length + hidden.length);
   document.getElementById("friends-edit-btn").hidden = !(((meta && meta.capabilities) || {}).friendsBulkDelete && friendsEditable_());
   if (friendsEditing_ && !friendsEditable_()) { setFriendsEditing_(false); return; }
   friendsSelected_ = new Set([...friendsSelected_].filter((id) => friends_.some((f) => f.id === id)));
@@ -28916,7 +28989,7 @@ function renderFriendsList_() {
   const hiddenEdit = friendsEditing_ && bulkShowAgain_();
   const hiddenBox = document.getElementById("friends-hidden-box");
   hiddenBox.hidden = (friendsEditing_ && !hiddenEdit) || !hidden.length;
-  const hiddenOpen = friendsShowHidden_ || hiddenEdit;
+  const hiddenOpen = friendsShowHidden_ || hiddenEdit || (searching && hidden.length > 0);   // a hidden friend found by the search shows at once
   document.getElementById("friends-hidden-toggle").textContent = (hiddenOpen ? "▾ " : "▸ ") + tr("friends.hiddenToggle", { n: hidden.length });
   document.getElementById("friends-hidden-hint").hidden = !hiddenOpen || hiddenEdit;
   const hiddenList = document.getElementById("friends-hidden-list");
@@ -28929,7 +29002,7 @@ function renderFriendsList_() {
     row.addEventListener("click", () => tickFriend_(p.id, row));
     hiddenList.appendChild(row);
   });
-  else if (friendsShowHidden_) hidden.forEach((p) => {
+  else if (hiddenOpen) hidden.forEach((p) => {
     const row = document.createElement("div");
     row.className = "recurring-row friends-hidden-row";
     row.innerHTML = `<div class="recurring-row-name">${escapeHtml(p.name)}</div><button type="button" class="add-inline">${escapeHtml(tr("friends.unhide"))}</button>`;
@@ -28953,11 +29026,13 @@ document.getElementById("friends-hidden-toggle").addEventListener("click", () =>
   if (friendsShowHidden_) document.getElementById("friends-hidden-list").scrollIntoView({ block: "nearest", behavior: "smooth" });   // the rows opened below the fold, under the bottom menu
 });   // (every hidden friend stays reachable while Edit is on)
 document.getElementById("more-friends-btn").addEventListener("click", showFriendsScreen_);
+wireListSearch_("friends", renderFriendsList_);
 document.getElementById("friends-back-btn").addEventListener("click", () => { setFriendsEditing_(false); showScreen("more"); });
 document.getElementById("friends-add-btn").addEventListener("click", () => openPersonModal_(null, true));
 document.getElementById("friends-edit-btn").addEventListener("click", () => setFriendsEditing_(!friendsEditing_));
 document.getElementById("friends-selectall-btn").addEventListener("click", () => {
-  friendsSelected_ = selectAllOneKind_(friendsSelected_, shownFriends_().map((p) => p.id), hiddenFriends_().map((p) => p.id), friendHidden_);
+  // Only the friends the search leaves on screen (owner, 2026-12-15): nobody unseen is ever ticked.
+  friendsSelected_ = selectAllOneKind_(friendsSelected_, friendsInSearch_(shownFriends_()).map((p) => p.id), friendsInSearch_(hiddenFriends_()).map((p) => p.id), friendHidden_);
   renderFriendsList_();
 });
 // Delete = delete when nobody has a record with them, HIDE when they have history and nothing is owed (the history stays), keep when money is
@@ -30334,8 +30409,9 @@ let showPastRecurring = false;
 function renderRecurringPastToggle_(count, prefix = "recurring") {
   const btn = document.getElementById(prefix + "-past-toggle");
   const section = document.getElementById(prefix + "-past-section");
-  btn.hidden = count === 0 || recurringEditing_;   // in Edit mode the past items stay open so every item can be ticked
-  section.hidden = !(showPastRecurring && count > 0);
+  const searching = !!listSearchQ_("recurring");   // a past item found by the search shows at once
+  btn.hidden = count === 0 || recurringEditing_ || searching;   // in Edit mode the past items stay open so every item can be ticked
+  section.hidden = !((showPastRecurring || searching) && count > 0);
   btn.textContent = showPastRecurring
     ? tr("recurring.hidePast", { n: count })
     : tr("recurring.showPast", { n: count });
@@ -30378,11 +30454,12 @@ function syncRecurringEditBar_() {
   const del = document.getElementById("recurring-delete-selected-btn");
   del.disabled = n === 0;
   del.textContent = n ? tr("friends.deleteN", { n }) : tr("friends.deletePick");
-  document.getElementById("recurring-selectall-btn").textContent = tr(n && n === recurringItems_.length ? "friends.selectNone" : "friends.selectAll");
+  document.getElementById("recurring-selectall-btn").textContent = tr(n && n === recurringInSearch_(recurringItems_).length ? "friends.selectNone" : "friends.selectAll");
 }
 document.getElementById("recurring-edit-btn").addEventListener("click", () => setRecurringEditing_(!recurringEditing_));
 document.getElementById("recurring-selectall-btn").addEventListener("click", () => {
-  recurringSelected_ = recurringSelected_.size === recurringItems_.length ? new Set() : new Set(recurringItems_.map((re) => re.id));
+  const all = recurringInSearch_(recurringItems_);   // only what the search leaves on screen
+  recurringSelected_ = recurringSelected_.size === all.length ? new Set() : new Set(all.map((re) => re.id));
   renderRecurringLists_();
 });
 document.getElementById("recurring-delete-selected-btn").addEventListener("click", () => {
@@ -30413,17 +30490,24 @@ async function refreshRecurringExpenses(opts) {
 
 // Draws the lists from recurringItems_ (no server call): also used by Edit mode.
 // Expenses first, then Income (owner's request, 2026-11-03); each has Recurring / Past / One-time.
+// What the search box leaves on screen (owner, 2026-12-15): by description, category or who pays it.
+const recurringInSearch_ = (list) => list.filter((re) => listSearchHit_("recurring", re.description, re.category_name, re.payor_name));
 function renderRecurringLists_() {
-  const items = recurringItems_;
+  const all = recurringItems_;
+  const searching = !!listSearchQ_("recurring");
+  const items = recurringInSearch_(all);
+  listSearchSync_("recurring", all.length, items.length);
   const todayISO = localTodayISO_();
   const canEdit = !!(meta && meta.capabilities && meta.capabilities.programmedStop);
-  document.getElementById("recurring-edit-btn").hidden = !(canEdit && items.length);
-  if (recurringEditing_ && !items.length) { setRecurringEditing_(false, false); }
+  document.getElementById("recurring-edit-btn").hidden = !(canEdit && all.length);
+  if (recurringEditing_ && !all.length) { setRecurringEditing_(false, false); }
+  // While searching, only the parts with a match show; the look-for-variable-payments tool waits until the box is cleared.
+  document.getElementById("recurring-suggest-btn").closest(".breakdown-section").hidden = searching;
   const hasIncome = items.some((re) => re.category_type === "income");
   document.getElementById("recurring-income-section").hidden = !hasIncome;
   document.getElementById("recurring-expenses-title").hidden = !hasIncome;   // a single group needs no heading
   syncIncomeToggles_();
-  if (!items.some((re) => recurringIsPast_(re, todayISO))) showPastRecurring = false;
+  if (!all.some((re) => recurringIsPast_(re, todayISO))) showPastRecurring = false;
 
   const draw = (kind, prefix) => {
     const mine = items.filter((re) => (re.category_type === "income") === (kind === "income"));
@@ -30437,8 +30521,9 @@ function renderRecurringLists_() {
     const list = document.getElementById(prefix + "-list");
     const emptyNote = document.getElementById(prefix + "-empty-note");
     list.innerHTML = "";
-    emptyNote.textContent = tr(kind === "income" ? "recurring.noCurrentIncome" : (items.length ? "recurring.noCurrent" : "recurring.empty"));
-    emptyNote.hidden = recurring.length > 0;
+    emptyNote.textContent = tr(kind === "income" ? "recurring.noCurrentIncome" : (all.length ? "recurring.noCurrent" : "recurring.empty"));
+    emptyNote.hidden = recurring.length > 0 || searching;
+    list.closest(".breakdown-section").hidden = searching && !recurring.length && !past.length;
     recurring.forEach((re) => list.appendChild(renderRecurringRow_(re)));
 
     const pastList = document.getElementById(prefix + "-past-list");
@@ -30448,7 +30533,8 @@ function renderRecurringLists_() {
 
     const onetimeList = document.getElementById(prefix + "-onetime-list");
     onetimeList.innerHTML = "";
-    document.getElementById(prefix + "-onetime-empty-note").hidden = onetime.length > 0;
+    document.getElementById(prefix + "-onetime-empty-note").hidden = onetime.length > 0 || searching;
+    onetimeList.closest(".breakdown-section").hidden = searching && !onetime.length;
     onetime.forEach((re) => onetimeList.appendChild(renderRecurringRow_(re)));
   };
   draw("expense", "recurring");
@@ -37978,6 +38064,7 @@ async function refreshLoans() {
 
   renderLoanTotals_("loans-owed-to-me-total-row", "loans-owed-to-me-total", owedToMe, "owed-to-me");
   renderLoanTotals_("loans-i-owe-total-row", "loans-i-owe-total", iOwe, "i-owe");
+  applyLoansSearch_();
   const warn = document.getElementById("loans-unreadable");
   warn.hidden = !unreadable.length;
   warn.textContent = unreadable.length ? tr("loans.unreadable", { list: unreadable.map((u) => `${u.friend_name} ("${u.amount} ${u.currency}")`.replace(" \")", "\")")).join(", ") }) : "";
@@ -38063,6 +38150,7 @@ function renderLoanBalanceList_(listId, emptyNoteId, rows, kind) {
       <span class="loan-row-amount ${kind}">${amounts}</span>
     `;
     row.dataset.friendId = r.friend_id;
+    row.dataset.searchName = [r.friend_name, ...projectNames].join(" ");   // (the search box, applyLoansSearch_)
     rowAsButton_(row, [r.has_overdue ? tr("loans.overdueAria") : "", r.friend_name, projectNames.join(", "), r.unknown ? tr("loans.unknownHint") : "",
       row.querySelector(".loan-row-amount").textContent].filter(Boolean).join(", "));
     // Someone typed in the Sheet who is not in Friends: their screen could not be used, so the row asks who they are (C22).
@@ -39385,11 +39473,39 @@ async function renderSettledPeople_(call) {
     row.className = "balance-row";
     row.dataset.friendId = f.friend_id;
     row.innerHTML = `<div class="balance-row-name">${escapeHtml(f.friend_name)}<span class="loan-detail-row-chevron">›</span></div>`;
+    row.dataset.searchName = f.friend_name;
     row.addEventListener("click", () => openLoanDetail(f.friend_id, f.friend_name));
     list.appendChild(row);
   });
+  applyLoansSearch_();
   revealSettledPerson_();
 }
+
+// ---- Loans: the search box (owner, 2026-12-15) ----
+// The rows come from the server, so the search hides the ones that do not match instead of drawing the list again. While something is
+// typed, a card with no match is left out, the totals (they count everyone) and All loans and repayments are hidden, and Settled people
+// opens when one of them matches. The box shows with more than five people on the tab; what is typed stays when the tab is left.
+function applyLoansSearch_() {
+  const q = !!listSearchQ_("loans");
+  const rows = [...document.querySelectorAll("#loans-owed-to-me-list .loan-row, #loans-i-owe-list .loan-row, #loans-settled-list .balance-row")];
+  let shown = 0;
+  rows.forEach((row) => { const hit = listSearchHit_("loans", row.dataset.searchName || ""); row.hidden = !hit; if (hit) shown++; });
+  document.querySelectorAll("#loans-owed-to-me-list > h3, #loans-i-owe-list > h3").forEach((h) => {   // a company copy's group headings
+    let n = h.nextElementSibling, any = false;
+    while (n && n.tagName !== "H3") { if (!n.hidden) any = true; n = n.nextElementSibling; }
+    h.hidden = !any;
+  });
+  [["loans-owed-card", "loans-owed-to-me-list", "loans-owed-to-me-total-row"], ["loans-i-owe-card", "loans-i-owe-list", "loans-i-owe-total-row"]].forEach(([card, list, total]) => {
+    document.getElementById(card).classList.toggle("search-miss", q && !document.querySelector(`#${list} .loan-row:not([hidden])`));
+    document.getElementById(total).classList.toggle("search-miss", q);
+  });
+  const settledHit = !!document.querySelector("#loans-settled-list .balance-row:not([hidden])");
+  document.getElementById("loans-settled-card").classList.toggle("search-miss", q && !settledHit);
+  if (q && settledHit && document.getElementById("loans-settled-list").hidden) document.getElementById("loans-settled-toggle").click();
+  document.getElementById("loans-moves-card").classList.toggle("search-miss", q);
+  listSearchSync_("loans", new Set(rows.map((r) => r.dataset.friendId)).size, shown);
+}
+wireListSearch_("loans", applyLoansSearch_);
 
 // Right after someone's last debt was settled and their screen closed itself (closeLoanDetailIfSettled_), the Settled people
 // list opens and shows them, briefly highlighted (owner, 2026-11-24). Waits for the list to include them (its refresh may land
