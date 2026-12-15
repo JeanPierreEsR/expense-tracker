@@ -6507,7 +6507,6 @@
     "bill.lineLoading": { en: "🧾 Split by items · tap to see or change", es: "🧾 Repartido por ítems · toca para ver o cambiar" },
     "bill.lineStale": { en: "⚠️ The bill by items no longer matches these amounts · tap to redo it", es: "⚠️ La cuenta por ítems ya no coincide con estos montos · toca para rehacerla" },
     "bill.err.dontAddUp": { en: "Items and charges don't add up to the bill total yet.", es: "Los ítems y cargos aún no suman el total de la boleta." },
-    "bill.loadingSaved": { en: "Loading the saved bill…", es: "Cargando la boleta guardada…" },
     "bill.tipAmountLabel": { en: "Tip amount ({cur})", es: "Monto de propina ({cur})" },
     "bill.placeholderItem": { en: "Item", es: "Ítem" },
     "bill.placeholderDiscount": { en: "Discount", es: "Descuento" },
