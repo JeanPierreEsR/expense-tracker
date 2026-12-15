@@ -67,8 +67,24 @@ var HEALS_ = [
   // A restored expense whose friend's share had been FORGIVEN came back without its debt linked, and its next save made a second, open
   // debt for the same share (fixed 2026-12-14). DELIBERATE EXCEPTION to "a heal never rewrites data" (owner's OK): only a pair that
   // matches exactly is repaired (the forgiven debt is linked back, the duplicate removed).
-  { id: 'relink-forgiven-shares', owner: true, run: function () { healRelinkForgivenShares_(); } }
+  { id: 'relink-forgiven-shares', owner: true, run: function () { healRelinkForgivenShares_(); } },
+  // A shared purchase made smaller (a bank statement's lower amount, an edit) after the friend repaid it left the repayments above
+  // the debt, "the extra isn't counted anywhere" (fixed 2026-12-15, fitRepaymentsToShare_). DELIBERATE EXCEPTION to "a heal never
+  // rewrites data" (owner's OK): the same fix is applied once to the debts already in that state, so the extra waits in Needs review.
+  { id: 'fit-repaid-shares', owner: true, run: function () { healFitRepaidShares_(); } }
 ];
+
+// Debts made from a shared expense whose repayments (with a money entry, or a cancel-out) add up to more than the debt: fitted to
+// it, the extra into the repayment's "Overpayment" entry, pending. Rows typed in the Sheet by hand are never touched.
+function healFitRepaidShares_() {
+  var settled = buildSettlementTotalsByLoan_();
+  getAllRows('Loans').forEach(function (l) {
+    if (l.origin !== 'entry' || l.status === 'forgiven' || !String(l.entry_id || '')) return;
+    if (!((settled[l.id] || 0) - Number(l.amount) > 0.004)) return;
+    fitRepaymentsToShare_(l, Number(l.amount));
+    updateLoanStatusFromSettlements_(l.id);
+  });
+}
 
 // A forgiven debt left unlinked by a delete (entry_id empty) + an open debt from an expense, same friend, direction, currency, amount
 // and date, with nothing repaid or forgiven on it: that open debt is the duplicate. Only when each side has exactly one match.

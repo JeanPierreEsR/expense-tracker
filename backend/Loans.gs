@@ -254,7 +254,96 @@ function upsertEntryLoan_(reusable, fields) {
   if (fields.due_date !== undefined) update.due_date = fields.due_date;
   if (businessOn_()) { ensureBusinessSheets_(); update.project_id = fields.project_id || ''; }
   if (fields.company_id || match.company_id) update.company_id = fields.company_id || '';   // company copies (piece 7)
+  if (fields.currency === String(match.currency)) fitRepaymentsToShare_(match, Number(fields.amount));
   updateRowFields_('Loans', match.id, update);
+  updateLoanStatusFromSettlements_(match.id);
+}
+
+// A repaid debt whose share changes (owner, 2026-12-15: a bank statement took a shared purchase's lower amount after the friend
+// had repaid the old share, and the repayments ended up above the debt, "the extra isn't counted anywhere"). Its repayments are
+// fitted to the new share, newest first:
+//  - a share now SMALLER than what is repaid: the part above it leaves the repayment's money entry and goes into the repayment's
+//    extra (`gap_entry_id`, the same "Overpayment" entry a repayment that is too big makes), PENDING in Needs review so the person
+//    decides what it is; each row remembers what it gave (`moved_out`). A cancel-out (two debts netted) cancels less instead.
+//  - a share that GROWS again (an Undo of that statement, an edit back): what was moved out comes back from the extra first.
+// Rows with no money entry and no cancel-out (typed in the Sheet) are left alone: the Loans tab's check still flags those.
+function fitRepaymentsToShare_(loan, newAmount) {
+  ensureSettlementsOffsetColumn_();
+  ensureSettlementsGapColumn_();
+  ensureSettlementsMovedColumn_();
+  var loanRow = getAllRows('Loans').find(function (l) { return l.id === loan.id; });
+  if (!loanRow) return;
+  var all = getAllRows('Settlements');
+  var rows = all.filter(function (s) { return s.loan_id === loan.id; })
+    .sort(function (a, b) { return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); });
+  var paid = rows.reduce(function (n, s) { return n + Number(s.amount); }, 0) + loanForgivenPartsTotal_(loanRow);
+  var diff = round2_(paid - newAmount);
+  var transfers = {};
+  if (diff > 0.004) {
+    var left = diff;
+    rows.forEach(function (s) {
+      if (left <= 0.004) return;
+      var cut = round2_(Math.min(left, Number(s.amount)));
+      if (!(cut > 0.004)) return;
+      if (s.offset_loan_id) {
+        var pair = all.find(function (o) { return o.loan_id === s.offset_loan_id && o.offset_loan_id === loan.id && String(o.date) === String(s.date) && Math.abs(Number(o.amount) - Number(s.amount)) < 0.005; });
+        updateRowFields_('Settlements', s.id, { amount: round2_(Number(s.amount) - cut) });
+        if (pair) { updateRowFields_('Settlements', pair.id, { amount: round2_(Number(pair.amount) - cut) }); updateLoanStatusFromSettlements_(pair.loan_id); }
+      } else if (s.transfer_entry_id) {
+        updateRowFields_('Settlements', s.id, { amount: round2_(Number(s.amount) - cut), moved_out: round2_((Number(s.moved_out) || 0) + cut) });
+        transfers[s.transfer_entry_id] = round2_((transfers[s.transfer_entry_id] || 0) + cut);
+      } else return;
+      left = round2_(left - cut);
+    });
+    Object.keys(transfers).forEach(function (teId) { moveToRepaymentExtra_(loanRow, teId, transfers[teId]); });
+  } else if (diff < -0.004) {
+    var need = -diff;
+    rows.forEach(function (s) {
+      if (need <= 0.004 || !s.transfer_entry_id || !(Number(s.moved_out) > 0.004)) return;
+      var back = round2_(Math.min(need, Number(s.moved_out)));
+      updateRowFields_('Settlements', s.id, { amount: round2_(Number(s.amount) + back), moved_out: round2_(Number(s.moved_out) - back) || '' });
+      transfers[s.transfer_entry_id] = round2_((transfers[s.transfer_entry_id] || 0) + back);
+      need = round2_(need - back);
+    });
+    Object.keys(transfers).forEach(function (teId) { moveToRepaymentExtra_(loanRow, teId, -transfers[teId]); });
+  }
+}
+
+// Moves `amount` of a repayment's money between its money entry (the rows that hold it, already changed) and its extra entry:
+// positive = into the extra (made, or grown and put back in Needs review), negative = back out of it (removed once empty).
+function moveToRepaymentExtra_(loan, transferEntryId, amount) {
+  var te = getEntryById_(transferEntryId);
+  var group = getAllRows('Settlements').filter(function (s) { return s.transfer_entry_id === transferEntryId && !s.offset_loan_id; });
+  var gap = gapEntryOfRows_(group);
+  if (amount > 0) {
+    if (gap) {
+      updateEntryFields(gap.id, { amount: round2_(Number(gap.amount) + amount), status: 'pending' });
+    } else {
+      gap = createOverpaymentEntry_(loan.direction === 'they_owe_me' ? 'income' : 'expense', {
+        friend_id: loan.friend_id, amount: round2_(amount), currency: loan.currency,
+        date: te ? String(te.date) : Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd'),
+        payment_method_id: te ? te.payment_method_id : '', pending: true
+      });
+      if (loan.project_id) linkEntryToProject_(gap.id, String(loan.project_id));
+      group.forEach(function (s) { updateRowFields_('Settlements', s.id, { gap_entry_id: gap.id }); });
+    }
+  } else if (gap) {
+    var rest = round2_(Number(gap.amount) + amount);
+    if (rest > 0.004) updateEntryFields(gap.id, { amount: rest });
+    else {
+      group.forEach(function (s) { if (s.gap_entry_id === gap.id) updateRowFields_('Settlements', s.id, { gap_entry_id: '' }); });
+      deleteEntry_(gap.id);
+    }
+  }
+  recalculateRepaymentTransferEntry_(transferEntryId);
+}
+
+// moved_out = how much of this repayment row went into the repayment's extra when its debt's share got smaller (fitRepaymentsToShare_).
+function ensureSettlementsMovedColumn_() {
+  if (memoHasColumns_('Settlements', ['moved_out'])) return;
+  var sheet = headerSheet_('Settlements');
+  var headers = getHeaders(sheet);
+  if (headers.indexOf('moved_out') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('moved_out'));
 }
 
 // Only ever touches loans THIS entry created (origin='entry' + matching
