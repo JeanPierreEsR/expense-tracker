@@ -3279,8 +3279,9 @@
   }
   // A starting balance for each account the import made (Elena, testers 2026-11-21: Balances stayed "No balances yet" and nothing
   // said why). Optional; the button opens the account's own balance window (app.js openBalanceModal).
+  // An account whose balance this save set from the statement ("Start tracking with this balance") is not asked again (owner, 2026-12-15).
   function startBalHtml() {
-    const list = addedAccounts.filter((a) => a.id);
+    const list = addedAccounts.filter((a) => a.id && !a.balanceSet);
     if (!list.length || typeof openStartBalanceFor_ !== "function") return "";
     return `<p class="hint" style="margin:10px 0 4px">${escapeHtml(tr("acct.startBalHint", { n: list.length }))}</p>
       ${list.map((a) => `<div class="stmt-kv"><span>${escapeHtml(a.nickname)}</span><button type="button" class="add-inline stmt-start-bal" data-id="${escapeHtml(a.id)}">${escapeHtml(tr("acct.startBal"))}</button></div>`).join("")}`;
@@ -3547,6 +3548,7 @@
         addedAccounts = addedAccounts.concat(res.accountsCreated);
         if (typeof loadMeta === "function") loadMeta().catch(() => {});
       }
+      (res.balancesSet || []).forEach((b) => addedAccounts.forEach((a) => { if (b.id ? a.id === b.id : a.nickname === b.account) a.balanceSet = true; }));   // an older backend names the account only
       status.innerHTML = `<div class="stmt-result"><p class="stmt-verdict good">${escapeHtml(made ? (made - (res.created.pending || 0) > 0 ? tr("hist.saved", { n: made - (res.created.pending || 0) }) + (res.created.pending ? " " + tr("hist.savedWaiting", { n: res.created.pending }) : "") : tr("hist.savedAllWaiting", { n: made })) : tr("stmt.saved"))}</p>
         ${addedAccountsHtml()}${outcome}${rateNeedsHtml(res.rateNeeds)}
         <div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice stmt-added-btn" data-batch="${escapeHtml(res.batchId)}">${escapeHtml(tr("added.button"))}</button>${uncategorized > 0 ? `<button type="button" class="stmt-choice stmt-tidy-btn" data-n="${res.uncategorized != null ? uncategorized : ""}">${escapeHtml(tr("tidy.fromStatements"))}</button>` : ""}</div>
