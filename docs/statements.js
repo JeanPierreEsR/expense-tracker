@@ -3513,7 +3513,8 @@
     const planLinks = planLinksChosen_();   // read before the preview is cleared
     let sent = false;
     try {
-      await callApi("applyStatementDecisions", payload(true));   // validates first, writes nothing
+      // One call (owner, 2026-12-15: a separate check first cost ~20 s). The server works everything out before it writes anything, and a
+      // save that fails halfway is undone in full (StatementJournal.gs), so a refusal still means nothing was saved.
       stmtSavingMark_(true);   // the app closed before the answer? the next visit says so (testers 2.75.0, Nico)
       sent = true;
       const res = await callApi("applyStatementDecisions", Object.assign(payload(false), { _requestId: saveId }));
