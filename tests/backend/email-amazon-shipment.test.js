@@ -134,3 +134,40 @@ test("an Amazon shipment e-mail with no Total makes no entry", () => {
   run(rt);
   assert.equal(amazonRows(rt).length, 0);
 });
+
+// Amazon's newer layout (owner's mailbox, 2026-11-28 and 2026-12-01): the total is "Total" on one line and "<number> USD" on the next,
+// with no "$". Both e-mails were listed as "couldn't read". Made-up amounts and order numbers.
+test("a Total written as '42.10 USD' (code after the number) is read, and the bank e-mail still matches", () => {
+  const expected = chargeAccount();
+  const { rt } = freshApp({ small: true });
+  shipped(rt, { total: "42.10 USD", subject: "Shipped 3 items: Kitchen Accessories, Shoes, and more" });
+  run(rt);
+  const [e] = amazonRows(rt);
+  assert.ok(e, "an entry was created");
+  assert.equal(Number(e.amount), 42.1);
+  assert.equal(e.currency, "USD");
+  assert.equal(e.external_id, "amazon-111-0000000-0000001-42.10");
+  let unreadRows = [];
+  try { unreadRows = rt.rows("Unread Emails"); } catch (err) { /* never created: nothing was logged */ }
+  assert.equal(unreadRows.length, 0, "not listed as unreadable");
+  charge(rt);
+  run(rt);
+  const rows = amazonRows(rt);
+  assert.equal(rows.length, 1, "the card's e-mail is the same purchase");
+  assert.equal(nickname(rt, rows[0].payment_method_id), expected);
+});
+
+test("'USD 1,042.10' and '1,042.10 USD' are both dollars; two packages of one order in the new layout are two entries", () => {
+  const { rt } = freshApp({ small: true });
+  shipped(rt, { total: "USD 1,042.10" });
+  shipped(rt, { total: "‪12.34 USD‬", subject: "Shipped 1 item: Exercise & Fitness" });
+  run(rt);
+  assert.deepEqual(amazonRows(rt).map((e) => [Number(e.amount), e.currency]).sort((a, b) => a[0] - b[0]), [[12.34, "USD"], [1042.1, "USD"]]);
+});
+
+test("a Total with no currency at all is still not guessed", () => {
+  const { rt } = freshApp({ small: true });
+  shipped(rt, { total: "42.10" });
+  run(rt);
+  assert.equal(amazonRows(rt).length, 0);
+});

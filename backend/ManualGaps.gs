@@ -165,7 +165,8 @@ function getManualGaps(payload) {
 
   var info = getEmailInfo_();
   var ctx = { emailBanks: info.banks, coverage: info.coverage, bankSeen: info.seen };
-  var out = { windowDays: GAP_WINDOW_DAYS_, kinds: gapSummarize_(items, ctx, owner, true, 20), owner: owner, unread: listUnreadEmails_(from) };
+  var unread = listUnreadEmails_(from);
+  var out = { windowDays: GAP_WINDOW_DAYS_, kinds: gapSummarize_(items, ctx, owner, true, 20), owner: owner, unread: unread.shown, unreadHidden: unread.hidden };
   out.coverage = info.coverage;   // the Bank emails screen draws both of its views from this one answer
   out.seen = info.seen;
   if (owner) out.manualShare = { manual: manualEntries, total: totalEntries };
@@ -212,8 +213,14 @@ var UNREAD_COLUMNS_ = ['id', 'sender', 'subject', 'kind', 'count', 'first_seen',
 // Off during the one-off back-check, which re-reads old mail and would count it twice.
 var UNREAD_LOGGING_ = true;
 
+// Added 2026-12-15 (owner): `hidden_at` = the day the person hid the row ("Hide" on the screen; cleared when a new e-mail of that wording
+// arrives, owner's choice A); `checked` = the rules (unreadRulesSignature_) the row's newest e-mail was last tried with; `covered` = 'yes'
+// when that try found a rule that reads it (recheckUnreadRows_).
+var UNREAD_EXTRA_COLUMNS_ = ['hidden_at', 'checked', 'covered'];
+
 function ensureUnreadEmailsSheet_() {
-  ensureStatementSheet_('Unread Emails', UNREAD_COLUMNS_, ['id', 'first_seen', 'last_seen']);
+  ensureStatementSheet_('Unread Emails', UNREAD_COLUMNS_.concat(UNREAD_EXTRA_COLUMNS_), ['id', 'first_seen', 'last_seen', 'hidden_at']);
+  UNREAD_EXTRA_COLUMNS_.forEach(function (c) { ensureColumn_('Unread Emails', c); });   // a tab made before 2026-12-15
 }
 
 // "Realizaste un consumo 123" -> "realizaste un consumo #": the wording of the email, without the numbers that vary, and without the
@@ -222,8 +229,22 @@ function ensureUnreadEmailsSheet_() {
 function unreadSubjectShape_(subject, body) {
   var names = unreadNamesFor_(body);
   var fold = function (w) { return String(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, ''); };
-  var words = String(subject || '').split(/\s+/).filter(function (w) { return !names[fold(w)]; });
+  var words = unreadDropLeadingName_(subject).split(/\s+/).filter(function (w) { return !names[fold(w)]; });
   return words.join(' ').replace(/^[\s,;:.!¡-]+/, '').toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+// Pure: a subject that opens by naming the person before "has <done>" ("Rosa has realizado una transferencia", Banco Falabella; owner,
+// 2026-12-15: a forwarded one kept the name because its greeting is in capitals and the name is not one of My names) loses that opening.
+// Only one or two words, and only before "has"/"haz" + a past participle, so "Hola" or a subject that starts with the verb is left alone.
+// Everyday words that may stand there instead of a name ("Ya has realizado…", "Hoy has recibido…") are never dropped.
+var UNREAD_NOT_NAMES_ = { ya: 1, hoy: 1, tu: 1, su: 1, mi: 1, el: 1, la: 1, los: 1, las: 1, se: 1, te: 1, que: 1, usted: 1, cliente: 1, tarjeta: 1, cuenta: 1, aun: 1, nunca: 1, recien: 1 };
+function unreadDropLeadingName_(subject) {
+  var text = String(subject || '');
+  var m = text.match(/^\s*([A-Za-zÁÉÍÓÚÑáéíóúñü]+)(?:\s+([A-Za-zÁÉÍÓÚÑáéíóúñü]+))?\s*,?\s+(?=ha[sz]\s+[a-záéíóúñ]+(?:ado|ido)\b)/i);
+  if (!m) return text;
+  var fold = function (w) { return String(w || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
+  if (UNREAD_NOT_NAMES_[fold(m[1])] || (m[2] && UNREAD_NOT_NAMES_[fold(m[2])])) return text;
+  return text.slice(m[0].length);
 }
 
 // Pure-ish: the words (3+ letters, accents and case folded) of the greeted name and of the person's own names.
@@ -236,7 +257,8 @@ function unreadNamesFor_(body) {
     });
   };
   // A capitalised name right after "Hola" / "Estimado(a)" (case matters: "Hola, aquí tienes…" greets nobody).
-  var m = String(body || '').slice(0, 3000).match(/(?:Hola|HOLA|Estimad[oa])\s*,?\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)?)/);
+  // A name in capitals counts too ("Hola, ROSA Lopez", Banco Falabella, 2026-12-15).
+  var m = String(body || '').slice(0, 3000).match(/(?:Hola|HOLA|Estimad[oa])\s*,?\s+([A-ZÁÉÍÓÚÑ](?:[a-záéíóúñü]+|[A-ZÁÉÍÓÚÑ]+)(?:\s+[A-ZÁÉÍÓÚÑ](?:[a-záéíóúñü]+|[A-ZÁÉÍÓÚÑ]+))?)/);
   if (m) add(m[1]);
   try { ownerNamesList_().forEach(add); } catch (e) { /* no Settings (a test, a fresh copy): the greeting is enough */ }
   return out;
@@ -273,7 +295,9 @@ function logUnreadEmail_(sender, subject, kind, dateStr, message) {
     var id = [String(sender).toLowerCase(), shape, kind].join('|');
     var row = getAllRows('Unread Emails').filter(function (r) { return String(r.id) === id; })[0];
     if (row) {
-      updateRowFields_('Unread Emails', id, { count: Number(row.count || 0) + 1, last_seen: dateStr });
+      // A new e-mail of this wording that still no rule reads: the row shows again even if it was hidden or found covered (owner, 2026-12-15:
+      // it may be a payment the app missed).
+      updateRowFields_('Unread Emails', id, { count: Number(row.count || 0) + 1, last_seen: dateStr, hidden_at: '', checked: '', covered: '' });
     } else {
       appendRowObject('Unread Emails', { id: id, sender: String(sender).toLowerCase(), subject: shape, kind: kind, count: 1, first_seen: dateStr, last_seen: dateStr });
       unreadNoteNew_(String(sender).toLowerCase(), shape, kind, message);   // a wording never seen before: the bot says so (UnreadNotice.gs)
@@ -298,14 +322,102 @@ function unreadNowCovered_(row, rules) {
   });
 }
 
+// Returns { shown, hidden }: the rows to list, and the ones the person hid (the screen offers to show them again).
 function listUnreadEmails_(fromIso) {
   ensureUnreadEmailsSheet_();
   var rules = emailRules_();
-  return getAllRows('Unread Emails')
+  var rows = getAllRows('Unread Emails')
     .filter(function (r) { return String(r.last_seen) >= fromIso && !unreadIsNotPayment_(r.sender, r.subject); })   // rows logged before the list above
-    .filter(function (r) { return !unreadNowCovered_(r, rules); })
+    .filter(function (r) { return !unreadNowCovered_(r, rules) && String(r.covered) !== 'yes'; });
+  return {
+    shown: unreadRowsOut_(rows.filter(function (r) { return !r.hidden_at; })),
+    hidden: unreadRowsOut_(rows.filter(function (r) { return !!r.hidden_at; }))
+  };
+}
+
+function unreadRowsOut_(rows) {
+  return rows
     // Every sender + wording + kind is a row (owner's request, 2026-10-29), grouped by sender, the most frequent wording first.
     .sort(function (a, b) { return String(a.sender).localeCompare(String(b.sender)) || Number(b.count) - Number(a.count); })
     .slice(0, 200)
-    .map(function (r) { return { sender: String(r.sender), subject: String(r.subject), kind: String(r.kind), count: Number(r.count), last: String(r.last_seen) }; });
+    // A row logged before unreadDropLeadingName_ (2026-12-15) still has the name stored: it is dropped here too ("Send this to JP" finds
+    // its e-mails by the new wording, which unreadSubjectShape_ now gives them).
+    .map(function (r) {
+      return { id: String(r.id), sender: String(r.sender), subject: unreadDropLeadingName_(String(r.subject)), kind: String(r.kind), count: Number(r.count), last: String(r.last_seen) };
+    });
+}
+
+/** "Hide" / "Show again" on a row of "Bank emails I couldn't read" (owner, 2026-12-15). p = { id, hidden }. */
+function hideUnreadEmail(p) {
+  p = p || {};
+  ensureUnreadEmailsSheet_();
+  var id = String(p.id || '');
+  var row = getAllRows('Unread Emails').filter(function (r) { return String(r.id) === id; })[0];
+  if (!row) throw new Error(tr_('err.unreadRowGone'));
+  updateRowFields_('Unread Emails', id, { hidden_at: p.hidden === false ? '' : Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd') });
+  return { ok: true };
+}
+
+// ---- Rows a rule now reads, found by opening the e-mail (owner, 2026-12-15) ----
+// unreadNowCovered_ knows only the subject, so a "no rule" row whose rule also needs words from the BODY stayed listed after that rule was
+// built (Banco Falabella's transfer: the rule came the same day, hours after the e-mail). At the end of a normal e-mail check, such a row's
+// newest e-mail (the bank's own, or one forwarded to this Gmail) is opened once and tried with the current rules: if one reads it, or ignores
+// it on purpose, the row is no longer listed. A row is tried again only when the rules change; a new e-mail of that wording undoes it.
+var UNREAD_RECHECK_MAX_ = 5;   // rows tried per e-mail check: each costs one or two Gmail searches
+
+function unreadRulesSignature_(rules) {
+  var text = rules.map(function (r) { return (r.packId || '') + ':' + (r.label || '') + ':' + (r.sender || ''); }).join('|');
+  var h = 0;
+  for (var i = 0; i < text.length; i++) h = (h * 31 + text.charCodeAt(i)) | 0;
+  return rules.length + '-' + (h >>> 0).toString(36);
+}
+
+function recheckUnreadRows_() {
+  if (!UNREAD_LOGGING_) return;
+  ensureUnreadEmailsSheet_();
+  var rules = emailRules_();
+  var sig = unreadRulesSignature_(rules);
+  var from = Utilities.formatDate(new Date(Date.now() - GAP_WINDOW_DAYS_ * 86400000), personTz_(), 'yyyy-MM-dd');
+  getAllRows('Unread Emails').filter(function (r) {
+    return String(r.kind) === 'no_rule' && !r.hidden_at && String(r.covered) !== 'yes' && String(r.checked) !== sig
+      && String(r.last_seen) >= from && !unreadIsNotPayment_(r.sender, r.subject) && !unreadNowCovered_(r, rules);
+  }).slice(0, UNREAD_RECHECK_MAX_).forEach(function (r) {
+    var covered = false;
+    try {
+      var sender = String(r.sender).toLowerCase();
+      var mail = unreadNewestEmailOf_(sender, String(r.subject));
+      if (mail) {
+        var read = readEmailWithRules_(sender, mail.subject, mail.body);
+        covered = !!(read.rule && (read.rule.skip || read.rule.exchange || read.fields));
+      }
+    } catch (err) {
+      console.error('recheckUnreadRows_: ' + err);
+      return;   // Gmail failed: tried again at the next check
+    }
+    updateRowFields_('Unread Emails', String(r.id), { checked: sig, covered: covered ? 'yes' : '' });
+  });
+}
+
+// The newest e-mail (last 180 days) from `sender` whose subject has the row's wording: the bank's own, or one forwarded to this Gmail.
+// { subject, body } or null.
+function unreadNewestEmailOf_(sender, shape) {
+  var same = function (subject, body) {
+    var lower = String(subject || '').toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60);
+    var now = unreadSubjectShape_(subject, body);
+    return now === shape || lower === shape || now === unreadDropLeadingName_(shape);
+  };
+  // The row's words narrow the search (never digits, # or punctuation); Gmail ignores word order.
+  var words = shape.split(/\s+/).map(function (w) { return w.replace(/[^a-záéíóúñü]/gi, ''); }).filter(function (w) { return w.length >= 3; }).slice(0, 4);
+  var subj = words.length ? ' subject:(' + words.join(' ') + ')' : '';
+  var found = [];
+  gmailSearchMessages_('from:' + sender + ' newer_than:180d' + subj, { max: 20 }).forEach(function (m) {
+    if (same(m.getSubject(), m.getPlainBody())) found.push({ date: m.getDate(), subject: m.getSubject(), body: m.getPlainBody() });
+  });
+  gmailSearchMessages_('newer_than:180d -from:(' + sender + ') {"' + sender + '"}' + subj, { max: 20 }).forEach(function (m) {
+    forwardUnwrapMessage_(m, [sender]).forEach(function (o) {
+      if (o.sender === sender && same(o.subject, o.body)) found.push({ date: o.date || m.getDate(), subject: o.subject, body: o.body });
+    });
+  });
+  found.sort(function (a, b) { return new Date(b.date) - new Date(a.date); });
+  return found[0] || null;
 }

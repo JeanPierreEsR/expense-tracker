@@ -4709,3 +4709,8 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 /* "Use this split" while something is missing: tappable (it turns the grey reasons red), looking off but readable (it was half
    see-through white on blue). */
 #bill-apply[aria-disabled="true"] { background: var(--border-strong); color: var(--text); }
+
+/* "Bank emails I couldn't read": "Send this to JP" and "Hide" side by side on one row (2026-12-15). The generic "stacked buttons"
+   rule (.add-inline + .add-inline, margin-top) must not push the second one down. */
+.be-unread-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.be-unread-btns button.add-inline { margin: 0; }

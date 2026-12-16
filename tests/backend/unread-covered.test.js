@@ -14,7 +14,7 @@ const SIP = "no-reply@servicioalcliente.sip.pe";
 const IBK = "servicioalcliente@netinterbank.com.pe";
 const run = (rt) => JSON.parse(JSON.stringify(rt.run("processEmails()")));
 const unread = (rt) => { try { return rt.rows("Unread Emails"); } catch (e) { return []; } };
-const listed = (rt) => JSON.parse(JSON.stringify(rt.run("listUnreadEmails_('2000-01-01')")));
+const listed = (rt) => JSON.parse(JSON.stringify(rt.run("listUnreadEmails_('2000-01-01').shown")));
 
 test("Apple's recent-download notice makes no entry and is not listed as unreadable", () => {
   const { rt } = freshApp({ entries: 200 });

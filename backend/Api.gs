@@ -425,6 +425,7 @@ function routeActionSwitch_(action, payload) {
     case 'addTagsBulk': return addTagsBulk(payload);   // Add units (CompanyBot.gs)
     case 'getManualGaps': return getManualGaps(payload);
     case 'saveGapReason': return saveGapReason(payload);
+    case 'hideUnreadEmail': return hideUnreadEmail(payload);
     case 'listTrips': return listTrips();
     case 'getTripDetail': return getTripDetail(payload);
     case 'addTrip': return addTripAndOpen_(payload);
