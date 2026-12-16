@@ -855,46 +855,81 @@ document.getElementById("friend-screen-close").addEventListener("click", () => c
 document.getElementById("friend-screen-done").addEventListener("click", () => closeFriendScreen_());
 document.getElementById("friend-search").addEventListener("input", (e) => renderFriendOptionList_(e.target.value));
 
-// Adding a friend goes to the server (a few seconds). Until it answers, the name shows at once where it was asked for, marked
-// "Adding…" (owner, 2026-12-15: a friend added in Split by items showed nothing, not even that it was loading). where: { chips: the
-// quick-chips box's id, redraw() } or { select, back (its value if it fails) }. Resolves with the friend (kept in meta.friends) or
-// null when it failed (a short message says why). A form's Save waits for these first (friendAddsDone_).
-const FRIEND_ADDING_ = "__adding__";
-const friendsAdding_ = [];
-async function addFriendShown_(name, extra, where) {
-  const job = { name, key: where.chips || "" };
-  job.promise = (async () => {
-    try {
-      const friend = await saveTurn_(() => callApi("addFriend", Object.assign({ name }, extra || {})));
-      rememberPerson_(friend);
-      return friend;
-    } catch (err) {
-      showToast_(tr("friends.addFailed", { name, error: (err && err.message) || String(err) }), false, 7000);
-      return null;
-    }
-  })();
-  friendsAdding_.push(job);
+// Adding something from inside a form (a friend, a payer, a bank, an account, a tag) goes to the server (a few seconds). Until it
+// answers, the name shows at once where it was asked for, marked "Adding…" (owner, 2026-12-15: a friend added in Split by items showed
+// nothing, not even that it was loading). where: { chips: the quick-chips box's id, redraw() } or { select, back (its value if it
+// fails) }. send() makes it on the server and keeps it in meta; resolves with what it returned, or null when it failed (a short
+// message says why). A form's Save waits for these first (addsDone_), so nothing is saved without it or with a stand-in.
+const ADDING_ = "__adding__";
+const addsInFlight_ = [];
+// Shows the stand-in and keeps it until `promise` settles; resolves with its value (null when it failed).
+async function showWhileAdding_(name, promise, where) {
+  const job = { name, key: where.chips || "", promise: Promise.resolve(promise).catch(() => null) };
+  addsInFlight_.push(job);
   let opt = null;
   if (where.select) {
     opt = document.createElement("option");
-    opt.value = FRIEND_ADDING_;
-    opt.textContent = tr("friends.adding", { name });
+    opt.value = ADDING_;
+    opt.textContent = tr("add.adding", { name });
     opt.disabled = true;
     where.select.appendChild(opt);
-    selectValue_.set.call(where.select, FRIEND_ADDING_);
+    selectValue_.set.call(where.select, ADDING_);
   }
   if (where.redraw) where.redraw();
-  const friend = await job.promise;
-  friendsAdding_.splice(friendsAdding_.indexOf(job), 1);
-  if (opt) opt.remove();
-  if (!friend) {
-    if (where.select && where.back !== undefined) where.select.value = where.back;
-    if (where.redraw) where.redraw();
+  const made = await job.promise;
+  addsInFlight_.splice(addsInFlight_.indexOf(job), 1);
+  if (opt) {
+    const wasOn = selectValue_.get.call(where.select) === ADDING_;
+    opt.remove();
+    if (!made && wasOn && where.back !== undefined) where.select.value = where.back;
   }
-  return friend;
+  if (!made && where.redraw) where.redraw();
+  return made;
 }
-// A Save tapped while a friend is still being added waits for them (else the entry would be saved without them).
-function friendAddsDone_() { return Promise.all(friendsAdding_.map((j) => j.promise)); }
+function addShown_(name, send, where) {
+  const promise = saveTurn_(send).catch((err) => {
+    showToast_(tr("add.failed", { name, error: (err && err.message) || String(err) }), false, 7000);
+    return null;
+  });
+  return showWhileAdding_(name, promise, where || {});
+}
+function addFriendShown_(name, extra, where) {
+  return addShown_(name, async () => {
+    const friend = await callApi("addFriend", Object.assign({ name }, extra || {}));
+    rememberPerson_(friend);
+    return friend;
+  }, where);
+}
+function addPayorShown_(name, where) {
+  return addShown_(name, async () => {
+    const payor = await callApi("addPayor", { name });
+    const known = meta.payors.find((p) => p.id === payor.id);
+    if (known) { if (isHiddenFriend_(known)) known.hidden = ""; } else meta.payors.push(payor);
+    if (peopleOneList_() && !meta.friends.some((f) => f.id === payor.id)) meta.friends.push(payor);
+    return payor;
+  }, where);
+}
+// A new tag from a tags window (Needs review, a Programmed item): shown at once, ticked, with a stand-in id, as the "+" form does
+// (add-tag-btn); the real one takes its place when the server answers. picked: the window's Set of ticked ids; draw() redraws it.
+function addTagShown_(name, picked, draw) {
+  const same = (meta.tags || []).find((t) => String(t.name).trim().toLowerCase() === name.toLowerCase());
+  if (same) { picked.add(same.id); draw(); return Promise.resolve(same); }
+  const temp = { id: "tmp-tag-" + Date.now(), name: tr("add.adding", { name }) };
+  meta.tags.push(temp);
+  picked.add(temp.id);
+  draw();
+  const drop = () => { meta.tags = meta.tags.filter((t) => t.id !== temp.id); return picked.delete(temp.id); };
+  return addShown_(name, async () => {
+    let tag;
+    try { tag = await callApi("addTag", { name }); } catch (err) { drop(); draw(); throw err; }
+    const wasTicked = drop();
+    if (!meta.tags.some((t) => t.id === tag.id)) meta.tags.push(tag);   // a tag of that name already there is reused
+    if (wasTicked) picked.add(tag.id);
+    return tag;
+  });
+}
+// A Save tapped while something is still being added waits for it (at most 30 s: the add then has its own message).
+function addsDone_() { return Promise.race([Promise.all(addsInFlight_.map((j) => j.promise)), sleep(30000)]); }
 
 // Quick buttons for choosing SEVERAL people (Shared with, a Programmed item's split, Split a bill): the five used most recently,
 // anyone already picked (so a pick never hides behind More), then "More…". opts: { box, items, selected (Set), first (ids that always
@@ -920,9 +955,9 @@ function renderFriendQuickChips_(opts) {
     return { item, chip };
   });
   // A friend just added, still on the way to the server: shown at once, picked and greyed (addFriendShown_).
-  friendsAdding_.filter((j) => box.id && j.key === box.id).forEach((j) => {
+  addsInFlight_.filter((j) => box.id && j.key === box.id).forEach((j) => {
     const chip = chipButton_("tag-chip selected friend-adding", true);
-    chip.textContent = tr("friends.adding", { name: j.name });
+    chip.textContent = tr("add.adding", { name: j.name });
     chip.disabled = true;
     chip.setAttribute("aria-busy", "true");
     box.appendChild(chip);
@@ -4211,10 +4246,8 @@ document.getElementById("paid_by").addEventListener("change", async (e) => {
     const name = await askName_(tr("prompt.payorName"));
     e.target.value = "";   // back to "Pick a payer…", never someone the person did not choose
     if (name && name.trim()) {
-      const payor = await callApi("addPayor", { name: name.trim() });
-      const known = meta.payors.find((p) => p.id === payor.id);
-      if (known) { if (isHiddenFriend_(known)) known.hidden = ""; } else meta.payors.push(payor);
-      if (peopleOneList_() && !meta.friends.some((f) => f.id === payor.id)) meta.friends.push(payor);
+      const payor = await addPayorShown_(name.trim(), { select: e.target, back: "" });
+      if (!payor) return;
       populatePaidByOptions();
       document.getElementById("paid_by").value = payor.id;
     }
@@ -4831,7 +4864,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
   if (document.getElementById("entry-card").classList.contains("entry-loading")) { e.preventDefault(); return; }
   e.preventDefault();
   if (e.target.closest("[hidden]")) return;   // its window already closed (a late tap or Go key): never a second, half-formed copy
-  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
+  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
   if (await saveRefundFromEntryForm_()) return;   // "+" Income in Refunds with "Which purchase?" chosen: saved as that purchase's refund
   if (entryRepayTooQuick_()) return;   // a repayment amount the form filled in, saved too quickly to have been read
   if (!(await closedMonthOk_([editingEntryId ? editingEntryOriginalDate_ : "", document.getElementById("date").value]))) return;   // piece 8
@@ -7304,15 +7337,11 @@ function openReviewTagsSheet_(entry) {
     document.getElementById("review-tags-add").addEventListener("click", async () => {
       const name = await askName_(tr("prompt.tagName"));
       if (!name || !name.trim()) return;
-      try {
-        const tag = await callApi("addTag", { name: name.trim() });
-        if (!meta.tags.some((t) => t.id === tag.id)) meta.tags.push(tag);   // a tag of that name already there is reused
-        picked.add(tag.id);
-        populateTags();
-        draw();
-      } catch (err) { showAppMessage_(err.message); }
+      const tag = await addTagShown_(name.trim(), picked, draw);
+      if (tag) { populateTags(); draw(); }
     });
-    document.getElementById("review-tags-save").addEventListener("click", () => {
+    document.getElementById("review-tags-save").addEventListener("click", async () => {
+      await addsDone_();   // a tag still being made gets its real id first
       const tagIds = [...picked];
       closeEntriesBulkSheet_();
       entry.tagIds = tagIds;   // the card's button shows the new count at once
@@ -24190,16 +24219,16 @@ document.getElementById("pm-bank").addEventListener("change", async (e) => {
   const name = await askName_(tr("accounts.bankPrompt"));
   if (!pmModalState) return;
   if (!name || !name.trim()) { e.target.value = pmModalState.lastBank; return; }
-  try {
-    const bank = await callApi("addBank", { name: name.trim() });
-    if (!meta.banks.some((b) => b.id === bank.id)) meta.banks.push(bank);
-    pmModalState.lastBank = bank.id;
-    fillPmBankOptions_(bank.id);
-    renderPmWallets_();
-  } catch (err) {
-    document.getElementById("pm-form-error").textContent = err.message;
-    e.target.value = pmModalState.lastBank;
-  }
+  e.target.value = pmModalState.lastBank;
+  const bank = await addShown_(name.trim(), async () => {
+    const made = await callApi("addBank", { name: name.trim() });
+    if (!meta.banks.some((b) => b.id === made.id)) meta.banks.push(made);
+    return made;
+  }, { select: e.target, back: pmModalState.lastBank });
+  if (!bank || !pmModalState) return;
+  pmModalState.lastBank = bank.id;
+  fillPmBankOptions_(bank.id);
+  renderPmWallets_();
 });
 
 document.getElementById("pm-last4").addEventListener("input", (e) => {
@@ -24208,6 +24237,7 @@ document.getElementById("pm-last4").addEventListener("input", (e) => {
 });
 
 document.getElementById("pm-save-btn").addEventListener("click", async () => {
+  await addsDone_();   // a bank still being added gets its real id first
   if (!pmModalState) return;
   const errorEl = document.getElementById("pm-form-error");
   errorEl.textContent = "";
@@ -24234,7 +24264,7 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   // Closes at once and saves behind the screen (a refusal, such as a repeated name, comes back as an alert).
   const state = { id: pmModalState.id, wallets: pmModalState.wallets, selectIn: pmModalState.selectIn || "" };
   const type = document.getElementById("pm-type").value;
-  const bankId = document.getElementById("pm-bank").value === "__add__" ? "" : document.getElementById("pm-bank").value;
+  const bankId = document.getElementById("pm-bank").value.startsWith("__") ? "" : document.getElementById("pm-bank").value;
   const slotsNow = pmWalletSlots_();
   if (renamed && yapeOnBcp) {
     const linksNow = (meta && meta.settings) || {};
@@ -24243,7 +24273,18 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   const curField = document.getElementById("pm-cur-box").hidden ? {} : accountListOn_() ? { currencies: pmModalState.currencies || [] } : { currency: document.getElementById("pm-currency").value };
   closePmModal_();
   if (dueNow) markBalanceSaving_(state.id);   // its Balances row says "Saving…" until the new pay-by line arrives
-  saveBehindScreen_(practiceATrack_(practiceITrack_(async () => {
+  // A new account asked for from the "+" form's account list shows there at once, "Adding…", until it is saved (owner, 2026-12-15:
+  // the list showed another account meanwhile, and a quick Save went with it). The form's Save waits for it (addsDone_).
+  let addSettle = null;
+  if (state.selectIn && !state.id) {
+    const sel = document.getElementById(state.selectIn);
+    const back = sel.value.startsWith("__") ? "" : sel.value;
+    showWhileAdding_(nickname, new Promise((r) => { addSettle = r; }), { select: sel, back });
+  }
+  const settleAdd = (work) => async () => {
+    try { const out = await work(); if (addSettle) addSettle(true); return out; } catch (err) { if (addSettle) addSettle(null); throw err; }
+  };
+  saveBehindScreen_(settleAdd(practiceATrack_(practiceITrack_(async () => {
     const saved = await callApi("savePaymentMethod", {
       id: state.id || undefined,
       nickname,
@@ -24279,7 +24320,7 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
       rebuildAccountPickers_();
       if (state.selectIn) { const sel = document.getElementById(state.selectIn); sel.value = saved.id; sel.dispatchEvent(new Event("change")); }
     });
-  }, { nickname, type }), nickname), () => { renderAccountsList_(); if (typeof stmtDigitsNudgeRefresh_ === "function") stmtDigitsNudgeRefresh_(); if (dueNow) balanceSavedAfter_(state.id)(); },
+  }, { nickname, type }), nickname)), () => { renderAccountsList_(); if (typeof stmtDigitsNudgeRefresh_ === "function") stmtDigitsNudgeRefresh_(); if (dueNow) balanceSavedAfter_(state.id)(); },
   { what: nsWhat_("account", nickname), reopen: () => openPmModal_(before || null), form: "pm-modal-backdrop", at: "accounts" });
 });
 
@@ -26740,12 +26781,19 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
     const tripFail = { what: nsWhat_("trip", fields.name), reopen: () => openTripModal_(editingTrip), form: "trip-modal-backdrop", at: "trips" };
     closeTripModal_();
     if (forEntry) {   // made from the new-entry form: once saved, it is picked there
+      // Meanwhile the trip box shows it, "Adding…" (owner, 2026-12-15: it stayed empty ~5 s and a quick Save went without the trip);
+      // the entry's Save waits for it (addsDone_).
+      const sel = document.getElementById("entry-trip");
+      let settle;
+      showWhileAdding_(fields.name, new Promise((r) => { settle = r; }), { select: sel, back: "" });
       saveBehindScreen_(async () => {
-        const made = await callApi("addTrip", fields);
-        meta.trips = await callApi("listTrips", {});
-        populateTripOptions_();
-        const sel = document.getElementById("entry-trip");
-        if (made && made.id && newEntrySheetOpen_) { sel.value = made.id; document.getElementById("trip-field").hidden = false; }
+        try {
+          const made = await callApi("addTrip", fields);
+          meta.trips = await callApi("listTrips", {});
+          populateTripOptions_();
+          if (made && made.id && newEntrySheetOpen_) { sel.value = made.id; document.getElementById("trip-field").hidden = false; }
+          settle(made || null);
+        } catch (err) { settle(null); throw err; }
       }, null, tripFail);
       return;
     }
@@ -28025,7 +28073,7 @@ document.getElementById("expected-amount").addEventListener("input", (e) => {
 });
 document.getElementById("expected-save-btn").addEventListener("click", async () => {
   if (!editingExpected_) return;
-  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
+  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("expected-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("expected-save-btn");
@@ -28751,7 +28799,7 @@ document.getElementById("project-modal-backdrop").addEventListener("click", (e) 
   if (e.target.id === "project-modal-backdrop") closeProjectModal_();
 });
 document.getElementById("project-save-btn").addEventListener("click", async () => {
-  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
+  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("project-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("project-save-btn");
@@ -30687,10 +30735,8 @@ document.getElementById("recurring-payor").addEventListener("change", async (e) 
   const name = await askName_(tr("prompt.payorName"));
   e.target.value = recurringPayorId_;   // back to what was there, never someone the person did not choose
   if (!name || !name.trim()) return;
-  const payor = await callApi("addPayor", { name: name.trim() });
-  const known = meta.payors.find((p) => p.id === payor.id);
-  if (known) { if (isHiddenFriend_(known)) known.hidden = ""; } else meta.payors.push(payor);
-  if (peopleOneList_() && !meta.friends.some((f) => f.id === payor.id)) meta.friends.push(payor);
+  const payor = await addPayorShown_(name.trim(), { select: e.target, back: recurringPayorId_ });
+  if (!payor) return;
   recurringPayorId_ = payor.id;
   syncRecurringPayorField_();
 });
@@ -30998,12 +31044,8 @@ function populateRecurringTags_() {
 document.getElementById("recurring-add-tag-btn").addEventListener("click", async () => {
   const name = await askName_(tr("prompt.tagName"));
   if (!name || !name.trim()) return;
-  try {
-    const tag = await callApi("addTag", { name: name.trim() });
-    if (!meta.tags.some((t) => t.id === tag.id)) meta.tags.push(tag);   // a tag of that name already there is reused
-    recurringTagIds_.add(tag.id);
-    populateRecurringTags_();
-  } catch (err) { showAppMessage_(tr("common.notSaved", { error: err.message })); }
+  const tag = await addTagShown_(name.trim(), recurringTagIds_, populateRecurringTags_);
+  if (tag) populateRecurringTags_();
 });
 // The question after a save or a confirm (owner, 2026-11-16, the "ask" version): the entry pays a Programmed item whose tags it does not
 // have. Asked, never done silently: a wrong match (shoes bought near the gym's due date) is answered No. Only adds tags. Not during a
@@ -31464,7 +31506,7 @@ document.getElementById("recurring-amount").addEventListener("input", (e) => {
 });
 
 document.getElementById("recurring-save-btn").addEventListener("click", async () => {
-  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
+  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("recurring-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("recurring-save-btn");
@@ -41168,7 +41210,7 @@ document.getElementById("loan-modal-backdrop").addEventListener("click", (e) => 
 });
 
 document.getElementById("loan-save-btn").addEventListener("click", async () => {
-  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
+  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("loan-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("loan-save-btn");
@@ -42807,7 +42849,7 @@ document.getElementById("review-transfer-modal-backdrop").addEventListener("clic
 });
 
 document.getElementById("review-transfer-save-btn").addEventListener("click", async () => {
-  await friendAddsDone_();   // a friend still being added is waited for (addFriendShown_)
+  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("review-transfer-form-error");
   errorEl.textContent = "";
   if (!reviewTransferEntry) return;
