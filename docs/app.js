@@ -10447,6 +10447,8 @@ async function afterMoneySaved_(item) {
     if (detailOpen && ctx.friendId && loanDetailScope_.friendId === ctx.friendId) {
       await openLoanDetail(ctx.friendId, ctx.friendName);
       if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
+    } else if (ctx.closedScreen && ctx.friendId && loansOwingIds_ && !loansOwingIds_.has(ctx.friendId)) {   // closed at Save (closeFriendScreenNow_): all paid
+      sayFriendSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
     }
     if (ctx.convert) await refreshEntryList();
     if (item.action === "recordRepayment") refreshReviewQueue().catch(() => {});
@@ -40744,6 +40746,21 @@ function closeLoanDetailIfSettled_(friendId, friendName, overpaid, extra) {
   if (document.getElementById("loan-detail-modal-backdrop").hidden || loanDetailScope_.friendId !== friendId || loanDetailOwes_) return false;
   if (Spotlight.isRunning() && !guided_) return false;
   closeLoanDetail();
+  return sayFriendSettled_(friendId, friendName, overpaid, extra);
+}
+
+// A new repayment saved from someone's screen closes that screen at once (owner, 2026-12-15: it stayed open for the seconds the
+// server took, then closed if all was paid). The Loans tab underneath shows the "Saving…" row, then the new figures; once the save
+// lands with nothing owed either way, sayFriendSettled_ gives the usual "All settled" toast. Not while a tutorial runs (its steps
+// end on that screen). True when it closed.
+function closeFriendScreenNow_(friendId) {
+  if (Spotlight.isRunning() || document.getElementById("loan-detail-modal-backdrop").hidden || loanDetailScope_.friendId !== friendId) return false;
+  closeLoanDetail();
+  return true;
+}
+
+// The friend's screen has closed because nothing is owed either way: they are shown under "Settled people" and a toast says so.
+function sayFriendSettled_(friendId, friendName, overpaid, extra) {
   loanDetailAutoClosed_ = { friendId, name: friendName, overpaid: overpaid > 0.004 ? overpaid : 0 };
   if (guided_ && Spotlight.isRunning() && document.getElementById("screen-loans").hidden) showScreen("loans");
   settledReveal_ = { friendId, until: Date.now() + 15000 };
@@ -42338,7 +42355,7 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
         limit: limit || undefined,   // only the loans ticked; the rest is the extra
         forgive_rest: forgiveRest || undefined,
         overpay_category_id: overpayCat ? overpayCat.id : undefined   // the extra, saved in this category (else it waits in Needs review)
-      }, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`, { friendId, friendName });
+      }, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`, { friendId, friendName, closedScreen: closeFriendScreenNow_(friendId) });
       return;
     }
 
