@@ -5685,11 +5685,11 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // Finishing an edit (as opposed to creating a brand-new entry)
       // returns the screen to exactly what a fresh app open looks like,
       // regardless of what type the edited entry happened to be — asked
-      // for explicitly by the owner. A new entry instead stays on the
-      // same type, so logging several in a row is fast.
+      // for explicitly by the owner. A new entry now does the same
+      // (startNextEntryFresh_, owner 2026-12-15).
       resetToFreshEntryScreen_();
-    } else if (ICON_PICKER_TYPES.includes(selectedType)) {
-      showCategoryPicker();
+    } else {
+      startNextEntryFresh_();
     }
     // A brand-new entry made in the sheet: the sheet closes, a short toast says it
     // landed (or what became of it: a Programmed item, a repayment…), and whatever
@@ -9254,14 +9254,28 @@ function resetEntryFormFields_() {
 // of what type the entry being deleted/edited happened to be. Used after
 // deleting an entry or finishing an edit of an EXISTING one, per the
 // owner's explicit request ("I see the same I see as when first opening
-// the app"); NOT used after creating a brand-new entry, which keeps the
-// same type selected on purpose (see
-// resetEntryFormFields_ above) so logging several in a row stays fast.
+// the app"); after creating a brand-new entry, startNextEntryFresh_ below
+// brings back the Expense tab and its picker too (owner, 2026-12-15).
 function resetToFreshEntryScreen_() {
   document.getElementById("draft-banner").hidden = true;
   selectedType = "expense";
   document.querySelectorAll("#entry-type-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.type === "expense"));
   resetEntryFormFields_();
+  showCategoryPicker();
+}
+
+// After a NEW entry is saved, the next "+" starts fresh: the Expense tab and its category picker, whatever type was saved
+// (owner, 2026-12-15; it used to keep the last saved type, so after a transfer the "+" opened on a transfer form). The same steps
+// as tapping the Expense tab, without a click (a running walkthrough would take a click for the person's tap). "Paid by" and a
+// recent earlier date still carry over (specs/home-tab.md § Starting the next entry).
+function startNextEntryFresh_() {
+  if (selectedType !== "expense") {
+    selectedType = "expense";
+    document.querySelectorAll("#entry-type-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.type === "expense"));
+    syncTripAutoChip_();
+    populateCategoryOptions();
+    populatePaidByOptions();
+  }
   showCategoryPicker();
 }
 
@@ -12635,7 +12649,7 @@ function openNewEntrySheet_() {
   if (entryFormLeftOpen_) {   // after a Programmed item the form stayed open to show its note: the next entry starts clean
     entryFormLeftOpen_ = false;
     document.getElementById("form-error").textContent = "";
-    if (ICON_PICKER_TYPES.includes(selectedType)) showCategoryPicker();
+    startNextEntryFresh_();
   }
   // A company copy: the company is already chosen (the app may have reset the form before its companies were known).
   if (!document.getElementById("entry-business").value && companyDefaultPick_()) resetBusinessPick_();
