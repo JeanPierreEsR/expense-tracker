@@ -199,3 +199,23 @@ test("a full refund outside the statement's dates: still asked, with a note nami
   assert.equal(r.length, 1);
   assert.deepEqual(r[0].refundPair, { kind: "refund", date: "2019-03-20" });
 });
+
+// A purchase split by category (PurchaseParts.gs) is one payment: the line names its main part, and every part is explained by it
+// (owner, 2026-12-15: the Gifts part of a split Amazon purchase was listed as "never charged").
+test("a purchase split by category: the line of the whole explains every part, now and on a later upload", () => {
+  const t = setup();
+  const cats = t.rt.api("getMeta").categories.filter((c) => c.type === "expense");
+  const mainId = "11111111-2222-4333-8444-555555555555", partId = "11111111-2222-4333-8444-666666666666";
+  t.rt.api("saveEntryAll", { kind: "create", fields: { type: "expense", date: "2019-03-10", amount: 120, currency: "PEN", category_id: cats[0].id,
+    description: "Tienda Online", paid_by: "me", payment_method_id: t.bank.id, client_id: mainId, tag_ids: [] },
+    splits: [], parts: [{ id: partId, category_id: cats[1].id, amount: 40, splits: [] }] });
+  assert.equal(row(t.rt, partId).purchase_id, mainId);
+  const s = t.stmt("4321", [LINE, { date: "2019-03-10", description: "TIENDA ONLINE", amount: -160, currency: "PEN" }]);
+  const p = plan(t.rt, [s]);
+  assert.deepEqual(p.summary.notCharged.map((n) => n.id), [], "neither part is asked");
+  // A saved statement whose line is the purchase (it names the main part only): it covers both parts on a later upload.
+  save(t.rt, [s], [{ type: "add_history_expense", stmt: 0, line: 0 }], false);
+  t.rt.run(`appendRowObject('Statement Lines', { id: 'cov-1', line_key: 'cov-1', account_key: '4321', period_end: '2019-03-31', date: '2019-03-10', description: 'TIENDA ONLINE', amount: -160, currency: 'PEN', outcome: 'matched', entry_id: ${JSON.stringify(mainId)}, batch_id: 'b', created_at: '2019-04-01' }); STMT_COVERAGE_MEMO_ = null;`);
+  const again = plan(t.rt, [t.stmt("4321", [LINE])]);
+  assert.ok(!again.summary.notCharged.some((n) => n.id === mainId || n.id === partId), JSON.stringify(again.summary.notCharged));
+});

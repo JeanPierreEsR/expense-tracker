@@ -189,6 +189,20 @@ function statementCoversEntry_(entryId, periodEnd) {
         if (pmId && end) ((STMT_COVERAGE_PM_MEMO_[r.entry_id] = STMT_COVERAGE_PM_MEMO_[r.entry_id] || {})[end] = STMT_COVERAGE_PM_MEMO_[r.entry_id][end] || {})[pmId] = true;
       });
     }
+    // A split purchase's line names its main part only (stmtCollapsePurchases_): every part of it is covered alike (owner, 2026-12-15).
+    if (Object.keys(STMT_COVERAGE_MEMO_).length) {
+      var partsOf = {};
+      getAllRows('Entries').forEach(function (e) { var pid = String(e.purchase_id || ''); if (pid) (partsOf[pid] = partsOf[pid] || []).push(String(e.id)); });
+      Object.keys(partsOf).forEach(function (pid) {
+        var ids = partsOf[pid], from = ids.filter(function (id) { return STMT_COVERAGE_MEMO_[id]; })[0];
+        if (!from) return;
+        ids.forEach(function (id) {
+          if (id === from) return;
+          if (!STMT_COVERAGE_MEMO_[id]) STMT_COVERAGE_MEMO_[id] = STMT_COVERAGE_MEMO_[from];
+          if (!STMT_COVERAGE_PM_MEMO_[id] && STMT_COVERAGE_PM_MEMO_[from]) STMT_COVERAGE_PM_MEMO_[id] = STMT_COVERAGE_PM_MEMO_[from];
+        });
+      });
+    }
   }
   return !!(STMT_COVERAGE_MEMO_[entryId] && STMT_COVERAGE_MEMO_[entryId][periodEnd]);
 }
