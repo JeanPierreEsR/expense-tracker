@@ -431,6 +431,31 @@ function stmtNotCharged_(args) {
   var key = function (e) { return [e.currency || homeCurrency_(), Number(e.amount).toFixed(2), String(e.merchant || e.description || '').toLowerCase().replace(/[^a-z0-9]+/g, '')].join('|'); };
   var byKey = {};
   mine.forEach(function (e) { (byKey[key(e)] = byKey[key(e)] || []).push(e); });
+  // A purchase refunded in full to this same account, with no line for it nor for any piece of its refund (owner, 2026-12-15: the bank
+  // cancelled it before it posted). Inside the statement's dates: neither is asked (they already add up to nothing here). A piece outside
+  // them: still asked, with a note naming the other date (`refundPair`), never left out silently.
+  var byId = {}, piecesOf = {};
+  (args.confirmed || []).forEach(function (o) {
+    byId[o.id] = o;
+    var of = String(o.refund_of || '');
+    if (of) (piecesOf[of] = piecesOf[of] || []).push(o);
+  });
+  var pairOf = function (e) {
+    var p = String(e.refund_of || '') ? byId[String(e.refund_of)] : e;
+    var pieces = p ? piecesOf[p.id] || [] : [];
+    if (!p || !pieces.length || p.type !== 'expense' || !(Number(p.amount) > 0) || p.payment_method_id !== pm.id || p.to_payment_method_id) return null;
+    var cur = p.currency || homeCurrency_(), back = 0;
+    var all = [p].concat(pieces);
+    for (var i = 0; i < pieces.length; i++) {
+      var r = pieces[i];
+      if (r.payment_method_id !== pm.id || r.to_payment_method_id || (r.currency || homeCurrency_()) !== cur) return null;
+      back += r.type === 'expense' ? -Number(r.amount) : Number(r.amount);
+    }
+    if (Math.abs(back - Number(p.amount)) > 0.004) return null;
+    for (var j = 0; j < all.length; j++) if (explained[all[j].id] || statementCoversAny_(all[j].id)) return null;
+    var outside = all.filter(function (o) { var od = String(o.date || '').slice(0, 10); return !od || od < start || od > end; });
+    return { purchase: p, pieces: pieces, outside: outside };
+  };
   var items = [];
   mine.forEach(function (e) {
     var d = String(e.date || '').slice(0, 10), cur = e.currency || homeCurrency_();
@@ -438,6 +463,14 @@ function stmtNotCharged_(args) {
     if (String(e.income_waiting || '') === '1' || args.locked[e.id] === 'repayment' || isPracticeEntry_(e)) return;
     if (pm.type === 'credit' && e.type === 'expense' && endDay - stmtDayNumber_(d) <= STMT_LATE_DAYS_) return;
     if (statementCoversAny_(e.id)) return;
+    var pair = pairOf(e), refundPair;
+    if (pair && !pair.outside.length) return;
+    if (pair) {
+      // The other side's date: the refund's (its latest piece) for the purchase, the purchase's for a piece of the refund.
+      var isPurchase = pair.purchase.id === e.id;
+      var otherDate = isPurchase ? pair.pieces.map(function (r) { return String(r.date || '').slice(0, 10); }).sort().pop() : String(pair.purchase.date || '').slice(0, 10);
+      refundPair = { kind: isPurchase ? 'purchase' : 'refund', date: otherDate };
+    }
     var eff = signedEffectOnPaymentMethod_(e, pm.id, args.inboundIds);
     if (!eff) return;
     // Its look-alike (same amount and place, 2 days apart at most): named on the row, whatever else the row says (testers 2.75.0, Mark).
@@ -448,7 +481,7 @@ function stmtNotCharged_(args) {
     var governing = openingForCurrency_(args.openings || [], cur);
     args.asked[e.id] = true;
     items.push({ id: e.id, date: d, description: String(e.description || ''), type: e.type, amount: Number(e.amount), currency: cur,
-      effect: Math.round(eff * 100) / 100, reason: reason, twinDate: twinOf ? String(twinOf.date).slice(0, 10) : undefined, shared: args.locked[e.id] === 'shared', shares: (args.sharesOf || {})[e.id] || undefined,
+      effect: Math.round(eff * 100) / 100, reason: reason, twinDate: twinOf ? String(twinOf.date).slice(0, 10) : undefined, shared: args.locked[e.id] === 'shared', shares: (args.sharesOf || {})[e.id] || undefined, refundPair: refundPair,
       counted: !!(governing && entryCountsAfterOpening_(e, governing) && d <= end) });
   });
   items.sort(function (a, b) { return ((b.reason ? 1 : 0) - (a.reason ? 1 : 0)) || (a.date < b.date ? -1 : a.date > b.date ? 1 : 0); });
