@@ -202,6 +202,7 @@ function getCapabilities_() {
     entriesBulkLink: true,   // setEntriesTrip / setEntriesTag + their undo (link several Home entries to a trip or event, add / remove a tag); an older backend lacks them, so the app hides those two choices
     entriesBulkCategory: true,   // setEntriesCategory + undoSetEntriesCategory (change the category of several Home entries at once); an older backend lacks them, so the app hides the Category button
     ownName: true,   // answerOwnName + `ownNameAsk` in getMeta: the Home "Is this you?" card and the welcome name line; an older backend lacks them
+    unreadHide: true,   // hideUnreadEmail + `unreadHidden` in getManualGaps: "Hide" on a row of "Bank emails I couldn't read" (2026-12-15)
     gapReasons: true,   // saveGapReason + `reasons` in getManualGaps: More → Bank emails → By transaction asks why no email came; an older backend lacks them, so the question is not shown
     accountCurrencyEdit: true,   // savePaymentMethod takes `currency` (More → Accounts); a card may be in one currency only ('credit_usd'); 2026-11-04
     accountCurrencyList: true,   // savePaymentMethod and saveOnboardingAccounts take `currencies`, a list: an account can have several (2026-11-06)

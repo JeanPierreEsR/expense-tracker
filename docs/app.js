@@ -23363,18 +23363,34 @@ function renderBeTx_(data) {
   const unreadLink = beEl_("be-unread-link"), unreadN = unread.reduce((sum, u) => sum + (Number(u.count) || 1), 0);
   unreadLink.hidden = !unreadN;
   if (unreadN) unreadLink.textContent = tr("be.unreadLink", { n: unreadN });
+  const hiddenRows = bankAlertsQuiet_() ? [] : (data.unreadHidden || []);
+  const canHide = !!(meta && meta.capabilities && meta.capabilities.unreadHide);
   beEl_("be-empty").hidden = kinds.length > 0 || unread.length > 0;
-  beEl_("be-unread").hidden = !unread.length;
-  beEl_("be-unread-list").innerHTML = unread.map((u) => {
+  beEl_("be-unread").hidden = !unread.length && !hiddenRows.length;
+  // "Hide" on each row (owner, 2026-12-15): a row the person knows about leaves the list; a new e-mail of that wording brings it back.
+  const hideBtn = (u, hidden) => canHide && u.id
+    ? `<button type="button" class="add-inline be-unread-hide" data-id="${escapeHtml(u.id)}" data-hide="${hidden ? "0" : "1"}">${escapeHtml(tr(hidden ? "notauto.unread.unhide" : "notauto.unread.hide"))}</button>`
+    : "";
+  const hiddenLine = beEl_("be-unread-hidden");
+  hiddenLine.hidden = !hiddenRows.length;
+  if (hiddenRows.length) {
+    beEl_("be-unread-hidden-toggle").textContent = tr(be_.showHidden ? "notauto.unread.hiddenLess" : "notauto.unread.hiddenMore", { n: hiddenRows.length });
+    beEl_("be-unread-hidden-list").hidden = !be_.showHidden;
+  }
+  const rowHtml = (u, hidden) => {
     // An older backend may still hand the date back in a form that is not yyyy-mm-dd: then say nothing rather than "Invalid Date".
     const meta_ = tr("notauto.unread.count", { n: u.count }) + (/^\d{4}-\d{2}-\d{2}$/.test(u.last || "") ? " · " + tr("notauto.last", { date: I18n.fmtDateMedium(new Date(u.last + "T00:00:00")) }) : "");
+    const send = hidden || perfIsOwnerCopy_() ? "" : `<button type="button" class="add-inline notauto-send" data-sender="${escapeHtml(u.sender)}" data-shape="${escapeHtml(u.subject)}">${escapeHtml(tr("notauto.unread.send"))}</button>`;
+    const buttons = send || hideBtn(u, hidden) ? `<div class="be-unread-btns">${send}${hideBtn(u, hidden)}</div>` : "";
     return `<div class="more-list-item" style="display:block;">
       <strong>${escapeHtml(u.subject || tr("notauto.unread.noSubject"))}</strong>
       <div class="hint" style="margin:2px 0;">${escapeHtml(u.sender)} · ${escapeHtml(meta_)}</div>
       <div class="hint" style="margin:2px 0;">${escapeHtml(tr("notauto.unread." + u.kind))}</div>
-      ${perfIsOwnerCopy_() ? "" : `<button type="button" class="add-inline notauto-send" data-sender="${escapeHtml(u.sender)}" data-shape="${escapeHtml(u.subject)}">${escapeHtml(tr("notauto.unread.send"))}</button>`}
+      ${buttons}
     </div>`;
-  }).join("");
+  };
+  beEl_("be-unread-hidden-list").innerHTML = hiddenRows.map((u) => rowHtml(u, true)).join("");
+  beEl_("be-unread-list").innerHTML = unread.map((u) => rowHtml(u, false)).join("");
   const share = beEl_("be-share");
   share.hidden = !(data.owner && data.manualShare && data.manualShare.total);
   if (!share.hidden) share.textContent = tr("notauto.share", { manual: data.manualShare.manual, total: data.manualShare.total });
@@ -23406,10 +23422,36 @@ function renderBeTx_(data) {
 }
 
 // "Send this to JP": the same pop-up as More → Teach the app my bank's emails, with this bank's address already filled in.
-beEl_("be-unread-list").addEventListener("click", (ev) => {
+beEl_("be-unread").addEventListener("click", (ev) => {
   const btn = ev.target.closest(".notauto-send");
   if (btn) openBankSampleModal_({ sender: btn.dataset.sender, shape: btn.dataset.shape });
+  const hide = ev.target.closest(".be-unread-hide");
+  if (hide) beHideUnread_(hide.dataset.id, hide.dataset.hide === "1");
+  if (ev.target.closest("#be-unread-hidden-toggle")) {
+    be_.showHidden = !be_.showHidden;
+    if (be_.data) renderBeTx_(be_.data);
+  }
 });
+
+// "Hide" / "Show again" (owner, 2026-12-15): the row moves at once, the save runs behind the screen (saving standard), then the list is
+// read again so it shows what the server kept.
+function beHideUnread_(id, hidden) {
+  const data = be_.data;
+  if (!data || !id) return;
+  const from = hidden ? (data.unread || []) : (data.unreadHidden || []);
+  const row = from.find((u) => u.id === id);
+  if (!row) return;
+  const shown = (data.unread || []).filter((u) => u.id !== id), kept = (data.unreadHidden || []).filter((u) => u.id !== id);
+  data.unread = hidden ? shown : shown.concat([row]);
+  data.unreadHidden = hidden ? kept.concat([row]) : kept;
+  renderBeTx_(data);
+  saveBehindScreen_(() => callApi("hideUnreadEmail", { id, hidden }), async () => {
+    try {
+      const fresh = await callApi("getManualGaps", {});
+      if (be_.data === data) { be_.data = fresh; renderBeTx_(fresh); }
+    } catch (e) { /* the list stays as drawn; the next visit reads it again */ }
+  }, { what: nsWhat_("unreadRow", row.subject || row.sender), at: "bank-emails" });
+}
 beEl_("be-tabs").addEventListener("click", (ev) => {
   const btn = ev.target.closest(".be-tab");
   if (btn) setBeView_(btn.dataset.view);

@@ -1055,6 +1055,8 @@ function processEmails(opts) {
   }
   // Once per copy: fill in which kinds of bank e-mail already arrived before the per-kind days existed (BankCoverage.gs).
   if (tracking && !opts.senders) { try { backfillBankKindDaysOnce_(senders, existingExternalIds); } catch (err) { console.error('backfillBankKindDaysOnce_: ' + err); } }
+  // "Couldn't read" rows whose e-mail a rule now reads, found by opening it (ManualGaps.gs, 2026-12-15).
+  if (tracking && !opts.senders) { try { recheckUnreadRows_(); } catch (err) { console.error('recheckUnreadRows_: ' + err); } }
 
   Logger.log('processEmails: ' + JSON.stringify(results));
   return results;
