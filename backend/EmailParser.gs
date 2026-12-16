@@ -183,6 +183,18 @@ function afterLabel_(body, label) {
   return m ? cleanText_(m[1]) : null;
 }
 
+// The "Total" of an Amazon.com shipment. Amazon wrote "$42.10" until late 2026, then "42.10 USD" (the code after the number; seen in the
+// owner's real mailbox, 2026-11-28 and 2026-12-01, which left two shipments unread). Amazon.com charges in dollars, so a bare "USD" on
+// either side of the number is dollars too.
+function amazonTotal_(text) {
+  var signed = extractAmount_(text);
+  if (signed) return signed;
+  var m = String(text || '').match(/(?:\bUSD\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*USD\b)/i);
+  if (!m) return null;
+  var amount = parseFloat(String(m[1] || m[2]).replace(/,/g, ''));
+  return amount > 0 ? { amount: amount, currency: 'USD' } : null;
+}
+
 // Invisible text-direction and zero-width characters some senders put inside numbers and subjects (Amazon).
 function stripDirectionMarks_(text) {
   return String(text || '').replace(/[​-‏‪-‮⁦-⁩﻿]/g, '');
@@ -354,7 +366,7 @@ var EMAIL_RULES = [
       subject = stripDirectionMarks_(subject);
       body = stripDirectionMarks_(body);
       var total = body.match(/(?:^|\n)[ \t]*\*?Total\*?[ \t]*:?\s*([^\r\n]+)/i);
-      var amt = extractAmount_(total ? total[1] : null);
+      var amt = amazonTotal_(total ? total[1] : null);
       if (!amt) return null;
       var order = body.match(/Order\s*#\s*([\d-]{10,})/i);
       var what = cleanText_(String(subject).replace(/^\s*Shipped\s*:?\s*/i, '').replace(/"/g, ''));
@@ -385,6 +397,15 @@ var EMAIL_RULES = [
     sender: 'no_reply@email.apple.com',
     label: 'Recent download notice — IGNORED, not a payment',
     match: function (subject) { return /your recent download with your apple account/i.test(subject); },
+    skip: true
+  },
+  // "Cambios a tus suscripciones de Apple" (2026-12-15, found in the owner's "couldn't read" list): a plan changed (one subscription folded
+  // into another), with the old and new prices listed but nothing charged. The renewal later sends its own "Recibo de Apple", which the
+  // rule below reads, so this notice is ignored on purpose. English wording guessed from Apple's usual subject, Spanish from the sample.
+  {
+    sender: 'no_reply@email.apple.com',
+    label: 'Subscription change notice — IGNORED, not a payment',
+    match: function (subject) { return /cambios a tus suscripciones de apple|changes to your apple subscriptions/i.test(subject); },
     skip: true
   },
   // ---- Apple (subscription / App Store receipts) ----
@@ -1132,6 +1153,12 @@ function readEmailWithRules_(sender, subject, body) {
 
 function processOneMessage_(message, sender, results, existingExternalIds, banks, paymentMethods, guessCtx) {
   var subject = message.getSubject();
+  // Gmail once handed over an EMPTY subject for a normal BCP purchase e-mail (2026-11-21, owner's copy): no rule could match it, and it
+  // landed in "Bank emails I couldn't read" as a row with no wording. Gmail is asked once more, the other way (GmailApp, whichever reader
+  // made the scan); a forwarded copy (its own subject is kept) or a message Gmail cannot find keeps what it had.
+  if (!String(subject || '').trim() && !message.forwardedBy) {
+    try { subject = GmailApp.getMessageById(message.getId()).getSubject() || subject; } catch (e) { /* keep the empty subject */ }
+  }
   var body = message.getPlainBody();
   var foreign = forwardIsForeign_(message);   // someone else's forward: its names are not the person's (ForwardedEmail.gs)
   if (!foreign) learnOwnNameFromMail_(message, sender);

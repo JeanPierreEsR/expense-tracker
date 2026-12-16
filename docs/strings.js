@@ -5622,6 +5622,7 @@
     "notauto.unread.hint": { en: "These emails arrived from your bank but the app didn't know their wording, so nothing was added. Only the sender and the wording of the subject are kept, never the amounts. Your name and the name in the greeting are removed, but other names in a subject (like the person a transfer went to) may remain. If one of these was a payment, add it by hand, and tell JP.", es: "Estos correos llegaron de tu banco pero la app no conocía su formato, así que no se agregó nada. Solo se guarda el remitente y el formato del asunto, nunca los montos. Se quitan tu nombre y el del saludo, pero otros nombres del asunto (como la persona a quien fue una transferencia) pueden quedar. Si alguno fue un pago, agrégalo a mano y avísale a JP." },
     "notauto.unread.count": { en: { one: "{n} email", other: "{n} emails" }, es: { one: "{n} correo", other: "{n} correos" } },
     "notauto.unread.send": { en: "Send this to JP", es: "Enviar esto a JP" },
+    "notauto.unread.noSubject": { en: "Email with no subject", es: "Correo sin asunto" },
     "notauto.unread.no_rule": { en: "Not a kind of email the app knows yet.", es: "Un tipo de correo que la app aún no conoce." },
     "notauto.unread.unreadable": { en: "The app knows this email but couldn't read it — the bank may have changed its wording.", es: "La app conoce este correo pero no pudo leerlo; puede que el banco haya cambiado su formato." },
     "notauto.kind.plin_out_whatsapp": { en: "Plin sent from WhatsApp", es: "Plin enviado desde WhatsApp" },

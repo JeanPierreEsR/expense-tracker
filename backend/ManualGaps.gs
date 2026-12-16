@@ -222,8 +222,22 @@ function ensureUnreadEmailsSheet_() {
 function unreadSubjectShape_(subject, body) {
   var names = unreadNamesFor_(body);
   var fold = function (w) { return String(w).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/g, ''); };
-  var words = String(subject || '').split(/\s+/).filter(function (w) { return !names[fold(w)]; });
+  var words = unreadDropLeadingName_(subject).split(/\s+/).filter(function (w) { return !names[fold(w)]; });
   return words.join(' ').replace(/^[\s,;:.!¡-]+/, '').toLowerCase().replace(/\d+/g, '#').replace(/\s+/g, ' ').trim().slice(0, 60);
+}
+
+// Pure: a subject that opens by naming the person before "has <done>" ("Rosa has realizado una transferencia", Banco Falabella; owner,
+// 2026-12-15: a forwarded one kept the name because its greeting is in capitals and the name is not one of My names) loses that opening.
+// Only one or two words, and only before "has"/"haz" + a past participle, so "Hola" or a subject that starts with the verb is left alone.
+// Everyday words that may stand there instead of a name ("Ya has realizado…", "Hoy has recibido…") are never dropped.
+var UNREAD_NOT_NAMES_ = { ya: 1, hoy: 1, tu: 1, su: 1, mi: 1, el: 1, la: 1, los: 1, las: 1, se: 1, te: 1, que: 1, usted: 1, cliente: 1, tarjeta: 1, cuenta: 1, aun: 1, nunca: 1, recien: 1 };
+function unreadDropLeadingName_(subject) {
+  var text = String(subject || '');
+  var m = text.match(/^\s*([A-Za-zÁÉÍÓÚÑáéíóúñü]+)(?:\s+([A-Za-zÁÉÍÓÚÑáéíóúñü]+))?\s*,?\s+(?=ha[sz]\s+[a-záéíóúñ]+(?:ado|ido)\b)/i);
+  if (!m) return text;
+  var fold = function (w) { return String(w || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, ''); };
+  if (UNREAD_NOT_NAMES_[fold(m[1])] || (m[2] && UNREAD_NOT_NAMES_[fold(m[2])])) return text;
+  return text.slice(m[0].length);
 }
 
 // Pure-ish: the words (3+ letters, accents and case folded) of the greeted name and of the person's own names.
@@ -236,7 +250,8 @@ function unreadNamesFor_(body) {
     });
   };
   // A capitalised name right after "Hola" / "Estimado(a)" (case matters: "Hola, aquí tienes…" greets nobody).
-  var m = String(body || '').slice(0, 3000).match(/(?:Hola|HOLA|Estimad[oa])\s*,?\s+([A-ZÁÉÍÓÚÑ][a-záéíóúñü]+(?:\s+[A-ZÁÉÍÓÚÑ][a-záéíóúñü]+)?)/);
+  // A name in capitals counts too ("Hola, ROSA Lopez", Banco Falabella, 2026-12-15).
+  var m = String(body || '').slice(0, 3000).match(/(?:Hola|HOLA|Estimad[oa])\s*,?\s+([A-ZÁÉÍÓÚÑ](?:[a-záéíóúñü]+|[A-ZÁÉÍÓÚÑ]+)(?:\s+[A-ZÁÉÍÓÚÑ](?:[a-záéíóúñü]+|[A-ZÁÉÍÓÚÑ]+))?)/);
   if (m) add(m[1]);
   try { ownerNamesList_().forEach(add); } catch (e) { /* no Settings (a test, a fresh copy): the greeting is enough */ }
   return out;
@@ -307,5 +322,9 @@ function listUnreadEmails_(fromIso) {
     // Every sender + wording + kind is a row (owner's request, 2026-10-29), grouped by sender, the most frequent wording first.
     .sort(function (a, b) { return String(a.sender).localeCompare(String(b.sender)) || Number(b.count) - Number(a.count); })
     .slice(0, 200)
-    .map(function (r) { return { sender: String(r.sender), subject: String(r.subject), kind: String(r.kind), count: Number(r.count), last: String(r.last_seen) }; });
+    // A row logged before unreadDropLeadingName_ (2026-12-15) still has the name stored: it is dropped here too ("Send this to JP" finds
+    // its e-mails by the new wording, which unreadSubjectShape_ now gives them).
+    .map(function (r) {
+      return { sender: String(r.sender), subject: unreadDropLeadingName_(String(r.subject)), kind: String(r.kind), count: Number(r.count), last: String(r.last_seen) };
+    });
 }
