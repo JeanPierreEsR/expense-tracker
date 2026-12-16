@@ -3050,11 +3050,14 @@ function syncRepayOverpayBlock_() {
   const friendId = document.getElementById("repayment-friend").value;
   const currency = document.getElementById("currency").value.toUpperCase();
   const amount = parseFloat(sanitizeAmountInputValue(document.getElementById("amount").value)) || 0;
+  const owed = owedOnPhone_(friendId, repaymentDirectionChoice, currency);
+  block.hidden = owed === null || !(amount > owed + 0.004);
+}
+// What the phone's copy of the Loans list says is owed with someone, one way, in one currency; null when the list has no line for it.
+function owedOnPhone_(friendId, dir, currency) {
   const b = loansLastBalances_ && loansLastBalances_.find((x) => x.friend_id === friendId);
   const row = b && (b.balances || []).find((l) => String(l.currency).toUpperCase() === currency);
-  const dir = repaymentDirectionChoice;
-  const owed = row ? (row.open ? Number(row.open[dir] || 0) : Math.max(0, dir === "they_owe_me" ? row.net : -row.net)) : null;
-  block.hidden = owed === null || !(amount > owed + 0.004);
+  return row ? (row.open ? Number(row.open[dir] || 0) : Math.max(0, dir === "they_owe_me" ? row.net : -row.net)) : null;
 }
 document.getElementById("amount").addEventListener("input", () => { if (repaymentActive_()) syncRepayOverpayBlock_(); });
 
@@ -5185,6 +5188,15 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         if (one) Object.assign(repayPayload, { allocations: [one], limit: true, forgive_rest: true });   // one loan, its small rest forgiven
         // This save waits for the server's answer (it may ask what the money is). With no connection the form used to sit still with a
         // greyed Save and no word (testers 2.68.2): now it says it is waiting, and goes on by itself once the connection is back.
+        // Something owed this way, by the phone's copy of the Loans list (owner, 2026-12-16: the form waited for the server): the
+        // form closes at once and the repayment goes through the money queue like one saved from a friend's screen. The question
+        // "nothing is owed — what is this money?" needs the server's answer, so only that case still waits. A list out of date
+        // means at worst the extra lands in Needs review, and the toast says so.
+        if (moneyBackground_() && !fields.project_id && (owedOnPhone_(friendId, direction, currency) || 0) > 0.004) {
+          queueMoneyAction_("recordRepayment", repayPayload, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`,
+            { friendId, friendName, sayIfSettled: true });
+          backgroundSaved = { kind: "money" };
+        } else {
         if (navigator.onLine === false) showToast_(tr("repay.waitingNet"), false, 20000);
         if (((meta && meta.capabilities) || {}).repayNothingOwed) {
           result = await callApi("recordRepayment", { ...repayPayload, ask_if_nothing_owed: true });
@@ -5202,7 +5214,9 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         } else {
           result = await callApi("recordRepayment", repayPayload);
         }
+        }
       }
+      if (backgroundSaved) { /* queued: "Saving…", then the queue's own toast */ } else {
       hideToast_(tr("repay.waitingNet"));
       if (nothingOwedChoice === "entry") {
         // Saved as an expense / income: said in those words (no "more than the debt", no "extra").
@@ -5226,6 +5240,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         : isLoanKind
         ? tr(direction === "they_owe_me" ? "repay.loanTo" : "repay.loanFrom", { name: friendName })
         : tr(direction === "they_owe_me" ? "repay.repaymentFrom" : "repay.repaymentTo", { name: friendName }) + (nothingOwedChoice === "before" ? tr("owed.openingNote") : "") + extraNote);
+      }
     } else if (confirmingPendingId && pendingFuture) {
       // A Needs review item given a future date in the full form (owner, 2026-11-19): asked first, then it becomes a Programmed item
       // for that day, and leaves Needs review, in one server call (addRecurringExpense with pending_entry_id). From a bank or Apple Pay
@@ -5699,6 +5714,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       renderEntryListFromCache_();   // the new row, marked "Saving…"
       showToast_(tr("entry.saving"));
       flushEntryEdit_(backgroundSaved.id);   // not awaited — runs in the background
+    } else if (backgroundSaved && backgroundSaved.kind === "money") {
+      closeNewEntrySheet_();   // its "Saving…" toast is already up (queueMoneyAction_)
     } else if (newEntrySheetOpen_) {
       closeNewEntrySheet_();
       showToast_(lastFormNotice_ || tr("entry.savedToast"));
@@ -10447,7 +10464,7 @@ async function afterMoneySaved_(item) {
     if (detailOpen && ctx.friendId && loanDetailScope_.friendId === ctx.friendId) {
       await openLoanDetail(ctx.friendId, ctx.friendName);
       if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
-    } else if (ctx.closedScreen && ctx.friendId && loansOwingIds_ && !loansOwingIds_.has(ctx.friendId)) {   // closed at Save (closeFriendScreenNow_): all paid
+    } else if ((ctx.closedScreen || ctx.sayIfSettled) && ctx.friendId && loansOwingIds_ && !loansOwingIds_.has(ctx.friendId)) {   // closed at Save (closeFriendScreenNow_): all paid
       sayFriendSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
     }
     if (ctx.convert) await refreshEntryList();
@@ -10506,6 +10523,7 @@ async function flushMoneyQueue_() {
       // ~4 s before the friend's screen caught up). A friend's screen that closes because all is settled says its own toast.
       const settledBefore = loanDetailAutoClosed_;
       try { await afterMoneySaved_(item); } catch (e) { /* the screen shows its own load error */ }
+      if (guided_ && guided_.moneyId === item.id) guided_.moneyRefreshed = true;   // the screens now show it (Home's repayment tutorial waits for this)
       if (loanDetailAutoClosed_ !== settledBefore && loanDetailAutoClosed_) { /* its "All settled" toast stands */ }
       else if (item.action === "recordRepayment" && result && result.overpaid > 0.004) {
         const extraCat = item.payload && item.payload.overpay_category_id && (meta.categories || []).find((c) => c.id === item.payload.overpay_category_id);
@@ -35915,7 +35933,7 @@ function transferNoteSaved_() {
 function startTransferReal_(kind) {
   if (!newEntrySheetOpen_ || Spotlight.isRunning()) return;
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // the form opens with the keyboard up on Amount
-  guided_ = { savedId: "", split: null };
+  guided_ = { savedId: "", split: null, watchMoney: "recordRepayment" };   // a repayment saved through the money queue is followed (moneyLanded)
   let chosen = "";
   lastNothingOwedChoice_ = null;
   lastOpeningDebt_ = false;
@@ -35995,7 +36013,10 @@ function startTransferReal_(kind) {
     before: async () => { chosen = kindNow(); el("form-error").textContent = ""; return true; },
     until: () => !!(guided_ && guided_.savedId) || !newEntrySheetOpen_ }));
   let friend = "";
-  steps.push(...realWhereSteps_(() => (debt() ? realLoanRow_(friend) : is("exchange")() ? document.querySelector("#entry-list .entry-exchange") : partner() ? document.getElementById("co-partners-card") : realEntryRow_(guided_ && guided_.savedId)),
+  // A queued repayment: "Saving…" until it lands, then the person's row, or their row under Settled people when nothing is owed now.
+  const repayWaiting = () => chosen === "repayment" && !!guided_ && !!guided_.moneyId && !guided_.moneyRefreshed;
+  const settledRow = (id) => (document.getElementById("loans-settled-list").hidden ? null : document.querySelector(`#loans-settled-list .balance-row[data-friend-id="${CSS.escape(id)}"]`));
+  steps.push(...realWhereSteps_(() => (debt() ? (repayWaiting() ? null : realLoanRow_(friend) || settledRow(friend)) : is("exchange")() ? document.querySelector("#entry-list .entry-exchange") : partner() ? document.getElementById("co-partners-card") : realEntryRow_(guided_ && guided_.savedId)),
     () => (chosen === "repayment" && lastNothingOwedChoice_ === "entry" ? tr("rt.repay.doneEntry")
       : chosen === "loan" && lastOpeningDebt_ ? tr("rt.loan.doneOpening")
       : tr({ between: "rt.transfer.done", repayment: "rt.repay.done", loan: "rt.loan.done", exchange: "rt.exchange.done", partner_in: "rt.partnerIn.done", distribution: "rt.distribution.done" }[chosen] || "rt.transfer.done")),
