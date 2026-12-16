@@ -276,6 +276,25 @@ function stmtBalanceCheckFrom_(args, out, own, governing) {
 // What the app counts on this account inside the statement's period that no line of the statement explains (owner's request,
 // 2026-11-10): the other half of an "unexplained" difference. Found on the owner's IBK dolares: a currency exchange's USD 1,000
 // recorded on that account, which the bank never received there. Each item's amount is its effect on the account's balance.
+// A split purchase is ONE payment to the bank (PurchaseParts.gs): a line is matched to its main part carrying the whole amount
+// (stmtCollapsePurchases_), so every other part is explained by that same line (owner, 2026-12-15: the Gifts part of a split Amazon
+// purchase was listed as "never charged"). Copies each explained part's value to the purchase's other parts, in place.
+function stmtSpreadPurchaseParts_(map, entries) {
+  var pidOf = {}, parts = {};
+  (entries || []).forEach(function (e) {
+    var pid = String(e.purchase_id || '');
+    if (!pid) return;
+    pidOf[e.id] = pid;
+    (parts[pid] = parts[pid] || []).push(e.id);
+  });
+  Object.keys(map).forEach(function (id) {
+    var pid = pidOf[id];
+    if (!pid) return;
+    parts[pid].forEach(function (other) { if (!map[other]) map[other] = map[id]; });
+  });
+  return map;
+}
+
 // Read-only: it only lists. A purchase the bank posts after the closing date can show here too, so the screen says so.
 var STMT_APP_ONLY_MAX_ = 30;
 var STMT_LATE_DAYS_ = 3;   // a card purchase this many days (or fewer) before the closing is probably on the next statement (owner, 2026-11-10)
@@ -292,6 +311,7 @@ function stmtAppOnlyEntries_(args, governing, after) {
     if (l.recharge && l.recharge.clear && l.recharge.entryId) explained[l.recharge.entryId] = true;
     if (l.flip && l.flip.clear && l.flip.entryId) explained[l.flip.entryId] = true;
   });
+  stmtSpreadPurchaseParts_(explained, args.confirmed);
   var items = [];
   (args.confirmed || []).forEach(function (e) {
     if ((e.currency || homeCurrency_()) !== cur || explained[e.id]) return;
@@ -390,7 +410,7 @@ function stmtExplainedIds_(args) {
     if (l.recharge && l.recharge.clear && l.recharge.entryId) put(l.recharge.entryId, l);
     if (l.flip && l.flip.clear && l.flip.entryId) put(l.flip.entryId, l);
   });
-  return ids;
+  return stmtSpreadPurchaseParts_(ids, args.confirmed);
 }
 
 
@@ -424,6 +444,7 @@ function stmtNotCharged_(args) {
       if (l.reversal) (l.reversal.candidates || []).forEach(function (c) { if (c.entry) put(c.entry.id); });
     });
   });
+  stmtSpreadPurchaseParts_(explained, args.confirmed);
   var endDay = stmtDayNumber_(end);
   var mine = (args.confirmed || []).filter(function (e) {
     return (e.type === 'expense' || e.type === 'income') && e.payment_method_id === pm.id && !e.to_payment_method_id;
