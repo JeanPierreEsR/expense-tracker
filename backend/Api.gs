@@ -1986,8 +1986,19 @@ function listEntries(payload) {
   // `offset` (Entries tab's "Load more"): skip that many of the newest rows
   // first, so the next page can be fetched without re-sending earlier ones.
   var offset = (payload && payload.offset) || 0;
-  if (limit) entries = entries.slice(offset, offset + limit);
-  else if (offset) entries = entries.slice(offset);
+  if ((limit || offset) && !noRefundFold_(payload)) {
+    // Pages count the rows the person SEES: a refund folded into its purchase (foldSameMonthRefunds_) is not one. Cutting first and
+    // folding after made a page of 101 come back as 100 or fewer, so Home never showed "Load more" (owner, 2026-12-15).
+    var inList = {};
+    entries.forEach(function (e) { inList[e.id] = true; });
+    var folds = function (e) { return !!(e.refund_of && e.type === 'expense' && Number(e.amount) < 0 && inList[e.refund_of]); };
+    var visible = entries.filter(function (e) { return !folds(e); });
+    var page = limit ? visible.slice(offset, offset + limit) : visible.slice(offset);
+    var onPage = {};
+    page.forEach(function (e) { onPage[e.id] = true; });
+    // The refunds of the purchases on this page come along so the fold below adds them in; the others wait for their purchase's page.
+    entries = entries.filter(function (e) { return onPage[e.id] || (folds(e) && onPage[e.refund_of]); });
+  }
 
   // own_share/own_share_pen: this entry's actual cost to the owner (amount
   // minus whatever's been split off to friends — Entry Splits is
@@ -2050,8 +2061,12 @@ function listEntries(payload) {
 // Owner's choice C (2026-11-24): a refund in its purchase's own month is shown AS that purchase ("PEN 180.00, before refund PEN 300.00"),
 // not as a row of its own, whenever both are in the same list; it stays its own entry (balances, statements). Lists about money on an
 // account, one upload, chosen entries or a purchase's refunds show every row as it is.
+function noRefundFold_(payload) {
+  return !!(payload && (payload.paymentMethodId || payload.importBatchId || (payload.entryIds && payload.entryIds.length) || payload.refundOf || payload.noFold));
+}
+
 function foldSameMonthRefunds_(entries, payload) {
-  if (payload && (payload.paymentMethodId || payload.importBatchId || (payload.entryIds && payload.entryIds.length) || payload.refundOf || payload.noFold)) return entries;
+  if (noRefundFold_(payload)) return entries;
   var byId = {};
   entries.forEach(function (e) { byId[e.id] = e; });
   return entries.filter(function (e) {

@@ -152,3 +152,50 @@ test("restoring an expense removed before this check: its share is counted again
   run(t.rt, `restoreDeletedEntries({ batch_id: ${JSON.stringify(b.batch_id)} })`);
   assert.deepEqual(t.loans(), [["Cena", "outstanding"], ["Taxi", "partially_repaid"]], "both owed again: the balance between them is right");
 });
+
+// A purchase refunded in full to the same account, the bank showing neither (owner, 2026-12-15: a tour cancelled before it posted).
+function refunded() {
+  const t = setup();
+  const friend = t.rt.api("addFriend", { name: "Grupo Prueba" });
+  const buy = (date, amount, desc) => t.add({ date, amount, description: desc || "Catamaran" });
+  const refund = (id, amount, date, extra) => t.rt.api("recordRefund", Object.assign({ entry_id: id, amount, date, payment_method_id: t.bank.id }, extra || {}));
+  const ids = (p) => p.summary.notCharged.map((n) => n.id);
+  return Object.assign(t, { friend, buy, refund, ids });
+}
+
+test("a purchase refunded in full to the same account, inside the dates, with no line for either: neither is asked", () => {
+  const t = refunded();
+  const p = t.buy("2019-03-10", 200);
+  t.rt.api("saveEntrySplits", { entryId: p, splits: [{ friend_id: t.friend.id, amount: 100 }] });
+  t.refund(p, 200, "2019-03-10");   // the person's part (a minus expense) + the group's part (money it is owed back)
+  assert.deepEqual(t.rt.rows("Entries").filter((e) => e.refund_of === p).map((e) => e.type).sort(), ["expense", "transfer"]);
+  const other = t.buy("2019-03-12", 50, "Seguro");
+  assert.deepEqual(t.ids(plan(t.rt, [t.stmt("4321", [LINE])])), [other]);
+});
+
+test("a partial refund, a refund to another account, or a refund line the bank does show: still asked", () => {
+  const t = refunded();
+  const part = t.buy("2019-03-10", 200, "Parcial");
+  t.refund(part, 80, "2019-03-11");
+  const moved = t.buy("2019-03-14", 60, "Otra cuenta");
+  t.refund(moved, 60, "2019-03-15", { payment_method_id: t.other.id });
+  const shown = t.buy("2019-03-18", 40, "Con linea");
+  t.refund(shown, 40, "2019-03-19");
+  const lines = [LINE, { date: "2019-03-19", description: "DEVOLUCION CON LINEA", amount: 40, currency: "PEN" }];
+  const got = t.ids(plan(t.rt, [t.stmt("4321", lines)]));
+  assert.ok(got.includes(part) && got.includes(moved) && got.includes(shown), JSON.stringify(got));
+  assert.ok(plan(t.rt, [t.stmt("4321", lines)]).summary.notCharged.every((n) => !n.refundPair), "no note: not a full refund here");
+});
+
+test("a full refund outside the statement's dates: still asked, with a note naming the other date", () => {
+  const t = refunded();
+  const p = t.buy("2019-03-20", 90);
+  t.refund(p, 90, "2019-04-03");
+  const n = plan(t.rt, [t.stmt("4321", [LINE])]).summary.notCharged.find((x) => x.id === p);
+  assert.deepEqual(n.refundPair, { kind: "purchase", date: "2019-04-03" });
+  // The next month's statement asks about the refund, naming the purchase's date.
+  const april = t.stmt("4321", [{ date: "2019-04-08", description: "TAMBO", amount: -5, currency: "PEN" }], { period: { start: "2019-04-01", end: "2019-04-30" } });
+  const r = plan(t.rt, [april]).summary.notCharged;
+  assert.equal(r.length, 1);
+  assert.deepEqual(r[0].refundPair, { kind: "refund", date: "2019-03-20" });
+});

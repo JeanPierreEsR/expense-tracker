@@ -267,3 +267,24 @@ test("a refund is never split; a split that leaves a friend's refund above their
   assert.equal(s.ok, false);
   assert.equal(t.rt.rows("Entry Splits").filter((x) => x.entry_id === q.id).length, before);
 });
+
+test("Home's pages count the rows shown: a folded refund never shortens a page, so Load more still appears", () => {
+  const t = setup();
+  const base = t.rt.api("listEntries", { limit: 1000000 }).length;
+  const ids = [];
+  for (let i = 0; i < 3; i++) {
+    const p = t.purchase({ date: "2031-03-2" + i, description: "Page jacket " + i });
+    t.rt.api("recordRefund", { entry_id: p.id, amount: 10, date: "2031-03-2" + i, payment_method_id: t.pm });
+    ids.push(p.id);
+  }
+  const all = t.rt.api("listEntries", { limit: 1000000 });
+  assert.equal(all.length, base + 3, "each refund is folded, not a row");
+  const first = t.rt.api("listEntries", { limit: 3 });
+  assert.equal(first.length, 3, "a page of 3 comes back with 3 rows");
+  const second = t.rt.api("listEntries", { limit: 3, offset: 3 });
+  assert.ok(!second.some((e) => first.some((f) => f.id === e.id)), "the next page does not repeat rows");
+  ids.forEach((id) => {
+    const row = all.find((e) => e.id === id);
+    assert.equal(row.refund_folded, 10, "the purchase still shows its refund");
+  });
+});
