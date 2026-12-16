@@ -6415,10 +6415,26 @@ async function deleteExchangePair_(p, close) {
   if (currentDrilldown && currentDrilldown.refetch) { try { await currentDrilldown.refetch(); } catch (e) { /* the list shows its own error */ } }
 }
 
+// The next page, fetched in the background once the person scrolls past the middle of the list (owner, 2026-12-15: a fast
+// scroll to the bottom used to wait seconds on the tap). Kept only for the offset it was asked for and for 2 minutes; any full
+// refresh drops it (refreshEntryList), so it never shows rows that changed since.
+let entryNextPage_ = null;   // { offset, at, promise }
+let entryNextPageWatch_ = null;
+function fetchEntryNextPage_() {
+  const fresh = entryNextPage_ && entryNextPage_.offset === entriesShown && Date.now() - entryNextPage_.at < 120000;
+  if (fresh) return entryNextPage_.promise;
+  const ask = { offset: entriesShown, at: Date.now() };
+  ask.promise = callApi("listEntries", { limit: ENTRY_PAGE_SIZE + 1, offset: entriesShown });
+  ask.promise.catch(() => { if (entryNextPage_ === ask) entryNextPage_ = null; });   // a failed early fetch is asked again on the tap
+  entryNextPage_ = ask;
+  return ask.promise;
+}
+
 // Adds (or replaces) the Load more button at the end of the list.
 function setLoadMoreButton_(list, hasMore) {
   const old = document.getElementById("entry-load-more");
   if (old) old.remove();
+  if (entryNextPageWatch_) { entryNextPageWatch_.disconnect(); entryNextPageWatch_ = null; }
   if (!hasMore) return;
   const btn = document.createElement("button");
   btn.type = "button";
@@ -6429,8 +6445,10 @@ function setLoadMoreButton_(list, hasMore) {
     btn.disabled = true;
     btn.textContent = tr("common.loading");
     try {
-      // Only the next page is fetched and appended — earlier rows stay put.
-      const fetched = await callApi("listEntries", { limit: ENTRY_PAGE_SIZE + 1, offset: entriesShown });
+      // Only the next page is fetched and appended — earlier rows stay put. Usually it is already here (fetched early).
+      let fetched;
+      try { fetched = await fetchEntryNextPage_(); } catch (e) { entryNextPage_ = null; fetched = await fetchEntryNextPage_(); }
+      entryNextPage_ = null;
       const more = fetched.length > ENTRY_PAGE_SIZE;
       const page = more ? fetched.slice(0, ENTRY_PAGE_SIZE) : fetched;
       btn.remove();
@@ -6444,6 +6462,17 @@ function setLoadMoreButton_(list, hasMore) {
     }
   });
   list.appendChild(btn);
+  // Past the middle of the list: fetch the next page now, so the tap shows it at once.
+  const rows = list.querySelectorAll(":scope > .entry");
+  const middle = rows[Math.floor(rows.length / 2)] || btn;
+  if ("IntersectionObserver" in window) {
+    entryNextPageWatch_ = new IntersectionObserver((seen) => {
+      if (!seen.some((x) => x.isIntersecting || x.boundingClientRect.top < 0)) return;
+      if (entryNextPageWatch_) { entryNextPageWatch_.disconnect(); entryNextPageWatch_ = null; }
+      fetchEntryNextPage_().catch(() => {});
+    });
+    entryNextPageWatch_.observe(middle);
+  }
 }
 
 // The entries from the last real fetch (cached or live), BEFORE the
@@ -6457,6 +6486,7 @@ let lastRenderedHasMore_ = false;
 async function refreshEntryList(prefetchedEntries) {
   // Any change to entries makes the search list stale (see setupEntrySearch_).
   searchIndexStale = true;
+  entryNextPage_ = null;   // the list may have changed: an early-fetched next page is stale
   const fetched = prefetchedEntries || await callApi("listEntries", { limit: entriesShown + 1 });
   const hasMore = fetched.length > entriesShown;
   lastRenderedEntries_ = hasMore ? fetched.slice(0, entriesShown) : fetched;
