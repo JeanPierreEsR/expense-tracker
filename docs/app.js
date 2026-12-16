@@ -26781,12 +26781,19 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
     const tripFail = { what: nsWhat_("trip", fields.name), reopen: () => openTripModal_(editingTrip), form: "trip-modal-backdrop", at: "trips" };
     closeTripModal_();
     if (forEntry) {   // made from the new-entry form: once saved, it is picked there
+      // Meanwhile the trip box shows it, "Adding…" (owner, 2026-12-15: it stayed empty ~5 s and a quick Save went without the trip);
+      // the entry's Save waits for it (addsDone_).
+      const sel = document.getElementById("entry-trip");
+      let settle;
+      showWhileAdding_(fields.name, new Promise((r) => { settle = r; }), { select: sel, back: "" });
       saveBehindScreen_(async () => {
-        const made = await callApi("addTrip", fields);
-        meta.trips = await callApi("listTrips", {});
-        populateTripOptions_();
-        const sel = document.getElementById("entry-trip");
-        if (made && made.id && newEntrySheetOpen_) { sel.value = made.id; document.getElementById("trip-field").hidden = false; }
+        try {
+          const made = await callApi("addTrip", fields);
+          meta.trips = await callApi("listTrips", {});
+          populateTripOptions_();
+          if (made && made.id && newEntrySheetOpen_) { sel.value = made.id; document.getElementById("trip-field").hidden = false; }
+          settle(made || null);
+        } catch (err) { settle(null); throw err; }
       }, null, tripFail);
       return;
     }
