@@ -1949,7 +1949,10 @@ function listEntries(payload) {
   if (payload && payload.scope) entries = filterEntriesByScope_(entries, payload.scope);
   // The entries one statement upload created ("See what it added" on the Statements screen).
   if (payload && payload.importBatchId) {
-    entries = entries.filter(function (e) { return e.import_batch_id === payload.importBatchId; });
+    // …and, when asked, the entries it changed (getStatementBatchDetails says what changed in each).
+    var changedBy = {};
+    if (payload.withChanged) stmtVisibleChanges_(payload.importBatchId).forEach(function (c) { changedBy[c.row_id] = true; });
+    entries = entries.filter(function (e) { return e.import_batch_id === payload.importBatchId || changedBy[e.id]; });
   }
   // The refunds of one purchase (Refunds.gs): its edit window's "See the refunds".
   if (payload && payload.refundOf) entries = entries.filter(function (e) { return String(e.refund_of || '') === String(payload.refundOf); });

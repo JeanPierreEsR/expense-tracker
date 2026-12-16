@@ -1457,8 +1457,43 @@ function getStatementBatchDetails(payload) {
     }
   });
   waiting.sort(function (x, y) { return x.date < y.date ? -1 : 1; });
-  var changed = getAllRows('Statement Changes').filter(function (c) { return c.batch_id === batchId && c.sheet === 'Entries'; }).length;
-  return { statements: statements, outcomes: outcomes, waiting: waiting, changedEntries: changed };
+  // The entries it changed, with what a person would notice (owner, 2026-12-15: "See what it added" should also show them). The
+  // entries themselves come from listEntries ({ importBatchId, withChanged }); one it removed is described from its safety record.
+  var cats = {}, accts = {};
+  getAllRows('Categories').forEach(function (c) { cats[c.id] = categoryLabel_(c); });
+  pms.forEach(function (pm) { accts[pm.id] = pm.nickname; });
+  var label = function (field, v) {
+    v = String(v || '');
+    if (!v) return '';
+    if (field === 'payment_method_id' || field === 'to_payment_method_id') return accts[v] || v;
+    if (field === 'category_id') return cats[v] || '';
+    return v;
+  };
+  var byEntry = {}, order = [];
+  stmtVisibleChanges_(batchId).forEach(function (c) {
+    if (!byEntry[c.row_id]) { byEntry[c.row_id] = { id: c.row_id, what: [] }; order.push(c.row_id); }
+    var item = byEntry[c.row_id];
+    if (c.field === '__removed__') {
+      var was = {};
+      try { was = JSON.parse(c.old_value || '{}'); } catch (e) { was = {}; }
+      item.removed = { date: was.date || '', description: was.description || '', amount: Number(was.amount) || 0, currency: was.currency || '' };
+      return;
+    }
+    item.what.push({ field: c.field, old: label(c.field, c.old_value), new: label(c.field, c.new_value) });
+  });
+  var changes = order.map(function (id) { return byEntry[id]; });
+  return { statements: statements, outcomes: outcomes, waiting: waiting, changedEntries: changes.length, changes: changes };
+}
+
+// What an upload changed in entries that a person would notice: an amount, a currency, an account, a type, a category, an entry
+// confirmed or removed, a friend's share scaled to the charge, a refund on its way that arrived. Bookkeeping it also writes on every
+// matched entry (its shop key, the bank's reference, the "charged in another currency" markers) is not a change (owner, 2026-12-15).
+var STMT_VISIBLE_CHANGE_FIELDS_ = { amount: true, currency: true, payment_method_id: true, to_payment_method_id: true, type: true,
+  category_id: true, status: true, refund_expected: true, __removed__: true, __discount__: true };
+function stmtVisibleChanges_(batchId) {
+  return getAllRows('Statement Changes').filter(function (c) {
+    return (!batchId || c.batch_id === batchId) && c.sheet === 'Entries' && STMT_VISIBLE_CHANGE_FIELDS_[c.field];
+  });
 }
 
 /** The most recent uploads that can still be undone (5 by default; the screen asks for more with payload.limit). */
@@ -1477,7 +1512,7 @@ function listStatementBatches(payload) {
   var created = {};
   getAllRows('Entries').forEach(function (e) { if (byBatch[e.import_batch_id]) created[e.import_batch_id] = (created[e.import_batch_id] || 0) + 1; });
   var changed = {};   // batch -> { entry id: true }: entries changed (or removed), each counted once however many cells (testers 2.75.0)
-  getAllRows('Statement Changes').forEach(function (c) { if (c.sheet === 'Entries' && byBatch[c.batch_id]) (changed[c.batch_id] = changed[c.batch_id] || {})[c.row_id] = true; });
+  stmtVisibleChanges_('').forEach(function (c) { if (byBatch[c.batch_id]) (changed[c.batch_id] = changed[c.batch_id] || {})[c.row_id] = true; });
   return Object.keys(byBatch).map(function (k) {
     var b = byBatch[k]; b.entriesCreated = created[k] || 0; b.entriesChanged = Object.keys(changed[k] || {}).length; return b;
   }).sort(function (x, y) { return x.processed_at < y.processed_at ? 1 : -1; }).slice(0, limit);

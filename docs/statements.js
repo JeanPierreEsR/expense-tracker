@@ -3702,11 +3702,16 @@
 
   async function loadAdded() {
     const body = $("statement-added-body");
-    const [entries, details] = await Promise.all([
-      callApi("listEntries", { importBatchId: addedBatch }),
+    const [listed, details] = await Promise.all([
+      callApi("listEntries", { importBatchId: addedBatch, withChanged: true }),
       callApi("getStatementBatchDetails", { batchId: addedBatch })
     ]);
     if (addedBatch === null) return;   // closed while loading
+    // The list also holds the entries it changed (owner, 2026-12-15); an older server sends only the ones it created.
+    const entries = listed.filter((e) => e.import_batch_id === addedBatch);
+    const changes = (details.changes || []).filter((c) => !entries.some((e) => e.id === c.id));
+    const changedEntries = listed.filter((e) => e.import_batch_id !== addedBatch && changes.some((c) => c.id === e.id));
+    const removed = changes.filter((c) => c.removed);
     // An upload can have created a category this phone has not loaded yet (Refunds, Bank fees): load them before naming groups.
     if (entries.some((e) => e.category_id && typeof findCategory === "function" && !findCategory(e.category_id))) { try { await loadMeta(); } catch (err) { /* groups fall back to plain income/spending */ } }
     const groups = {};
@@ -3717,9 +3722,10 @@
       return Object.keys(by).sort().map((cur) => fmtMoney(cur, Math.round(by[cur] * 100) / 100)).join(" + ");
     };
     const stmts = details.statements.map((s) => `<div class="stmt-row-sub">${escapeHtml(tr("added.statementLine", { label: s.label, from: fmtDate(s.period_start, true), to: fmtDate(s.period_end, true), n: s.lines_total }))}</div>`).join("");
+    const nChanged = changedEntries.length + removed.length;
     const summary = entries.length
       ? `<p class="stmt-verdict good">${escapeHtml(tr("added.total", { n: entries.length }))}</p>`
-      : `<p class="stmt-verdict warn">${escapeHtml(tr("added.none"))}</p>`;
+      : `<p class="stmt-verdict warn">${escapeHtml(tr(nChanged ? "added.noneButChanged" : "added.none"))}</p>`;
     body.innerHTML = `${summary}${details.statements.length ? `<details class="stmt-group"><summary>${escapeHtml(tr("added.statements", { n: details.statements.length }))}</summary>${stmts}</details>` : ""}<div id="added-groups"></div>`;
     const box = body.querySelector("#added-groups");
     ADDED_ORDER.filter((k) => groups[k]).forEach((k) => {
@@ -3737,12 +3743,52 @@
         renderEntriesInto_(det.querySelector(".added-list"), groups[k]);   // the app's own entry rows: tap one to open it
       }
     });
+    if (nChanged) {
+      // Entries it changed: the app's own rows (tap one to open it), each with what changed under it; a removed one is only described.
+      const det = document.createElement("details");
+      det.className = "stmt-group";
+      det.open = true;
+      det.innerHTML = `<summary>${escapeHtml(tr("added.group.changed"))} <span class="stmt-count">${nChanged}</span></summary><p class="hint">${escapeHtml(tr("added.changedHint"))}</p><div class="added-list"></div><div class="added-removed"></div>`;
+      box.appendChild(det);
+      const list = det.querySelector(".added-list");
+      if (changedEntries.length) renderEntriesInto_(list, changedEntries);
+      changedEntries.forEach((e) => {
+        const row = list.querySelector(`[data-entry-id="${CSS.escape(e.id)}"] .entry-left`);
+        const what = addedChangeLines_(changes.find((c) => c.id === e.id), e);
+        if (row && what.length) row.insertAdjacentHTML("beforeend", what.map((w) => `<div class="entry-meta stmt-changed-what">${escapeHtml(w)}</div>`).join(""));
+      });
+      det.querySelector(".added-removed").innerHTML = removed.map((c) => lineRow({ date: c.removed.date, description: c.removed.description, amount: -Math.abs(c.removed.amount), currency: c.removed.currency }, escapeHtml(tr("added.chg.removed")))).join("");
+    }
     const extra = [];
     if (details.waiting.length) {
       extra.push(`<details class="stmt-group"><summary>${escapeHtml(tr("added.waiting", { n: details.waiting.length }))}</summary><p class="hint">${escapeHtml(tr("added.waitingHint"))}</p>${details.waiting.map((w) => lineRow({ date: w.date, description: w.description, amount: w.amount, currency: w.currency }, escapeHtml(w.account))).join("")}</details>`);
     }
-    if (details.changedEntries) extra.push(`<p class="hint">${escapeHtml(tr("added.changed", { n: details.changedEntries }))}</p>`);
+    if (details.changedEntries && !details.changes) extra.push(`<p class="hint">${escapeHtml(tr("added.changed", { n: details.changedEntries }))}</p>`);   // an older server
     body.insertAdjacentHTML("beforeend", extra.join(""));
+  }
+
+  // One line per thing an upload changed in an entry, in plain words ("Account: none → Diners").
+  function addedChangeLines_(c, e) {
+    if (!c) return [];
+    const none = tr("added.chg.none");
+    const of = (f) => c.what.find((w) => w.field === f);
+    const out = [];
+    const amt = of("amount"), cur = of("currency");
+    if (amt) {
+      const was = cur ? cur.old : e.currency, now = cur ? cur.new : e.currency;
+      out.push(tr("added.chg.amount", { old: fmtMoney(was, Math.abs(Number(amt.old))), new: fmtMoney(now, Math.abs(Number(amt.new))) }));
+    } else if (cur) out.push(tr("added.chg.currency", { old: cur.old || none, new: cur.new || none }));
+    c.what.forEach((w) => {
+      if (w.field === "payment_method_id" || w.field === "to_payment_method_id") {
+        const k = w.field === "payment_method_id" ? "account" : "toAccount";
+        out.push(tr("added.chg." + k, { old: w.old || none, new: w.new || none }));
+      } else if (w.field === "type") out.push(tr("added.chg.type", { old: w.old ? tr("type." + w.old) : none, new: w.new ? tr("type." + w.new) : none }));
+      else if (w.field === "category_id") out.push(tr("added.chg.category", { old: w.old || none, new: w.new || none }));
+      else if (w.field === "status" && w.new === "confirmed") out.push(tr("added.chg.confirmed"));
+      else if (w.field === "refund_expected") out.push(tr("added.chg.refundArrived"));
+      else if (w.field === "__discount__") out.push(tr("added.chg.shares"));
+    });
+    return out;
   }
 
   async function openAdded(batchId) {
