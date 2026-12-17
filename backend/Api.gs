@@ -1129,7 +1129,15 @@ function rowToObject_(headers, row, tz, dates) {
 // the id column, then that one row. Speed (2026-11-02): looking up one entry read all of Entries (thousands of rows x
 // ~30 columns) and a single save did it up to ten times. Inside withRowsMemo_ the remembered rows are used instead.
 function findRowById_(sheetName, id) {
-  if (ROWS_MEMO_ && (ROWS_MEMO_[sheetName] || !(SAVE_MEMO_ || MEMO_IN_SAVE_))) return getAllRows(sheetName).find(function (r) { return r.id === id; });
+  if (ROWS_MEMO_ && (ROWS_MEMO_[sheetName] || !(SAVE_MEMO_ || MEMO_IN_SAVE_))) {
+    // Searched where it is remembered, and only the row found is copied: copying every row to find one cost ~20 ms per lookup on
+    // Google's servers with thousands of entries, and the delete question looks up each entry chosen (speed, 2026-12-17).
+    if (!ROWS_MEMO_[sheetName]) getAllRows(sheetName);
+    var held = ROWS_MEMO_ && ROWS_MEMO_[sheetName];
+    if (!held) return getAllRows(sheetName).find(function (r) { return r.id === id; });
+    var hit = held.find(function (r) { return r.id === id; });
+    return hit ? Object.assign({}, hit) : undefined;
+  }
   var sheet = sheetRaw_(sheetName);
   if (SAVE_MEMO_) {
     var found = saveMemoFindRow_(sheet, sheetName, id);

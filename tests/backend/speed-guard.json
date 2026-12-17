@@ -1,7 +1,7 @@
 {
  "checkEmailsNow (no new mail)": 5,
- "discardEntry (exchange, both halves)": 77,
- "discardEntry (plain)": 36,
+ "discardEntry (exchange, both halves)": 36,
+ "discardEntry (plain)": 20,
  "getAccountCurrencySuggestions": 2,
  "getAnnualHints": 4,
  "getApplePaySetup": 0,
@@ -74,5 +74,5 @@
  "listTidyGroups": 3,
  "listTrips": 5,
  "saveEntryAll (new expense)": 9,
- "saveEntryAll (shared expense)": 24
+ "saveEntryAll (shared expense)": 21
 }
