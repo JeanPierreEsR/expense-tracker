@@ -288,3 +288,25 @@ test("hand-typed words in the Sheet: 'Varies' and 'YES ' count (Ingrid, 2026-11-
   assert.equal(rt.run(`incomeKindOf_({ type: 'income', income_kind: ' Varies ', key: '' })`), "varies");
   assert.equal(rt.run(`incomeKindOf_({ type: 'income', income_kind: 'NONE', key: 'business' })`), "");
 });
+
+test("ending several budgets at once (one pass): each ends or is deleted as alone, a missing one is reported, alerts go", () => {
+  const rt = setup();
+  const older = add(rt, { start: monthsAgo(2) });
+  const changed = add(rt, { start: "always", category_id: "cat-fw2" });
+  rt.api("updateBudget", { id: changed.id, amount: 500 });   // a change this month: its row is replaced by the "ended" one
+  const fresh = add(rt, { period_type: "yearly" });          // made now: nothing to keep
+  rt.run(`appendRowObject('Budget Alert Log', { id: 'al-1', budget_id: '${older.id}', period_key: '${thisMonth()}', threshold: 75 });`);
+  rt.run(`appendRowObject('Budget Alert Log', { id: 'al-2', budget_id: '${fresh.id}', period_key: '${thisYear()}', threshold: 75 });`);
+  const r = rt.api("endBudgets", { ids: [older.id, changed.id, fresh.id, "nope", older.id] });
+  assert.deepEqual(r, { ended: [older.id, changed.id], deleted: [fresh.id], missing: ["nope"] });
+  const hist = (id) => rt.rows("Budget History").filter((x) => x.budget_id === id)
+    .map((x) => `${x.from_period}|${x.ended === "yes" ? "ended" : x.amount}`).sort();
+  assert.deepEqual(hist(older.id), [`${monthsAgo(2)}|400`, `${thisMonth()}|ended`].sort());
+  assert.deepEqual(hist(changed.id), [`|400`, `${thisMonth()}|ended`].sort());
+  assert.deepEqual(hist(fresh.id), []);
+  assert.deepEqual(rt.rows("Budgets").map((b) => b.id).sort(), [older.id, changed.id].sort());
+  assert.equal(rt.rows("Budget Alert Log").length, 0);
+  assert.equal(at(rt, older.id, thisMonth()), undefined);
+  assert.equal(at(rt, older.id, monthsAgo(1)).effectiveAmount, 400);
+  assert.equal(at(rt, changed.id, monthsAgo(1)).effectiveAmount, 400);
+});

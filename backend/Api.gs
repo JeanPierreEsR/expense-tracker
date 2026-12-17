@@ -346,9 +346,24 @@ function routeActionOnce_(action, payload) {
 // Sheet, past the app's 25 s limit). The start-up bundle handles its own memory.
 var MEMO_SKIP_ACTIONS_ = { getStartupBundle: 1 };
 
+// Saves that read the same tabs again and again (speed audit 2026-12-16, root cause 1: a plain discard read Loans 7 times and
+// Entries 5): each tab is read once per request, and every write forgets the tab it writes (getSheet, memoDrop_), so a read after a
+// write reads again. The tests' stale-memory alarm (fake-google.js) fails any write that skips that.
+// Inside such a save, one row by id (findRowById_) is still read on its own unless its whole tab is already remembered: a save
+// writes Entries, each write forgets it, and reading all of it again just to find one row cost more than it saved.
+var MEMO_IN_SAVE_ = false;
+var MEMO_SAVES_ = {
+  discardEntry: true, updateEntry: true, confirmEntry: true, saveEntryAll: true, forgiveLoan: true, deleteLoan: true, recordRepayment: true,
+  endBudgets: true, updateBudget: true, applyBestProjectionMethods: true, applyProjectionMethodToAll: true, deleteCategories: true,
+  deleteTag: true, deleteTags: true
+};
 function routeAction(action, payload) {
   if (/^(get|list)[A-Z]/.test(action) && !MEMO_SKIP_ACTIONS_[action]) {
     return withRowsMemo_(function () { return routeActionSwitch_(action, payload); });
+  }
+  if (MEMO_SAVES_[action] && !ROWS_MEMO_) {
+    MEMO_IN_SAVE_ = true;
+    try { return withRowsMemo_(function () { return routeActionSwitch_(action, payload); }); } finally { MEMO_IN_SAVE_ = false; }
   }
   return routeActionSwitch_(action, payload);
 }
@@ -1114,7 +1129,7 @@ function rowToObject_(headers, row, tz, dates) {
 // the id column, then that one row. Speed (2026-11-02): looking up one entry read all of Entries (thousands of rows x
 // ~30 columns) and a single save did it up to ten times. Inside withRowsMemo_ the remembered rows are used instead.
 function findRowById_(sheetName, id) {
-  if (ROWS_MEMO_ && !(SAVE_MEMO_ && !ROWS_MEMO_[sheetName])) return getAllRows(sheetName).find(function (r) { return r.id === id; });
+  if (ROWS_MEMO_ && (ROWS_MEMO_[sheetName] || !(SAVE_MEMO_ || MEMO_IN_SAVE_))) return getAllRows(sheetName).find(function (r) { return r.id === id; });
   var sheet = sheetRaw_(sheetName);
   if (SAVE_MEMO_) {
     var found = saveMemoFindRow_(sheet, sheetName, id);

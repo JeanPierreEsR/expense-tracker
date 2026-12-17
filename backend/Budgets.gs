@@ -1458,9 +1458,13 @@ function writeBudgetHistoryRow_(budget, fromKey, values, ended) {
   var id = String(budget.id);
   var kind = budgetKind_(budget.period_type);
   deleteRowsWhere_('Budget History', function (r) { return String(r.budget_id) === id && budgetFromKey_(r.from_period, kind) === fromKey; });
-  appendRowObject('Budget History', { id: Utilities.getUuid(), budget_id: id, from_period: fromKey,
+  appendRowObject('Budget History', budgetHistoryObj_(budget, fromKey, values, ended));
+}
+
+function budgetHistoryObj_(budget, fromKey, values, ended) {
+  return { id: Utilities.getUuid(), budget_id: String(budget.id), from_period: fromKey,
     amount: ended ? '' : Number(values.amount), currency: ended ? '' : (values.currency || homeCurrency_()),
-    category_id: ended ? '' : String(values.category_id || ''), ended: ended ? 'yes' : '', changed_at: new Date().toISOString() });
+    category_id: ended ? '' : String(values.category_id || ''), ended: ended ? 'yes' : '', changed_at: new Date().toISOString() };
 }
 
 function budgetRows_(budgetId) {
@@ -1502,27 +1506,56 @@ function recordBudgetChange_(current, payload) {
 // period (made this month, or starting later) has nothing to keep and is deleted completely.
 function endBudget(payload) {
   var id = String(payload && payload.id || '');
-  var b = getAllRows('Budgets').find(function (x) { return String(x.id) === id; });
-  if (!b) return { done: true, missing: true };
-  var type = budgetKind_(b.period_type);
-  var key = budgetCurrentPeriodKey_(type, 0);
-  var rows = budgetRows_(id);
-  if (!budgetRanBefore_(b, rows)) { deleteBudget(id); return { done: true, deleted: true }; }
-  if (!rows.length) writeBudgetHistoryRow_(b, '', b, false);
-  deleteRowsWhere_('Budget History', function (r) { return String(r.budget_id) === id && budgetFromKey_(r.from_period, type) > key; });   // a planned change after now
-  writeBudgetHistoryRow_(b, key, null, true);
-  deleteRowsWhere_('Budget Alert Log', function (r) { return String(r.budget_id) === id; });
-  return { done: true, ended: key };
+  var r = endBudgets_([id]);
+  if (r.missing.length) return { done: true, missing: true };
+  if (r.deleted.length) return { done: true, deleted: true };
+  return { done: true, ended: r.keys[id] };
 }
 
 function endBudgets(payload) {
-  var ids = (payload && payload.ids) || [];
-  var ended = [], deleted = [], missing = [];
-  ids.forEach(function (id) {
-    var r = endBudget({ id: id });
-    (r.missing ? missing : r.deleted ? deleted : ended).push(String(id));
+  var r = endBudgets_((payload && payload.ids) || []);
+  return { ended: r.ended, deleted: r.deleted, missing: r.missing };
+}
+
+// Several budgets in one pass (speed, 2026-12-17): Budgets and Budget History are read once, each tab is cut in one go for all
+// of them, and the new history rows go in one write — it used to read Budget History four times per budget.
+function endBudgets_(ids) {
+  var order = [], seen = {};
+  ids.forEach(function (id) { id = String(id || ''); if (id && !seen[id]) { seen[id] = true; order.push(id); } });
+  var out = { ended: [], deleted: [], missing: [], keys: {} };
+  if (!order.length) return out;
+  var budgets = {};
+  getAllRows('Budgets').forEach(function (b) { budgets[String(b.id)] = b; });
+  var history = budgetHistory_();
+  var cut = {}, add = [];
+  order.forEach(function (id) {
+    var b = budgets[id];
+    if (!b) { out.missing.push(id); return; }
+    var rows = history[id] || [];
+    if (!budgetRanBefore_(b, rows)) { out.deleted.push(id); return; }   // never ran before this period: deleted completely
+    var type = budgetKind_(b.period_type);
+    var key = budgetCurrentPeriodKey_(type, 0);
+    cut[id] = { type: type, key: key };
+    if (!rows.length) add.push(budgetHistoryObj_(b, '', b, false));   // earlier periods keep its values
+    add.push(budgetHistoryObj_(b, key, null, true));
+    out.ended.push(id);
+    out.keys[id] = key;
   });
-  return { ended: ended, deleted: deleted, missing: missing };
+  if (out.deleted.length) deleteBudgets({ ids: out.deleted });
+  if (out.ended.length) {
+    ensureBudgetHistorySheet_();
+    keepBudgetHistoryText_();
+    // This period's row is replaced by the "ended" one, and a planned change after now goes.
+    deleteRowsWhere_('Budget History', function (r) {
+      var c = cut[String(r.budget_id)];
+      if (!c) return false;
+      var from = budgetFromKey_(r.from_period, c.type);
+      return from !== null && from >= c.key;
+    });
+    appendObjectsBatch_('Budget History', add);
+    deleteRowsWhere_('Budget Alert Log', function (r) { return !!cut[String(r.budget_id)]; });
+  }
+  return out;
 }
 
 // Start an ended budget again from this period, with the values in the form (payload as updateBudget's, restart: true).

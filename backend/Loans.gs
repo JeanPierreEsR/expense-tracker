@@ -837,6 +837,7 @@ function createLoan_(fields) {
  * owner's spare). A blank row at the bottom keeps the sheet legal; the last real row is still the last real one.
  */
 function deleteSheetRows_(sheet, row, count) {
+  memoDrop_(sheet.getName());   // rows remembered by this request (ROWS_MEMO_) would be stale after the delete
   var total = sheet.getMaxRows();
   if (total - count <= sheet.getFrozenRows()) sheet.insertRowAfter(total);
   sheet.deleteRows(row, count);
