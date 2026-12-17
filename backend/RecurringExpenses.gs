@@ -2065,7 +2065,8 @@ function programmedTagAsk_(entryIds) {
   if (!tagged.length) return [];
   var taggedCats = {}, taggedIds = {};
   tagged.forEach(function (r) { taggedCats[r.category_id] = true; taggedIds[r.id] = true; });
-  if (!entryIds.some(function (id) { var e = getEntryById_(id); return e && (taggedIds[e.recurring_expense_id] || (!e.recurring_expense_id && taggedCats[e.category_id])); })) return [];
+  var byId = getEntriesByIds_(entryIds);   // nothing below writes: one read serves both looks
+  if (!entryIds.some(function (id) { var e = byId[String(id)]; return e && (taggedIds[e.recurring_expense_id] || (!e.recurring_expense_id && taggedCats[e.category_id])); })) return [];
   var items = getRecurringExpenseRows_().filter(function (r) { return String(r.active) !== 'false' && recurringTagIds_(r).length; });
   if (!items.length) return [];
   var tagsByEntry = tagIdsByEntry_();
@@ -2074,7 +2075,7 @@ function programmedTagAsk_(entryIds) {
   getAllRows('Entry Splits').forEach(function (s) { entrySplitSums[s.entry_id] = (entrySplitSums[s.entry_id] || 0) + Number(s.amount); });
   var out = [];
   entryIds.forEach(function (id) {
-    var e = getEntryById_(id);
+    var e = byId[String(id)];
     if (!e || e.status !== 'confirmed') return;
     var has = tagsByEntry[id] || [];
     for (var i = 0; i < items.length; i++) {

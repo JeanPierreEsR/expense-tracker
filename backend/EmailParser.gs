@@ -902,7 +902,7 @@ function computeEmailExternalId_(sender, dateStr, fields, messageId) {
  * split the owner just went to the trouble of setting up.
  */
 function confirmEntryWithLearning_(entryId, opts) {
-  var entry = getEntryById_(entryId);
+  var entry = (opts && opts.entry && String(opts.entry.id) === String(entryId)) ? opts.entry : getEntryById_(entryId);
   // Every confirmed entry has a category (the app's own Confirm enforces it
   // too); one without would show as uncategorised in every report.
   if (entry && entry.type !== 'investment' && !entry.category_id) {

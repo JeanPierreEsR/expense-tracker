@@ -264,7 +264,8 @@ function botPlanAllTap_(action, token, p) {
   var ids = [];
   try { ids = JSON.parse(raw || '[]') || []; } catch (err) { ids = []; }
   if (!ids.length) return botText_(tr_('botAll.planExpired'), p.id);
-  ids = ids.filter(function (id) { var e = getEntryById_(id); return !!e && e.status === 'confirmed'; });
+  var byId = getEntriesByIds_(ids);
+  ids = ids.filter(function (id) { var e = byId[String(id)]; return !!e && e.status === 'confirmed'; });
   if (!ids.length) return botText_(tr_('botAll.linkNothing'), p.id);
   if (action === 'paone') {
     var chat = botIsWa_() ? WA_CHAT_ID_ : getOwnerTelegramChatId_();

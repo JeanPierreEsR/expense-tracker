@@ -97,9 +97,13 @@ function healRelinkForgivenShares_() {
       Math.abs(Number(a.amount) - Number(b.amount)) < 0.005 && String(a.date || '').slice(0, 10) === String(b.date || '').slice(0, 10);
   };
   var kept = loans.filter(function (l) { return l.origin === 'entry' && l.status === 'forgiven' && !String(l.entry_id || ''); });
+  if (!kept.length) return;   // nothing to relink (most copies)
+  // Which entries exist: one read for all, not one lookup per debt (speed audit finding 10: up to 140 reads of Entries in one open).
+  var entryIds = {};
+  getAllRows('Entries').forEach(function (e) { entryIds[e.id] = true; });
   var open = loans.filter(function (l) {
     return l.origin === 'entry' && String(l.entry_id || '') && l.status === 'outstanding' && !paid[String(l.id)] && !loanForgivenParts_(l).length &&
-      !!getEntryById_(String(l.entry_id));
+      entryIds[String(l.entry_id)] === true;
   });
   var fixes = [];
   kept.forEach(function (f) {

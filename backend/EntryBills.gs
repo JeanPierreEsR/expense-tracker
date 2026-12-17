@@ -81,5 +81,9 @@ function saveEntryBill(payload) {
 // Quietly does nothing when the tab was never created (no bill ever saved).
 function deleteEntryBill_(entryId) {
   if (!entryBillsSheetExists_()) return;
+  // Inside a remembered request: one read of the tab for all, and no delete pass for an entry with no bill (most; a bulk confirm
+  // opened the tab for each entry; Batch 3, 2026-12-17).
+  var held = memoRowsHeld_('Entry Bills');
+  if (held && !held.some(function (row) { return row.entry_id === entryId; })) return;
   deleteRowsWhere_('Entry Bills', function (row) { return row.entry_id === entryId; });
 }
