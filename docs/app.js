@@ -1562,6 +1562,16 @@ function perfRecordCall_(action, totalMs, attempts, serverMs, cold, ok, parts) {
   perfAppend_(entry);
 }
 
+// How often the calls of a group waited for another save to finish (the server's "lock wait" part, 2026-12-17) and the longest wait:
+// { n, max } or null when none did. Every call of the group counts, not only the last.
+function perfLockWait_(entries) {
+  let n = 0, max = 0;
+  entries.forEach((e) => {
+    const w = (e.parts || []).find((p) => /^lock wait/.test(p[0]));
+    if (w) { n++; max = Math.max(max, w[1]); }
+  });
+  return n ? { n, max } : null;
+}
 // The latest call of a group that brought its server parts, as "label 1.2s · …" (the Performance log shows the 8 longest).
 function perfPartsText_(entries, fmt) {
   const last = entries.filter((e) => Array.isArray(e.parts) && e.parts.length).pop();
@@ -8602,6 +8612,7 @@ function setRefundOfPick_(e) {
   document.getElementById("refund-of-btn").textContent = tr(e ? "refund.pickOther" : "refund.pickPurchase");
 }
 let refundPickRows_ = [];
+let refundPickCache_ = null;   // { key, at, rows }
 document.getElementById("refund-of-btn").addEventListener("click", async () => {
   popUsed_("refund");
   const back = document.getElementById("refund-pick-backdrop"), list = document.getElementById("refund-pick-list");
@@ -8612,8 +8623,16 @@ document.getElementById("refund-of-btn").addEventListener("click", async () => {
   const cur = document.getElementById("currency").value;
   const since = new Date(); since.setDate(since.getDate() - 90);
   const sinceIso = `${since.getFullYear()}-${String(since.getMonth() + 1).padStart(2, "0")}-${String(since.getDate()).padStart(2, "0")}`;
+  // The last 90 days of purchases, kept while this form stays open (at most a minute): opening the picker again (another currency, a
+  // second look) asked Google for the whole list each time (speed audit 2026-12-16). A new form always asks afresh.
+  const key = entrySheetSeq_ + "|" + sinceIso + "|" + todayLocalISO();
   let rows;
-  try { rows = await callApi("listEntries", { type: "expense", startDate: sinceIso, endDate: todayLocalISO() }); }
+  try {
+    if (!refundPickCache_ || refundPickCache_.key !== key || Date.now() - refundPickCache_.at > 60000) {
+      refundPickCache_ = { key, at: Date.now(), rows: await callApi("listEntries", { type: "expense", startDate: sinceIso, endDate: todayLocalISO() }) };
+    }
+    rows = refundPickCache_.rows;
+  }
   catch (err) { list.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
   if (back.hidden) return;
   refundPickRows_ = (rows || []).filter((e) => e.currency === cur && !e.refund_of && Number(e.amount) > 0 && Number(e.amount) - Number(e.refunded || 0) > 0.004);
@@ -9036,7 +9055,7 @@ async function startEditEntry(entry) {
   // What Delete must ask about (a repayment, a repaid split, a forgiving, an exchange's other side) is fetched now, in the
   // background, so tapping Delete asks at once instead of "Checking…" for a trip to the server (speed, 2026-11-21).
   entryLinksPrefetch_ = ["transfer", "expense", "income"].includes(entry.type) && entry.id
-    ? { id: entry.id, at: Date.now(), p: callApi("getEntryRepaymentLinks", { id: entry.id }).catch(() => null) } : null;
+    ? { id: entry.id, at: Date.now(), p: entry.repaymentLinks ? Promise.resolve(entry.repaymentLinks) : callApi("getEntryRepaymentLinks", { id: entry.id }).catch(() => null) } : null;
   if (editingRepayment_) {
     const rp = editingRepayment_;
     rp.extraPromise = entryLinksPrefetch_.p
@@ -11923,12 +11942,12 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       // LATEST saved copy, with only what was actually changed in this row
       // laid on top — otherwise Confirm wrote the older values back over the
       // newer ones (e.g. an old payment method replacing the corrected one).
-      const entryWithRowEdits = async () => {
+      const entryWithRowEdits = async (details) => {
         let fresh = entry;
         try {
-          // `details`: its splits and tags in the same answer, so the full form needs no second trip (an older server leaves them
-          // out and the form fetches them itself).
-          fresh = await callApi("getEntry", { id: entry.id, details: true });
+          // `details` (the full form only): its splits, tags, bill and links in the same answer, so the form needs no more trips (an
+          // older server leaves them out and the form fetches them itself). The other windows need only the entry.
+          fresh = await callApi("getEntry", details ? { id: entry.id, details: true } : { id: entry.id });
         } catch (err) { /* offline / slow: fall back to what the row has */ }
         if (!fresh || fresh.status !== "pending") {
           showAppMessage_(tr("review.alreadyHandled"));
@@ -11958,15 +11977,23 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           source: entry.source || fresh.source
         });
       };
+      // A "Loading…" while the latest copy comes (a few seconds on a phone; nothing showed, speed audit 2026-12-16); a second tap meanwhile
+      // does nothing.
+      let rowEditsLoading = false;
       const withRowEdits = (open) => async () => {
-        const merged = await entryWithRowEdits();
+        if (rowEditsLoading) return;
+        rowEditsLoading = true;
+        const loading = tr("common.loading");
+        showToast_(loading, true);
+        let merged = null;
+        try { merged = await entryWithRowEdits(false); } finally { hideToast_(loading); rowEditsLoading = false; }
         if (merged) open(merged);
       };
       // The full form opens at the tap with "Loading…" and fills once the latest copy is here (loading standard).
       const fullFormWithRowEdits = (after) => async () => {
         const seq = showConfirmPendingLoading_();
         if (seq == null) return;
-        const merged = await entryWithRowEdits();
+        const merged = await entryWithRowEdits(true);
         const stillOpen = seq === entrySheetSeq_ && !document.getElementById("edit-entry-modal-backdrop").hidden;
         if (!merged) { if (stillOpen) cancelEdit(); return; }
         if (!stillOpen) return;
@@ -22504,7 +22531,7 @@ async function tidyOpenEntry_(btn) {
   btn.disabled = true;
   btn.textContent = tr("common.loading");
   try {
-    const entry = await callApi("getEntry", { id: btn.dataset.id });
+    const entry = await callApi("getEntry", { id: btn.dataset.id, details: true });   // its splits, tags, bill and links too: the form opens after one trip
     if (!entry) throw new Error(tr("tidy.entryGone"));
     if (blockedWhileSavingEdit_(entry.id)) return;
     tidyEditOpened_ = true;
@@ -23627,6 +23654,8 @@ function perfReportText_() {
       r.server ? r.server.median : "-", r.cold, r.retried, r.failed].join(" | "));
     const parts = perfPartsText_(r.entries, (ms) => `${ms}ms`);
     if (parts) lines.push(`  server parts (last): ${parts}`);
+    const lw = perfLockWait_(r.entries);
+    if (lw) lines.push(`  lock wait: ${lw.n} of ${r.total.n} calls, longest ${lw.max}ms`);
   });
   return lines.join("\n");
 }
@@ -23664,6 +23693,7 @@ function renderPerfScreen() {
         r.server ? tr("perf.server", { v: fmt(r.server.median) }) : "",
         r.cold ? tr("perf.cold", { n: r.cold }) : "", r.retried ? tr("perf.retried", { n: r.retried }) : "", r.failed ? tr("perf.failed", { n: r.failed }) : ""].filter(Boolean).join(" · ")}</div>
       ${(() => { const parts = perfPartsText_(r.entries, fmt); return parts ? `<div class="hint">${escapeHtml(tr("perf.parts", { list: parts }))}</div>` : ""; })()}
+      ${(() => { const lw = perfLockWait_(r.entries); return lw ? `<div class="hint">${escapeHtml(tr("perf.lockWait", { n: lw.n, total: r.total.n, v: fmt(lw.max) }))}</div>` : ""; })()}
     </div>`).join("");
 }
 
@@ -26652,18 +26682,18 @@ function tripInBudgetsValue_() {
 // it needs a rate for that currency. When one is missing the form says so (with a "Set one" link) and — only
 // right after the person CHOOSES the currency (promptIfMissing) — opens the rate pop-up straight away, which
 // they may cancel. The month checked is the trip's start month: a rate on or before it covers every later month.
+let tripRateCheck_ = null;   // { key: "USD|2026-12", at, p: promise of has-a-rate }
 async function refreshTripRateWarning_(promptIfMissing) {
   const warning = document.getElementById("trip-rate-warning");
   const currency = document.getElementById("trip-currency").value;
   if (currency === homeCur()) { warning.hidden = true; return; }
   const month = (document.getElementById("trip-start").value || todayLocalISO()).slice(0, 7);
-  let hasRate;
-  try {
-    const { rate } = await callApi("getLatestRateOnOrBefore", { currency, month });
-    hasRate = rate != null;
-  } catch (err) {
-    hasRate = true;   // don't nag over a network hiccup
+  // The same check asked again within a few seconds (picking on the currency screen asked twice, speed audit 2026-12-16) reuses the answer.
+  const key = currency + "|" + month;
+  if (!tripRateCheck_ || tripRateCheck_.key !== key || Date.now() - tripRateCheck_.at > 10000) {
+    tripRateCheck_ = { key, at: Date.now(), p: callApi("getLatestRateOnOrBefore", { currency, month }).then((r) => r.rate != null, () => true) };   // a network hiccup never nags
   }
+  const hasRate = await tripRateCheck_.p;
   if (document.getElementById("trip-currency").value !== currency) return;   // changed again while checking
   warning.hidden = hasRate;
   if (hasRate) return;
@@ -26673,7 +26703,7 @@ async function refreshTripRateWarning_(promptIfMissing) {
 
 async function setTripCurrencyRate_(currency, month) {
   const rate = await openRateModal(currency, month, /* required */ false);
-  if (rate != null) refreshTripRateWarning_(false);
+  if (rate != null) { tripRateCheck_ = null; refreshTripRateWarning_(false); }
 }
 
 document.getElementById("trip-rate-warning-link").addEventListener("click", () => {
@@ -28235,7 +28265,9 @@ async function refreshBusinessHomeCard_() {
   if (!businessOn()) { card.hidden = true; return; }
   let r;
   try {
-    const call = businessCardCall_ || (businessCardCall_ = callApi("listExpectedPayments", { scope: "home", today: todayLocalISO() }).finally(() => { businessCardCall_ = null; }));
+    // An answer under 3 s old is used again too: pull-to-refresh asked for it twice, one after the other (speed audit 2026-12-16).
+    const call = businessCardCall_ || (businessCardCall_ = callApi("listExpectedPayments", { scope: "home", today: todayLocalISO() })
+      .finally(() => { setTimeout(() => { businessCardCall_ = null; }, 3000); }));
     r = await call;
   } catch (err) {
     return;   // keep what is there; the next refresh tries again
@@ -38922,19 +38954,25 @@ function buildLoanDetailRow_(l, friendId, friendName) {
   return row;
 }
 
-// Loading state is brief enough (one small API call) not to need its own
-// spinner — errEl reuses the same slot the rest of this sheet has none
-// of, so a failure (e.g. the entry was since deleted some other way)
-// shows up as a plain alert rather than silently doing nothing.
+// A failure (e.g. the entry was since deleted some other way) shows up as a plain message rather than silently doing nothing.
+// The trip to the server is a few seconds on a phone: a "Loading…" says the tap was taken (speed audit 2026-12-16: nothing showed), and a
+// second tap meanwhile does nothing.
+let linkedEntryOpening_ = false;
 async function openLinkedEntryFromLoan_(entryId) {
+  if (linkedEntryOpening_) return;
+  linkedEntryOpening_ = true;
+  const loading = tr("common.loading");
+  showToast_(loading, true);
   try {
-    const entry = await callApi("getEntry", { id: entryId });
+    const entry = await callApi("getEntry", { id: entryId, details: true });   // its splits, tags, bill and links too: the form opens after one trip
+    hideToast_(loading);
     if (!entry) throw new Error(tr("loanDetail.expenseNotFound"));
     if (blockedWhileSavingEdit_(entry.id)) return;
     openEditPopup(entry);
   } catch (err) {
+    hideToast_(loading);
     showAppMessage_(err.message);
-  }
+  } finally { linkedEntryOpening_ = false; }
 }
 
 // A conversion that fails is undone by the server exactly ("Nothing was changed — …"; or, if even the undo failed, a message
@@ -39213,7 +39251,10 @@ function askRepaymentChoice_(titleKey, rows, labelKeys) {
 // expense to open; the only thing left to do with it is delete it.
 async function deleteOrphanLoan_(l, friend) {
   try {
-    const info = await callApi("getLoanDeleteInfo", { id: l.id });
+    const loading = tr("common.loading");
+    showToast_(loading, true);   // a few seconds on a phone before the question (speed audit 2026-12-16)
+    let info;
+    try { info = await callApi("getLoanDeleteInfo", { id: l.id }); } finally { hideToast_(loading); }
     let repayments;
     if (info.hasRepayments) {
       repayments = await askRepaymentChoice_("repayChoice.loanTitle", [{ friend: friend.name, currency: info.currency, total: info.paid }]);
@@ -41211,8 +41252,18 @@ document.getElementById("home-charges").addEventListener("click", openChargesMod
 // `loan` is null to add a new one, or an existing loan (from
 // getFriendLoanDetail) to edit it. `returnFriend` is {id, name} when
 // opened from that friend's detail sheet, so it can be refreshed after.
+// What Delete must ask (repayments recorded against the loan?) is fetched as the form opens, so tapping Delete asks at once instead of
+// after a silent trip to the server (about 4 s on a phone, speed audit 2026-12-16).
+let loanDeleteInfoPrefetch_ = null;   // { id, at, p }
+function loanDeleteInfo_(id) {
+  const pre = loanDeleteInfoPrefetch_;
+  if (pre && pre.id === id && Date.now() - pre.at < 120000) return pre.p;
+  return callApi("getLoanDeleteInfo", { id });
+}
 function openLoanModal(loan, returnFriend, opts) {
   editingLoanId = loan ? loan.id : null;
+  loanDeleteInfoPrefetch_ = loan && loan.id ? { id: loan.id, at: Date.now(), p: callApi("getLoanDeleteInfo", { id: loan.id }) } : null;
+  if (loanDeleteInfoPrefetch_) loanDeleteInfoPrefetch_.p.catch(() => { loanDeleteInfoPrefetch_ = null; });   // asked again at the tap
   loanModalReturnFriend = returnFriend || null;
   loanModalApplyLoan_ = loan || null;
 
@@ -41443,7 +41494,11 @@ document.getElementById("loan-delete-btn").addEventListener("click", async () =>
 
   try {
     // With repayments recorded against it the person chooses what happens to them; otherwise the usual OK / Cancel.
-    const info = await callApi("getLoanDeleteInfo", { id: editingLoanId });
+    // Usually already here (fetched as the form opened); if not, a "Loading…" says the tap was taken.
+    const loading = tr("common.loading");
+    showToast_(loading, true);
+    let info;
+    try { info = await loanDeleteInfo_(editingLoanId); } finally { hideToast_(loading); }
     let repayments;
     if (info.hasRepayments) {
       repayments = await askRepaymentChoice_("repayChoice.loanTitle", [{ friend: loanWho, currency: info.currency, total: info.paid }]);
@@ -44020,6 +44075,11 @@ function loadSavedBill_(entryId) {
 // is easy"): the form says so at once (the entry list carries has_bill) and the bill is fetched in the background, so one tap
 // opens it with every item. Rows from an older list have no has_bill: a Custom split may hide a bill, so it is asked for.
 function noteEntryBill_(entry, loadSeq) {
+  // An entry fetched with `details` carries its bill already (null = none): no trip for it.
+  if (entry && entry.bill !== undefined) {
+    billSavedLoad_ = { entryId: entry.id, promise: Promise.resolve(entry.bill) };
+    entry = Object.assign({}, entry, { has_bill: !!entry.bill });
+  }
   if (!entry || entry.type !== "expense" || !(Array.isArray(entry.splits) ? entry.splits.length : true)) { billNone_ = true; return; }
   if (entry.has_bill === false || entry.has_bill === 0) { billNone_ = true; return; }
   if (entry.has_bill === undefined && splitMode !== "custom") return;

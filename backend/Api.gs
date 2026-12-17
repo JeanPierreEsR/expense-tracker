@@ -1185,7 +1185,11 @@ function findRowIndexById(sheet, headers, id) {
 function underCreateLock_(sheetNames, fn) {
   var lock = LockService.getScriptLock(), owns = false;
   try {
-    if (!lock.hasLock()) owns = lock.tryLock(20000);
+    if (!lock.hasLock()) {
+      var t0 = Date.now();
+      owns = lock.tryLock(20000);
+      if (Date.now() - t0 >= 50) perfPart_('lock wait', Date.now() - t0);   // shown in the Performance log (see waitLockOrBusy_)
+    }
     if (ROWS_MEMO_) {
       sheetNames.forEach(function (name) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; });
       delete ROWS_MEMO_['@v:STRUCTURE_VERSION'];
@@ -1822,6 +1826,10 @@ function getEntryForApi_(payload) {
   var out = Object.assign({}, entry);
   out.splits = typeCanSplit_(out.type) ? getEntrySplits(out.id) : [];
   out.tagIds = getEntryTags({ entryId: out.id });
+  // What the form then asked for in two more trips (speed audit 2026-12-16: a loan's expense opened after 5 calls): its saved bill
+  // (split by items) and what Delete must ask about.
+  if (out.type === 'expense') out.bill = getEntryBill({ entryId: out.id }).bill || null;
+  if (['transfer', 'expense', 'income'].indexOf(out.type) !== -1) out.repaymentLinks = getEntryRepaymentLinks({ id: out.id });
   return out;
 }
 

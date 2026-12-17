@@ -5683,6 +5683,7 @@
     "perf.max": { en: "max {v}", es: "máx {v}" },
     "perf.server": { en: "server {v}", es: "servidor {v}" },
     "perf.parts": { en: "Server, last time: {list}", es: "Servidor, la última vez: {list}" },
+    "perf.lockWait": { en: "Waited for another save: {n} of {total} times, longest {v}", es: "Esperó a otro guardado: {n} de {total} veces, la más larga {v}" },
     "perf.cold": { en: "{n} cold", es: "{n} en frío" },
     "perf.retried": { en: "{n} retried", es: "{n} con reintento" },
     "perf.failed": { en: { one: "1 failed", other: "{n} failed" }, es: { one: "1 fallido", other: "{n} fallidos" } },
