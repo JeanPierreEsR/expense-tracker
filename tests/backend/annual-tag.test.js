@@ -178,7 +178,9 @@ test("a call that remembered no Annual tag while another call added it does not 
   rt.run(`withRowsMemo_(function () {
     getAllRowsCached_('Tags');   // this call looked: none yet
     var sh = sheetRaw_('Tags'), h = getHeaders(sh);   // meanwhile the other call adds it, behind this one's back
+    MEMO_CHECK_OFF_ = true;   // the other call's write: on purpose behind this one's memory (the stale-memory alarm stays quiet)
     sh.appendRow(h.map(function (k) { return k === 'id' ? ANNUAL_TAG_ID : k === 'name' ? 'Annual' : ''; }));
+    MEMO_CHECK_OFF_ = false;
     ensureAnnualTag_();
   })`);
   assert.equal(annualRows(rt), 1);

@@ -166,8 +166,8 @@ class FakeSheet {
     this._write(this.rows.length + 1, 1, [values]);
   }
   // Each call is one round trip to Google on the real thing (~0.1-0.3 s), which is why they are counted.
-  deleteRow(r) { this._checkDelete(1); stats.rowDeletes++; stats.dataWrites = (stats.dataWrites || 0) + 1; this.rows.splice(r - 1, 1); }
-  deleteRows(r, n) { this._checkDelete(n); stats.rowDeletes++; stats.dataWrites = (stats.dataWrites || 0) + 1; this.rows.splice(r - 1, n); }
+  deleteRow(r) { this._memoCheck("delete"); this._checkDelete(1); stats.rowDeletes++; stats.dataWrites = (stats.dataWrites || 0) + 1; this.rows.splice(r - 1, 1); }
+  deleteRows(r, n) { this._memoCheck("delete"); this._checkDelete(n); stats.rowDeletes++; stats.dataWrites = (stats.dataWrites || 0) + 1; this.rows.splice(r - 1, n); }
   clear() { stats.dataWrites = (stats.dataWrites || 0) + 1; this.rows = []; this.lastCol = 0; }
   _norm(v, col) {
     if (v === undefined || v === null) return "";
@@ -178,7 +178,15 @@ class FakeSheet {
     if (typeof v === "string" && /^[=+\-@]/.test(v) && (v.trim().length === 1 || isNaN(Number(v)))) return "#FORMULA#" + v;
     return maybeDate(v);
   }
+  // Stale-memory alarm (speed Batch 2, 2026-12-17): a write to a tab while the backend still remembers that tab's rows (ROWS_MEMO_,
+  // SAVE_MEMO_) means a later read in the same request would get the rows from BEFORE the write. Every write must drop them first
+  // (getSheet / headerSheet_ do). The runtime sets ss.memoProbe; a hit is a test failure (gas-runtime.js).
+  _memoCheck(what) {
+    const probe = this.ss && this.ss.memoProbe;
+    if (probe) probe(this.name, what);
+  }
   _write(row, col, vals) {
+    this._memoCheck("write");
     stats.writes++;
     // Only the header row (row 1, one row) is not data: a new tab's headers, a missing column's name (headerSheet_ in Api.gs). A write that starts at
     // row 1 and covers more rows (a whole-tab rewrite) counts.
@@ -227,6 +235,7 @@ class FakeSpreadsheet {
   getSheetByName(n) { return this.sheets.get(n) || null; }
   insertSheet(n) {
     const s = new FakeSheet(n);
+    s.ss = this;
     s.fresh = stats.requestSeq;   // made during this request (gas-runtime's change-counter check)
     this.sheets.set(n, s);
     return s;

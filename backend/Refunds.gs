@@ -54,6 +54,23 @@ function purchaseShares_(purchase, splits) {
 }
 
 // What came back already, per person: the person's refunds (a minus expense counts by its size) and each friend's part (their loans).
+// Does any entry say it refunds `purchaseId`? Only the refund_of column is read: an amount edit of a plain expense read the whole
+// Entries tab for this, about a second on a phone (speed, 2026-12-17). Rows this request already holds are used as they are.
+function anyRefundOf_(purchaseId) {
+  var id = String(purchaseId);
+  // A looking call reads the whole tab anyway (one read, remembered: findRowById_): use it rather than add a column read.
+  if (ROWS_MEMO_ && !ROWS_MEMO_['Entries'] && !(SAVE_MEMO_ || MEMO_IN_SAVE_)) getAllRows('Entries');
+  if (ROWS_MEMO_ && ROWS_MEMO_['Entries']) return ROWS_MEMO_['Entries'].some(function (r) { return String(r.refund_of || '') === id; });
+  var sheet = sheetRaw_('Entries');
+  var headers = (ROWS_MEMO_ && ROWS_MEMO_['@h:Entries']) || getHeaders(sheet);
+  var col = headers.indexOf('refund_of');
+  var lastRow = sheet.getLastRow();
+  if (col === -1 || lastRow < 2) return false;
+  var vals = sheet.getRange(2, col + 1, lastRow - 1, 1).getValues();
+  for (var i = 0; i < vals.length; i++) if (String(vals[i][0]) === id) return true;
+  return false;
+}
+
 function refundedParts_(purchaseId, entries, loans) {
   var parts = {};
   entries.forEach(function (e) {
@@ -293,7 +310,9 @@ function refundEditGuard_(entryId, fields) {
     return function () { if (!protectedLoanIds_()[owed.id]) updateRowFields_('Loans', owed.id, { amount: size }); };
   }
   if (entry.type === 'expense' && fields.amount !== undefined) {
-    var back = refundedParts_(entryId, getAllRows('Entries'), getAllRows('Loans'));
+    var loans = getAllRows('Loans');
+    if (!anyRefundOf_(entryId) && !loans.some(function (l) { return String(l.refund_of || '') === String(entryId); })) return null;   // no refund: nothing to hold the amount
+    var back = refundedParts_(entryId, getAllRows('Entries'), loans);
     var backTotal = sumParts_(back);
     if (backTotal > 0.004 && Number(fields.amount) < backTotal - 0.004) throw new Error(tr_('refund.belowRefunded', { amount: moneyFmt_(backTotal), cur: entry.currency }));
   }
@@ -336,7 +355,9 @@ function releaseRefundsOf_(purchaseId, mode) {
 
 // What deleting this purchase must ask about (getEntryRepaymentLinks): its refunds, per currency.
 function purchaseRefundSummary_(entryId) {
-  var parts = refundedParts_(entryId, getAllRows('Entries'), getAllRows('Loans'));
+  var loans = getAllRows('Loans');
+  if (!anyRefundOf_(entryId) && !loans.some(function (l) { return String(l.refund_of || '') === String(entryId); })) return null;   // no refund (most purchases)
+  var parts = refundedParts_(entryId, getAllRows('Entries'), loans);
   var total = sumParts_(parts);
   if (!(total > 0.004)) return null;
   var p = getEntryById_(entryId);
@@ -351,8 +372,8 @@ function purchaseRefundSummary_(entryId) {
 // by the friend who paid. Returns what moveRefundExcessToFriends_ needs, or null when nothing has to move.
 function refundResplitCheck_(purchase, splits) {
   if (!purchase || purchase.type !== 'expense' || String(purchase.refund_of || '') || !(Number(purchase.amount) > 0)) return null;
+  if (!anyRefundOf_(purchase.id)) return null;   // one column, not the whole tab
   var entries = getAllRows('Entries');
-  if (!entries.some(function (e) { return String(e.refund_of || '') === String(purchase.id); })) return null;
   var loans = getAllRows('Loans');
   var refunded = refundedParts_(purchase.id, entries, loans);
   var real = (splits || []).filter(function (s) { return s && s.friend_id && Number(s.amount) > 0; });

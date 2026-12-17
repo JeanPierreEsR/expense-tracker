@@ -490,6 +490,29 @@ function setCategoryProjectionMethod_(categoryId, method) {
   setCellByRow_(sheet, headers, rowIndex, 'projection_method', method);
 }
 
+// Several categories' own choices ({ categoryId: method }) in one read and one column write (speed, 2026-12-17): one lookup and
+// one cell write per category used to cost two sheet calls each. A category that is gone is left out.
+function setCategoryProjectionMethods_(byId) {
+  if (!Object.keys(byId).length) return;
+  var sheet = getSheet('Categories');
+  var headers = getHeaders(sheet);
+  var idCol = headers.indexOf('id'), col = headers.indexOf('projection_method');
+  var lastRow = sheet.getLastRow();
+  if (idCol === -1 || col === -1 || lastRow < 2) return;
+  var values = sheet.getRange(2, 1, lastRow - 1, headers.length).getValues();
+  var touched = false;
+  var column = values.map(function (row) {
+    var id = String(row[idCol]);   // String(): a hand-retyped id can be stored as a number
+    if (!Object.prototype.hasOwnProperty.call(byId, id) || row[col] === byId[id]) return [row[col]];
+    touched = true;
+    return [safeCellValue_('Categories', 'projection_method', byId[id])];
+  });
+  if (!touched) return;
+  memoDrop_('Categories');
+  sheet.getRange(2, col + 1, column.length, 1).setValues(column);
+  noteCellWrite_(sheet, 2, 'projection_method');   // the structure version moves, as for one cell
+}
+
 // payload: { method } alone = the default for categories with no choice of their
 // own; { categoryId, method } = that category's own choice ('' = back to the default).
 function setProjectionMethod(payload) {
@@ -509,13 +532,9 @@ function applyProjectionMethodToAll(payload) {
   ensureCategoryProjectionMethodColumn_();
   var method = assertProjectionMethod_(payload.method);
   setSetting_('projection_method', method);
-  var sheet = getSheet('Categories');
-  var headers = getHeaders(sheet);
-  getAllRows('Categories').forEach(function (c) {
-    if (!c.projection_method) return;
-    var rowIndex = findRowIndexById(sheet, headers, c.id);
-    if (rowIndex !== -1) setCellByRow_(sheet, headers, rowIndex, 'projection_method', '');
-  });
+  var clear = {};
+  getAllRows('Categories').forEach(function (c) { if (c.projection_method) clear[String(c.id)] = ''; });
+  setCategoryProjectionMethods_(clear);
   return projectionMethodSettings();
 }
 
@@ -525,11 +544,12 @@ function applyProjectionMethodToAll(payload) {
 function applyBestProjectionMethods() {
   var result = compareProjectionMethods({});
   var defaultId = result.defaultMethod;
-  var changed = [];
+  var changed = [], byId = {};
   result.categories.forEach(function (c) {
     if (!c.enough || !c.best || c.best === c.current || c.gain < BACKTEST_APPLY_MIN_GAIN_) return;
-    setCategoryProjectionMethod_(c.category_id, c.best === defaultId ? '' : c.best);
+    byId[String(c.category_id)] = c.best === defaultId ? '' : c.best;
     changed.push({ category_id: c.category_id, category_name: c.category_name, from: c.current, to: c.best, gain: c.gain });
   });
+  setCategoryProjectionMethods_(byId);
   return { changed: changed, settings: projectionMethodSettings() };
 }

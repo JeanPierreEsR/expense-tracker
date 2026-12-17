@@ -210,9 +210,12 @@ function noteRowsDeleted_(sheetName, deletedObjs) {
 
 // Stamps updated_at on the given entries (a split or label changed) and
 // bumps the version once. Ids that no longer exist are skipped.
+// Entries being deleted by the save under way ({ id: true }, deleteEntries): nothing to stamp, and no read of the id column for them.
+var ENTRIES_GOING_ = null;
+
 function touchEntriesById_(entryIds) {
   var wanted = {};
-  entryIds.forEach(function (id) { if (id) wanted[String(id)] = true; });
+  entryIds.forEach(function (id) { if (id && !(ENTRIES_GOING_ && ENTRIES_GOING_[String(id)])) wanted[String(id)] = true; });
   if (!Object.keys(wanted).length) return;
   var sheet = getSheet('Entries');
   var headers = getHeaders(sheet);

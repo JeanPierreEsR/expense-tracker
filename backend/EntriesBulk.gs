@@ -107,13 +107,16 @@ function deleteEntries(payload) {
   var gone = {};
   del.forEach(function (id) { gone[id] = true; });
   var goneRows = detractionColumnsExist_() ? del.map(function (id) { var e = getEntryById_(id) || {}; return { id: id, detraction_of: e.detraction_of || '' }; }) : [];
-  withWriteBatch_(function () {
-    deleteRowsWhere_('Entries', function (row) { return gone[String(row.id)] === true; });
-    recordEntryDeletions_(del);
-    Object.keys(shared).forEach(function (id) { deleteEntrySplitsAndLoansForEntry_(id); });
-    deleteRowsWhere_('Entry Tags', function (row) { return gone[String(row.entry_id)] === true; });
-    if (entryBillsSheetExists_()) deleteRowsWhere_('Entry Bills', function (row) { return gone[String(row.entry_id)] === true; });
-  });
+  ENTRIES_GOING_ = gone;   // their splits and tags going need not mark them changed: they are gone (touchEntriesById_)
+  try {
+    withWriteBatch_(function () {
+      deleteRowsWhere_('Entries', function (row) { return gone[String(row.id)] === true; });
+      recordEntryDeletions_(del);
+      Object.keys(shared).forEach(function (id) { deleteEntrySplitsAndLoansForEntry_(id); });
+      deleteRowsWhere_('Entry Tags', function (row) { return gone[String(row.entry_id)] === true; });
+      if (entryBillsSheetExists_()) deleteRowsWhere_('Entry Bills', function (row) { return gone[String(row.entry_id)] === true; });
+    });
+  } finally { ENTRIES_GOING_ = null; }
   detractionAfterDelete_(goneRows);   // incomes take their Banco de la Nación transfers with them (Detractions.gs)
   out.deleted = del;
   return out;
