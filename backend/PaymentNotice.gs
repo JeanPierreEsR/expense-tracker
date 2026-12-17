@@ -96,7 +96,7 @@ function paymentNoticeCandidate_(att) {
  * Part of the e-mail scan (processEmails): the bank's own notices and the person's mails to themself, read for
  * Constancia de pago PDFs. Same memory as the bank e-mails (Processed Emails), same duplicate check (external_id).
  */
-function processPaymentNotices_(days, tracking, handled, results, existingExternalIds, banks, paymentMethods) {
+function processPaymentNotices_(days, tracking, handled, results, mc) {
   var tz = personTz_();
   var queries = ['from:' + PAYMENT_NOTICE_SENDER_ + ' newer_than:' + days + 'd',
     'from:me to:me has:attachment filename:pdf newer_than:' + days + 'd'];
@@ -108,7 +108,8 @@ function processPaymentNotices_(days, tracking, handled, results, existingExtern
       seen[messageId] = true;
       if (qi === 1 && !stmtSentToSelf_(message)) return;   // a stranger's reply inside one of his own threads
       try {
-        processPaymentNoticeMessage_(message, tz, results, existingExternalIds, banks, paymentMethods);
+        var c = mc.get();
+        processPaymentNoticeMessage_(message, tz, results, c.ids, c.banks, c.paymentMethods);
         if (tracking) { recordProcessedEmail_(messageId); handled[messageId] = true; }
       } catch (err) {
         results.errors++;

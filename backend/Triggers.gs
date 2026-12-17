@@ -184,7 +184,11 @@ function runAutomationStep_(name, failures, fn) {
 // French on an iPhone set to French, the app in English).
 // The 15-minute run treats such an error as "skip this round", not as a failure (runAutomationStep_).
 function waitLockOrBusy_(lock, ms) {
-  if (lock.tryLock(ms)) return;
+  // How long this request waited for another save to finish: shown as "lock wait" in the Performance log when it is more than a blink
+  // (speed audit 2026-12-16, finding 2: a save that took 45 s on Google with only ~4 s of reading).
+  var t0 = Date.now(), got = lock.tryLock(ms), waited = Date.now() - t0;
+  if (waited >= 50 && typeof perfPart_ === 'function') perfPart_('lock wait', waited);
+  if (got) return;
   var err = new Error(tr_('notice.busy'));
   err.busy = true;
   err.code = 'busy';   // the app recognises it by this code in any language: it waits and sends the save again (app.js, callApi)

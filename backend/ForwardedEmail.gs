@@ -91,7 +91,7 @@ function forwardBankIn_(text, senders) {
 
 // Part of the normal scan (EmailParser.gs processEmails): messages from anyone but the banks that mention a bank's address or carry an
 // attached e-mail. Each is looked at once (the "Processed Emails" memory), so a message that is not a forward costs one read.
-function processForwardedEmails_(days, handled, results, existingExternalIds, banks, paymentMethods, guessCtx) {
+function processForwardedEmails_(days, handled, results, mc) {
   var senders = uniqueSenders_().map(function (s) { return String(s).toLowerCase(); }).filter(function (s) { return s.indexOf('@') !== -1; });
   if (!senders.length) return;
   var query = 'newer_than:' + days + 'd -from:(' + senders.join(' OR ') + ') {' +
@@ -102,7 +102,8 @@ function processForwardedEmails_(days, handled, results, existingExternalIds, ba
     // A forward that cannot be read is written down as handled anyway: it is not the bank's own mail, a failure here must not mark the
     // e-mail check as broken, and the person can forward it again.
     try {
-      processForwardedMessage_(message, senders, results, existingExternalIds, banks, paymentMethods, guessCtx);
+      var c = mc.get();
+      processForwardedMessage_(message, senders, results, c.ids, c.banks, c.paymentMethods, c.guessCtx);
     } catch (err) {
       console.error('processForwardedMessage_: ' + err);
     }

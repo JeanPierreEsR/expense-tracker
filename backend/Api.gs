@@ -755,8 +755,21 @@ function routeActionSwitch_(action, payload) {
     case 'removePracticeLoans': return removePracticeLoans(payload);
     case 'discardEntry':
       refuseRepaymentPartDiscard_(payload.id);
+      // `pair_id`: the other half of a currency exchange, deleted in the same trip (it was a second call made after the first; speed audit
+      // 2026-12-16). Both are checked before either goes.
+      if (payload.pair_id) refuseRepaymentPartDiscard_(payload.pair_id);
       REFUND_RELEASE_MODE_ = payload.refunds === 'delete' ? 'delete' : '';   // a purchase's refunds go too, when the person said so (Refunds.gs)
-      try { return discardEntryWithRepayments_(payload.id, payload.repayments); } finally { REFUND_RELEASE_MODE_ = ''; }
+      try {
+        var discarded = discardEntryWithRepayments_(payload.id, payload.repayments);
+        // The other half never gets the first half's repayment or refund choice (the app sent it alone, with none). Its failure is answered,
+        // not thrown: the first half is already gone and the app says which part was not deleted.
+        if (payload.pair_id && getEntryById_(payload.pair_id)) {
+          REFUND_RELEASE_MODE_ = '';
+          try { discardEntryWithRepayments_(payload.pair_id, undefined); }
+          catch (pairErr) { discarded.pair_failed = String(pairErr && pairErr.message || pairErr); }
+        }
+        return discarded;
+      } finally { REFUND_RELEASE_MODE_ = ''; }
     case 'confirmEntries': return confirmEntries(payload);
     case 'previewEntriesDelete': return withRowsMemo_(function () { return previewEntriesDelete(payload); });
     case 'deleteEntries': return withRowsMemo_(function () { return deleteEntries(payload); });
@@ -1172,7 +1185,11 @@ function findRowIndexById(sheet, headers, id) {
 function underCreateLock_(sheetNames, fn) {
   var lock = LockService.getScriptLock(), owns = false;
   try {
-    if (!lock.hasLock()) owns = lock.tryLock(20000);
+    if (!lock.hasLock()) {
+      var t0 = Date.now();
+      owns = lock.tryLock(20000);
+      if (Date.now() - t0 >= 50) perfPart_('lock wait', Date.now() - t0);   // shown in the Performance log (see waitLockOrBusy_)
+    }
     if (ROWS_MEMO_) {
       sheetNames.forEach(function (name) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; });
       delete ROWS_MEMO_['@v:STRUCTURE_VERSION'];
@@ -1809,6 +1826,10 @@ function getEntryForApi_(payload) {
   var out = Object.assign({}, entry);
   out.splits = typeCanSplit_(out.type) ? getEntrySplits(out.id) : [];
   out.tagIds = getEntryTags({ entryId: out.id });
+  // What the form then asked for in two more trips (speed audit 2026-12-16: a loan's expense opened after 5 calls): its saved bill
+  // (split by items) and what Delete must ask about.
+  if (out.type === 'expense') out.bill = getEntryBill({ entryId: out.id }).bill || null;
+  if (['transfer', 'expense', 'income'].indexOf(out.type) !== -1) out.repaymentLinks = getEntryRepaymentLinks({ id: out.id });
   return out;
 }
 
