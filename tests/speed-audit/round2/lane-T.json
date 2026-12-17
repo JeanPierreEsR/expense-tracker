@@ -1,0 +1,322 @@
+[
+ {
+  "id": "tour-scenes.js:70",
+  "verdict": "teaching",
+  "what": "Tap on the animated picture (.ts-stage) of a tour card or What's-new window replays the animation (tour-scenes.js play(); same stage as item 43)",
+  "needs": "A tour card or What's-new window with a scene (stage not hidden)",
+  "build": "Open More -> How to use the app -> The basics (tour cards), or start with WHATS_NEW=1 and reload Home",
+  "reach": "More -> #more-tour-btn -> #tour-choice-basic, then click first card's .ts-stage",
+  "selector": "#welcome-tour .ts-stage",
+  "note": "Same handler is bound for every scene; tapping any visible .ts-stage covers it"
+ },
+ {
+  "id": "spotlight.js:505",
+  "verdict": "teaching",
+  "what": "The 'Skip this step' link (.spot-stuck) of a Spotlight walkthrough; appears 25 s after a step starts and only where skipping is harmless",
+  "needs": "A running spotlight tutorial/practice sitting on a step for 25 s whose next target is on screen, no 'ok'+holdsUntil, not an own-button step",
+  "build": "Run a real tutorial (e.g. first '+' tutorial on EMPTY=1 FRIEND_COPY=1, or Needs review tutorial: open the Needs review row on Home) then wait 25 s without tapping the lit target",
+  "reach": "Home -> '+' (guided entry tutorial starts by itself on a new person's copy) ; wait 26 s",
+  "selector": "#spotlight .spot-stuck (class spot-stuck, found via document.querySelector('.spot-stuck'))",
+  "note": "Timing only: use page.waitForTimeout(26000) (or fake clock). Button is hidden=true until the step has waited long enough; Playwright can click when hidden=false"
+ },
+ {
+  "id": "app.js:1853",
+  "verdict": "signin",
+  "what": "Install screen 'Copy my sign-in' button (iPhone Safari first screen)",
+  "needs": "Signed out = a fresh browser context with empty localStorage (no sessionToken / accessCode). UA iPhone Safari (not standalone), no apiUrl in localStorage, localStorage etSigninHandoff holds a valid ETSIGNIN1:<base64url JSON {u,c}> text (u = http://localhost:PORT/api allowed, c = 16-64 chars e.g. test-access-code); clipboard-write permission granted",
+  "build": "Playwright context with userAgent iPhone Safari (e.g. 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'); addInitScript localStorage.setItem('etSigninHandoff', 'ETSIGNIN1:'+base64url(JSON.stringify({u:'http://localhost:PORT/api',c:'test-access-code'}))); grant clipboard-write",
+  "reach": "Open / ; install-block shows",
+  "selector": "#install-copy-btn",
+  "note": "Without the handoff the button is hidden. navigator.clipboard.writeText needs permission, otherwise handler catches and shows note"
+ },
+ {
+  "id": "app.js:1921",
+  "verdict": "signin",
+  "what": "Tap on the little picture (#a2hs-anim) cycles to the next install step frame",
+  "needs": "Signed out = a fresh browser context with empty localStorage (no sessionToken / accessCode). Same as the install screen: iPhone Safari UA, no apiUrl, not skipped",
+  "build": "iPhone UA context, empty storage, open /",
+  "reach": "Open / on iPhone UA",
+  "selector": "#a2hs-anim",
+  "note": "Also rotates by itself every 2.6 s unless prefers-reduced-motion"
+ },
+ {
+  "id": "app.js:1929",
+  "verdict": "signin",
+  "what": "'Use it in Safari only' link on the install screen -> shows the plain sign-in page",
+  "needs": "iPhone Safari UA, no apiUrl",
+  "build": "iPhone UA context, empty storage",
+  "reach": "Open / on iPhone UA, tap link",
+  "selector": "#use-safari-link",
+  "note": ""
+ },
+ {
+  "id": "app.js:1970",
+  "verdict": "signin",
+  "what": "'Paste my sign-in' button on the sign-in screen",
+  "needs": "Signed out, no apiUrl (non-iPhone UA, or after tapping 'Safari only'); clipboard-read permission granted and clipboard holding an ETSIGNIN1 text",
+  "build": "Fresh context; grantPermissions(['clipboard-read','clipboard-write']); page.evaluate(()=>navigator.clipboard.writeText('ETSIGNIN1:'+...)) ; build text with SigninLink.make(url, code) (docs/signin-link.js, allowLocal for localhost)",
+  "reach": "Open /",
+  "selector": "#paste-btn",
+  "note": "Without permission the handler shows 'paste blocked' and opens the manual box (still runs the handler). Success path calls login and init() so the app loads"
+ },
+ {
+  "id": "app.js:1982",
+  "verdict": "signin",
+  "what": "'Use this text' button under the manual paste box",
+  "needs": "Signed out sign-in screen; text pasted in #paste-input",
+  "build": "Fresh context; fill #paste-input with ETSIGNIN1 text (SigninLink.make) or garbage (shows error)",
+  "reach": "Open /, open details #paste-manual, fill #paste-input",
+  "selector": "#paste-manual-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:1986",
+  "verdict": "signin",
+  "what": "Access-code form on the sign-in screen (submit)",
+  "needs": "Signed out but apiUrl already known: localStorage apiUrl = '/api' (or the harness URL) and no sessionToken/accessCode; the code block is hidden when no apiUrl",
+  "build": "addInitScript localStorage.setItem('apiUrl','/api'); open /; fill #setup-code-input = test-access-code; press Enter / click the form submit",
+  "reach": "Open /",
+  "selector": "#setup-form (input #setup-code-input)",
+  "note": "Wrong code path: fill anything else to see the error text"
+ },
+ {
+  "id": "app.js:20634",
+  "verdict": "teaching",
+  "what": "Tap on the first tour card's animation (re-plays it and delays the swipe nudge)",
+  "needs": "Tour open, card 0 showing, localStorage tourSwipeKnown NOT set (before first swipe)",
+  "build": "Clear localStorage key tourSwipeKnown; More -> How to use the app",
+  "reach": "More -> #more-tour-btn -> #tour-choice-basic -> first slide .ts-stage",
+  "selector": "#welcome-tour .tour-slide:first-child .ts-stage",
+  "note": "Scene must exist for the first card so stage is not hidden"
+ },
+ {
+  "id": "app.js:20690",
+  "verdict": "welcome",
+  "what": "'Exit' on the welcome-flow preview",
+  "needs": "Owner copy only: More -> 'Preview the welcome flow' (#more-preview-welcome-btn, hidden on friend copies)",
+  "build": "Owner copy default",
+  "reach": "More -> #more-preview-welcome-btn -> tap #welcome-preview-exit (reloads the page)",
+  "selector": "#welcome-preview-exit",
+  "note": ""
+ },
+ {
+  "id": "app.js:21622",
+  "verdict": "teaching",
+  "what": "'My bank isn't listed' button inside the Bank-emails pop-up (the old modal, opened from Home's 'Getting started' card)",
+  "needs": "Friend-style copy (first-steps card is hidden on the owner copy), caps.bankEmails, at least one own bank account (not cash/wallet), step 'Bank emails' not done",
+  "build": "FRIEND_COPY=1 (or EMPTY=1 FRIEND_COPY=1 with an account added in the welcome); the card shows on Home 'Getting started'; do not set localStorage etBankMailIntro",
+  "reach": "Home -> #first-steps-card step 'bank emails' -> modal #bank-mail-modal-backdrop -> button",
+  "selector": "#bm-teach-btn",
+  "note": "Same modal as item 47"
+ },
+ {
+  "id": "app.js:21625",
+  "verdict": "teaching",
+  "what": "'Copy this address' button in the same Bank-emails pop-up",
+  "needs": "As 46, and meta.emailInfo.address non-empty (unsure whether the fake Gmail gives an address: if not the button is hidden)",
+  "build": "FRIEND_COPY=1; clipboard-write permission",
+  "reach": "Same as 46",
+  "selector": "#bm-copy-btn",
+  "note": "If hidden, fall back to item 49's button on the full More screen"
+ },
+ {
+  "id": "app.js:34503",
+  "verdict": "teaching",
+  "what": "Action button (second button) of a pop-up tip bubble",
+  "needs": "A pop-up bubble that has tip.act (e.g. 'Show me' variants); bubbles show from the 3rd visit of their place, one a day, within the teaching budget",
+  "build": "BUBBLE_EXTRAS=1 server (bubble demo data) and open the screen 3 times; or page.evaluate to call popTipShowNow_ / popTipShow_({key,text,act:{label,run}}, element)",
+  "reach": "Open the bubble's place",
+  "selector": "#pop-tip .pop-tip-act (class pop-tip-act inside the bubble)",
+  "note": "localStorage popFirstUse older than 30 days (POP_MONTH_OLD=1 env) lets super-advanced bubbles show"
+ },
+ {
+  "id": "app.js:34504",
+  "verdict": "teaching",
+  "what": "'Got it' of a pop-up tip bubble",
+  "needs": "Any pop-up bubble on screen",
+  "build": "As 83",
+  "reach": "As 83",
+  "selector": "#pop-tip .pop-tip-ok",
+  "note": ".pop-tip-ok"
+ },
+ {
+  "id": "app.js:34644",
+  "verdict": "teaching",
+  "what": "Save button inside the 'In my budgets' real tutorial (trip form's Save while the walkthrough runs)",
+  "needs": "The Budgets bubble 'In my budgets' guide started: an Annual budget exists, a trip exists, the Trip form opens in the guide",
+  "build": "BUBBLE_EXTRAS=1 or ANNUAL_DEMO=1 (adds the 'Annual budget' category with a yearly budget) + a trip; start the tip from Budgets",
+  "reach": "Budgets -> bubble -> start guide -> tap #trip-save-btn",
+  "selector": "#trip-save-btn",
+  "note": "onSave listener is attached in capture phase on the trip Save button, so any tap on #trip-save-btn while the guide runs executes it"
+ },
+ {
+  "id": "app.js:35957",
+  "verdict": "teaching",
+  "what": "Form submit while the transfer real tutorial is running",
+  "needs": "The transfer tutorial running (first time a person uses '+' -> Transfer; startTransferReal_)",
+  "build": "EMPTY=1 FRIEND_COPY=1 (nothing taught) ; '+' -> Transfer",
+  "reach": "'+' -> Transfer -> follow the walkthrough -> Save",
+  "selector": "#entry-form (submit)",
+  "note": "Listener added with capture; any submit while it runs"
+ },
+ {
+  "id": "app.js:36115",
+  "verdict": "teaching",
+  "what": "Branch: tapping a conversion button on a Needs review card ends the Needs review tutorial",
+  "needs": "The Needs review real tutorial is on its last step (reviewDecideOn_ true)",
+  "build": "EMPTY=1 FRIEND_COPY=1, POST /__pending, open the Needs review row so its tutorial starts, follow to the last step",
+  "reach": "Open Needs review row -> tutorial -> on the last step tap '.review-item-secondary-actions button'",
+  "selector": "#review-list .review-item-secondary-actions button",
+  "note": ""
+ },
+ {
+  "id": "app.js:18783",
+  "verdict": "teaching",
+  "what": "Dots row of the What's new window",
+  "needs": "A note shown by Home after an update (not first day)",
+  "build": "Start with WHATS_NEW=1 (clears whatsNewSeen)",
+  "reach": "Open Home; the window appears; tap a dot",
+  "selector": "#whats-new-dots .whats-new-dot, el('dots') .whats-new-dot",
+  "note": "Only with >=2 notes."
+ },
+ {
+  "id": "app.js:19635",
+  "verdict": "welcome",
+  "what": "Currency chip in welcome step 1",
+  "needs": "Welcome flow running",
+  "build": "EMPTY=1 server without SKIP_WELCOME (or owner More > Preview the welcome flow)",
+  "reach": "Welcome step 1 > a currency chip",
+  "selector": "#welcome-questions .welcome-choice",
+  "note": ""
+ },
+ {
+  "id": "app.js:19642",
+  "verdict": "welcome",
+  "what": "'More…' chip for currencies in welcome step 1",
+  "needs": "Welcome step 1",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Welcome step 1 > More…",
+  "selector": "#welcome-questions button.welcome-choice:last-child",
+  "note": ""
+ },
+ {
+  "id": "app.js:19681",
+  "verdict": "welcome",
+  "what": "Language buttons in welcome step 1",
+  "needs": "Welcome step 1",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 1 > language chip",
+  "selector": "[data-welcome-lang]",
+  "note": ""
+ },
+ {
+  "id": "app.js:19689",
+  "verdict": "welcome",
+  "what": "Order buttons in welcome step 1",
+  "needs": "Welcome step 1",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 1 > order chip",
+  "selector": "[data-welcome-order]",
+  "note": ""
+ },
+ {
+  "id": "app.js:19818",
+  "verdict": "welcome",
+  "what": "Capture guard that ignores real taps within WELCOME_STEP_TAP_MS_ after a welcome step opens (the line is its early return for non-button targets)",
+  "needs": "A trusted tap on the welcome overlay, outside the listed buttons, soon after a step change",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Tap on empty welcome area right after step change",
+  "selector": "#welcome-overlay",
+  "note": "Branch only; isTrusted needs a real tap (Playwright mouse.click is trusted)."
+ },
+ {
+  "id": "app.js:19988",
+  "verdict": "welcome",
+  "what": "Pay-kind chips (Sales / Freelance / Daily) under 'Self-employed'",
+  "needs": "Capability occupation; 'Self-employed' occupation chip selected (in welcome step 2 or My profile > What fits me)",
+  "build": "EMPTY=1 without SKIP_WELCOME, or any copy: More > My profile > What fits me",
+  "reach": "Welcome step 2 > 'These days…' > Self-employed > kind chip",
+  "selector": "#wpay-box .pay-kinds button",
+  "note": ""
+ },
+ {
+  "id": "app.js:20022",
+  "verdict": "welcome",
+  "what": "'Skip this step' in welcome step 2 (What fits me)",
+  "needs": "Welcome step 2, no fits and no occupation picked (button hidden otherwise)",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 1 > Next > step 2 > Skip",
+  "selector": "#wf-skip-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:20115",
+  "verdict": "welcome",
+  "what": "Bank picker after tapping Plin in the welcome accounts step",
+  "needs": "Welcome step 3; Plin chip tapped (plinAsk)",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > 'Plin' chip > select a bank",
+  "selector": "#welcome-accounts .wa-wallet-row ~ select",
+  "note": ""
+ },
+ {
+  "id": "app.js:20188",
+  "verdict": "welcome",
+  "what": "An added account row's name (re-opens its form) in the welcome bank form",
+  "needs": "Welcome step 3, bank opened, one account saved",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > a bank > add account > save > tap row",
+  "selector": "#wa-bank-accounts .wa-account > div:first-child",
+  "note": ""
+ },
+ {
+  "id": "app.js:20190",
+  "verdict": "welcome",
+  "what": "'Remove' link on a saved account row in the welcome",
+  "needs": "As 20188",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > bank > saved account > Remove",
+  "selector": "#wa-bank-accounts .wa-link",
+  "note": ""
+ },
+ {
+  "id": "app.js:20286",
+  "verdict": "welcome",
+  "what": "Cancel button of the welcome account form",
+  "needs": "Welcome step 3, form open",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > bank > add account > Cancel",
+  "selector": "#wa-cancel-account-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:20327",
+  "verdict": "welcome",
+  "what": "Back button of welcome step 3",
+  "needs": "Welcome step 3",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > Back",
+  "selector": "#wa-back-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:20501",
+  "verdict": "welcome",
+  "what": "'Business: yes/no' buttons in welcome step 2",
+  "needs": "businessOffered() true (wb-block hidden otherwise)",
+  "build": "Owner copy: More > Preview the welcome flow (owner copy has business offered); not on EMPTY friend copy",
+  "reach": "Preview welcome > step 2 > business buttons",
+  "selector": "[data-welcome-business]",
+  "note": ""
+ },
+ {
+  "id": "app.js:20760",
+  "verdict": "teaching",
+  "what": "Pointer-down on the tour bar (press-and-hold scrub) - the branch is its early return",
+  "needs": "Tour cards open (welcome tour or More > How to use the app)",
+  "build": "Open tour via More > How to use the app > The basics, or welcome tour",
+  "reach": "Press on #tour-bar / skip button",
+  "selector": "#tour-skip-btn",
+  "note": "Playwright mouse.down on bar then up; the early-return branch is pointerdown on skip button."
+ }
+]

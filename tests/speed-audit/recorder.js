@@ -220,6 +220,11 @@ async function open(copy, { lang = "en", width = 390, height = 844, cpu = 4, cov
   // A tutorial that started by itself: press its Exit (not timed). Returns true if there was one.
   s.exitTutorial = async () => { const x = page.locator(".spot-exit:visible").first(); if (await x.count()) { await x.click({ timeout: 3000 }).catch(() => {}); await sleep(400); return true; } return false; };
   s.step = (label, fn, opts = {}) => measure(label, () => fn(page), opts);   // anything else (a swipe, a file upload…)
+  // A tap that reloads the app (sign out, language, main currency, date order) would lose the page's record and its coverage:
+  // holdReload() makes every page load fail quietly, so the tap is timed up to the moment it asks for the reload (round 2).
+  const blockNav = (r) => (r.request().isNavigationRequest() ? r.abort("aborted") : r.continue());
+  s.holdReload = () => page.route("**/*", blockNav);
+  s.releaseReload = () => page.unroute("**/*", blockNav);
   // Opens the app (sign-in page, then Home) and times it as its own row.
   // Opens the app (sign-in page, then the app) and times it from the app page's own start.
   s.start = async (label = "Open the app (first time on this phone)") => {

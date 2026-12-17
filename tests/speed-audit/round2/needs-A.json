@@ -1,0 +1,982 @@
+[
+ {
+  "id": "tour-scenes.js:70",
+  "verdict": "teaching",
+  "what": "Tap on the animated picture (.ts-stage) of a tour card or What's-new window replays the animation (tour-scenes.js play(); same stage as item 43)",
+  "needs": "A tour card or What's-new window with a scene (stage not hidden)",
+  "build": "Open More -> How to use the app -> The basics (tour cards), or start with WHATS_NEW=1 and reload Home",
+  "reach": "More -> #more-tour-btn -> #tour-choice-basic, then click first card's .ts-stage",
+  "selector": "#welcome-tour .ts-stage",
+  "note": "Same handler is bound for every scene; tapping any visible .ts-stage covers it"
+ },
+ {
+  "id": "spotlight.js:505",
+  "verdict": "teaching",
+  "what": "The 'Skip this step' link (.spot-stuck) of a Spotlight walkthrough; appears 25 s after a step starts and only where skipping is harmless",
+  "needs": "A running spotlight tutorial/practice sitting on a step for 25 s whose next target is on screen, no 'ok'+holdsUntil, not an own-button step",
+  "build": "Run a real tutorial (e.g. first '+' tutorial on EMPTY=1 FRIEND_COPY=1, or Needs review tutorial: open the Needs review row on Home) then wait 25 s without tapping the lit target",
+  "reach": "Home -> '+' (guided entry tutorial starts by itself on a new person's copy) ; wait 26 s",
+  "selector": "#spotlight .spot-stuck (class spot-stuck, found via document.querySelector('.spot-stuck'))",
+  "note": "Timing only: use page.waitForTimeout(26000) (or fake clock). Button is hidden=true until the step has waited long enough; Playwright can click when hidden=false"
+ },
+ {
+  "id": "app.js:1853",
+  "verdict": "signin",
+  "what": "Install screen 'Copy my sign-in' button (iPhone Safari first screen)",
+  "needs": "Signed out = a fresh browser context with empty localStorage (no sessionToken / accessCode). UA iPhone Safari (not standalone), no apiUrl in localStorage, localStorage etSigninHandoff holds a valid ETSIGNIN1:<base64url JSON {u,c}> text (u = http://localhost:PORT/api allowed, c = 16-64 chars e.g. test-access-code); clipboard-write permission granted",
+  "build": "Playwright context with userAgent iPhone Safari (e.g. 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Version/17.0 Mobile/15E148 Safari/604.1'); addInitScript localStorage.setItem('etSigninHandoff', 'ETSIGNIN1:'+base64url(JSON.stringify({u:'http://localhost:PORT/api',c:'test-access-code'}))); grant clipboard-write",
+  "reach": "Open / ; install-block shows",
+  "selector": "#install-copy-btn",
+  "note": "Without the handoff the button is hidden. navigator.clipboard.writeText needs permission, otherwise handler catches and shows note"
+ },
+ {
+  "id": "app.js:1921",
+  "verdict": "signin",
+  "what": "Tap on the little picture (#a2hs-anim) cycles to the next install step frame",
+  "needs": "Signed out = a fresh browser context with empty localStorage (no sessionToken / accessCode). Same as the install screen: iPhone Safari UA, no apiUrl, not skipped",
+  "build": "iPhone UA context, empty storage, open /",
+  "reach": "Open / on iPhone UA",
+  "selector": "#a2hs-anim",
+  "note": "Also rotates by itself every 2.6 s unless prefers-reduced-motion"
+ },
+ {
+  "id": "app.js:1929",
+  "verdict": "signin",
+  "what": "'Use it in Safari only' link on the install screen -> shows the plain sign-in page",
+  "needs": "iPhone Safari UA, no apiUrl",
+  "build": "iPhone UA context, empty storage",
+  "reach": "Open / on iPhone UA, tap link",
+  "selector": "#use-safari-link",
+  "note": ""
+ },
+ {
+  "id": "app.js:1970",
+  "verdict": "signin",
+  "what": "'Paste my sign-in' button on the sign-in screen",
+  "needs": "Signed out, no apiUrl (non-iPhone UA, or after tapping 'Safari only'); clipboard-read permission granted and clipboard holding an ETSIGNIN1 text",
+  "build": "Fresh context; grantPermissions(['clipboard-read','clipboard-write']); page.evaluate(()=>navigator.clipboard.writeText('ETSIGNIN1:'+...)) ; build text with SigninLink.make(url, code) (docs/signin-link.js, allowLocal for localhost)",
+  "reach": "Open /",
+  "selector": "#paste-btn",
+  "note": "Without permission the handler shows 'paste blocked' and opens the manual box (still runs the handler). Success path calls login and init() so the app loads"
+ },
+ {
+  "id": "app.js:1982",
+  "verdict": "signin",
+  "what": "'Use this text' button under the manual paste box",
+  "needs": "Signed out sign-in screen; text pasted in #paste-input",
+  "build": "Fresh context; fill #paste-input with ETSIGNIN1 text (SigninLink.make) or garbage (shows error)",
+  "reach": "Open /, open details #paste-manual, fill #paste-input",
+  "selector": "#paste-manual-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:1986",
+  "verdict": "signin",
+  "what": "Access-code form on the sign-in screen (submit)",
+  "needs": "Signed out but apiUrl already known: localStorage apiUrl = '/api' (or the harness URL) and no sessionToken/accessCode; the code block is hidden when no apiUrl",
+  "build": "addInitScript localStorage.setItem('apiUrl','/api'); open /; fill #setup-code-input = test-access-code; press Enter / click the form submit",
+  "reach": "Open /",
+  "selector": "#setup-form (input #setup-code-input)",
+  "note": "Wrong code path: fill anything else to see the error text"
+ },
+ {
+  "id": "app.js:2238",
+  "verdict": "reachable",
+  "what": "Category <select> (#category) in the expense form: change picks a category and auto-ticks the 'Annual' tag when Travel",
+  "needs": "Expense form showing the plain category select, which happens only after 'Categorize later' (expense). Settings travel_annual_on must not be 'no' (owner copy ok) and tag system-annual exists",
+  "build": "Owner copy default. '+' -> Expense -> tap the tile with the skip icon 'Categorize later' (last tile), then choose Travel in the select",
+  "reach": "Home '+' (#fab) -> expense -> '.category-tile' last one ('Categorize later') -> select#category",
+  "selector": "#category",
+  "note": "The select is hidden for normal tile picks, so a real tap only works after 'Categorize later'. If no Travel category in the demo, use any: handler still runs. unsure whether system-annual tag exists on seed (it is auto-created by backend meta)"
+ },
+ {
+  "id": "app.js:2341",
+  "verdict": "reachable",
+  "what": "Company / Project select in the '+' form (change reruns togglePaymentMethodVisibility)",
+  "needs": "Business features on and at least one company (owner copy demo has 'Demo Studio' with projects)",
+  "build": "Owner copy default (demo-data adds companies). Pick a company in the form's 'Company / project' box",
+  "reach": "'+' -> expense -> category -> fill More details -> select #entry-company or #entry-project",
+  "selector": "#entry-company",
+  "note": "The company box can sit inside the 'More details' fold; open it first"
+ },
+ {
+  "id": "app.js:2721",
+  "verdict": "reachable",
+  "what": "'Do that' (apply) button of the payee suggestion line under Description",
+  "needs": "A description of 2+ chars that matches history so suggestForDescription returns a different treatment than the current form (e.g. an earlier entry with same description filed in another category / as an investment); form is a new entry, not a repayment",
+  "build": "Create 2 confirmed entries with description 'Zzz Bakery' in category X (POST /api createEntry), then in a new expense form type 'Zzz Bakery' under a different category (or pick type Income) and blur the description (change event)",
+  "reach": "'+' -> Expense -> pick a category different from history -> type description -> blur",
+  "selector": "#payee-suggest-apply",
+  "note": "Needs PayeeGuess to find a repeated payee: seed data has repeated descriptions like 'Payment'/'Own transfer'; unsure how many repeats the rule needs (see backend/PayeeGuess.gs payeeGuessForKey_)"
+ },
+ {
+  "id": "app.js:3192",
+  "verdict": "reachable",
+  "what": "Branch: converting a friend-paid expense into a repayment preselects that friend (switching type of an EDITED entry whose Paid by is a friend)",
+  "needs": "An existing confirmed expense with paid_by = a friend id, opened for edit, then type changed to Transfer -> Repayment",
+  "build": "POST /api createEntry {type:'expense',paid_by:<friend id>,amount:50,...} or use a seeded friend-paid entry; or /__typerow Entries with paid_by set",
+  "reach": "Home -> tap that entry -> change type tab to Transfer -> choose 'Repayment' kind",
+  "selector": "#repayment-friend (value is set)",
+  "note": "Also reachable when turning a waiting Needs review entry paid by a friend into a repayment (editingEntryId is set there too)"
+ },
+ {
+  "id": "app.js:3435",
+  "verdict": "reachable",
+  "what": "'+' / '−' stepper buttons for the group's head-count in the '+' form's split",
+  "needs": "Expense form, Split on, ONLY the trip's group friend ('👥 …') picked, mode Equal. The group chip shows once a trip is chosen (today falls in 'Demo Beach weekend', auto-picked)",
+  "build": "Owner copy default (Demo Beach weekend runs now). No setup",
+  "reach": "'+' -> Expense -> category -> amount -> #split-toggle -> tap the 👥 chip",
+  "selector": "#split-group-plus (and #split-group-minus)",
+  "note": "Backend: every trip has a group friend (ensureTripGroupFriend_), seeded automatically"
+ },
+ {
+  "id": "app.js:3439",
+  "verdict": "reachable",
+  "what": "Typing a number in the group head-count box",
+  "needs": "Same as item 12",
+  "build": "Same",
+  "reach": "Same, then type in the number box",
+  "selector": "#split-group-count",
+  "note": ""
+ },
+ {
+  "id": "app.js:3440",
+  "verdict": "reachable",
+  "what": "Leaving the group head-count box after typing (change event)",
+  "needs": "Same as item 12",
+  "build": "Same",
+  "reach": "Same: fill then blur / press Tab",
+  "selector": "#split-group-count",
+  "note": ""
+ },
+ {
+  "id": "app.js:4125",
+  "verdict": "reachable",
+  "what": "Branch: turning Split on pre-selects the friend who is the 'Paid by'",
+  "needs": "'+' expense form with Paid by = a friend, nothing in split chosen yet",
+  "build": "Owner copy default",
+  "reach": "'+' -> Expense -> category -> Paid by select #paid_by choose a friend -> tick #split-toggle",
+  "selector": "#split-toggle",
+  "note": ""
+ },
+ {
+  "id": "app.js:4864",
+  "verdict": "reachable",
+  "what": "Branch: pressing Save while the form is still loading (entry-card has class entry-loading)",
+  "needs": "A form opened for editing an existing entry whose data is still loading, Save pressed in that moment",
+  "build": "Slow server: run the server with SLOW=1 (or SLOW_FIXED=3000), open an entry for edit and click Save fast; or evaluate document.getElementById('entry-card').classList.add('entry-loading') then requestSubmit()",
+  "reach": "Home -> tap entry -> immediately tap Save (#submit-btn)",
+  "selector": "#submit-btn",
+  "note": "Race: dispatch form submit via page.evaluate; real taps are blocked by the loading overlay"
+ },
+ {
+  "id": "app.js:4866",
+  "verdict": "reachable",
+  "what": "Branch: Save tapped after its window already closed (form sits in hidden #entry-card-home)",
+  "needs": "A second late tap/submit on the '+' form after it closed",
+  "build": "Fill and save an entry, then at once call document.getElementById('entry-form').requestSubmit() (or double-tap Save)",
+  "reach": "'+' -> fill -> Save, then second submit within ~400 ms",
+  "selector": "#entry-form",
+  "note": "Race. The save-button global guard also intercepts real second clicks (item 28)"
+ },
+ {
+  "id": "app.js:7112",
+  "verdict": "reachable",
+  "what": "A row of the 'split now' list in the Home bulk-split window (tap to start from that way)",
+  "needs": "Several ticked expenses already split in at least 2 different ways (e.g. one with no split, one split with friend A equal), so ways.length > 1 and a row has a start",
+  "build": "POST createEntry with splits for two expenses (friend A equal, friend B) with same-date, or tick seeded shared entries + a plain one",
+  "reach": "Home -> Edit pencil (#entries-edit-btn) -> tick rows -> 'Change selected' (#entries-change-selected-btn) -> Split -> tap a row",
+  "selector": "#entries-bulk-split-ways [data-way]",
+  "note": "caps.entriesBulkSplit must be true (it is on the harness)"
+ },
+ {
+  "id": "app.js:7138",
+  "verdict": "reachable",
+  "what": "'−' on the group head-count in the bulk-split window",
+  "needs": "Ticked expenses all in the SAME trip, trip's group friend picked alone, mode Equal (the count box shows)",
+  "build": "Owner copy default: Trip 'Demo Beach weekend' has 2 expenses ('Demo Beach hotel', 'Demo Beach dinner')",
+  "reach": "Trips -> open Demo Beach weekend -> Edit (#trip-entries-edit-btn) -> tick both -> Change selected -> Split -> tap the 👥 chip first in list",
+  "selector": "#entries-bulk-split-minus",
+  "note": ""
+ },
+ {
+  "id": "app.js:7139",
+  "verdict": "reachable",
+  "what": "'+' on the group head-count in the bulk-split window",
+  "needs": "Same as 19",
+  "build": "Same",
+  "reach": "Same",
+  "selector": "#entries-bulk-split-plus",
+  "note": ""
+ },
+ {
+  "id": "app.js:8322",
+  "verdict": "reachable",
+  "what": "'Remove link' button in the edit form of an entry paid to a Programmed item",
+  "needs": "Editing a confirmed entry that is linked to a Programmed item month (entry has recurring_id / month)",
+  "build": "Create a Programmed item, then link an entry: POST /api linkEntryToRecurring {entryId, recurringExpenseId, month} (or mark paid with recordRecurringPayment)",
+  "reach": "Home -> tap that entry (edit form) -> button 'Remove link' under 'paid link' text",
+  "selector": "#entry-paid-unlink-btn",
+  "note": "Demo programmed items (Demo Gym etc.) have payments entered as plain entries; unsure if they carry recurring_id, so link one explicitly"
+ },
+ {
+  "id": "app.js:11117",
+  "verdict": "reachable",
+  "what": "'Done' in Needs review's Edit bar",
+  "needs": "Needs review has waiting entries (seed has pending ones); Home's Needs review row open",
+  "build": "Owner copy default has pending entries; else POST /__pending",
+  "reach": "Home -> open Needs review row (#review-toggle) -> pencil #review-edit-btn -> Done",
+  "selector": "#review-done-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:11440",
+  "verdict": "reachable",
+  "what": "Branch: tapping a Needs review card that is already leaving (class review-leaving) is swallowed",
+  "needs": "A card just confirmed/discarded and animating out for a moment (2+ cards waiting)",
+  "build": "POST /__pending twice; confirm one card and immediately click the leaving card (page.evaluate to add class review-leaving to a card and click it)",
+  "reach": "Home -> open Needs review -> confirm a card -> click it within the leave delay",
+  "selector": "#review-list .review-leaving",
+  "note": "Race / timer (reviewLeaveLater_). Simplest: add class review-leaving by evaluate then click"
+ },
+ {
+  "id": "app.js:12112",
+  "verdict": "reachable",
+  "what": "'Add USD to this account' button in the currency-exchange form warning",
+  "needs": "Exchange form where one side's account is a debit/credit account with ONE known currency (e.g. currencies='PEN' or alias_kind soles) and the side's currency differs (e.g. USD chosen)",
+  "build": "Set the account's currencies: POST /api updatePaymentMethod {id:<Main debit>,currencies:'PEN'} (unsure of exact action name, see Accounts.gs); seed accounts have no currencies so the warning does not show by default",
+  "reach": "More -> Currencies/exchange or '+' -> Transfer -> Currency exchange -> pick account Main debit as the USD side",
+  "selector": "#exchange-account-note button.add-inline",
+  "note": "note shows only when misses non-empty"
+ },
+ {
+  "id": "app.js:12237",
+  "verdict": "reachable",
+  "what": "Keyboard Enter/Space on a candidate row in the 'Link to the other side' window",
+  "needs": "Editing a lone saved exchange leg that has a candidate opposite leg within 3 days",
+  "build": "Create two Entries: type transfer, exchange=1 (or description matching 'Currency exchange'), one with payment_method_id only (PEN out), one with to_payment_method_id only (USD in), dates within 3 days, status confirmed (use appendRowObject via /__typerow sheet 'Entries')",
+  "reach": "Home -> open one leg -> button 'Link to the other side' -> focus the candidate row and press Enter",
+  "selector": "#xlink-body .link-candidate-row",
+  "note": "caps.exchangeLink must be on (harness: yes)"
+ },
+ {
+  "id": "app.js:12241",
+  "verdict": "reachable",
+  "what": "Click on a candidate row in the 'Link to the other side' window",
+  "needs": "Same as 25",
+  "build": "Same",
+  "reach": "Same, click the row",
+  "selector": "#xlink-body .link-candidate-row",
+  "note": "Rate far from table asks a confirm first"
+ },
+ {
+  "id": "app.js:12719",
+  "verdict": "reachable",
+  "what": "Line in Home's Edit mode saying items wait in Needs review",
+  "needs": "Home Edit mode on and at least 1 non-practice entry waiting in Needs review",
+  "build": "Owner copy default (pending exist)",
+  "reach": "Home -> pencil #entries-edit-btn -> the line appears",
+  "selector": "#entries-edit-review-note",
+  "note": ""
+ },
+ {
+  "id": "app.js:12774",
+  "verdict": "reachable",
+  "what": "Global guard: a second click on a save button inside a sheet that already closed is swallowed",
+  "needs": "A save button (id ending -save, -record, -apply, #submit-btn or bulk go buttons) that sits inside a [hidden] ancestor receiving a click",
+  "build": "Open any sheet, save (it closes behind), then dispatch a click on the same button (btn.click() via page.evaluate) while it is hidden",
+  "reach": "e.g. Budgets '+' -> save -> btn.click()",
+  "selector": "#budget-save (any -save button)",
+  "note": "Needs programmatic click: real taps cannot hit a hidden button"
+ },
+ {
+  "id": "app.js:13298",
+  "verdict": "reachable",
+  "what": "'Add the rate' button inside Home's red 'rows I could not read' card",
+  "needs": "Home card with noRate: a confirmed entry in a currency that has no exchange rate at all (SheetCells.gs unreadableSheetRows_)",
+  "build": "POST /api createEntry {type:'expense',currency:'JPY',amount:1000,date:today,category_id:...,status confirmed} with a currency absent from the Exchange Rates sheet (seed has PEN/USD/+1; use JPY)",
+  "reach": "Home (top, #home-unreadable box) -> tap the button",
+  "selector": "#home-norate-btn",
+  "note": "Also click on the card itself (#home-unreadable) is the handler; the branch only acts on the button"
+ },
+ {
+  "id": "app.js:13298",
+  "verdict": "reachable",
+  "what": "Same handler as 29: branch where the tapped thing is inside #home-norate-btn",
+  "needs": "Same as 29",
+  "build": "Same",
+  "reach": "Same",
+  "selector": "#home-norate-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:13509",
+  "verdict": "reachable",
+  "what": "Close X on Home's 'tip' suggestion card",
+  "needs": "Friend-style copy (not owner copy: perfIsOwnerCopy_ false); a suggestion open: back after 14+ days with items waiting ('away'), or a repeated payment, budget hint, new statement in inbox, or same uncategorised amount two months",
+  "build": "FRIEND_COPY=1 server. For 'away': addInitScript localStorage.setItem('etLastOpenAt', String(Date.now()-15*864e5)) before load; keep pending entries (seed has). Teaching budget must allow (3/day) - clear localStorage teachToday",
+  "reach": "Open Home; box #home-suggest shows",
+  "selector": "#home-suggest .home-suggest-x",
+  "note": "Not shown during a spotlight, in Edit mode or with a sheet open"
+ },
+ {
+  "id": "app.js:13510",
+  "verdict": "reachable",
+  "what": "'Go' button of Home's tip suggestion (e.g. 'Review them')",
+  "needs": "Same as 31",
+  "build": "Same",
+  "reach": "Tap button; for 'away' it opens Needs review",
+  "selector": "#home-suggest .tip-invite-go",
+  "note": ""
+ },
+ {
+  "id": "app.js:13511",
+  "verdict": "reachable",
+  "what": "Second ('alt') button of Home's tip suggestion",
+  "needs": "Same as 31 but the 'monthlyUncat' suggestion: same amount, no category, same description in two consecutive months (backend homeMonthlyUncategorized_) -> alt = 'It is a loan'",
+  "build": "FRIEND_COPY=1 plus 2 confirmed entries with category_id '' and identical description + amount dated last month and this month (POST /api createEntry, status confirmed)",
+  "reach": "Home -> #home-suggest -> alt button",
+  "selector": "#home-suggest .tip-invite-alt",
+  "note": "unsure of the exact day tolerance in homeMonthlyUncategorized_ (backend/Home.gs): use the same day number"
+ },
+ {
+  "id": "app.js:13706",
+  "verdict": "reachable",
+  "what": "Keyboard Enter/Space on a tappable Home/Overview card",
+  "needs": "Focus on an element matching .home-card-tap:not(.home-card-main), .legend-row, #loans-ov-card or .home-all-months",
+  "build": "Owner copy default",
+  "reach": "Home or Overview: focus a '.legend-row' (Overview category legend) or '.home-card-tap' and press Enter",
+  "selector": "#loans-ov-card or .legend-row",
+  "note": "They get tabindex=0 automatically"
+ },
+ {
+  "id": "app.js:15065",
+  "verdict": "company-only",
+  "what": "'This entry's changes' button in the entry edit form",
+  "needs": "companyCopyOn_ = capabilities.companyCopy and Business on: Settings company_copy=yes; entry not a waiting one",
+  "build": "COMPANY_COPY=1 server (implies EMPTY, FRIEND_COPY) ; create an entry",
+  "reach": "Home -> tap an entry -> button",
+  "selector": "#entry-history-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:15078",
+  "verdict": "company-only",
+  "what": "Close button of the entry change-log window",
+  "needs": "Same as 35, after opening it",
+  "build": "Same",
+  "reach": "Open 35 then press Close",
+  "selector": "#entry-log-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:15434",
+  "verdict": "company-only",
+  "what": "Withholding box for a partner distribution in the '+' transfer form",
+  "needs": "Company copy with capability partnerFromEntry; '+' -> Transfer -> kind 'Distribution to a partner'",
+  "build": "COMPANY_COPY=1 plus a partner (Partners screen) ",
+  "reach": "'+' -> Transfer -> kind select -> Distribution",
+  "selector": "#entry-partner-withholding",
+  "note": ""
+ },
+ {
+  "id": "app.js:15440",
+  "verdict": "company-only",
+  "what": "Partner select in the transfer form (choosing '__new__' reveals a name box)",
+  "needs": "Same as 37",
+  "build": "COMPANY_COPY=1",
+  "reach": "'+' -> Transfer -> kind 'Partner contribution' or 'Distribution' -> select Partner",
+  "selector": "#entry-partner",
+  "note": ""
+ },
+ {
+  "id": "app.js:16603",
+  "verdict": "reachable",
+  "what": "Tapping a row of a trip's expense list while Edit is on ticks it",
+  "needs": "A trip with expenses, Edit mode on in the trip screen",
+  "build": "Owner copy default: 'Demo Beach weekend'",
+  "reach": "Trips (More -> Trips & events) -> open trip -> #trip-entries-edit-btn -> tap a row",
+  "selector": "#trip-detail-entries .entry",
+  "note": ""
+ },
+ {
+  "id": "app.js:16858",
+  "verdict": "reachable",
+  "what": "Tap outside the budget/tag options menu (⋯) closes it",
+  "needs": "The drilldown ⋯ menu open: budget drill-down (budget exists) or a tag screen",
+  "build": "Owner copy default has budgets",
+  "reach": "Budgets -> tap a budget -> #drilldown-menu-btn -> tap elsewhere in the page",
+  "selector": "#drilldown-menu-btn then body",
+  "note": ""
+ },
+ {
+  "id": "app.js:18634",
+  "verdict": "reachable",
+  "what": "✕ on the 'backend update available' top bar",
+  "needs": "Phone thinks its backend is behind: friend-style copy (caps.perfLog false) and latest backend ref differs, or backendBehind_ forced",
+  "build": "FRIEND_COPY=1; Playwright route '**/api.github.com/**' -> fulfill JSON [{sha:'deadbeef'}]; (setup/pin.json is served by the harness). Or page.evaluate(()=>setUpdateAvailable_(true))",
+  "reach": "Bar appears at the top of the app",
+  "selector": "#backend-update-close",
+  "note": "Dismissal stored in localStorage UPDATE_BAR_CLOSED_KEY; clear to see it again"
+ },
+ {
+  "id": "app.js:19224",
+  "verdict": "reachable",
+  "what": "'Done' on the feedback sent-confirmation step",
+  "needs": "Friends' copy (More -> Feedback & privacy hidden on the owner copy); feedback of 5+ chars sent",
+  "build": "FRIEND_COPY=1",
+  "reach": "More -> Feedback & privacy -> #fp-feedback-btn -> type text -> #fb-review -> send -> Done",
+  "selector": "#fb-done",
+  "note": "Sending posts reportFeedback to the owner's backend URL; on the harness it is the same /api"
+ },
+ {
+  "id": "app.js:20634",
+  "verdict": "teaching",
+  "what": "Tap on the first tour card's animation (re-plays it and delays the swipe nudge)",
+  "needs": "Tour open, card 0 showing, localStorage tourSwipeKnown NOT set (before first swipe)",
+  "build": "Clear localStorage key tourSwipeKnown; More -> How to use the app",
+  "reach": "More -> #more-tour-btn -> #tour-choice-basic -> first slide .ts-stage",
+  "selector": "#welcome-tour .tour-slide:first-child .ts-stage",
+  "note": "Scene must exist for the first card so stage is not hidden"
+ },
+ {
+  "id": "app.js:20690",
+  "verdict": "welcome",
+  "what": "'Exit' on the welcome-flow preview",
+  "needs": "Owner copy only: More -> 'Preview the welcome flow' (#more-preview-welcome-btn, hidden on friend copies)",
+  "build": "Owner copy default",
+  "reach": "More -> #more-preview-welcome-btn -> tap #welcome-preview-exit (reloads the page)",
+  "selector": "#welcome-preview-exit",
+  "note": ""
+ },
+ {
+  "id": "app.js:21515",
+  "verdict": "reachable",
+  "what": "Language picker in More",
+  "needs": "More tab",
+  "build": "Nothing",
+  "reach": "More -> select#language-select -> choose the other language (reloads page)",
+  "selector": "#language-select",
+  "note": ""
+ },
+ {
+  "id": "app.js:21622",
+  "verdict": "teaching",
+  "what": "'My bank isn't listed' button inside the Bank-emails pop-up (the old modal, opened from Home's 'Getting started' card)",
+  "needs": "Friend-style copy (first-steps card is hidden on the owner copy), caps.bankEmails, at least one own bank account (not cash/wallet), step 'Bank emails' not done",
+  "build": "FRIEND_COPY=1 (or EMPTY=1 FRIEND_COPY=1 with an account added in the welcome); the card shows on Home 'Getting started'; do not set localStorage etBankMailIntro",
+  "reach": "Home -> #first-steps-card step 'bank emails' -> modal #bank-mail-modal-backdrop -> button",
+  "selector": "#bm-teach-btn",
+  "note": "Same modal as item 47"
+ },
+ {
+  "id": "app.js:21625",
+  "verdict": "teaching",
+  "what": "'Copy this address' button in the same Bank-emails pop-up",
+  "needs": "As 46, and meta.emailInfo.address non-empty (unsure whether the fake Gmail gives an address: if not the button is hidden)",
+  "build": "FRIEND_COPY=1; clipboard-write permission",
+  "reach": "Same as 46",
+  "selector": "#bm-copy-btn",
+  "note": "If hidden, fall back to item 49's button on the full More screen"
+ },
+ {
+  "id": "app.js:23503",
+  "verdict": "reachable",
+  "what": "'Show N hidden' toggle under 'Bank emails I couldn't read'",
+  "needs": "Bank emails -> By transaction view with at least one unread e-mail row, then one row hidden via its 'Hide' (needs caps.unreadHide, on in the harness). Not when bank alerts are 'quiet'",
+  "build": "Owner copy default seeds demo unread mail (seedData demoUnreadMail). Else POST /__addmail {from,subject,body} with a bank-looking mail the rules cannot read",
+  "reach": "More -> Bank emails (#more-bank-mail-btn) -> tab 'By transaction' -> on an unread row tap '.be-unread-hide' -> tap '#be-unread-hidden-toggle'",
+  "selector": "#be-unread-hidden-toggle",
+  "note": ""
+ },
+ {
+  "id": "app.js:23533",
+  "verdict": "reachable",
+  "what": "'Copy this address' on the full Bank emails screen",
+  "needs": "meta.emailInfo.address set; clipboard permission",
+  "build": "Owner or friend copy",
+  "reach": "More -> Bank emails -> 'Copy this address'",
+  "selector": "#be-copy-btn",
+  "note": "unsure whether the harness's fake Gmail reports an address (button hidden when empty)"
+ },
+ {
+  "id": "app.js:25041",
+  "verdict": "reachable",
+  "what": "Tapping a tag row while the Categories & tags screen is in Edit (tick) mode",
+  "needs": "A non-built-in tag exists (seed has tags); tags manage on; Edit mode on, tags part",
+  "build": "Owner copy default",
+  "reach": "More -> Categories & tags -> pencil -> open the Tags part -> tap a tag row (not 'Annual')",
+  "selector": "#tags-list .more-list-item (row with .friends-check)",
+  "note": "Built-in tags (system-annual) are skipped by the handler"
+ },
+ {
+  "id": "app.js:26312",
+  "verdict": "reachable",
+  "what": "Currency choice in the trip's 'Settle the group' form",
+  "needs": "A trip whose group has money in 2+ currencies or whose trip currency differs from the main one (curs.length > 1)",
+  "build": "Add a trip in USD (addTrip {budget_currency:'USD'} or trip currency USD) plus an expense in the trip, or two expenses (PEN and USD) shared with the trip's group friend (createEntry with trip_id and splits [{friend_id:<group friend>}])",
+  "reach": "Trips -> open trip -> #trip-group-settle-btn -> select",
+  "selector": "#trip-group-cur",
+  "note": "The group friend is created automatically for every trip"
+ },
+ {
+  "id": "app.js:26366",
+  "verdict": "reachable",
+  "what": "'Set the rate' button on a trip screen",
+  "needs": "A trip with a confirmed expense in a currency that has NO exchange rate for its month (e.g. JPY)",
+  "build": "POST createEntry {currency:'JPY',trip_id:<Demo Beach trip>,type:'expense',amount:1000}; the app pops the rate window once by itself: cancel it so the buttons stay",
+  "reach": "Trips -> Demo Beach weekend -> '#trip-detail-missing-rates button'",
+  "selector": "#trip-detail-missing-rates .add-inline",
+  "note": ""
+ },
+ {
+  "id": "app.js:26396",
+  "verdict": "reachable",
+  "what": "'Add to trip' on a payment that settled the trip's estimate but is not in the trip",
+  "needs": "A trip with a Programmed estimate (Demo Beach 'friend's share (estimate)', trip_id set) whose payment entry has no trip_id (Trips.gs unlinkedPayments)",
+  "build": "POST /api linkEntryToRecurring {entryId:<an existing plain entry without trip>, recurringExpenseId:<estimate id>, month}; or recordRecurringPayment on that item",
+  "reach": "Trips -> Demo Beach weekend -> 'Payments not in this trip' -> button",
+  "selector": "#trip-detail-unlinked button.add-inline",
+  "note": "unsure: whether recordRecurringPayment copies trip_id (if it does use linkEntryToRecurring with a plain entry)"
+ },
+ {
+  "id": "app.js:27614",
+  "verdict": "company-only",
+  "what": "'Return' button on a unit's payment (sale of a unit)",
+  "needs": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. a project with a unit (Units.gs) that has a payment",
+  "build": "COMPANY_COPY=1 server; add company, project, unit (saveUnit), record a payment on it",
+  "reach": "More -> Companies & projects -> project -> unit -> payment row -> 'Return'",
+  "selector": ".unit-return-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:27615",
+  "verdict": "company-only",
+  "what": "'Save' of the return form on a unit payment",
+  "needs": "As 54, after tapping Return",
+  "build": "As 54",
+  "reach": "As 54, then Save",
+  "selector": ".unit-return-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:28070",
+  "verdict": "reachable",
+  "what": "'Received' button on a project's expected-payment row",
+  "needs": "Business on; a project with an OPEN expected payment (owner demo: 'Demo House 1' has one: client 'Demo Client', PEN 500, due in 20 days)",
+  "build": "Owner copy default (or addExpectedPayment {project_id, client, amount, currency, due_date})",
+  "reach": "More -> Companies & projects -> Demo Studio -> Demo House 1 -> row buttons",
+  "selector": "#business-detail-body .xp-row button[data-act='received']",
+  "note": "The other branch (cover / uncover) is the same handler"
+ },
+ {
+  "id": "app.js:29520",
+  "verdict": "company-only",
+  "what": "Company/project box on a Needs review card",
+  "needs": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. at least one company, a waiting expense/income (use /__pending)",
+  "build": "COMPANY_COPY=1; POST /api addCompany; POST /__pending",
+  "reach": "Home -> open Needs review -> card -> select .review-business",
+  "selector": ".review-business",
+  "note": ""
+ },
+ {
+  "id": "app.js:29707",
+  "verdict": "reachable",
+  "what": "'Which expected payment?' box in the '+' income form",
+  "needs": "Business on; income type; a project picked that has an OPEN expected payment (usable list non-empty)",
+  "build": "Owner copy default: 'Demo House 1' has one",
+  "reach": "'+' -> Income -> category -> More details -> Company/project #entry-business = Demo House 1 -> select #entry-expected",
+  "selector": "#entry-expected",
+  "note": "The select is built after a listExpectedPayments call; wait for it"
+ },
+ {
+  "id": "app.js:29947",
+  "verdict": "company-only",
+  "what": "Contract pick box on a project expense",
+  "needs": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. capabilities with contracts; project with a saved contract",
+  "build": "COMPANY_COPY=1; saveContract {project_id, supplier, description, amount, advance_pct, retention_pct}",
+  "reach": "'+' -> Expense -> pick the project -> select #contract-pay-pick",
+  "selector": "#contract-pay-pick",
+  "note": ""
+ },
+ {
+  "id": "app.js:29924",
+  "verdict": "company-only",
+  "what": "Radio buttons: what kind of contract payment (advance / valuation / retention return)",
+  "needs": "As 59, a contract chosen",
+  "build": "As 59",
+  "reach": "As 59 then pick a radio",
+  "selector": "input[name='contract-pay-kind']",
+  "note": "Handler on the radios; the branch is bound in a loop (onContractKindChange_)"
+ },
+ {
+  "id": "app.js:29949",
+  "verdict": "company-only",
+  "what": "Gross amount box of a contract valuation payment",
+  "needs": "As 59, kind = valuation",
+  "build": "As 59",
+  "reach": "Choose kind 'valuation' -> type in the box",
+  "selector": "#contract-val-gross",
+  "note": ""
+ },
+ {
+  "id": "app.js:29950",
+  "verdict": "company-only",
+  "what": "Amortisation (advance returned) box of a valuation",
+  "needs": "As 61",
+  "build": "As 59",
+  "reach": "Same",
+  "selector": "#contract-val-amort",
+  "note": ""
+ },
+ {
+  "id": "app.js:29951",
+  "verdict": "company-only",
+  "what": "Retention held box of a valuation",
+  "needs": "As 61",
+  "build": "As 59",
+  "reach": "Same",
+  "selector": "#contract-val-held",
+  "note": ""
+ },
+ {
+  "id": "app.js:30136",
+  "verdict": "company-only",
+  "what": "'Detraccion' tick on a company income",
+  "needs": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. income type with a company picked, not an income waiting",
+  "build": "COMPANY_COPY=1; addCompany",
+  "reach": "'+' -> Income -> pick company -> tick",
+  "selector": "#detraction-toggle",
+  "note": ""
+ },
+ {
+  "id": "app.js:30141",
+  "verdict": "company-only",
+  "what": "Detraccion rate box",
+  "needs": "As 64, toggle ticked",
+  "build": "As 64",
+  "reach": "Tick then type in the rate",
+  "selector": "#detraction-rate",
+  "note": ""
+ },
+ {
+  "id": "app.js:30150",
+  "verdict": "company-only",
+  "what": "Detraccion amount in soles (foreign-currency income only)",
+  "needs": "As 64 with a non-PEN currency",
+  "build": "As 64 + currency USD",
+  "reach": "Tick, change currency, type",
+  "selector": "#detraction-pen",
+  "note": ""
+ },
+ {
+  "id": "app.js:30187",
+  "verdict": "reachable",
+  "what": "'IGV' tick in the '+' form",
+  "needs": "Owner copy default has the Business pack on with 'Demo Studio' (projects 'Demo House 1', 'Demo House 2'), 'Demo Empty Co', 'Demo Entries Co' (demo-data.js). Business on, a company with IGV on (company.igv_enabled='yes') picked; type expense or income",
+  "build": "updateCompany {id:<Demo Studio>, igv_enabled:'yes'} (unsure of exact action name, see Business.gs / BusinessIgv.gs; the tick also shows if already ticked)",
+  "reach": "'+' -> Expense -> pick Demo Studio in #entry-business -> tick #igv-toggle",
+  "selector": "#igv-toggle",
+  "note": ""
+ },
+ {
+  "id": "app.js:30188",
+  "verdict": "reachable",
+  "what": "IGV amount box",
+  "needs": "As 67, toggle ticked",
+  "build": "As 67",
+  "reach": "Tick, type in the amount",
+  "selector": "#igv-amount",
+  "note": ""
+ },
+ {
+  "id": "app.js:30240",
+  "verdict": "reachable",
+  "what": "'Client will repay this' button",
+  "needs": "Business on; expense; a PROJECT picked in the form (#entry-business 'p:…')",
+  "build": "Owner copy default (Demo House 1)",
+  "reach": "'+' -> Expense -> pick Demo House 1 -> '#split-client-btn' (inside Split area)",
+  "selector": "#split-client-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:30243",
+  "verdict": "reachable",
+  "what": "Branch: the project already has a client friend -> client chosen at once",
+  "needs": "As 69 and project.client_id is a friend id",
+  "build": "addFriend {name:'Demo Client X', role:'client'} then updateProject {id:<Demo House 1>, client_id:<friend id>} (unsure of exact action name; see Business.gs)",
+  "reach": "As 69",
+  "selector": "#split-client-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:30267",
+  "verdict": "reachable",
+  "what": "Client picker next to 'Client will repay this' (choose a client or add one)",
+  "needs": "As 69, project WITHOUT a client; a business person (friend with role) or '__new__' option",
+  "build": "addFriend {name:'Demo Client A', role:'client'} (Business on); then tap the button -> select",
+  "reach": "As 69 then select #split-client-select",
+  "selector": "#split-client-select",
+  "note": "Choosing '__new__' asks a name in a window first"
+ },
+ {
+  "id": "app.js:30339",
+  "verdict": "company-only",
+  "what": "Amount box of a project in the 'Split between projects' window",
+  "needs": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. a saved expense on a company with 2+ open projects",
+  "build": "COMPANY_COPY=1; add company with 2 projects; create an expense with company_id",
+  "reach": "Home -> open that entry -> '#entry-psplit-btn' -> window -> type in a project box",
+  "selector": "#psplit-rows input",
+  "note": ""
+ },
+ {
+  "id": "app.js:30313",
+  "verdict": "company-only",
+  "what": "'Split between projects' button in the entry edit form",
+  "needs": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. as 72",
+  "build": "As 72",
+  "reach": "Home -> entry -> button",
+  "selector": "#entry-psplit-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:30894",
+  "verdict": "reachable",
+  "what": "Amount / percent box per friend in the Programmed item's split",
+  "needs": "Programmed item form, Split on, mode Custom or % , at least one friend ticked",
+  "build": "Owner copy default",
+  "reach": "More -> Programmed items -> '+' -> Split toggle -> choose a friend chip -> tab 'Custom' or '%' -> type (line 30894 is the 'me (%)' box, % mode only)",
+  "selector": "#recurring-split-rows input[data-key='me']",
+  "note": "Needs the % tab and a friend ticked first"
+ },
+ {
+  "id": "app.js:30920",
+  "verdict": "reachable",
+  "what": "A friend's amount (custom) or % box in the Programmed item's split",
+  "needs": "As 74",
+  "build": "Owner copy default",
+  "reach": "As 74, box for the friend",
+  "selector": "#recurring-split-rows input",
+  "note": ""
+ },
+ {
+  "id": "app.js:31484",
+  "verdict": "reachable",
+  "what": "'Link selected' in a Programmed item's 'find matching entries' list",
+  "needs": "Editing an existing Programmed item; entries that match and are not linked to it (e.g. 'Demo Gym' item with its payments typed as plain entries); a match search run and one result ticked",
+  "build": "Owner copy default has Demo Gym items with plain entries; else create plain entries with the same description",
+  "reach": "More -> Programmed items -> tap the item -> 'Find matching entries' -> tick -> button",
+  "selector": "#recurring-link-selected-btn",
+  "note": "Item edit window is a sheet; the find button id is in the same sheet (search 'recModal.findMatches')"
+ },
+ {
+  "id": "app.js:31938",
+  "verdict": "reachable",
+  "what": "'Stop it' in the Programmed items bulk-delete window",
+  "needs": "Programmed items Edit mode; several items ticked including active ones with payments (stoppable list non-empty)",
+  "build": "Owner copy default (Demo Gym, Demo Streaming have payments)",
+  "reach": "More -> Programmed items -> pencil -> tick items with payments -> Delete (n) -> window",
+  "selector": "#recurring-bulk-stop",
+  "note": ""
+ },
+ {
+  "id": "app.js:32025",
+  "verdict": "reachable",
+  "what": "'Same person' / 'Different' choice in 'Your people are now one list' window",
+  "needs": "meta.payorMergeAsk non-empty: a Payors row whose name equals a Friend's, and the merge not yet done (script property payors merged != yes)",
+  "build": "On the test server: add a Payors row with the same name as a friend via POST /__typerow {sheet:'Payors',fields:{id:'p1',name:'Demo Owes me'}}; the fake script property for payors-merged must be unset (it may already be set at boot: unsure; clear with rt.svc.props)",
+  "reach": "Open Home and wait ~4 s without touching; the window opens by itself on Home",
+  "selector": "#payor-merge-list .payor-merge-tabs button",
+  "note": "The pop-up waits for Home idle (no touch for 2 s)"
+ },
+ {
+  "id": "app.js:32425",
+  "verdict": "reachable",
+  "what": "'Not logged yet' save button in the 'Mark as paid' picker of a Programmed item",
+  "needs": "A Programmed item with an expected payment that is not matched; Mark as paid... opens the picker",
+  "build": "Owner copy default (Programmed items with future months, 'Demo Gym' etc.)",
+  "reach": "More -> Programmed items (or Home 'Programmed this month' card) -> expected row -> 'Mark as paid…' -> 'Not logged yet'",
+  "selector": "#paid-new-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:33824",
+  "verdict": "dead",
+  "what": "'Not now' on a yellow practice-offer card",
+  "needs": "offerTip_ returns on its first line: const PRACTICES_PAUSED_ = true (app.js:33820, owner 2026-11-16)",
+  "build": "Cannot be built: PRACTICES_PAUSED_ is a const true",
+  "reach": "-",
+  "selector": "#home-suggest .tip-invite-no (never rendered)",
+  "note": "Dead on purpose: practices hidden until the owner says. The same class names exist on Home's suggestion card (item 31-33) but those bind separate handlers"
+ },
+ {
+  "id": "app.js:33831",
+  "verdict": "dead",
+  "what": "'Show me' on a yellow practice-offer card",
+  "needs": "Same as 80",
+  "build": "-",
+  "reach": "-",
+  "selector": "(never rendered)",
+  "note": "Dead: PRACTICES_PAUSED_ = true"
+ },
+ {
+  "id": "app.js:34300",
+  "verdict": "reachable",
+  "what": "Branch: pressing Enter / Space on an ⓘ info button",
+  "needs": "An ⓘ info button focused (many screens: .info-btn)",
+  "build": "Owner copy default",
+  "reach": "Overview or any screen with an ⓘ: Tab to it, press Enter",
+  "selector": "button.info-btn",
+  "note": "Handler only stops propagation so the underlying card does not also open; the info card opens from the click handler"
+ },
+ {
+  "id": "app.js:34503",
+  "verdict": "teaching",
+  "what": "Action button (second button) of a pop-up tip bubble",
+  "needs": "A pop-up bubble that has tip.act (e.g. 'Show me' variants); bubbles show from the 3rd visit of their place, one a day, within the teaching budget",
+  "build": "BUBBLE_EXTRAS=1 server (bubble demo data) and open the screen 3 times; or page.evaluate to call popTipShowNow_ / popTipShow_({key,text,act:{label,run}}, element)",
+  "reach": "Open the bubble's place",
+  "selector": "#pop-tip .pop-tip-act (class pop-tip-act inside the bubble)",
+  "note": "localStorage popFirstUse older than 30 days (POP_MONTH_OLD=1 env) lets super-advanced bubbles show"
+ },
+ {
+  "id": "app.js:34504",
+  "verdict": "teaching",
+  "what": "'Got it' of a pop-up tip bubble",
+  "needs": "Any pop-up bubble on screen",
+  "build": "As 83",
+  "reach": "As 83",
+  "selector": "#pop-tip .pop-tip-ok",
+  "note": ".pop-tip-ok"
+ },
+ {
+  "id": "app.js:34644",
+  "verdict": "teaching",
+  "what": "Save button inside the 'In my budgets' real tutorial (trip form's Save while the walkthrough runs)",
+  "needs": "The Budgets bubble 'In my budgets' guide started: an Annual budget exists, a trip exists, the Trip form opens in the guide",
+  "build": "BUBBLE_EXTRAS=1 or ANNUAL_DEMO=1 (adds the 'Annual budget' category with a yearly budget) + a trip; start the tip from Budgets",
+  "reach": "Budgets -> bubble -> start guide -> tap #trip-save-btn",
+  "selector": "#trip-save-btn",
+  "note": "onSave listener is attached in capture phase on the trip Save button, so any tap on #trip-save-btn while the guide runs executes it"
+ },
+ {
+  "id": "app.js:35957",
+  "verdict": "teaching",
+  "what": "Form submit while the transfer real tutorial is running",
+  "needs": "The transfer tutorial running (first time a person uses '+' -> Transfer; startTransferReal_)",
+  "build": "EMPTY=1 FRIEND_COPY=1 (nothing taught) ; '+' -> Transfer",
+  "reach": "'+' -> Transfer -> follow the walkthrough -> Save",
+  "selector": "#entry-form (submit)",
+  "note": "Listener added with capture; any submit while it runs"
+ },
+ {
+  "id": "app.js:36115",
+  "verdict": "teaching",
+  "what": "Branch: tapping a conversion button on a Needs review card ends the Needs review tutorial",
+  "needs": "The Needs review real tutorial is on its last step (reviewDecideOn_ true)",
+  "build": "EMPTY=1 FRIEND_COPY=1, POST /__pending, open the Needs review row so its tutorial starts, follow to the last step",
+  "reach": "Open Needs review row -> tutorial -> on the last step tap '.review-item-secondary-actions button'",
+  "selector": "#review-list .review-item-secondary-actions button",
+  "note": ""
+ },
+ {
+  "id": "app.js:39937",
+  "verdict": "reachable",
+  "what": "Date / amount boxes of an installment row in a bank loan schedule",
+  "needs": "A bank loan being created/edited with a schedule of rows (bankDraft_ rows)",
+  "build": "Owner copy default",
+  "reach": "Loans -> bank loan button (#add-bank-loan-btn) -> schedule rows -> type in a row's box",
+  "selector": "#bank-rows .bank-row input",
+  "note": "Rows appear after setting up the schedule (amount, number of installments) or on 'edit schedule' of an existing bank loan"
+ },
+ {
+  "id": "app.js:39943",
+  "verdict": "reachable",
+  "what": "Due-date box of an installment row (change event)",
+  "needs": "As 88",
+  "build": "As 88",
+  "reach": "Change the date in a row",
+  "selector": "input[data-f='due_date']",
+  "note": ""
+ },
+ {
+  "id": "app.js:39944",
+  "verdict": "reachable",
+  "what": "✕ remove on an installment row",
+  "needs": "As 88",
+  "build": "As 88",
+  "reach": "Tap ✕ on a row",
+  "selector": ".bank-row-remove",
+  "note": ""
+ },
+ {
+  "id": "app.js:41000",
+  "verdict": "reachable",
+  "what": "'Add the listed price' button in the '+' expense form",
+  "needs": "chargeFill capability; expense, paid by me, payment account with a known currency list (debit/credit with currencies set or alias_kind) INCLUDING the expense's currency (so the price is not 'off')",
+  "build": "Make an account have a currency list: POST /api addAccountCurrency {id:<Main debit>,currency:'PEN'} ; then use that account",
+  "reach": "'+' -> Expense -> amount PEN -> choose that account in #payment_method -> button #charge-open",
+  "selector": "#charge-open",
+  "note": "unsure: seed accounts may already have an alias_kind giving a list; if the button shows without setup nothing is needed"
+ },
+ {
+  "id": "app.js:41008",
+  "verdict": "reachable",
+  "what": "'Remove' on the listed-price box",
+  "needs": "As 91 after tapping #charge-open (a box with remove shown when mode.off is false)",
+  "build": "As 91",
+  "reach": "'#charge-open' then '#charge-remove'",
+  "selector": "#charge-remove",
+  "note": ""
+ },
+ {
+  "id": "app.js:41130",
+  "verdict": "reachable",
+  "what": "Currency choice on a line of the 'charges to fill in' list",
+  "needs": "A purchase abroad waiting for its charge (charge_pending=1). Demo has 'Demo Dinner abroad' (USD, charge_pending) on pms[1]",
+  "build": "Owner copy default (demo-data.js); card: Home #home-charges",
+  "reach": "Home -> #home-charges card -> window list -> select .charge-line-cur",
+  "selector": "#charges-list .charge-line-cur",
+  "note": "The line only shows the currency select for any pending charge"
+ },
+ {
+  "id": "app.js:41153",
+  "verdict": "reachable",
+  "what": "'Delete' on a line of the charges list",
+  "needs": "As 93",
+  "build": "As 93",
+  "reach": "Home -> #home-charges -> line -> .charge-delete (asks a confirm)",
+  "selector": "#charges-list .charge-delete",
+  "note": ""
+ },
+ {
+  "id": "app.js:44008",
+  "verdict": "reachable",
+  "what": "Keyboard Enter/Space on the 'bill split by items' line",
+  "needs": "'+' expense with Split on and a bill by items applied (billApplied) or a saved entry with a bill (billOnEntry_)",
+  "build": "Make a bill: '+' -> expense -> Split -> 'Split a bill by items…' (#bill-open-btn) -> add items -> apply; the line #split-bill-line then shows",
+  "reach": "Press Enter on the line (tabindex 0)",
+  "selector": "#split-bill-line",
+  "note": ""
+ },
+ {
+  "id": "app.js:45051",
+  "verdict": "reachable",
+  "what": "'Read again' button in the bill-by-photo window",
+  "needs": "A bill photo uploaded in the 'Split a bill by items' window so receiptFormFile_ is set (button hidden otherwise)",
+  "build": "Playwright setInputFiles on #bill-photo-input with a small image (receipt photo); OCR is local (ReceiptParse)",
+  "reach": "'+' -> expense -> Split -> bill-open -> '#bill-photo-btn' -> choose file -> '#bill-photo-again'",
+  "selector": "#bill-photo-again",
+  "note": "OCR may be slow or need the tesseract script (unsure whether it loads offline); a file is only needed to set receiptFormFile_"
+ },
+ {
+  "id": "app.js:45291",
+  "verdict": "reachable",
+  "what": "'Clear' in the date-range picker",
+  "needs": "A custom date range window opened (Home search 'Between dates', Overview custom range, export period); range-clear works with or without dates chosen",
+  "build": "Owner copy default",
+  "reach": "Home -> search/filter -> pick custom dates -> window #range-modal -> '#range-clear'",
+  "selector": "#range-clear",
+  "note": "The range picker is built once (ensureRangeDom_), the Clear button is in it"
+ }
+]

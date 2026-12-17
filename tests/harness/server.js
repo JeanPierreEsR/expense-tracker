@@ -108,6 +108,10 @@ function boot() {
       addBudget({ category_id: 'demo-annual-budget', amount: 12000, currency: 'PEN', period_type: 'yearly', start: 'always' });
     })()`);
   }
+  // AUDIT_STATES=1 (speed audit round 2, 2026-12-16): every situation the made-up data never had (a friend owing in two currencies,
+  // a refund waiting, an encrypted statement…), so every button of the app can be tapped. AUDIT_STATES=loans,home picks some.
+  // Built in tests/speed-audit/round2/states.js; made-up data only.
+  if (process.env.AUDIT_STATES) require("../speed-audit/round2/states").apply(rt, data, process.env.AUDIT_STATES);
   // Export data: mail goes nowhere here; GET /__mail lists what "would have been" sent.
   rt.api("admin_setExportEmail", { email: "owner@example.com" });
   // FRIEND_COPY=1 behaves like an app made by the installer (FEATURES set), e.g. to check what a new person does not see.
@@ -126,6 +130,8 @@ function boot() {
   if (!process.env.HEALS_DEMO) {
     try { rt.api("getStartupBundle", {}); rt.api("applyPayorMerge", {}); rt.api("answerAnnualItems", { apply: false }); } catch (e) { console.error("start-up heals: " + e.message); }
   }
+  // AUDIT_STATES: what must be set up after the start-up heals answered their one-time questions (the people-merge question).
+  if (process.env.AUDIT_STATES) require("../speed-audit/round2/states").after(rt, process.env.AUDIT_STATES);
   // Bank e-mails at a chosen moment and the Telegram / WhatsApp bots as a chat (channels.js); Telegram's and Meta's servers are imitated.
   world = channels.attach(rt);
 }

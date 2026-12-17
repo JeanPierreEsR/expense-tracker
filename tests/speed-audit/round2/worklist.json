@@ -1,0 +1,2406 @@
+[
+ {
+  "id": "tour-scenes.js:70",
+  "kind": "handler",
+  "area": "shared",
+  "event": "click",
+  "target": "stage",
+  "in": "play"
+ },
+ {
+  "id": "spotlight.js:505",
+  "kind": "handler",
+  "area": "shared",
+  "event": "click",
+  "target": "b",
+  "in": "showStep"
+ },
+ {
+  "id": "app.js:1853",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "document.getElementById(\"install-copy-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:1921",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "box",
+  "in": "startA2hsAnim_"
+ },
+ {
+  "id": "app.js:1929",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "document.getElementById(\"use-safari-link\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:1970",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "document.getElementById(\"paste-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:1982",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "document.getElementById(\"paste-manual-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:1986",
+  "kind": "handler",
+  "area": "form",
+  "event": "submit",
+  "target": "document.getElementById(\"setup-form\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:2238",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "document.getElementById(\"category\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:2341",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "el",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:2721",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"payee-suggest-apply\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:3144",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "sw",
+  "in": "syncNothingOwedLine_"
+ },
+ {
+  "id": "app.js:3192",
+  "kind": "branch",
+  "area": "home",
+  "target": "repaymentActive_() && editingEntryId && meta.friends.some((f) => f.id === paidBy)"
+ },
+ {
+  "id": "app.js:3435",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(id)",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:3439",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "document.getElementById(\"split-group-count\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:3440",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "document.getElementById(\"split-group-count\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:4125",
+  "kind": "branch",
+  "area": "home",
+  "target": "paidBy && paidBy !== \"me\" && meta.friends.some((f) => f.id === paidBy)"
+ },
+ {
+  "id": "app.js:4864",
+  "kind": "branch",
+  "area": "home",
+  "target": "document.getElementById(\"entry-card\").classList.contains(\"entry-loading\")"
+ },
+ {
+  "id": "app.js:4866",
+  "kind": "branch",
+  "area": "home",
+  "target": "e.target.closest(\"[hidden]\")"
+ },
+ {
+  "id": "app.js:6036",
+  "kind": "handler",
+  "area": "settings",
+  "event": "keydown",
+  "target": "row",
+  "in": "rowAsButton_"
+ },
+ {
+  "id": "app.js:7112",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "waysBox",
+  "in": "openEntriesSplitSheet_"
+ },
+ {
+  "id": "app.js:7138",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "document.getElementById(\"entries-bulk-split-minus\")",
+  "in": "openEntriesSplitSheet_"
+ },
+ {
+  "id": "app.js:7139",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "document.getElementById(\"entries-bulk-split-plus\")",
+  "in": "openEntriesSplitSheet_"
+ },
+ {
+  "id": "app.js:8322",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"entry-paid-unlink-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:11117",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"review-done-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:11440",
+  "kind": "branch",
+  "area": "review",
+  "target": "e.target.closest && e.target.closest(\".review-leaving\")"
+ },
+ {
+  "id": "app.js:12112",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "add",
+  "in": "updateExchangeChecks_"
+ },
+ {
+  "id": "app.js:12237",
+  "kind": "handler",
+  "area": "form",
+  "event": "keydown",
+  "target": "row",
+  "in": "openExchangeLink_"
+ },
+ {
+  "id": "app.js:12241",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "row",
+  "in": "openExchangeLink_"
+ },
+ {
+  "id": "app.js:12719",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"entries-edit-review-note\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:12774",
+  "kind": "branch",
+  "area": "shared",
+  "target": "b && (/(-save(-btn)?|-record(-btn)?|-apply(-btn)?)$/.test(b.id) || b.id === \"submit-btn\" || /^entrie"
+ },
+ {
+  "id": "app.js:13298",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"home-unreadable\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:13298",
+  "kind": "branch",
+  "area": "home",
+  "target": "e.target.closest(\"#home-norate-btn\")"
+ },
+ {
+  "id": "app.js:13509",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "box.querySelector(\".home-suggest-x\")",
+  "in": "renderHomeSuggest_"
+ },
+ {
+  "id": "app.js:13510",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "box.querySelector(\".tip-invite-go\")",
+  "in": "renderHomeSuggest_"
+ },
+ {
+  "id": "app.js:13511",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "box.querySelector(\".tip-invite-alt\")",
+  "in": "renderHomeSuggest_"
+ },
+ {
+  "id": "app.js:13706",
+  "kind": "branch",
+  "area": "shared",
+  "target": "(e.key === \"Enter\" || e.key === \" \") && e.target.matches && e.target.matches(TAPPABLE_SEL_)"
+ },
+ {
+  "id": "app.js:13729",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "retry",
+  "in": "setLoadFailed_"
+ },
+ {
+  "id": "app.js:14804",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "row",
+  "in": "renderCompanyOverview_"
+ },
+ {
+  "id": "app.js:14874",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "b",
+  "in": "renderCompanyClose_"
+ },
+ {
+  "id": "app.js:14905",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"pkg-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:14906",
+  "kind": "handler",
+  "area": "business",
+  "event": "input",
+  "target": "document.getElementById(\"pkg-email\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:14907",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"pkg-send\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:14931",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "b",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:14917",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"pkg-files\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:14949",
+  "kind": "handler",
+  "area": "setup",
+  "event": "input",
+  "target": "input",
+  "in": "openCloseModal_"
+ },
+ {
+  "id": "app.js:14976",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"close-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:14977",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"close-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15065",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"entry-history-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15078",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "document.getElementById(\"entry-log-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15120",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "row.querySelector(\".co-pend-contrib\")",
+  "in": "renderCompanyPartners_"
+ },
+ {
+  "id": "app.js:15121",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "row.querySelector(\".co-pend-loan\")",
+  "in": "renderCompanyPartners_"
+ },
+ {
+  "id": "app.js:15245",
+  "kind": "handler",
+  "area": "business",
+  "event": "input",
+  "target": "document.getElementById(\"partner-net\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15250",
+  "kind": "handler",
+  "area": "business",
+  "event": "input",
+  "target": "document.getElementById(\"partner-withholding\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15255",
+  "kind": "handler",
+  "area": "business",
+  "event": "change",
+  "target": "document.getElementById(\"partner-pick\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15260",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"partner-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15261",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"partner-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15434",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "document.getElementById(\"entry-partner-withholding\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15440",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "document.getElementById(\"entry-partner\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15501",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"co-funding-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15502",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"co-funding-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:15795",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "document.getElementById(\"ov-annual-views\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:16157",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "btn",
+  "in": "renderFlows_"
+ },
+ {
+  "id": "app.js:16206",
+  "kind": "handler",
+  "area": "loans",
+  "event": "keydown",
+  "target": "el",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:16294",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "annualNoteEl.querySelector(\"button\")",
+  "in": "openBudgetDrilldown"
+ },
+ {
+  "id": "app.js:16603",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "row",
+  "in": "renderEntriesInto_"
+ },
+ {
+  "id": "app.js:16858",
+  "kind": "branch",
+  "area": "shared",
+  "target": "!menu.hidden && !e.target.closest(\".drilldown-menu-wrap\")"
+ },
+ {
+  "id": "app.js:17850",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "document.getElementById(\"bm-check-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:18634",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"backend-update-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:18783",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "el(\"dots\")",
+  "in": "showWhatsNew_"
+ },
+ {
+  "id": "app.js:19224",
+  "kind": "handler",
+  "area": "review",
+  "event": "click",
+  "target": "fbEl_(\"fb-done\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19409",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "b",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19429",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "bsEl_(\"bs-back-2\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19432",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "bsEl_(\"bs-skip-kind\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19635",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "b",
+  "in": "renderWelcomeQuestions_"
+ },
+ {
+  "id": "app.js:19642",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "more",
+  "in": "renderWelcomeQuestions_"
+ },
+ {
+  "id": "app.js:19681",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "b",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19689",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "b",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19818",
+  "kind": "branch",
+  "area": "settings",
+  "target": "!e.target.closest || !e.target.closest(\".welcome-tour-buttons button, .welcome-skip-top, #wf-skip-bt"
+ },
+ {
+  "id": "app.js:19882",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "b",
+  "in": "renderWelcomeCompany_"
+ },
+ {
+  "id": "app.js:19895",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "b",
+  "in": "renderWelcomeCompany_"
+ },
+ {
+  "id": "app.js:19908",
+  "kind": "handler",
+  "area": "settings",
+  "event": "input",
+  "target": "welcomeEl_(\"wc-name\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19900",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "welcomeEl_(\"wc-project-add\")",
+  "in": "addWelcomeProject_"
+ },
+ {
+  "id": "app.js:19910",
+  "kind": "handler",
+  "area": "overview",
+  "event": "keydown",
+  "target": "welcomeEl_(\"wc-project-input\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19911",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "welcomeEl_(\"wc-back-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19912",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "welcomeEl_(\"wc-next-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:19988",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "b",
+  "in": "occupationKinds_"
+ },
+ {
+  "id": "app.js:20022",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "welcomeEl_(\"wf-skip-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:20115",
+  "kind": "handler",
+  "area": "settings",
+  "event": "change",
+  "target": "sel",
+  "in": "renderWaWalletQuestion_"
+ },
+ {
+  "id": "app.js:20188",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "left",
+  "in": "renderWaBank_"
+ },
+ {
+  "id": "app.js:20190",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "rm",
+  "in": "renderWaBank_"
+ },
+ {
+  "id": "app.js:20280",
+  "kind": "handler",
+  "area": "settings",
+  "event": "change",
+  "target": "waEl_(\"wa-cur\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:20286",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "waEl_(\"wa-cancel-account-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:20327",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "waEl_(\"wa-back-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:20501",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "b",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:20634",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "tour_.slides[0].stage",
+  "in": "showTourCard_"
+ },
+ {
+  "id": "app.js:20690",
+  "kind": "handler",
+  "area": "review",
+  "event": "click",
+  "target": "welcomeEl_(\"welcome-preview-exit\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:20760",
+  "kind": "branch",
+  "area": "settings",
+  "target": "!tour_ || (e.button != null && e.button > 0) || e.target.closest(\"#tour-skip-btn\")"
+ },
+ {
+  "id": "app.js:21076",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "document.getElementById(\"wa-redeem-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:21134",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "document.getElementById(\"wa-open-bot-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:21515",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "select",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:21581",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "btn",
+  "in": "renderBankAlerts_"
+ },
+ {
+  "id": "app.js:21622",
+  "kind": "handler",
+  "area": "shared",
+  "event": "click",
+  "target": "bmEl_(\"bm-teach-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:21613",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "bmEl_(\"bank-mail-close\")",
+  "in": "closeBankMailModal_"
+ },
+ {
+  "id": "app.js:21625",
+  "kind": "handler",
+  "area": "shared",
+  "event": "click",
+  "target": "bmEl_(\"bm-copy-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22178",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "actions.querySelector(\".deleted-all\")",
+  "in": "refreshDeletedScreen_"
+ },
+ {
+  "id": "app.js:22212",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "box.querySelector(\".deleted-all\")",
+  "in": "deletedMoveBox_"
+ },
+ {
+  "id": "app.js:22216",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "box.querySelector(\".deleted-forget\")",
+  "in": "deletedMoveBox_"
+ },
+ {
+  "id": "app.js:22758",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "change",
+  "target": "document.getElementById(\"annualcu-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22765",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"annualcu-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22769",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "ev.target.closest(\".tidy-lines\")"
+ },
+ {
+  "id": "app.js:22770",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "ev.target.closest(\".annualcu-undo\")"
+ },
+ {
+  "id": "app.js:22788",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "ev.target.closest(\".tidy-apply\")"
+ },
+ {
+  "id": "app.js:22795",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"annualcu-apply-all-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22800",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"annualcu-finish-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22851",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "ev.target.closest(\".tidy-open-entry\")"
+ },
+ {
+  "id": "app.js:22868",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"tidy-apply-all-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:23106",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "document.getElementById(\"be-unread-link\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:23283",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "btn",
+  "in": "renderBeBanks_"
+ },
+ {
+  "id": "app.js:23377",
+  "kind": "branch",
+  "area": "settings",
+  "target": "opt.dataset.why === \"other\""
+ },
+ {
+  "id": "app.js:23503",
+  "kind": "branch",
+  "area": "shared",
+  "target": "ev.target.closest(\"#be-unread-hidden-toggle\")"
+ },
+ {
+  "id": "app.js:23533",
+  "kind": "handler",
+  "area": "shared",
+  "event": "click",
+  "target": "beEl_(\"be-copy-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:23920",
+  "kind": "handler",
+  "area": "business",
+  "event": "change",
+  "target": "input",
+  "in": "refreshAccountSuggestions_"
+ },
+ {
+  "id": "app.js:23944",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "later",
+  "in": "refreshAccountSuggestions_"
+ },
+ {
+  "id": "app.js:24253",
+  "kind": "branch",
+  "area": "setup",
+  "target": "!pmModalState || !e.target.classList.contains(\"pm-last4-more\")"
+ },
+ {
+  "id": "app.js:24269",
+  "kind": "handler",
+  "area": "setup",
+  "event": "change",
+  "target": "document.getElementById(\"pm-currency\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:24607",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"move-summary\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:24610",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "b.dataset.keep === \"1\""
+ },
+ {
+  "id": "app.js:24629",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "change",
+  "target": "document.getElementById(\"move-summary\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:24630",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.id === \"move-merge\""
+ },
+ {
+  "id": "app.js:25041",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "row",
+  "in": "renderTagsList_"
+ },
+ {
+  "id": "app.js:25163",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"units-add-btn\")",
+  "in": "openUnits_"
+ },
+ {
+  "id": "app.js:25176",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"units-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:25177",
+  "kind": "handler",
+  "area": "setup",
+  "event": "change",
+  "target": "r",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:25146",
+  "kind": "handler",
+  "area": "business",
+  "event": "input",
+  "target": "document.getElementById(id)",
+  "in": "unitsRefresh_"
+ },
+ {
+  "id": "app.js:25185",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"units-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:26312",
+  "kind": "handler",
+  "area": "plans",
+  "event": "change",
+  "target": "form.querySelector(\"#trip-group-cur\")",
+  "in": "renderTripGroupForm_"
+ },
+ {
+  "id": "app.js:26366",
+  "kind": "handler",
+  "area": "plans",
+  "event": "click",
+  "target": "btn",
+  "in": "renderTripMissingRates_"
+ },
+ {
+  "id": "app.js:26396",
+  "kind": "handler",
+  "area": "plans",
+  "event": "click",
+  "target": "row.querySelector(\"button\")",
+  "in": "renderTripUnlinked_"
+ },
+ {
+  "id": "app.js:27078",
+  "kind": "handler",
+  "area": "settings",
+  "event": "change",
+  "target": "document.getElementById(id)",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27226",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"business-demo-open\")",
+  "in": "companyDemoEnter_"
+ },
+ {
+  "id": "app.js:27240",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "document.getElementById(\"more-demo-exit\")",
+  "in": "companyDemoExit_"
+ },
+ {
+  "id": "app.js:27249",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "document.getElementById(\"more-demo-reset\")",
+  "in": "companyDemoReset_"
+ },
+ {
+  "id": "app.js:27496",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"business-first-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27521",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "row",
+  "in": "renderProjectUnits_"
+ },
+ {
+  "id": "app.js:27530",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"business-units-add\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27543",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"units-add-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27544",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"units-add-create\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27549",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"units-add-all\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27550",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"units-add-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27614",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "btn",
+  "in": "renderUnitDetail_"
+ },
+ {
+  "id": "app.js:27615",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "row.querySelector(\".unit-return-save\")",
+  "in": "renderUnitDetail_"
+ },
+ {
+  "id": "app.js:27640",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"unit-share-text\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27647",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"unit-share-csv\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27652",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"unit-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27653",
+  "kind": "handler",
+  "area": "business",
+  "event": "change",
+  "target": "document.getElementById(\"unit-buyer\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27654",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"unit-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27676",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"unit-stage-add\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27686",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"unit-remove\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27702",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "document.getElementById(\"co-share-btn\")",
+  "in": "openShareModal_"
+ },
+ {
+  "id": "app.js:27791",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"share-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27792",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"share-again\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27797",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"share-build\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27814",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"share-pdf\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27825",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"share-text\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:27975",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "row",
+  "in": "renderBusinessDetail_"
+ },
+ {
+  "id": "app.js:28070",
+  "kind": "branch",
+  "area": "plans",
+  "target": "btn.dataset.act === \"received\""
+ },
+ {
+  "id": "app.js:28833",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "row.querySelector(\"button\")",
+  "in": "addProjectBudgetRow_"
+ },
+ {
+  "id": "app.js:29183",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "row",
+  "in": "renderFriendsList_"
+ },
+ {
+  "id": "app.js:29211",
+  "kind": "handler",
+  "area": "settings",
+  "event": "click",
+  "target": "document.getElementById(\"friends-back-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29417",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"person-debts-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29520",
+  "kind": "handler",
+  "area": "review",
+  "event": "change",
+  "target": "sel",
+  "in": "fillReviewBusiness_"
+ },
+ {
+  "id": "app.js:29707",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "document.getElementById(\"entry-expected\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29778",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "row",
+  "in": "renderProjectContracts_"
+ },
+ {
+  "id": "app.js:29827",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"business-contracts-add\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29828",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"contract-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29829",
+  "kind": "handler",
+  "area": "business",
+  "event": "change",
+  "target": "document.getElementById(\"contract-supplier\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29835",
+  "kind": "handler",
+  "area": "setup",
+  "event": "input",
+  "target": "document.getElementById(id)",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29837",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"contract-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29858",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"contract-delete\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29947",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "document.getElementById(\"contract-pay-pick\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29924",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "r",
+  "in": "onContractKindChange_"
+ },
+ {
+  "id": "app.js:29949",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "document.getElementById(\"contract-val-gross\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29950",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "document.getElementById(\"contract-val-amort\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:29951",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "document.getElementById(\"contract-val-held\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30136",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "document.getElementById(\"detraction-toggle\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30141",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "document.getElementById(\"detraction-rate\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30150",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "document.getElementById(\"detraction-pen\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30187",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "document.getElementById(\"igv-toggle\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30188",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "document.getElementById(\"igv-amount\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30240",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"split-client-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30243",
+  "kind": "branch",
+  "area": "home",
+  "target": "project.client_id && (meta.friends || []).some((f) => f.id === project.client_id)"
+ },
+ {
+  "id": "app.js:30267",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "document.getElementById(\"split-client-select\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30339",
+  "kind": "handler",
+  "area": "form",
+  "event": "input",
+  "target": "i",
+  "in": "psplitSum_"
+ },
+ {
+  "id": "app.js:30313",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"entry-psplit-btn\")",
+  "in": "openProjectSplit_"
+ },
+ {
+  "id": "app.js:30352",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "document.getElementById(\"psplit-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30360",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "document.getElementById(\"psplit-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30367",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "document.getElementById(\"psplit-remove\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:30894",
+  "kind": "handler",
+  "area": "form",
+  "event": "input",
+  "target": "input",
+  "in": "renderRecurringSplitRows"
+ },
+ {
+  "id": "app.js:30920",
+  "kind": "handler",
+  "area": "form",
+  "event": "input",
+  "target": "input",
+  "in": "renderRecurringSplitRows"
+ },
+ {
+  "id": "app.js:31484",
+  "kind": "handler",
+  "area": "plans",
+  "event": "click",
+  "target": "document.getElementById(\"recurring-link-selected-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:31651",
+  "kind": "handler",
+  "area": "setup",
+  "event": "input",
+  "target": "words",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:31938",
+  "kind": "handler",
+  "area": "plans",
+  "event": "click",
+  "target": "document.getElementById(\"recurring-bulk-stop\")",
+  "in": "startRecurringBulkDelete_"
+ },
+ {
+  "id": "app.js:32025",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "b",
+  "in": "maybeAskPayorMerge_"
+ },
+ {
+  "id": "app.js:32037",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "document.getElementById(\"payor-merge-save\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:32425",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "recordBtn",
+  "in": "openPaidPicker_"
+ },
+ {
+  "id": "app.js:32488",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"paid-picker-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:32700",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "planBtn",
+  "in": "renderProjectionsSummary_"
+ },
+ {
+  "id": "app.js:33059",
+  "kind": "handler",
+  "area": "overview",
+  "event": "click",
+  "target": "document.getElementById(id)",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:33196",
+  "kind": "branch",
+  "area": "setup",
+  "target": "e.target.id === \"pm-modal-backdrop-method\""
+ },
+ {
+  "id": "app.js:33262",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "use",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:33511",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "tab",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:33535",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"projection-override-modal-close\")",
+  "in": "closeProjectionOverrideModal_"
+ },
+ {
+  "id": "app.js:33546",
+  "kind": "handler",
+  "area": "business",
+  "event": "input",
+  "target": "document.getElementById(\"projection-override-value-input\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:33561",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"projection-override-save-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:33591",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"projection-override-reset-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:33633",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "banner",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:33824",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "box.querySelector(\".tip-invite-no\")",
+  "in": "offerTip_"
+ },
+ {
+  "id": "app.js:33831",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "box.querySelector(\".tip-invite-go\")",
+  "in": "offerTip_"
+ },
+ {
+  "id": "app.js:34300",
+  "kind": "branch",
+  "area": "home",
+  "target": "(e.key === \"Enter\" || e.key === \" \") && e.target.closest && e.target.closest(\".info-btn\")"
+ },
+ {
+  "id": "app.js:34503",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "b.querySelector(\".pop-tip-act\")",
+  "in": "popTipShowNow_"
+ },
+ {
+  "id": "app.js:34504",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "b.querySelector(\".pop-tip-ok\")",
+  "in": "popTipShowNow_"
+ },
+ {
+  "id": "app.js:34644",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "saveBtn",
+  "in": "onSave"
+ },
+ {
+  "id": "app.js:35501",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "b",
+  "in": "offerLoansMoreLine_"
+ },
+ {
+  "id": "app.js:35508",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "box.querySelector(\".loans-more-close\")",
+  "in": "offerLoansMoreLine_"
+ },
+ {
+  "id": "app.js:35957",
+  "kind": "handler",
+  "area": "form",
+  "event": "submit",
+  "target": "el(\"entry-form\")",
+  "in": "onSubmit"
+ },
+ {
+  "id": "app.js:36115",
+  "kind": "branch",
+  "area": "shared",
+  "target": "reviewDecideOn_ && e.target.closest(\".review-item-secondary-actions button\")"
+ },
+ {
+  "id": "app.js:38251",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "b",
+  "in": "refreshLoans"
+ },
+ {
+  "id": "app.js:38530",
+  "kind": "handler",
+  "area": "business",
+  "event": "change",
+  "target": "document.getElementById(\"constancia-year\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38531",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"constancia-prev\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38532",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"constancia-next\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38533",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"constancia-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38534",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"constancia-pdf\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38545",
+  "kind": "branch",
+  "area": "business",
+  "target": "document.body.classList.contains(\"printing-constancia\") && document.hasFocus()"
+ },
+ {
+  "id": "app.js:38547",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"constancia-text\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38556",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"constancia-csv\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38572",
+  "kind": "handler",
+  "area": "business",
+  "event": "click",
+  "target": "document.getElementById(\"business-constancias-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38614",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "constBtn",
+  "in": "openLoanDetail"
+ },
+ {
+  "id": "app.js:38672",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"loan-detail-opening-btn\")",
+  "in": "openLoanDetail"
+ },
+ {
+  "id": "app.js:38779",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"forgive-pick-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:38850",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "rowMain",
+  "in": "buildLoanDetailRow_"
+ },
+ {
+  "id": "app.js:39110",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"nothing-owed-before\")",
+  "in": "askNothingOwed_"
+ },
+ {
+  "id": "app.js:39111",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"nothing-owed-entry\")",
+  "in": "askNothingOwed_"
+ },
+ {
+  "id": "app.js:39112",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"nothing-owed-back\")",
+  "in": "askNothingOwed_"
+ },
+ {
+  "id": "app.js:39172",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"repay-choice-cancel\")",
+  "in": "askRepaymentChoice_"
+ },
+ {
+  "id": "app.js:39937",
+  "kind": "handler",
+  "area": "home",
+  "event": "input",
+  "target": "input",
+  "in": "bankRenderRows_"
+ },
+ {
+  "id": "app.js:39943",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "el.querySelector('input[data-f=\"due_date\"]')",
+  "in": "bankRenderRows_"
+ },
+ {
+  "id": "app.js:39944",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "el.querySelector(\".bank-row-remove\")",
+  "in": "bankRenderRows_"
+ },
+ {
+  "id": "app.js:40044",
+  "kind": "handler",
+  "area": "loans",
+  "event": "input",
+  "target": "document.getElementById(\"bank-next-number\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:41000",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"charge-open\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:41008",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "document.getElementById(\"charge-remove\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:41130",
+  "kind": "handler",
+  "area": "home",
+  "event": "change",
+  "target": "curSel",
+  "in": "renderChargesList_"
+ },
+ {
+  "id": "app.js:41153",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "line.querySelector(\".charge-delete\")",
+  "in": "renderChargesList_"
+ },
+ {
+  "id": "app.js:41277",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"loan-apply-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:41487",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "chip",
+  "in": "renderSettlementCurrencyChips_"
+ },
+ {
+  "id": "app.js:42405",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"settlement-delete-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:42427",
+  "kind": "handler",
+  "area": "loans",
+  "event": "click",
+  "target": "document.getElementById(\"settlement-overpay-save-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:42854",
+  "kind": "handler",
+  "area": "loans",
+  "event": "change",
+  "target": "chooseEl_(ctx, \"forgive\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:42855",
+  "kind": "handler",
+  "area": "loans",
+  "event": "change",
+  "target": "document.getElementById(`${ctx.id}-one-forgive`)",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:43243",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "item",
+  "in": "renderBalances_"
+ },
+ {
+  "id": "app.js:43408",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "document.getElementById(\"balance-from-stmt-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:43719",
+  "kind": "handler",
+  "area": "setup",
+  "event": "click",
+  "target": "document.getElementById(\"balance-stmt-tip-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:44008",
+  "kind": "handler",
+  "area": "home",
+  "event": "keydown",
+  "target": "document.getElementById(\"split-bill-line\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:45051",
+  "kind": "handler",
+  "area": "form",
+  "event": "click",
+  "target": "document.getElementById(\"bill-photo-again\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:45291",
+  "kind": "handler",
+  "area": "home",
+  "event": "click",
+  "target": "dom.clear",
+  "in": "ensureRangeDom_"
+ },
+ {
+  "id": "statements.js:395",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-find-toggle\")",
+  "in": "openFindCard"
+ },
+ {
+  "id": "statements.js:480",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-coverage-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:480",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\".stmt-older-link\")"
+ },
+ {
+  "id": "statements.js:481",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "change",
+  "target": "$(\"statement-find-results\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:481",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.classList.contains(\"stmt-find-pick\")"
+ },
+ {
+  "id": "statements.js:482",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-find-results\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:483",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.id === \"statement-find-read\""
+ },
+ {
+  "id": "statements.js:484",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.classList.contains(\"stmt-find-group\")"
+ },
+ {
+  "id": "statements.js:489",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.id === \"statement-find-all\""
+ },
+ {
+  "id": "statements.js:716",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "btn",
+  "in": "offerSample"
+ },
+ {
+  "id": "statements.js:717",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "fullBtn",
+  "in": "offerSample"
+ },
+ {
+  "id": "statements.js:742",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "ssEl_(\"ss-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:743",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "ssEl_(\"ss-done\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:744",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "ssEl_(\"ss-send\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:1203",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "body.querySelector(\".imp-go\")",
+  "in": "renderTableMapping"
+ },
+ {
+  "id": "statements.js:1883",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "b",
+  "in": "renderPreview"
+ },
+ {
+  "id": "statements.js:2088",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.classList.contains(\"tm-nname\")"
+ },
+ {
+  "id": "statements.js:2089",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.classList.contains(\"tm-nlast4\")"
+ },
+ {
+  "id": "statements.js:2097",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "forget",
+  "in": "renderTableMapping"
+ },
+ {
+  "id": "statements.js:2187",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "body.querySelector(\".imp-go\")",
+  "in": "handleStatementFiles"
+ },
+ {
+  "id": "statements.js:3893",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-batches\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:3902",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "!e.target.closest(\"#statement-batches-more\")"
+ },
+ {
+  "id": "statements.js:3913",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-file-input\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:3929",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"stmt-digits-card\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:3936",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "input",
+  "target": "$(\"statement-history\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:3937",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.dataset && e.target.dataset.dueStmt !== undefined"
+ },
+ {
+  "id": "statements.js:3941",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\"#statement-add-accounts\")"
+ },
+ {
+  "id": "statements.js:3944",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\"#statement-open-accounts\")"
+ },
+ {
+  "id": "statements.js:3979",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "na.dataset.pick === \"add\""
+ },
+ {
+  "id": "statements.js:4074",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "change",
+  "target": "$(\"statement-history\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4075",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "historyPlan && e.target.dataset && e.target.dataset.ncpm !== undefined"
+ },
+ {
+  "id": "statements.js:4083",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "!historyPlan || !e.target.classList || !e.target.classList.contains(\"stmt-platform\")"
+ },
+ {
+  "id": "statements.js:4086",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "a.group === Number(e.target.dataset.pgroup)"
+ },
+ {
+  "id": "statements.js:4086",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.dataset.pgroup !== undefined"
+ },
+ {
+  "id": "statements.js:4085",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.dataset.pidx !== undefined"
+ },
+ {
+  "id": "statements.js:4116",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "touchstart",
+  "target": "scroll",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4133",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "touchend",
+  "target": "scroll",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4137",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-inbox-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4139",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\".stmt-inbox-earlier-toggle\")"
+ },
+ {
+  "id": "statements.js:4152",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-gaps-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4158",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\"#statement-open-accounts\")"
+ },
+ {
+  "id": "statements.js:4164",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "!((meta && meta.paymentMethods) || []).some((p) => p.id === id) && typeof loadMeta === \"function\""
+ },
+ {
+  "id": "statements.js:4182",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-batches\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4183",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-password-ok\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4184",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-password-cancel\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4185",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "keydown",
+  "target": "$(\"statement-password-input\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4499",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-review-status\")",
+  "in": "onStatusTap"
+ }
+]

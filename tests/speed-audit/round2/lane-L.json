@@ -1,0 +1,312 @@
+[
+ {
+  "id": "app.js:3192",
+  "verdict": "reachable",
+  "what": "Branch: converting a friend-paid expense into a repayment preselects that friend (switching type of an EDITED entry whose Paid by is a friend)",
+  "needs": "An existing confirmed expense with paid_by = a friend id, opened for edit, then type changed to Transfer -> Repayment",
+  "build": "POST /api createEntry {type:'expense',paid_by:<friend id>,amount:50,...} or use a seeded friend-paid entry; or /__typerow Entries with paid_by set",
+  "reach": "Home -> tap that entry -> change type tab to Transfer -> choose 'Repayment' kind",
+  "selector": "#repayment-friend (value is set)",
+  "note": "Also reachable when turning a waiting Needs review entry paid by a friend into a repayment (editingEntryId is set there too)"
+ },
+ {
+  "id": "app.js:4125",
+  "verdict": "reachable",
+  "what": "Branch: turning Split on pre-selects the friend who is the 'Paid by'",
+  "needs": "'+' expense form with Paid by = a friend, nothing in split chosen yet",
+  "build": "Owner copy default",
+  "reach": "'+' -> Expense -> category -> Paid by select #paid_by choose a friend -> tick #split-toggle",
+  "selector": "#split-toggle",
+  "note": ""
+ },
+ {
+  "id": "app.js:30240",
+  "verdict": "reachable",
+  "what": "'Client will repay this' button",
+  "needs": "Business on; expense; a PROJECT picked in the form (#entry-business 'p:…')",
+  "build": "Owner copy default (Demo House 1)",
+  "reach": "'+' -> Expense -> pick Demo House 1 -> '#split-client-btn' (inside Split area)",
+  "selector": "#split-client-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:30243",
+  "verdict": "reachable",
+  "what": "Branch: the project already has a client friend -> client chosen at once",
+  "needs": "As 69 and project.client_id is a friend id",
+  "build": "addFriend {name:'Demo Client X', role:'client'} then updateProject {id:<Demo House 1>, client_id:<friend id>} (unsure of exact action name; see Business.gs)",
+  "reach": "As 69",
+  "selector": "#split-client-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:30267",
+  "verdict": "reachable",
+  "what": "Client picker next to 'Client will repay this' (choose a client or add one)",
+  "needs": "As 69, project WITHOUT a client; a business person (friend with role) or '__new__' option",
+  "build": "addFriend {name:'Demo Client A', role:'client'} (Business on); then tap the button -> select",
+  "reach": "As 69 then select #split-client-select",
+  "selector": "#split-client-select",
+  "note": "Choosing '__new__' asks a name in a window first"
+ },
+ {
+  "id": "app.js:30894",
+  "verdict": "reachable",
+  "what": "Amount / percent box per friend in the Programmed item's split",
+  "needs": "Programmed item form, Split on, mode Custom or % , at least one friend ticked",
+  "build": "Owner copy default",
+  "reach": "More -> Programmed items -> '+' -> Split toggle -> choose a friend chip -> tab 'Custom' or '%' -> type (line 30894 is the 'me (%)' box, % mode only)",
+  "selector": "#recurring-split-rows input[data-key='me']",
+  "note": "Needs the % tab and a friend ticked first"
+ },
+ {
+  "id": "app.js:30920",
+  "verdict": "reachable",
+  "what": "A friend's amount (custom) or % box in the Programmed item's split",
+  "needs": "As 74",
+  "build": "Owner copy default",
+  "reach": "As 74, box for the friend",
+  "selector": "#recurring-split-rows input",
+  "note": ""
+ },
+ {
+  "id": "app.js:39937",
+  "verdict": "reachable",
+  "what": "Date / amount boxes of an installment row in a bank loan schedule",
+  "needs": "A bank loan being created/edited with a schedule of rows (bankDraft_ rows)",
+  "build": "Owner copy default",
+  "reach": "Loans -> bank loan button (#add-bank-loan-btn) -> schedule rows -> type in a row's box",
+  "selector": "#bank-rows .bank-row input",
+  "note": "Rows appear after setting up the schedule (amount, number of installments) or on 'edit schedule' of an existing bank loan"
+ },
+ {
+  "id": "app.js:39943",
+  "verdict": "reachable",
+  "what": "Due-date box of an installment row (change event)",
+  "needs": "As 88",
+  "build": "As 88",
+  "reach": "Change the date in a row",
+  "selector": "input[data-f='due_date']",
+  "note": ""
+ },
+ {
+  "id": "app.js:39944",
+  "verdict": "reachable",
+  "what": "✕ remove on an installment row",
+  "needs": "As 88",
+  "build": "As 88",
+  "reach": "Tap ✕ on a row",
+  "selector": ".bank-row-remove",
+  "note": ""
+ },
+ {
+  "id": "app.js:3144",
+  "verdict": "reachable",
+  "what": "'Switch to I paid / They paid' link under the repayment form's owed line",
+  "needs": "A friend who owes in the OTHER direction than the repayment tab shows, in the chosen currency; the tab must have been tapped by hand (repaymentDirTouched_) or the app auto-switches",
+  "build": "Demo data: friend 'Demo Owes me' (they owe 85 PEN). In '+' choose Repayment, pick that friend, tap the 'I paid them' tab by hand",
+  "reach": "Home '+' > Transfer/Repayment > friend 'Demo Owes me' > tap 'I paid' tab",
+  "selector": "#repayment-direction-tabs ~ * .owed-switch, .owed-switch",
+  "note": "Auto-switch happens first if the tab was not touched; touch the tab first."
+ },
+ {
+  "id": "app.js:6036",
+  "verdict": "reachable",
+  "what": "Keyboard Enter/Space on a row made a button (Loans rows, Tag rows)",
+  "needs": "Loans balance rows or Tags rows",
+  "build": "Default demo",
+  "reach": "Tab-focus a Loans row, press Enter; or More > Categories & tags > Tags",
+  "selector": "#loans-owed-to-me-list [role=button]",
+  "note": "Playwright keyboard.press."
+ },
+ {
+  "id": "app.js:13729",
+  "verdict": "reachable",
+  "what": "'Try again' button of the red load-failed note on Overview/Budgets/Loans",
+  "needs": "The tab's FIRST load fails (callApi rejects)",
+  "build": "Playwright page.route('**/api**') abort/500 the getPeriodSummary call before first opening Overview, or go offline then open the tab",
+  "reach": "Open Overview tab with the first-load request failing",
+  "selector": "#screen-overview .screen-load-failed .state-error-retry",
+  "note": "Retry re-runs showScreen(name); unroute afterwards."
+ },
+ {
+  "id": "app.js:29183",
+  "verdict": "reachable",
+  "what": "A hidden friend's row (checkbox) in Friends edit mode",
+  "needs": "Friends screen in Edit mode with hidden friends and bulkShowAgain_ capability",
+  "build": "Default demo has 'Demo Already hidden' (settled, hidden)",
+  "reach": "More > Friends > pencil > hidden list row",
+  "selector": "#friends-hidden-list .friends-row, #friends-hidden-list > *",
+  "note": ""
+ },
+ {
+  "id": "app.js:29211",
+  "verdict": "reachable",
+  "what": "Back arrow of Friends screen",
+  "needs": "none",
+  "build": "none",
+  "reach": "More > Friends > Back",
+  "selector": "#friends-back-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:29417",
+  "verdict": "reachable",
+  "what": "'Their debts' button in a friend's edit window",
+  "needs": "Friend with debt totals",
+  "build": "Demo Owes me",
+  "reach": "More > Friends > tap Demo Owes me",
+  "selector": "#person-debts-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:38251",
+  "verdict": "reachable",
+  "what": "Friend name link in the Loans 'rows typed in the Sheet do not add up' warning",
+  "needs": "sheetCheck.over non-empty: Settlements rows repaying more than loans",
+  "build": "POST /__typerow {sheet:'Settlements',fields:{friend_id,amount larger than owed,...}}",
+  "reach": "Loans tab top warning",
+  "selector": "#loans-sheetcheck .loans-sheetover-friend",
+  "note": "Unsure of the exact column names; see backend sheetCheck."
+ },
+ {
+  "id": "app.js:38672",
+  "verdict": "reachable",
+  "what": "'Debt from before the app' button on a friend's loan screen",
+  "needs": "Friend with no open loans, no project scope, capability openingLoan",
+  "build": "Demo Free A (no records)",
+  "reach": "Loans > settled/new friend > tap",
+  "selector": "#loan-detail-opening-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:38779",
+  "verdict": "reachable",
+  "what": "✕ of the 'which debt to forgive' list",
+  "needs": "A friend with >=2 forgivable loans",
+  "build": "Demo Owes me has several",
+  "reach": "Loans > Demo Owes me > Forgive a debt",
+  "selector": "#forgive-pick-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:38850",
+  "verdict": "reachable",
+  "what": "Tap on a bank loan row in a person's loan screen (opens its schedule)",
+  "needs": "A bank loan (schedule) for a friend/lender",
+  "build": "rt.api bank loan via More > Loans > '🏦 Bank loan' form, or addBankLoan",
+  "reach": "Loans > person > bank loan row",
+  "selector": "#loan-detail-pending .loan-detail-row-main",
+  "note": ""
+ },
+ {
+  "id": "app.js:39110",
+  "verdict": "reachable",
+  "what": "Choice in 'Nothing is owed' question",
+  "needs": "A repayment saved for a friend who owes nothing that way (and nothing the other way)",
+  "build": "Demo Free A",
+  "reach": "'+' > Repayment > friend 'Demo Free A' > amount > Save",
+  "selector": "#nothing-owed-before",
+  "note": ""
+ },
+ {
+  "id": "app.js:39111",
+  "verdict": "reachable",
+  "what": "Choice in 'Nothing is owed' question",
+  "needs": "A repayment saved for a friend who owes nothing that way (and nothing the other way)",
+  "build": "Demo Free A",
+  "reach": "'+' > Repayment > friend 'Demo Free A' > amount > Save",
+  "selector": "#nothing-owed-entry",
+  "note": ""
+ },
+ {
+  "id": "app.js:39112",
+  "verdict": "reachable",
+  "what": "Choice in 'Nothing is owed' question",
+  "needs": "A repayment saved for a friend who owes nothing that way (and nothing the other way)",
+  "build": "Demo Free A",
+  "reach": "'+' > Repayment > friend 'Demo Free A' > amount > Save",
+  "selector": "#nothing-owed-back",
+  "note": ""
+ },
+ {
+  "id": "app.js:39172",
+  "verdict": "reachable",
+  "what": "Cancel choice when deleting/converting a loan that has repayments",
+  "needs": "Loan with repayments recorded",
+  "build": "Demo History settled (loan 120 repaid) - open its loan row, Delete",
+  "reach": "Loans > Demo History settled > loan row > Delete",
+  "selector": "#repay-choice-cancel",
+  "note": ""
+ },
+ {
+  "id": "app.js:40044",
+  "verdict": "reachable",
+  "what": "'Number of next installment' box in the bank loan form",
+  "needs": "Bank loan form in 'already in progress/ today' opening mode",
+  "build": "Default",
+  "reach": "Loans > Bank loan > tick opening > choose 'from today'",
+  "selector": "#bank-next-number",
+  "note": ""
+ },
+ {
+  "id": "app.js:41277",
+  "verdict": "reachable",
+  "what": "'Apply to a loan' button in the loan edit window",
+  "needs": "Editing a loan with unapplied money and remaining>0, returnFriend",
+  "build": "Friend with an overpayment credit: 'Demo Repays more' plus a new loan for them",
+  "reach": "Loans > Demo Repays more > open loan > Apply",
+  "selector": "#loan-apply-btn",
+  "note": "Unsure."
+ },
+ {
+  "id": "app.js:41487",
+  "verdict": "reachable",
+  "what": "Currency chip in the Record repayment sheet",
+  "needs": "Friend owing in 2+ currencies",
+  "build": "addLoan USD 20 for Demo Owes me (has PEN)",
+  "reach": "Loans > Demo Owes me > Record repayment",
+  "selector": "#settlement-currency-chips .currency-chip",
+  "note": ""
+ },
+ {
+  "id": "app.js:42405",
+  "verdict": "reachable",
+  "what": "'Delete this repayment' in the repayment edit sheet",
+  "needs": "Editing an existing repayment",
+  "build": "Demo History settled / Demo Repays more",
+  "reach": "Loans > friend > repayment history row",
+  "selector": "#settlement-delete-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:42427",
+  "verdict": "reachable",
+  "what": "Save of the 'extra paid' (overpayment) block in repayment edit",
+  "needs": "Repayment with overpay section visible",
+  "build": "Demo Repays more (paid 130 of 100)",
+  "reach": "Loans > Demo Repays more > edit repayment",
+  "selector": "#settlement-overpay-save-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:42854",
+  "verdict": "reachable",
+  "what": "'Forgive the small rest' tick boxes in repay sheet / + form / Needs review",
+  "needs": "Payment short <1 of the picked loan(s), capability repayForgiveRest",
+  "build": "addLoan 48.40 PEN to Demo Free A; repay 48.00 (single loan -> one-forgive; several + 'pay only selected' -> forgive)",
+  "reach": "Loans > friend > Record repayment > amount 48",
+  "selector": "#settlement-choose-forgive, #settlement-one-forgive",
+  "note": ""
+ },
+ {
+  "id": "app.js:42855",
+  "verdict": "reachable",
+  "what": "One-loan Forgive-the-small-rest tick box (same windows as 42854)",
+  "needs": "Single open loan, payment short by under 1, capability repayForgiveRest+repayLimit",
+  "build": "addLoan 48.40 PEN to Demo Free A; repay 48.00",
+  "reach": "Loans > friend > Record repayment > amount 48",
+  "selector": "#settlement-one-forgive",
+  "note": ""
+ }
+]
