@@ -300,6 +300,13 @@ function whatsappTextIn_(text, p) {
   if (botAwaitingText_(text, p)) return;
   if (botFillerWord_(text)) return botText_(tr_('bot.fillerHint'), p.id);   // "ok", "gracias"…: never a transaction's new text (BotTour.gs)
   if (p.context_id && whatsappCardEntry_(p.context_id)) return whatsappEngineMessage_(p, text, p.context_id);
+  // A reply to the person's own receipt photo (PhotoCapture.gs): kept for its entry, or about its card once it has one.
+  var photoWords = p.context_id ? photoReplyWords_(WA_CHAT_ID_, p.context_id, text, p.id) : null;
+  if (photoWords) {
+    if (photoWords.target) return whatsappEngineMessage_(p, text, photoWords.target);
+    if (photoWords.newEntry) return whatsappNewPurchase_(text, p);
+    return;
+  }
   // General help (owner, 2026-11-16): "ayuda" / "help" / "menú" not replying to a transaction says what the bot can do. As a
   // reply to a transaction, "help" stays that transaction's reply words (the branch above).
   if (/^\/?(?:help|ayuda|men[uú]|\?)$/i.test(text)) return botText_(tr_('whatsapp.help') + botTourHelpLine_() + (isCompanyCopy_() ? '\n\n' + tr_('coBot.help') : ''), p.id);
@@ -403,8 +410,9 @@ function whatsappPhotoReaderReady_() {
 
 function whatsappPhotoIn_(p) {
   if (!whatsappPhotoReaderReady_()) return botText_(tr_('whatsapp.photoNoReader'), p.id);
-  enqueuePhotoJob_('wa:' + p.media_id, WA_CHAT_ID_, p.id);
-  photoReply_(WA_CHAT_ID_, p.id, tr_('photo.queued'));
+  var caption = String(p.text || '').trim();   // the relay sends the photo's caption as its text
+  enqueuePhotoJob_('wa:' + p.media_id, WA_CHAT_ID_, p.id, caption);
+  photoReply_(WA_CHAT_ID_, p.id, tr_(caption ? 'photo.queuedWithWords' : 'photo.queued'));
 }
 
 // { mime, base64 } of a photo the person sent, through the relay; null when it cannot be had (too old, relay down).

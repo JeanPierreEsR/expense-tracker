@@ -383,9 +383,9 @@ function photoReply_(chatId, replyToMessageId, text) {
 function handleTelegramPhoto_(msg) {
   var fileId = photoFileIdFromMessage_(msg);
   if (!fileId) { photoReply_(msg.chat.id, msg.message_id, tr_('photo.noImage')); return; }
-  enqueuePhotoJob_(fileId, msg.chat.id, msg.message_id);
-  photoReply_(msg.chat.id, msg.message_id,
-    tr_('photo.queued'));
+  var caption = String(msg.caption || '').trim();
+  enqueuePhotoJob_(fileId, msg.chat.id, msg.message_id, caption);
+  photoReply_(msg.chat.id, msg.message_id, tr_(caption ? 'photo.queuedWithWords' : 'photo.queued'));
 }
 
 /**
@@ -393,14 +393,15 @@ function handleTelegramPhoto_(msg) {
  * entry and sends its Confirm/Discard card. Called when the Mac Mini helper
  * posts back the text it read.
  */
-function processPhotoText_(chatId, replyToMessageId, text) {
+function processPhotoText_(chatId, replyToMessageId, text, jobId) {
+  var job = jobId ? photoJobById_(jobId) : null;
   var parsed = parsePhotoReceipt_(text);
   if (!parsed) {
-    photoReply_(chatId, replyToMessageId, tr_('photo.notAReceipt'));
+    photoNotRead_(job, chatId, replyToMessageId, tr_('photo.notAReceipt'), true);
     return;
   }
   if (parsed.error) {
-    photoReply_(chatId, replyToMessageId, tr_('photo.noAmount', { kind: tr_('photo.kind.' + parsed.kind) }));
+    photoNotRead_(job, chatId, replyToMessageId, tr_('photo.noAmount', { kind: tr_('photo.kind.' + parsed.kind) }), true);
     return;
   }
 
@@ -436,7 +437,7 @@ function processPhotoText_(chatId, replyToMessageId, text) {
   var duplicate = getAllRows('Entries').some(function (e) {
     return e.external_id && stripZeros(e.external_id) === stripZeros(externalId);
   });
-  if (duplicate) { photoReply_(chatId, replyToMessageId, tr_('photo.duplicate')); return; }
+  if (duplicate) { photoNotRead_(job, chatId, replyToMessageId, tr_('photo.duplicate'), false); return; }
 
   var allPaymentMethods = withoutPracticeAccounts_(getAllRows('Payment Methods'));
   var pm = (parsed.rail ? railAccount_(parsed.rail, parsed.currency, allPaymentMethods) : null) || allPaymentMethods.find(function (p) {
@@ -474,8 +475,99 @@ function processPhotoText_(chatId, replyToMessageId, text) {
   };
   appendRowObject('Entries', entry);
   autoTagTravelEntry_(entry);   // Travel is Annual by default
-  sendTelegramEntryNotification_(entry, null, autoReason);
+  var card = sendTelegramEntryNotification_(entry, null, autoReason);
   if (ownerMatched) photoReply_(chatId, replyToMessageId, tr_('photo.ownerName'));
+  if (job) {
+    // From now on a reply to the photo is a reply to this entry's card (photoReplyWords_), and the words sent with it apply.
+    photoJobSet_(job.id, 'entry_id', entry.id);
+    photoApplyWords_(job.id, card && card.ok && card.result ? String(card.result.message_id) : '');
+  }
+}
+
+// ---- Words sent with a receipt photo (owner, 2026-12-17) ----
+// A caption ("repayment Ana", "category Restaurants"), or a message replying to the photo while the Mac reads it, is kept on the
+// photo's job (`note`, a JSON list) and applied to the entry once it is made, exactly as a reply to its card. Once the entry is
+// made, a reply to the photo IS a reply to its card. A photo that gives no entry: words that are a whole transaction ("63 lunch")
+// are saved as a typed one; anything else is said not to be used. Never guessed.
+
+function photoJobWords_(job) {
+  try { var list = JSON.parse(String((job && job.note) || '[]')); return Array.isArray(list) ? list : []; } catch (e) { return []; }
+}
+
+function photoJobSet_(id, field, value) {
+  ensureColumn_('Photo Jobs', field);
+  var sheet = getSheet('Photo Jobs');
+  var headers = getHeaders(sheet);
+  var rowIndex = findRowIndexById(sheet, headers, id);
+  if (rowIndex !== -1) setCellByRow_(sheet, headers, rowIndex, field, value);
+}
+
+// The job of the person's own photo message, or null (no photo tab yet: none, and none is made).
+function photoJobForMessage_(chatId, messageId) {
+  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Photo Jobs')) return null;
+  var jobs = getAllRows('Photo Jobs').filter(function (j) {
+    return String(j.chat_id) === String(chatId) && String(j.message_id) === String(messageId);
+  });
+  return jobs.length ? jobs[jobs.length - 1] : null;
+}
+
+// The words still waiting on the job, applied to its entry through the reply engine (the card's message, else none: the engine
+// then takes the bot's last message, which is the card). Cleared first, so they are never applied twice.
+function photoApplyWords_(jobId, cardId) {
+  var job = photoJobById_(jobId);
+  var words = photoJobWords_(job);
+  if (!job || !job.entry_id || !words.length) return;
+  photoJobSet_(job.id, 'note', '');
+  var target = cardId || whatsappCardFor_(job.entry_id);
+  words.forEach(function (w) {
+    whatsappEngineMessage_({ id: job.message_id }, w, target || null, false);
+    target = whatsappCardFor_(job.entry_id) || target;   // an edit sends a fresh card: the next words reply to it
+  });
+}
+
+// The photo gave no entry: its reason, and what happened to the words sent with it. allowNew: words that are a whole transaction
+// become one (not for a duplicate: the photo's payment is already recorded).
+function photoNotRead_(job, chatId, replyTo, reason, allowNew) {
+  var words = photoJobWords_(job);
+  if (job && words.length) photoJobSet_(job.id, 'note', '');
+  if (!words.length) { photoReply_(chatId, replyTo, reason); return; }
+  if (allowNew && words.length === 1 && typedIsNewEntry_(words[0])) {
+    photoReply_(chatId, replyTo, reason + '\n\n' + tr_('photo.wordsAsEntry'));
+    photoWordsAsEntry_(chatId, replyTo, words[0]);
+    return;
+  }
+  photoReply_(chatId, replyTo, reason + '\n\n' + tr_(allowNew ? 'photo.wordsUnused' : 'photo.wordsUnusedDuplicate'));
+}
+
+// Words that are a whole transaction, saved as one typed on the bot the photo came from.
+function photoWordsAsEntry_(chatId, messageId, text) {
+  if (String(chatId) === WA_CHAT_ID_) return whatsappNewPurchase_(text, { id: String(messageId), text: text });
+  telegramNewTypedEntry_({ chat: { id: chatId }, message_id: messageId }, text);
+}
+
+// The person's words replying to their own receipt photo (both bots). null: not one of their photos, handle as usual.
+// { handled }: answered here. { newEntry }: a whole transaction, the caller saves it as a typed one. { target }: the card to
+// handle the words as a reply to.
+function photoReplyWords_(chatId, photoMessageId, text, replyTo) {
+  var job = photoJobForMessage_(chatId, photoMessageId);
+  if (!job) return null;
+  if (job.entry_id) {
+    var card = whatsappCardFor_(job.entry_id);
+    return card ? { target: card } : null;
+  }
+  if (job.status === 'queued' || job.status === 'processing') {
+    var words = photoJobWords_(job);
+    words.push(text);
+    photoJobSet_(job.id, 'note', JSON.stringify(words));
+    // The entry may have been made while this was written: then the words are applied now.
+    var again = photoJobById_(job.id);
+    if (again && again.entry_id) { photoApplyWords_(job.id, ''); return { handled: true }; }
+    botText_(tr_('photo.wordsKept'), replyTo);
+    return { handled: true };
+  }
+  if (typedIsNewEntry_(text)) return { newEntry: true };
+  botText_(tr_('photo.wordsNoEntry'), replyTo);
+  return { handled: true };
 }
 
 // ---- Job queue for the Mac Mini's Tesseract helper ----
@@ -483,7 +575,7 @@ function processPhotoText_(chatId, replyToMessageId, text) {
 // asks listPhotoJobs, fetches each image (getPhotoJob), reads it locally and
 // posts the text back (submitPhotoJobText) — or reports failPhotoJob.
 
-var PHOTO_JOB_HEADERS_ = ['id', 'file_id', 'chat_id', 'message_id', 'status', 'created_at', 'updated_at'];
+var PHOTO_JOB_HEADERS_ = ['id', 'file_id', 'chat_id', 'message_id', 'status', 'created_at', 'updated_at', 'note', 'entry_id'];
 
 function ensurePhotoJobsSheet_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
@@ -499,12 +591,15 @@ function nowIso_() {
   return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd'T'HH:mm:ss");
 }
 
-function enqueuePhotoJob_(fileId, chatId, messageId) {
+// words: the caption sent with the photo ('' for none), applied to its entry (photoApplyWords_).
+function enqueuePhotoJob_(fileId, chatId, messageId, words) {
   ensurePhotoJobsSheet_();
+  if (words) { ensureColumn_('Photo Jobs', 'note'); ensureColumn_('Photo Jobs', 'entry_id'); }
   var now = nowIso_();
   appendRowObject('Photo Jobs', {
     id: Utilities.getUuid(), file_id: String(fileId), chat_id: String(chatId),
-    message_id: String(messageId), status: 'queued', created_at: now, updated_at: now
+    message_id: String(messageId), status: 'queued', created_at: now, updated_at: now,
+    note: words ? JSON.stringify([words]) : ''
   });
 }
 
@@ -541,7 +636,7 @@ function getPhotoJob(payload) {
     var media = whatsappDownloadMedia_(String(job.file_id).slice(3));
     if (!media) {
       setPhotoJobStatus_(job.id, 'failed');
-      photoReply_(job.chat_id, job.message_id, tr_('whatsapp.photoDownloadFailed'));
+      photoNotRead_(job, job.chat_id, job.message_id, tr_('whatsapp.photoDownloadFailed'), true);
       throw new Error('Could not download the image');
     }
     return { id: job.id, mime: media.mime, base64: media.base64 };
@@ -549,7 +644,7 @@ function getPhotoJob(payload) {
   var blob = downloadTelegramFile_(job.file_id);
   if (!blob) {
     setPhotoJobStatus_(job.id, 'failed');
-    photoReply_(job.chat_id, job.message_id, tr_('photo.downloadFailed'));
+    photoNotRead_(job, job.chat_id, job.message_id, tr_('photo.downloadFailed'), true);
     throw new Error('Could not download the image');
   }
   return { id: job.id, mime: blob.getContentType(), base64: Utilities.base64Encode(blob.getBytes()) };
@@ -560,7 +655,7 @@ function submitPhotoJobText(payload) {
   if (!job) throw new Error('Unknown photo job');
   if (job.status === 'done') return { done: true, alreadyDone: true };
   setPhotoJobStatus_(job.id, 'done');
-  processPhotoText_(job.chat_id, job.message_id, String(payload.text || ''));
+  processPhotoText_(job.chat_id, job.message_id, String(payload.text || ''), job.id);
   return { done: true };
 }
 
@@ -568,6 +663,6 @@ function failPhotoJob(payload) {
   var job = photoJobById_(payload.id);
   if (!job) throw new Error('Unknown photo job');
   setPhotoJobStatus_(job.id, 'failed');
-  photoReply_(job.chat_id, job.message_id, tr_('photo.macFailed', { error: String(payload.error || tr_('photo.unknownError')) }));
+  photoNotRead_(job, job.chat_id, job.message_id, tr_('photo.macFailed', { error: String(payload.error || tr_('photo.unknownError')) }), true);
   return { done: true };
 }

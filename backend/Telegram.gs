@@ -933,6 +933,15 @@ function handleTelegramMessage_(msg) {
     return;
   }
 
+  // A reply to the person's own receipt photo (PhotoCapture.gs, owner 2026-12-17): kept for the entry the photo becomes, or about
+  // that entry's card once it exists. WhatsApp checks it in its own door.
+  if (msg.reply_to_message && text && String(msg.chat.id) !== WA_CHAT_ID_) {
+    var photoWords = photoReplyWords_(msg.chat.id, msg.reply_to_message.message_id, text, msg.message_id);
+    if (photoWords && photoWords.newEntry) { telegramNewTypedEntry_(msg, text); return; }
+    if (photoWords && photoWords.target) msg.reply_to_message = { message_id: photoWords.target };
+    else if (photoWords) return;
+  }
+
   // A new transaction typed in one message (TypedEntry.gs, the same building block as WhatsApp; owner, 2026-11-16): not a reply,
   // and it starts with an amount or is a pasted bank notice ("25 almuerzo, account Interbank"). Before, such a text became the
   // last card's description.
