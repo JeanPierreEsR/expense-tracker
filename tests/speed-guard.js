@@ -69,6 +69,15 @@ function measure() {
     category_id: category.id, description: "Guard snack", payment_method_id: accounts[0].id, paid_by: "me" } });
   const plainId = (plain && (plain.id || (plain.entry && plain.entry.id))) || "";
   if (plainId) out["discardEntry (plain)"] = count(() => api("discardEntry", { id: plainId }));
+  // Needs review's "Confirm the N that are ready": 12 waiting entries in one call (speed audit Batch 3).
+  const waiting = [];
+  for (let i = 0; i < 12; i++) {
+    const id = "guard-wait-" + i;
+    rt.run(`appendRowObject('Entries', ${JSON.stringify({ id, type: "expense", date: "2026-11-20", amount: 10 + i, currency: "PEN",
+      category_id: category.id, description: "Guard waiting " + i, paid_by: "me", payment_method_id: accounts[0].id, status: "pending", source: "email" })});`);
+    waiting.push({ id });
+  }
+  out["confirmEntries (12 waiting)"] = count(() => api("confirmEntries", { items: waiting }));
   Object.keys(out).forEach((k) => { if (out[k] === null) delete out[k]; });
   return out;
 }

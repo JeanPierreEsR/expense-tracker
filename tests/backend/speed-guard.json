@@ -1,6 +1,7 @@
 {
  "checkEmailsNow (no new mail)": 5,
- "discardEntry (exchange, both halves)": 36,
+ "confirmEntries (12 waiting)": 19,
+ "discardEntry (exchange, both halves)": 35,
  "discardEntry (plain)": 20,
  "getAccountCurrencySuggestions": 2,
  "getAnnualHints": 4,
@@ -73,6 +74,6 @@
  "listSupportedSenders": 0,
  "listTidyGroups": 3,
  "listTrips": 5,
- "saveEntryAll (new expense)": 9,
- "saveEntryAll (shared expense)": 21
+ "saveEntryAll (new expense)": 8,
+ "saveEntryAll (shared expense)": 19
 }

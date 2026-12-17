@@ -2047,6 +2047,23 @@ function getEntryById_(entryId) {
   return findRowById_('Entries', entryId);   // the id column and one row, not the whole sheet (Api.gs)
 }
 
+// Several entries by id: { id: entry } (an id not found is left out; the first row wins, as getEntryById_). Three or more, or rows this
+// request already holds: one read of Entries for all; fewer: one small lookup each (speed audit Batch 3, 2026-12-17: confirm questions
+// and repairs looked entries up one by one in a loop).
+function getEntriesByIds_(ids) {
+  var want = {}, out = {};
+  (ids || []).forEach(function (id) { if (id !== '' && id != null) want[String(id)] = true; });
+  var keys = Object.keys(want);
+  if (!keys.length) return out;
+  if ((ROWS_MEMO_ && ROWS_MEMO_['Entries']) || keys.length >= 3) {
+    var rows = memoRowsHeld_('Entries') || getAllRows('Entries');
+    rows.forEach(function (r) { if (want[r.id] === true && !out[r.id]) out[r.id] = Object.assign({}, r); });
+    return out;
+  }
+  keys.forEach(function (id) { var e = getEntryById_(id); if (e) out[id] = e; });
+  return out;
+}
+
 function setCellByRow_(sheet, headers, rowIndex, fieldName, value) {
   var col = headers.indexOf(fieldName);
   if (col === -1) return;

@@ -355,7 +355,7 @@ var MEMO_IN_SAVE_ = false;
 var MEMO_SAVES_ = {
   discardEntry: true, updateEntry: true, confirmEntry: true, saveEntryAll: true, forgiveLoan: true, deleteLoan: true, recordRepayment: true,
   endBudgets: true, updateBudget: true, applyBestProjectionMethods: true, applyProjectionMethodToAll: true, deleteCategories: true,
-  deleteTag: true, deleteTags: true
+  deleteTag: true, deleteTags: true, confirmEntries: true, saveEntryAllMany: true
 };
 function routeAction(action, payload) {
   if (/^(get|list)[A-Z]/.test(action) && !MEMO_SKIP_ACTIONS_[action]) {
@@ -889,7 +889,7 @@ function getSheet(name) {
 // also fills data rows must call noteDataChange_() itself (the test harness fails it otherwise).
 // A column really added (once ever): the answers gain a field, so the counter moves. Used as setValue(headerAdded_('name')) inside
 // the ensure…Column helpers, so it runs exactly when the header is written (also inside a one-line `if`).
-function headerAdded_(value) { noteDataChange_(); if (SAVE_MEMO_) { SAVE_MEMO_.headers = {}; SAVE_MEMO_.cols = {}; } return value; }
+function headerAdded_(value) { noteDataChange_(); if (SAVE_MEMO_) { SAVE_MEMO_.headers = {}; SAVE_MEMO_.lastHeaders = {}; SAVE_MEMO_.cols = {}; } return value; }
 
 // Forgets a tab's remembered rows (this request's ROWS_MEMO_ and a save's SAVE_MEMO_). Call it BEFORE writing through a sheet held
 // from earlier: the tests' stale-memory alarm (fake-google.js) fails any write to a tab whose rows are still remembered.
@@ -915,7 +915,13 @@ function getHeaders(sheet) {
   // drops this copy. Other tabs add columns in loops that read their names again after each one, so they are always read.
   var name = SAVE_MEMO_ && sheet.getName();
   if (name === 'Entries') {
-    if (!SAVE_MEMO_.headers[name]) SAVE_MEMO_.headers[name] = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
+    if (!SAVE_MEMO_.headers[name]) {
+      // Opened again for a change (getSheet dropped the copy): the names read earlier in this save still hold while the tab is
+      // as wide as then. Any added column widens it, whoever wrote it (Batch 3, 2026-12-17: a bulk confirm re-read them per entry).
+      var width = sheet.getLastColumn(), kept = SAVE_MEMO_.lastHeaders && SAVE_MEMO_.lastHeaders[name];
+      SAVE_MEMO_.headers[name] = (kept && kept.length === width) ? kept : sheet.getRange(1, 1, 1, width).getValues()[0];
+      (SAVE_MEMO_.lastHeaders = SAVE_MEMO_.lastHeaders || {})[name] = SAVE_MEMO_.headers[name];
+    }
     return SAVE_MEMO_.headers[name].slice();
   }
   return sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
@@ -1032,6 +1038,14 @@ function getAllRows(sheetName) {
   if (ROWS_MEMO_) ROWS_MEMO_[sheetName] = rows.map(function (r) { return Object.assign({}, r); });
   if (SAVE_MEMO_ && SAVE_MEMO_ROWS_[sheetName]) SAVE_MEMO_.rows[sheetName] = rows.map(function (r) { return Object.assign({}, r); });
   return rows;
+}
+
+// The rows this request remembers for a tab, read once if needed, NOT copied: only to look in (some / find / filter), never to
+// change. null outside withRowsMemo_ (the caller reads as usual). Speed (Batch 3, 2026-12-17).
+function memoRowsHeld_(sheetName) {
+  if (!ROWS_MEMO_) return null;
+  if (!ROWS_MEMO_[sheetName]) getAllRows(sheetName);
+  return ROWS_MEMO_ ? ROWS_MEMO_[sheetName] || null : null;
 }
 
 // A hand-typed amount: a clear text form becomes its number ("1,200.50", "1.200,50", "12,50"). NaN = it cannot be read for sure: "1,200"
@@ -1565,6 +1579,9 @@ function unconfirmEntry_(payload) {
 // { confirmed: [ids], kept: [{ id, reason: missing|notPending|needsCategory|needsPlatform|badAmount|applePayCheck|waiting|exchangeHalf|refused, message? }] }. The "blank look-alikes follow" learning
 // (categoryFollowAfterEdit_) is NOT run here — it belongs to the single Confirm; Telegram's Confirm does not run it either.
 function confirmEntries(payload) {
+  return withSaveMemo_(function () { return confirmEntriesInner_(payload); });   // where each row sits, read once for all (Batch 3)
+}
+function confirmEntriesInner_(payload) {
   var items = [], seen = {};
   ((payload && payload.items) || []).forEach(function (it) {
     var id = String((it && it.id) || '');
@@ -1591,6 +1608,8 @@ function confirmEntries(payload) {
         out.kept.push({ id: id, reason: 'refused', message: String(err && err.message || err) });
       }
     });
+  // Several entries: one read of Entries for all the checks below, instead of two small trips per entry (Batch 3, 2026-12-17).
+  if (items.length >= 3) memoRowsHeld_('Entries');
   var checked = items.map(function (it) {
     var entry = getEntryById_(it.id);
     var why = function (r) { return { it: it, entry: entry, reason: r }; };
@@ -1624,8 +1643,9 @@ function confirmEntries(payload) {
     var it = c.it, entry = c.entry;
     if (c.reason) { out.kept.push({ id: it.id, reason: c.reason }); return; }
     try {
-      if (it.trip_id !== undefined && entry.type === 'expense') updateEntryFromApp_({ id: it.id, fields: { trip_id: it.trip_id } });
-      confirmEntryWithLearning_(it.id);
+      var tripSet = it.trip_id !== undefined && entry.type === 'expense';
+      if (tripSet) updateEntryFromApp_({ id: it.id, fields: { trip_id: it.trip_id } });
+      confirmEntryWithLearning_(it.id, tripSet ? null : { entry: entry });   // as checked above (unchanged since), not looked up again
       out.confirmed.push(it.id);
       // "N of them will be linked to their planned item" (owner's plan, 2026-11-18): checked again now, so a plan deleted or a month paid
       // meanwhile (or a second item for the same month, earlier in this same list) is confirmed without a link, and said so. A failed
