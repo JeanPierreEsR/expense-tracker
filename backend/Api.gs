@@ -876,6 +876,13 @@ function getSheet(name) {
 // the ensure…Column helpers, so it runs exactly when the header is written (also inside a one-line `if`).
 function headerAdded_(value) { noteDataChange_(); if (SAVE_MEMO_) { SAVE_MEMO_.headers = {}; SAVE_MEMO_.cols = {}; } return value; }
 
+// Forgets a tab's remembered rows (this request's ROWS_MEMO_ and a save's SAVE_MEMO_). Call it BEFORE writing through a sheet held
+// from earlier: the tests' stale-memory alarm (fake-google.js) fails any write to a tab whose rows are still remembered.
+function memoDrop_(name) {
+  if (ROWS_MEMO_) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; }
+  saveMemoDrop_(name);
+}
+
 function headerSheet_(name) {
   if (ROWS_MEMO_) { delete ROWS_MEMO_[name]; delete ROWS_MEMO_['@h:' + name]; delete ROWS_MEMO_['@c:' + name]; }
   saveMemoDrop_(name);

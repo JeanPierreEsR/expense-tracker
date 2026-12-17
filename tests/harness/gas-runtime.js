@@ -22,6 +22,17 @@ function createRuntime(opts = {}) {
     vm.runInContext(fs.readFileSync(path.join(BACKEND, f), "utf8"), ctx, { filename: f });
   });
 
+  // The stale-memory alarm (fake-google.js _memoCheck): a write to a tab whose rows the backend still remembers.
+  svc.SpreadsheetApp.getActiveSpreadsheet().memoProbe = (name, what) => {
+    if (ctx.MEMO_CHECK_OFF_) return;   // a test that writes behind the memory on purpose (another call's write)
+    const m = ctx.ROWS_MEMO_, sm = ctx.SAVE_MEMO_;
+    const held = (m && m[name]) ? "ROWS_MEMO_" : (sm && sm.rows && sm.rows[name]) ? "SAVE_MEMO_" : "";
+    if (!held) return;
+    const where = new Error().stack.split("\n").filter((l) => /\.gs:/.test(l)).slice(0, 5).map((l) => l.trim().replace(/^at /, "")).join(" < ");
+    const msg = `stale memory: ${what} to '${name}' while ${held} still holds its rows (${where})`;
+    if (process.env.MEMO_CHECK === "log") { (stats.memoStale = stats.memoStale || []).push(msg); return; }
+    throw new Error(msg);
+  };
   svc.props.set("ACCESS_CODE", ACCESS_CODE);
   // Run the whole suite either way: GMAIL_READER=readonly node --test tests/backend/ (deploy.sh does both).
   if (process.env.GMAIL_READER) svc.props.set("GMAIL_READER", process.env.GMAIL_READER);

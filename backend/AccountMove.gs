@@ -189,8 +189,8 @@ function accountMoveColumn_(sheetName, field, fromId, toId, onlyIds) {
     done.push(String(ids[i][0]));
   }
   if (!done.length) return [];
+  memoDrop_(sheetName);   // before the write: no read may get the rows from before it
   sheet.getRange(2, col + 1, n, 1).setValues(vals);
-  if (ROWS_MEMO_) delete ROWS_MEMO_[sheetName];
   accountMoveLog_(sheetName, field, done, fromId, toId);
   return done;
 }
