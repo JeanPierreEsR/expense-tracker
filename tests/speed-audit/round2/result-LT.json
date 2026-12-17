@@ -1,0 +1,323 @@
+[
+ {
+  "id": "app.js:3192",
+  "status": "not-run",
+  "label": null,
+  "reason": "Reached the + form on 'Audit paid by a friend' (Edit -> Transfer -> Repayments, row 'r2 Edit: kind Repayments (friend-paid expense)') but the branch body never runs: the condition `editingEntryId && friends.some(f.id === paid_by)` is false after switching to Transfer (the Paid by value is not the friend any more by then). Not verified why."
+ },
+ {
+  "id": "app.js:4125",
+  "status": "ran",
+  "label": "r2 + form: tick Split (friend paid)"
+ },
+ {
+  "id": "app.js:30240",
+  "status": "ran",
+  "label": "r2 + form: 'Client will repay this' (Demo House 1)"
+ },
+ {
+  "id": "app.js:30243",
+  "status": "ran",
+  "label": "r2 + form: 'Client will repay this' (Demo House 2)"
+ },
+ {
+  "id": "app.js:30267",
+  "status": "ran",
+  "label": "r2 + form: pick a client"
+ },
+ {
+  "id": "app.js:30894",
+  "status": "ran",
+  "label": "r2 Programmed form: type my % box"
+ },
+ {
+  "id": "app.js:30920",
+  "status": "ran",
+  "label": "r2 Programmed form: type a friend % box / amount box"
+ },
+ {
+  "id": "app.js:39937",
+  "status": "ran",
+  "label": "r2 Bank form: type an installment principal"
+ },
+ {
+  "id": "app.js:39943",
+  "status": "ran",
+  "label": "r2 Bank form: change an installment due date"
+ },
+ {
+  "id": "app.js:39944",
+  "status": "ran",
+  "label": "r2 Bank form: remove an installment (\u2715)"
+ },
+ {
+  "id": "app.js:3144",
+  "status": "ran",
+  "label": "r2 Repayment: tap the 'Switch to They paid' link"
+ },
+ {
+  "id": "app.js:6036",
+  "status": "ran",
+  "label": "r2 Loans: press Enter on a focused friend row"
+ },
+ {
+  "id": "app.js:13729",
+  "status": "ran",
+  "label": "r2 Loans: Try again after a failed first load"
+ },
+ {
+  "id": "app.js:29183",
+  "status": "ran",
+  "label": "r2 Friends: tick a hidden friend"
+ },
+ {
+  "id": "app.js:29211",
+  "status": "ran",
+  "label": "r2 Friends: Back"
+ },
+ {
+  "id": "app.js:29417",
+  "status": "ran",
+  "label": "r2 Friend window: Their debts"
+ },
+ {
+  "id": "app.js:38251",
+  "status": "ran",
+  "label": "r2 Loans: tap a person in the 'rows typed in the Sheet' warning"
+ },
+ {
+  "id": "app.js:38672",
+  "status": "ran",
+  "label": "r2 Loan screen: Debt from before the app"
+ },
+ {
+  "id": "app.js:38779",
+  "status": "ran",
+  "label": "r2 Forgive pick: close with the X"
+ },
+ {
+  "id": "app.js:38850",
+  "status": "ran",
+  "label": "r2 Loan screen: tap a bank loan row"
+ },
+ {
+  "id": "app.js:39110",
+  "status": "ran",
+  "label": "r2 Nothing owed: From before the app"
+ },
+ {
+  "id": "app.js:39111",
+  "status": "ran",
+  "label": "r2 Nothing owed: Record it as an entry"
+ },
+ {
+  "id": "app.js:39112",
+  "status": "ran",
+  "label": "r2 Nothing owed: Back"
+ },
+ {
+  "id": "app.js:39172",
+  "status": "ran",
+  "label": "r2 Repayments of a deleted loan: Delete and cancel the repayments"
+ },
+ {
+  "id": "app.js:40044",
+  "status": "ran",
+  "label": "r2 Bank form: type the number of the next installment"
+ },
+ {
+  "id": "app.js:41277",
+  "status": "ran",
+  "label": "r2 Loan form: Apply to a loan"
+ },
+ {
+  "id": "app.js:41487",
+  "status": "ran",
+  "label": "r2 Repayment: tap the other currency chip"
+ },
+ {
+  "id": "app.js:42405",
+  "status": "not-run",
+  "label": null,
+  "reason": "Unreachable by a person: the list of past repayments (#settlement-list) that opens this edit form is display:none in style.css (line ~3712), so no row can be tapped; the repayment is edited from Repayment history instead."
+ },
+ {
+  "id": "app.js:42427",
+  "status": "not-run",
+  "label": null,
+  "reason": "Not reached: a repayment above what is owed now closes the sheet and the server files the extra in Needs review (row 'r2 Repayment: Save (extra)'), so the in-sheet 'extra paid' category block never shows."
+ },
+ {
+  "id": "app.js:42854",
+  "status": "ran",
+  "label": "r2 Repayment: tick Forgive the small rest (one loan) / untick (several)"
+ },
+ {
+  "id": "app.js:42855",
+  "status": "ran",
+  "label": "r2 Repayment: tick Forgive the small rest (one loan)"
+ },
+ {
+  "id": "tour-scenes.js:70",
+  "status": "ran",
+  "label": "r2 Tour: tap the first card's picture"
+ },
+ {
+  "id": "spotlight.js:505",
+  "status": "ran",
+  "label": "r2 Real tutorial: Skip this step (after 25 s)"
+ },
+ {
+  "id": "app.js:1853",
+  "status": "ran",
+  "label": "r2 Install screen: Copy my sign-in"
+ },
+ {
+  "id": "app.js:1921",
+  "status": "ran",
+  "label": "r2 Install screen: tap the little picture"
+ },
+ {
+  "id": "app.js:1929",
+  "status": "ran",
+  "label": "r2 Install screen: Use it in Safari only"
+ },
+ {
+  "id": "app.js:1970",
+  "status": "ran",
+  "label": "r2 Sign-in: Paste my sign-in"
+ },
+ {
+  "id": "app.js:1982",
+  "status": "ran",
+  "label": "r2 Sign-in: Use this text (valid)"
+ },
+ {
+  "id": "app.js:1986",
+  "status": "ran",
+  "label": "r2 Sign-in: submit the access code form"
+ },
+ {
+  "id": "app.js:20634",
+  "status": "ran",
+  "label": "r2 Tour: tap the first card's picture"
+ },
+ {
+  "id": "app.js:20690",
+  "status": "ran",
+  "label": "r2 Welcome preview: Exit (the app reloads)"
+ },
+ {
+  "id": "app.js:21622",
+  "status": "ran",
+  "label": "r2 Bank emails pop-up: My bank isn't listed"
+ },
+ {
+  "id": "app.js:21625",
+  "status": "not-run",
+  "label": null,
+  "reason": "Button stays hidden on the test copy (the fake Gmail gives no address), so it cannot be tapped."
+ },
+ {
+  "id": "app.js:34503",
+  "status": "ran",
+  "label": "r2 Bubble: action button 'Show me' (opened by script)"
+ },
+ {
+  "id": "app.js:34504",
+  "status": "ran",
+  "label": "r2 Bubble: Got it (natural bubble / opened by script)"
+ },
+ {
+  "id": "app.js:34644",
+  "status": "ran",
+  "label": "r2 In my budgets guide: Save on the trip form (click sent by script)",
+  "note": "Ran (click sent by script because the walkthrough's dim blocks a real tap); coverage.js still lists it, but the raw V8 coverage shows the guide function ran and no uncalled range at onSave."
+ },
+ {
+  "id": "app.js:35957",
+  "status": "ran",
+  "label": "r2 + form: Save entry while the transfer tutorial runs (submit event sent by script)"
+ },
+ {
+  "id": "app.js:36115",
+  "status": "ran",
+  "label": "r2 Needs review: a conversion button (tutorial on its last step; set by script)"
+ },
+ {
+  "id": "app.js:18783",
+  "status": "ran",
+  "label": "r2 What's new: tap a dot"
+ },
+ {
+  "id": "app.js:19635",
+  "status": "ran",
+  "label": "r2 Welcome 1: tap a currency chip"
+ },
+ {
+  "id": "app.js:19642",
+  "status": "ran",
+  "label": "r2 Welcome 1: More\u2026 currencies"
+ },
+ {
+  "id": "app.js:19681",
+  "status": "ran",
+  "label": "r2 Welcome 1: tap a language (Espa\u00f1ol)"
+ },
+ {
+  "id": "app.js:19689",
+  "status": "ran",
+  "label": "r2 Welcome 1: tap a date order"
+ },
+ {
+  "id": "app.js:19818",
+  "status": "ran",
+  "label": "r2 Welcome 2: Skip this step, then a second tap on the top Skip right after step 3 opens (guard)"
+ },
+ {
+  "id": "app.js:19988",
+  "status": "ran",
+  "label": "r2 Welcome 2: tap a pay-kind chip"
+ },
+ {
+  "id": "app.js:20022",
+  "status": "ran",
+  "label": "r2 Welcome 2: Skip this step"
+ },
+ {
+  "id": "app.js:20115",
+  "status": "ran",
+  "label": "r2 Welcome 3: Plin, pick a bank"
+ },
+ {
+  "id": "app.js:20188",
+  "status": "ran",
+  "label": "r2 Welcome 3: tap a saved account's name"
+ },
+ {
+  "id": "app.js:20190",
+  "status": "ran",
+  "label": "r2 Welcome 3: Remove a saved account"
+ },
+ {
+  "id": "app.js:20286",
+  "status": "ran",
+  "label": "r2 Welcome 3: account form Cancel"
+ },
+ {
+  "id": "app.js:20327",
+  "status": "ran",
+  "label": "r2 Welcome 3: Back"
+ },
+ {
+  "id": "app.js:20501",
+  "status": "ran",
+  "label": "r2 Welcome preview 2: Business yes/no"
+ },
+ {
+  "id": "app.js:20760",
+  "status": "not-run",
+  "label": null,
+  "reason": "Unreachable: #tour-skip-btn sits outside the bar (.tour-foot-row) the pointerdown listener is on, so the early return for it can never happen (pressed the button anyway: row 'r2 Tour: press down on Skip all')."
+ }
+]

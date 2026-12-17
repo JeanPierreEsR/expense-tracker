@@ -132,6 +132,31 @@ GROUPS.mydata = (c) => {
   mail("Estado de cuenta protegido (audit)", "audit-locked.pdf", locked, 3);
   mail("Estado de cuenta anterior (audit)", "audit-older.pdf", plain, 40);
   c.files = { locked, unreadable };
+  // the Annual clean-up (with ANNUAL_DEMO=1): earlier flights and TV filed under ordinary categories, so its groups have a suggestion
+  const travel = rows("Categories").find((x) => /travel|viaje/i.test(x.name || "")) || cats[2];
+  const home = rows("Categories").find((x) => /^home$|hogar/i.test(x.name || "")) || cats[3];
+  for (let k = 0; k < 3; k++) { e({ description: "Demo Air Lima-Cusco", category_id: travel.id, amount: 700 + k * 20, date: daysAgo(300 + k * 20) }); e({ description: "Demo TV store", category_id: home.id, amount: 90 + k, date: daysAgo(280 + k * 15) }); }
+  // two batches deleted together from Home's Edit mode (Recently deleted: "Restore all" on one, the per-row Restore on the other)
+  for (const b of [1, 2]) {
+    const ids = [id("del"), id("del")];
+    ids.forEach((x, k) => append("Entries", { id: x, type: "expense", date: daysAgo(3 + k), amount: 12 + b * 10 + k, currency: "PEN", category_id: cats[0].id, description: `Audit deleted ${b}.${k + 1}`, paid_by: "me", payment_method_id: pm, status: "confirmed", source: "manual" }));
+    try { api("deleteEntries", { ids }); } catch (err) { console.error("deleteEntries: " + err.message); }
+  }
+  // two account moves already made (Recently deleted: Restore one, "Delete for good" the other)
+  for (const k of [1, 2]) {
+    append("Payment Methods", { id: `audit-mv${k}-from`, nickname: `Audit moved away ${k}`, type: "debit", bank_id: bcp ? bcp.id : "", last_4: `73${k}1` });
+    append("Payment Methods", { id: `audit-mv${k}-to`, nickname: `Audit moved into ${k}`, type: "debit", bank_id: bcp ? bcp.id : "", last_4: `73${k}2` });
+    e({ description: `Audit moved spend ${k}`, category_id: cats[0].id, amount: 15 + k, payment_method_id: `audit-mv${k}-from` });
+    rt.run("ROWS_MEMO_ = null;");
+    try { api("moveAccountHistory", { from: `audit-mv${k}-from`, to: `audit-mv${k}-to`, fromId: `audit-mv${k}-from`, toId: `audit-mv${k}-to` }); } catch (err) { console.error("moveAccountHistory: " + err.message); }
+  }
+  // a credit card known from its last statement (Balances: "known only from statements"; the balance form's "Use statement balance")
+  const card = rows("Payment Methods").find((p) => p.type === "credit" && p.nickname === "Shop card") || rows("Payment Methods").find((p) => p.type === "credit");
+  if (card) {
+    rt.run("ensureStatementUploadsSheet_();");
+    append("Statement Uploads", { id: id("su"), account_key: String(card.last_4 || ""), account_label: card.nickname, payment_method_id: card.id, kind: "card", period_start: daysAgo(40), period_end: daysAgo(10),
+      closing_json: JSON.stringify({ PEN: { closing: -845.3 }, _due: daysAgo(-5) }), file_name: "audit-card-statement.pdf", processed_at: new Date().toISOString(), batch_id: "", lines_total: 0, verified: "yes", source: "upload" });
+  }
 };
 
 // ---------------- Programmed items ----------------
@@ -199,6 +224,8 @@ function apply(rt, data, which) {
   const names = String(which).split(",").map((s) => s.trim()).filter(Boolean);
   const want = names.some((n) => n === "1" || n === "all") ? Object.keys(GROUPS) : names.filter((n) => !AFTER[n]);
   const ctx = makeCtx(rt, data);
+  // a brand-new copy (EMPTY=1) has no accounts, friends or entries to build on: the situations are for the made-up data copies
+  if (!ctx.rows("Payment Methods").length) { console.error("AUDIT_STATES: skipped on a brand-new copy (nothing to build on)"); return; }
   for (const g of want) {
     if (!GROUPS[g]) { console.error(`AUDIT_STATES: no group "${g}" (groups: ${Object.keys(GROUPS).join(", ")})`); continue; }
     try { GROUPS[g](ctx); } catch (e) { console.error(`AUDIT_STATES ${g}: ${e.stack || e.message}`); }

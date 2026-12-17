@@ -126,7 +126,21 @@ async function open(copy, { lang = "en", width = 390, height = 844, cpu = 4, cov
   page.on("dialog", (d) => { errors.push("phone dialog: " + d.message().slice(0, 80)); d.dismiss().catch(() => {}); });
   const cdp = await ctx.newCDPSession(page);
   if (cpu > 1) await cdp.send("Emulation.setCPUThrottlingRate", { rate: cpu });
-  if (coverage) await page.coverage.startJSCoverage({ resetOnNavigation: false, reportAnonymousFunctions: true });
+  // Code coverage straight from V8, taken after EVERY row: a page load (the app reloading itself, s.reload) throws away the counts of
+  // the earlier load (found in round 2: whole screens tapped before a reload read as never run), so each snapshot is kept as it comes.
+  // takePreciseCoverage resets the counters, so the snapshots add up to the whole run.
+  const covSnaps = [];
+  const takeCoverage = async () => {
+    if (!coverage) return;
+    try {
+      const r = await cdp.send("Profiler.takePreciseCoverage");
+      const keep = r.result.filter((c) => /\/[a-z\-]+\.js(\?|$)/.test(c.url) && !/playwright/.test(c.url))
+        .map((c) => ({ file: c.url.split("/").pop().split("?")[0], url: c.url, functions: c.functions.map((fn) => ({ name: fn.functionName, ranges: fn.ranges })) }))   // all of them: an uncalled one's count-0 range is what says "not run"
+        .filter((c) => c.functions.some((fn) => fn.ranges.some((x) => x.count > 0)));   // a snapshot where nothing of the file ran adds nothing
+      covSnaps.push(...keep);
+    } catch (e) { /* the page is between loads: the next snapshot gets it */ }
+  };
+  if (coverage) { await cdp.send("Profiler.enable"); await cdp.send("Profiler.startPreciseCoverage", { callCount: true, detailed: true }); }
   // teach: false (default) = the day's teaching budget is already spent, so no unasked bubble, card or offer appears mid-sweep
   // (the tutorials agent runs with teach: true). Real tutorials that start by themselves still can: close them with s.exitTutorial().
   if (!teach) await ctx.addInitScript(() => {
@@ -202,6 +216,7 @@ async function open(copy, { lang = "en", width = 390, height = 844, cpu = 4, cov
       note: opts.note
     };
     rows.push(row);
+    await takeCoverage();
     if (process.env.AUDIT_VERBOSE) console.log(JSON.stringify(row));
     return row;
   }
@@ -243,15 +258,16 @@ async function open(copy, { lang = "en", width = 390, height = 844, cpu = 4, cov
     fs.mkdirSync(OUT, { recursive: true });
     fs.writeFileSync(path.join(OUT, `rows-${tag}.json`), JSON.stringify(rows, null, 1));
     if (coverage) {
-      const cov = await page.coverage.stopJSCoverage().catch(() => []);
-      // keep only the app's own files, and only the ranges (not the source)
-      const keep = cov.filter((c) => /\/[a-z\-]+\.js(\?|$)/.test(c.url) && !/playwright/.test(c.url))
-        .map((c) => ({ file: c.url.split("/").pop().split("?")[0], functions: c.functions.map((f) => ({ name: f.functionName, ranges: f.ranges })) }));
+      await takeCoverage();
       // one file per run: a partial re-run must never erase the coverage of an earlier, fuller one
-      fs.writeFileSync(path.join(OUT, `coverage-${tag}-${Date.now()}.json`), JSON.stringify(keep));
+      fs.writeFileSync(path.join(OUT, `coverage-${tag}-${Date.now()}.json`), JSON.stringify(covSnaps.map(({ file, functions }) => ({ file, functions }))));
       // the files as served (offsets in the coverage are on these)
       fs.mkdirSync(path.join(OUT, "served"), { recursive: true });
-      for (const c of cov) { const f = c.url.split("/").pop().split("?")[0]; if (/^[a-z\-]+\.js$/.test(f) && c.source && !fs.existsSync(path.join(OUT, "served", f))) fs.writeFileSync(path.join(OUT, "served", f), c.source); }
+      const urls = new Map(covSnaps.map((c) => [c.file, c.url]));
+      for (const [f, url] of urls) {
+        if (!/^[a-z\-]+\.js$/.test(f) || fs.existsSync(path.join(OUT, "served", f))) continue;
+        try { fs.writeFileSync(path.join(OUT, "served", f), await (await fetch(url)).text()); } catch (e) { /* next run */ }
+      }
     }
     await browser.close().catch(() => {});
     return rows;

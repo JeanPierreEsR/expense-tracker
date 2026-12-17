@@ -1,0 +1,536 @@
+[
+ {
+  "id": "app.js:2238",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:2341",
+  "status": "not-run",
+  "label": null,
+  "reason": "dead code: #entry-company / #entry-project are not in index.html"
+ },
+ {
+  "id": "app.js:2721",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:3435",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:3439",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:3440",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:4864",
+  "status": "not-run",
+  "label": null,
+  "reason": "two attempts: submit fired by script right after tapping an entry; the form was not in its loading state by then (server wait is only ~300 ms on the test copy)"
+ },
+ {
+  "id": "app.js:4866",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:7112",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:7138",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:7139",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:8322",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:11117",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:11440",
+  "status": "not-run",
+  "label": null,
+  "reason": "two attempts: quick confirm then a click on the leaving card; the 4 s click on the quick-confirm button timed out on the collapsed card (208 waiting cards), so the leaving state was never reached"
+ },
+ {
+  "id": "app.js:12112",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:12237",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:12241",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:12719",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:12774",
+  "status": "not-run",
+  "label": null,
+  "reason": "attempted twice (Budgets save tapped, then a second click by script on the closed save button); not reported covered"
+ },
+ {
+  "id": "app.js:13298",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:13298",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:13509",
+  "status": "not-run",
+  "label": null,
+  "reason": "the tip card only appeared on a second render (a Fit Gym repeat card), so its ✕ was not visible when tried"
+ },
+ {
+  "id": "app.js:13510",
+  "status": "ran",
+  "label": "r2 rows (sweep-H12*)",
+  "reason": null
+ },
+ {
+  "id": "app.js:13511",
+  "status": "not-run",
+  "label": null,
+  "reason": "no alt button: the loan-alt card (AUDIT TRANSFER MONTHLY) never came before the Fit Gym card"
+ },
+ {
+  "id": "app.js:13706",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:16603",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:16858",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:18634",
+  "status": "ran",
+  "label": "r2 rows (sweep-H12*)",
+  "reason": null
+ },
+ {
+  "id": "app.js:19224",
+  "status": "not-run",
+  "label": null,
+  "reason": "feedback: Send feedback, typed, review, send were tapped (fb-send found); the Done step was not reached/covered"
+ },
+ {
+  "id": "app.js:21515",
+  "status": "ran",
+  "label": "r2 rows (sweep-H12*)",
+  "reason": null
+ },
+ {
+  "id": "app.js:23503",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:23533",
+  "status": "not-run",
+  "label": null,
+  "reason": "Copy this address needs the e-mail address from the server (info.address); the test backend sends none, so the button stays hidden on both copies"
+ },
+ {
+  "id": "app.js:25041",
+  "status": "not-run",
+  "label": null,
+  "reason": "tag rows ticked in Edit mode (5 tick boxes present); handler still not reported covered"
+ },
+ {
+  "id": "app.js:26312",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:26366",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:26396",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:28070",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:29707",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:30187",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:30188",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:31484",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:31938",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:32025",
+  "status": "not-run",
+  "label": null,
+  "reason": "payors copy: the sheet opened and its buttons were tapped (3 rows) but the handler is not reported covered"
+ },
+ {
+  "id": "app.js:32425",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:34300",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:41000",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:41008",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:41130",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:41153",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:44008",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:45051",
+  "status": "not-run",
+  "label": null,
+  "reason": "receipt picture accepted (receiptFormFile_ true) but Read again button was not shown in the bill window"
+ },
+ {
+  "id": "app.js:45291",
+  "status": "not-run",
+  "label": null,
+  "reason": "the From box of the Dates filter was tapped but the range picker (with #range-clear) did not open"
+ },
+ {
+  "id": "app.js:15795",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:16157",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:16206",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:17850",
+  "status": "ran",
+  "label": "r2 rows (sweep-H12*)",
+  "reason": null
+ },
+ {
+  "id": "app.js:19409",
+  "status": "not-run",
+  "label": null,
+  "reason": "Bank sample sheet opens only from a Teach button; none exists on the friend copy (0 bank rows, no #be-teach-btn)"
+ },
+ {
+  "id": "app.js:19429",
+  "status": "not-run",
+  "label": null,
+  "reason": "same"
+ },
+ {
+  "id": "app.js:19432",
+  "status": "not-run",
+  "label": null,
+  "reason": "same"
+ },
+ {
+  "id": "app.js:21076",
+  "status": "not-run",
+  "label": null,
+  "reason": "WhatsApp: code and number typed, but the Use code tap timed out (4 s)"
+ },
+ {
+  "id": "app.js:21134",
+  "status": "not-run",
+  "label": null,
+  "reason": "WhatsApp: Open the bot button not shown (bot not turned on)"
+ },
+ {
+  "id": "app.js:21581",
+  "status": "not-run",
+  "label": null,
+  "reason": "bank rows in the Bank emails pop-up exist only for accounts with a bank; the friend copy has none (0 rows), so no Teach button"
+ },
+ {
+  "id": "app.js:21613",
+  "status": "ran",
+  "label": "r2 rows (sweep-H12*)",
+  "reason": null
+ },
+ {
+  "id": "app.js:23106",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:23283",
+  "status": "not-run",
+  "label": null,
+  "reason": "same: no bank row with a Teach button on the friend copy (0 bank rows)"
+ },
+ {
+  "id": "app.js:23377",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:23920",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:23944",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:27078",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:27226",
+  "status": "not-run",
+  "label": null,
+  "reason": "the Try a company copy card is in index.html but stays hidden on the owner copy; its show condition was not read in time"
+ },
+ {
+  "id": "app.js:27240",
+  "status": "not-run",
+  "label": null,
+  "reason": "company demo card only shows inside the demo copy, not entered (would reload to the real demo API)"
+ },
+ {
+  "id": "app.js:27249",
+  "status": "not-run",
+  "label": null,
+  "reason": "same"
+ },
+ {
+  "id": "app.js:27496",
+  "status": "not-run",
+  "label": null,
+  "reason": "copy empty with BUBBLE_EXTRAS: server start failed with AUDIT_STATES, rerun without states; the run produced no rows"
+ },
+ {
+  "id": "app.js:27975",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:28833",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:31651",
+  "status": "not-run",
+  "label": null,
+  "reason": "the Programmed words section did not finish (its run timed out before saving rows)"
+ },
+ {
+  "id": "app.js:32037",
+  "status": "not-run",
+  "label": null,
+  "reason": "same: Done of the payors sheet tapped, not reported covered"
+ },
+ {
+  "id": "app.js:32488",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:32700",
+  "status": "not-run",
+  "label": null,
+  "reason": "Plan income line only shows when income was earned but none is programmed; the owner copy has programmed income and the friend copy was not tried"
+ },
+ {
+  "id": "app.js:33059",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:33196",
+  "status": "not-run",
+  "label": null,
+  "reason": "per-sheet backdrop-id branch (unreachable: the global outside tap presses the sheet ✕)"
+ },
+ {
+  "id": "app.js:33262",
+  "status": "not-run",
+  "label": null,
+  "reason": "Use this method: the compare ran and the Use button was tapped in the category method sheet; not reported covered"
+ },
+ {
+  "id": "app.js:33511",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:33535",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:33546",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:33561",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:33591",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ },
+ {
+  "id": "app.js:33633",
+  "status": "ran",
+  "label": "r2 rows (sweep-H12*)",
+  "reason": null
+ },
+ {
+  "id": "app.js:16294",
+  "status": "ran",
+  "label": "r2 rows (sweep-H1..H11)",
+  "reason": null
+ }
+]

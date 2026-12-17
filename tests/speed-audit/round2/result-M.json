@@ -1,0 +1,358 @@
+[
+ {
+  "id": "app.js:43243",
+  "status": "not-run",
+  "label": null,
+  "reason": "ran in M6 (Balances: card known only from statements) if not listed uncovered"
+ },
+ {
+  "id": "app.js:43408",
+  "status": "not-run",
+  "label": null,
+  "reason": "depends on 43243"
+ },
+ {
+  "id": "app.js:43719",
+  "status": "ran",
+  "label": null
+ },
+ {
+  "id": "app.js:22178",
+  "status": "not-run",
+  "label": null,
+  "reason": "the two Home bulk deletes did not complete in the sweep (delete confirm never appeared after the sheet), so no deleted batch to Restore all"
+ },
+ {
+  "id": "app.js:22212",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Recently deleted: 'Restore' button of an ACCOUNT MOVE record"
+ },
+ {
+  "id": "app.js:22216",
+  "status": "ran",
+  "label": null
+ },
+ {
+  "id": "app.js:22758",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Annual clean-up card (Tidy my history): the category dropdow"
+ },
+ {
+  "id": "app.js:22765",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Annual clean-up card: any tap inside a group row (the delega"
+ },
+ {
+  "id": "app.js:22769",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Annual clean-up card: 'Show the lines' toggle of a group"
+ },
+ {
+  "id": "app.js:22770",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Annual clean-up card: Undo on a group that was already moved"
+ },
+ {
+  "id": "app.js:22788",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Annual clean-up card: Apply on one group (after choosing a c"
+ },
+ {
+  "id": "app.js:22795",
+  "status": "ran",
+  "label": null
+ },
+ {
+  "id": "app.js:22800",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Annual clean-up card: 'Finish' button (turns the yearly budg"
+ },
+ {
+  "id": "app.js:22851",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Tidy my history: 'Open the entry' button on a line of money "
+ },
+ {
+  "id": "app.js:22868",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Tidy my history: 'Apply all N suggestions' button"
+ },
+ {
+  "id": "app.js:24607",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Move/join accounts screen: any tap inside the preview (#move"
+ },
+ {
+  "id": "app.js:24610",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Move accounts: 'Keep the new account's balance' / 'Add the o"
+ },
+ {
+  "id": "app.js:24629",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Move accounts: change handler of the preview (the 'Join them"
+ },
+ {
+  "id": "app.js:24630",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Move accounts: the 'Join them into one account' checkbox (#m"
+ },
+ {
+  "id": "statements.js:395",
+  "status": "ran",
+  "label": null
+ },
+ {
+  "id": "statements.js:480",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Bank statements: the delegating click on the account status "
+ },
+ {
+  "id": "statements.js:480",
+  "status": "ran",
+  "label": null
+ },
+ {
+  "id": "statements.js:481",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Past emails results: change handler (a statement tickbox)"
+ },
+ {
+  "id": "statements.js:481",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Past emails results: ticking/unticking one statement's check"
+ },
+ {
+  "id": "statements.js:482",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Past emails results: click handler (any tap inside the resul"
+ },
+ {
+  "id": "statements.js:483",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Past emails results: the 'Read N statements' button"
+ },
+ {
+  "id": "statements.js:484",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Past emails results: 'Select all / Deselect all' button of o"
+ },
+ {
+  "id": "statements.js:489",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Past emails results: the top 'Select all / Deselect all' but"
+ },
+ {
+  "id": "statements.js:716",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Bank statements, result card of an unreadable PDF: 'Send thi",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:717",
+  "status": "not-run",
+  "label": null,
+  "reason": "Send fails in the harness for a friend copy (sheet shows \"Could not send it\"; /__statementsamples stays empty), so the full-version button never appears"
+ },
+ {
+  "id": "statements.js:742",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Send-sample sheet: the round ✕ close button (#ss-close)",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:743",
+  "status": "not-run",
+  "label": null,
+  "reason": "same: Send never succeeds, step 2 (Done) never shows"
+ },
+ {
+  "id": "statements.js:744",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Send-sample sheet: the 'Send' button (#ss-send)",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:1203",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Bank statements: warning card 'This looks like another app's",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:1883",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Columns step: the two 'dates are day/month vs month/day' ans"
+ },
+ {
+  "id": "statements.js:2088",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Columns step: typing in the 'Name' box of a new account the ",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:2089",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Columns step: typing the last 4 digits of the new account (.",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:2097",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Columns step: 'Forget this layout' link on a layout the app ",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:2187",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Import tab: warning for a PDF 'Statements are read on the Ba"
+ },
+ {
+  "id": "statements.js:3893",
+  "status": "ran",
+  "label": null
+ },
+ {
+  "id": "statements.js:3902",
+  "status": "ran",
+  "label": null
+ },
+ {
+  "id": "statements.js:3913",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): The file chooser button: 'Choose statement PDFs' / 'Choose e"
+ },
+ {
+  "id": "statements.js:3929",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Step 1 nudge card 'N accounts have no last 4 digits' > 'Add "
+ },
+ {
+  "id": "statements.js:3936",
+  "status": "not-run",
+  "label": null,
+  "reason": "pay-by date box not shown (no card statement in plan)"
+ },
+ {
+  "id": "statements.js:3937",
+  "status": "not-run",
+  "label": null,
+  "reason": "same"
+ },
+ {
+  "id": "statements.js:3941",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Step 3 plan: the 'Add N accounts' button for accounts that a"
+ },
+ {
+  "id": "statements.js:3944",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Step 3 plan: the 'Review the N accounts added' button (appea"
+ },
+ {
+  "id": "statements.js:3979",
+  "status": "not-run",
+  "label": null,
+  "reason": "no saved-without-account entry in plan"
+ },
+ {
+  "id": "statements.js:4074",
+  "status": "not-run",
+  "label": null,
+  "reason": "plan step with not-charged / platform selects not reached"
+ },
+ {
+  "id": "statements.js:4075",
+  "status": "not-run",
+  "label": null,
+  "reason": "same"
+ },
+ {
+  "id": "statements.js:4083",
+  "status": "not-run",
+  "label": null,
+  "reason": "same"
+ },
+ {
+  "id": "statements.js:4086",
+  "status": "not-run",
+  "label": null,
+  "reason": "same"
+ },
+ {
+  "id": "statements.js:4086",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Step 3 plan: platform select for a group, the condition data",
+  "reason": "same"
+ },
+ {
+  "id": "statements.js:4085",
+  "status": "not-run",
+  "label": null,
+  "reason": "same"
+ },
+ {
+  "id": "statements.js:4116",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Statement viewer: touchstart on the scrolling page area (#st"
+ },
+ {
+  "id": "statements.js:4133",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Statement viewer: touchend on #stmt-viewer-scroll (ends a pi"
+ },
+ {
+  "id": "statements.js:4137",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): Bank statements, step 1 Inbox: the click handler of the inbo",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:4139",
+  "status": "not-run",
+  "label": null,
+  "reason": "Inbox already-read fold did not appear after save (inbox items stay new)"
+ },
+ {
+  "id": "statements.js:4152",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Bank statements, Past uploads: 'Mark resolved' / 'Reopen' bu"
+ },
+ {
+  "id": "statements.js:4158",
+  "status": "not-run",
+  "label": "r2-M sweeps (see rows r2-M-*): After saving: 'Review the N accounts added' button inside th",
+  "reason": "listed uncovered by coverage.js"
+ },
+ {
+  "id": "statements.js:4164",
+  "status": "not-run",
+  "label": null,
+  "reason": "race; did not happen"
+ },
+ {
+  "id": "statements.js:4182",
+  "status": "ran",
+  "label": null
+ },
+ {
+  "id": "statements.js:4183",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Password sheet: the 'OK' button"
+ },
+ {
+  "id": "statements.js:4184",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Password sheet: the 'Skip this file' (cancel) button"
+ },
+ {
+  "id": "statements.js:4185",
+  "status": "ran",
+  "label": "r2-M sweeps (see rows r2-M-*): Password sheet: pressing Enter in the password box (keydown)"
+ },
+ {
+  "id": "statements.js:4499",
+  "status": "not-run",
+  "label": null,
+  "reason": "real tutorial followed to the Pick-the-account select step; my driver could not pick in the lit .tm-value select, so it never reached the save"
+ }
+]

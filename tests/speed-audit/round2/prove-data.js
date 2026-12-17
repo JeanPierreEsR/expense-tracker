@@ -39,6 +39,8 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
     await check("Loans: Demo Owes me in PEN and USD", () => { const b = (bal.balances || []).filter((x) => /Demo Owes me/.test(x.friend_name || x.name || "")); return [new Set(b.map((x) => x.currency)).size > 1 || /USD/.test(JSON.stringify(b)), JSON.stringify(b).slice(0, 200)]; });
     await check("Loans: bank loan, small rest, many loans", () => [/Audit Bank/.test(bs) && /Audit Small rest/.test(bs) && /Audit Many loans/.test(bs), ""]);
     await check("Project loan", async () => { const s = JSON.stringify(await api("listLoans", {}).catch(() => bal)); return [/Audit Project debtor/.test(bs) || /Audit project advance/.test(s), ""]; });
+    await check("Recently deleted: 2 batches + 2 moves", async () => { const d = JSON.stringify(await api("listDeletedEntries", {})); const m = await api("listAccountMoves", {}).catch((e) => ({ err: e.message })); return [/Audit deleted 1/.test(d) && /Audit deleted 2/.test(d) && (m.moves || []).length >= 2, "moves " + JSON.stringify(m).slice(0, 160)]; });
+    await check("card known from its statement", async () => { const b = JSON.stringify(await api("listPaymentMethodBalances", {})); return [/statement_closed":"20/.test(b), ""]; });
     checks.forEach((c) => console.log(c.join("  ")));
   } finally {
     child.kill();
