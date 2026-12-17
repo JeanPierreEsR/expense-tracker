@@ -1271,6 +1271,12 @@ var BACKEND_STRINGS_ = {
   // ---- photo ----
   "photo.noImage": { en: "Couldn't find an image in that message.", es: "No encontré una imagen en ese mensaje." },
   "photo.queued": { en: "Got it — queued for your Mac Mini. It should show up within a minute or so.", es: "Listo: quedó en cola para tu Mac Mini. Debería aparecer en un minuto, más o menos." },
+  "photo.queuedWithWords": { en: "Got it — queued for your Mac Mini, with your words. Once the photo is read, I'll apply them to its transaction.", es: "Listo: quedó en cola para tu Mac Mini, con tus palabras. Cuando se lea la foto, las aplicaré a su movimiento." },
+  "photo.wordsKept": { en: "Got it — the photo is still being read. I'll apply this to its transaction as soon as it's ready.", es: "Listo: la foto aún se está leyendo. Aplicaré esto a su movimiento apenas esté lista." },
+  "photo.wordsNoEntry": { en: "That photo didn't become a transaction, so I didn't use these words. To add it, type the whole thing, for example: 63 lunch.", es: "Esa foto no se convirtió en un movimiento, así que no usé estas palabras. Para agregarlo, escríbelo completo, por ejemplo: 63 almuerzo." },
+  "photo.wordsAsEntry": { en: "Your words name an amount, so I saved the transaction from them instead:", es: "Tus palabras dicen un monto, así que guardé el movimiento con ellas:" },
+  "photo.wordsUnused": { en: "So I didn't use the words you sent with it. To add it, type the whole thing, for example: 63 lunch.", es: "Así que no usé las palabras que enviaste con ella. Para agregarlo, escríbelo completo, por ejemplo: 63 almuerzo." },
+  "photo.wordsUnusedDuplicate": { en: "So I didn't use the words you sent with it. To change that transaction, reply to its message.", es: "Así que no usé las palabras que enviaste con ella. Para cambiar ese movimiento, responde a su mensaje." },
   "photo.notAReceipt": { en: "That doesn't look like a Plin or Yape receipt, so I saved nothing.", es: "Eso no parece un comprobante de Plin o Yape, así que no guardé nada." },
   "photo.kind.plin_sent": { en: "Plin payment", es: "pago por Plin" },
   "photo.kind.yape_received": { en: "received Yape payment", es: "pago recibido por Yape" },
