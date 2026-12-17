@@ -1002,24 +1002,10 @@ function processEmails(opts) {
   var results = { created: 0, skipped: 0, duplicates: 0, unparsed: 0, errors: 0, unparsedSubjects: [] };
   if (!featureOn_('gmail')) return results;   // reading e-mail was not approved for this copy: nothing to do
 
-  // Read the entries table once per run rather than once per message —
-  // with thousands of historical rows now imported, re-reading it for
-  // every candidate email would add up fast.
-  var existingExternalIds = {};
-  getAllRows('Entries').forEach(function (e) {
-    if (e.external_id) existingExternalIds[e.external_id] = true;
-    var joinedId = emailPairJoinedId_(e.email_pair);   // the second e-mail of a joined pair (EmailPairs.gs) is already in
-    if (joinedId) existingExternalIds[joinedId] = true;
-    var applePayId = applePayJoinedId_(e[APPLE_PAY_COLUMN_]);   // a bank e-mail already joined into an Apple Pay entry (ApplePay.gs)
-    if (applePayId) existingExternalIds[applePayId] = true;
-  });
-  var banks = getAllRows('Banks');
-  var paymentMethods = withoutPracticeAccounts_(getAllRows('Payment Methods'));   // the first-use practice's account never receives an e-mail
-  ensureEntriesMerchantColumn_();
-  ensureEntriesToPaymentMethodColumn_();
-  var guessCtx = buildGuessContext_();
-  guessCtx.payee = { hist: buildPayeeHistory_(), lookups: payeeLookups_() };   // PayeeGuess.gs: same place, same treatment
-
+  // What reading an e-mail needs (every entry's reference, banks, accounts, category guessing) is gathered only when the first
+  // e-mail that needs reading turns up: most checks find nothing new, and gathering it read the entries sheet several times
+  // on every app open (speed audit 2026-12-16, finding 1). Once gathered it is kept for the rest of the run.
+  var mc = mailContext_();
   var senders = opts.senders || uniqueSenders_();
   EXCHANGE_HOUSES_MEMO_ = null;   // learned from the entries as they are NOW (CurrencyExchange.gs)
   MAIL_REPEATS_RUN_ = {};   // this run's bank e-mails, for spotting one sent twice (MailRepeats.gs)
@@ -1039,14 +1025,14 @@ function processEmails(opts) {
   ONLY_PACK_IDS_ = !tracking && opts.onlyPackIds ? opts.onlyPackIds : null;
 
   try {
-    processSenders_(senders, opts, tracking, handled, results, existingExternalIds, banks, paymentMethods, guessCtx);
+    processSenders_(senders, opts, tracking, handled, results, mc);
     // Interbank "Constancia de pago" PDFs (money received), from the bank or sent to himself (PaymentNotice.gs).
     if (!opts.senders || opts.senders.indexOf(PAYMENT_NOTICE_SENDER_) >= 0) {
-      processPaymentNotices_(opts.days || emailLookbackDays_(), tracking, handled, results, existingExternalIds, banks, paymentMethods);
+      processPaymentNotices_(opts.days || emailLookbackDays_(), tracking, handled, results, mc);
     }
     // Bank e-mails the person forwarded to this Gmail, from another address or sent again later (ForwardedEmail.gs). Normal scan only.
     if (tracking && !opts.senders) {
-      try { processForwardedEmails_(emailLookbackDays_(), handled, results, existingExternalIds, banks, paymentMethods, guessCtx); }
+      try { processForwardedEmails_(emailLookbackDays_(), handled, results, mc); }
       catch (err) { console.error('processForwardedEmails_: ' + err); }
     }
   } finally {
@@ -1054,7 +1040,9 @@ function processEmails(opts) {
     ONLY_PACK_IDS_ = null;
   }
   // Once per copy: fill in which kinds of bank e-mail already arrived before the per-kind days existed (BankCoverage.gs).
-  if (tracking && !opts.senders) { try { backfillBankKindDaysOnce_(senders, existingExternalIds); } catch (err) { console.error('backfillBankKindDaysOnce_: ' + err); } }
+  if (tracking && !opts.senders && !PropertiesService.getScriptProperties().getProperty(BANK_KINDS_BACKFILL_PROPERTY_)) {
+    try { backfillBankKindDaysOnce_(senders, mc.get().ids); } catch (err) { console.error('backfillBankKindDaysOnce_: ' + err); }
+  }
   // "Couldn't read" rows whose e-mail a rule now reads, found by opening it (ManualGaps.gs, 2026-12-15).
   if (tracking && !opts.senders) { try { recheckUnreadRows_(); } catch (err) { console.error('recheckUnreadRows_: ' + err); } }
 
@@ -1065,7 +1053,36 @@ function processEmails(opts) {
 var BACKCHECK_OVERLAPS_ = null;   // set only while a back-check runs
 var ONLY_PACK_IDS_ = null;   // set only while a catch-up runs: the pack rules it may use
 
-function processSenders_(senders, opts, tracking, handled, results, existingExternalIds, banks, paymentMethods, guessCtx) {
+// The run's reading context, built on first use: { ids (every external_id already in Entries), banks, paymentMethods, guessCtx }.
+function mailContext_() {
+  var built = null;
+  return {
+    get: function () {
+      if (built) return built;
+      var ids = {};
+      getAllRows('Entries').forEach(function (e) {
+        if (e.external_id) ids[e.external_id] = true;
+        var joinedId = emailPairJoinedId_(e.email_pair);   // the second e-mail of a joined pair (EmailPairs.gs) is already in
+        if (joinedId) ids[joinedId] = true;
+        var applePayId = applePayJoinedId_(e[APPLE_PAY_COLUMN_]);   // a bank e-mail already joined into an Apple Pay entry (ApplePay.gs)
+        if (applePayId) ids[applePayId] = true;
+      });
+      ensureEntriesMerchantColumn_();
+      ensureEntriesToPaymentMethodColumn_();
+      var guessCtx = buildGuessContext_();
+      guessCtx.payee = { hist: buildPayeeHistory_(), lookups: payeeLookups_() };   // PayeeGuess.gs: same place, same treatment
+      built = {
+        ids: ids,
+        banks: getAllRows('Banks'),
+        paymentMethods: withoutPracticeAccounts_(getAllRows('Payment Methods')),   // the first-use practice's account never receives an e-mail
+        guessCtx: guessCtx
+      };
+      return built;
+    }
+  };
+}
+
+function processSenders_(senders, opts, tracking, handled, results, mc) {
   // The normal scan looks back to just before the last good scan (3–30 days, EmailHealth.gs), so an outage loses no e-mail.
   var days = opts.days || emailLookbackDays_();
   senders.forEach(function (sender) {
@@ -1076,7 +1093,8 @@ function processSenders_(senders, opts, tracking, handled, results, existingExte
       // handled, so the next run retries it (the duplicate check keeps
       // already-written entries from doubling).
       try {
-        processOneMessage_(message, sender, results, existingExternalIds, banks, paymentMethods, guessCtx);
+        var c = mc.get();
+        processOneMessage_(message, sender, results, c.ids, c.banks, c.paymentMethods, c.guessCtx);
         if (tracking) { recordProcessedEmail_(messageId); handled[messageId] = true; }
       } catch (err) {
         results.errors++;
