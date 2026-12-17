@@ -755,8 +755,21 @@ function routeActionSwitch_(action, payload) {
     case 'removePracticeLoans': return removePracticeLoans(payload);
     case 'discardEntry':
       refuseRepaymentPartDiscard_(payload.id);
+      // `pair_id`: the other half of a currency exchange, deleted in the same trip (it was a second call made after the first; speed audit
+      // 2026-12-16). Both are checked before either goes.
+      if (payload.pair_id) refuseRepaymentPartDiscard_(payload.pair_id);
       REFUND_RELEASE_MODE_ = payload.refunds === 'delete' ? 'delete' : '';   // a purchase's refunds go too, when the person said so (Refunds.gs)
-      try { return discardEntryWithRepayments_(payload.id, payload.repayments); } finally { REFUND_RELEASE_MODE_ = ''; }
+      try {
+        var discarded = discardEntryWithRepayments_(payload.id, payload.repayments);
+        // The other half never gets the first half's repayment or refund choice (the app sent it alone, with none). Its failure is answered,
+        // not thrown: the first half is already gone and the app says which part was not deleted.
+        if (payload.pair_id && getEntryById_(payload.pair_id)) {
+          REFUND_RELEASE_MODE_ = '';
+          try { discardEntryWithRepayments_(payload.pair_id, undefined); }
+          catch (pairErr) { discarded.pair_failed = String(pairErr && pairErr.message || pairErr); }
+        }
+        return discarded;
+      } finally { REFUND_RELEASE_MODE_ = ''; }
     case 'confirmEntries': return confirmEntries(payload);
     case 'previewEntriesDelete': return withRowsMemo_(function () { return previewEntriesDelete(payload); });
     case 'deleteEntries': return withRowsMemo_(function () { return deleteEntries(payload); });

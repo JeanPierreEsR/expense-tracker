@@ -6408,6 +6408,8 @@ document.getElementById("xpair-close").addEventListener("click", closeExchangePa
 document.getElementById("xpair-backdrop").addEventListener("click", (e) => { if (e.target.id === "xpair-backdrop") closeExchangePairSheet_(); });
 document.getElementById("xpair-delete-btn").addEventListener("click", () => deleteExchangePair_(exchangePairOpen_, closeExchangePairSheet_));
 // Deletes both sides of an exchange, from its sheet or its edit form (`close` shuts whichever it was).
+// discardEntry takes `pair_id` (both halves of an exchange in one trip); an older backend gets two calls in a row as before.
+function discardPairOn_() { return !!(meta && meta.capabilities && meta.capabilities.discardPair); }
 async function deleteExchangePair_(p, close) {
   if (!p) return;
   const what = `${formatAmount(p.out.amount, p.out.currency)} → ${formatAmount(p.in.amount, p.in.currency)}`;
@@ -6419,8 +6421,10 @@ async function deleteExchangePair_(p, close) {
   if (searchActive) renderSearchResults_();
   document.querySelectorAll(".entry-exchange").forEach((r) => { if (r.dataset.entryId === p.out.id) { r.classList.add("entry-deleting"); } });
   try {
-    await callApi("discardEntry", { id: p.out.id });
-    await callApi("discardEntry", { id: p.in.id });
+    if (discardPairOn_()) {   // both halves in one trip
+      const res = await callApi("discardEntry", { id: p.out.id, pair_id: p.in.id });
+      if (res && res.pair_failed) throw new Error(res.pair_failed);
+    } else { await callApi("discardEntry", { id: p.out.id }); await callApi("discardEntry", { id: p.in.id }); }
   } catch (err) {
     showAppMessage_(tr("common.notSaved", { error: err.message }));
   }
@@ -9383,7 +9387,12 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
     if (await askConfirmApp_(tr("delete.exchangeBoth", { amount: formatAmount(exchangePartner.amount, exchangePartner.currency), date: listDate_(exchangePartner.date) }), tr("confirmBtn.deleteBoth"), { cancel: tr("confirmBtn.onlyThisOne") })) partner = exchangePartner;
   }
   if (onConfirmed) onConfirmed();
-  await callApi("discardEntry", refundsChoice === "delete" ? { id, repayments: repaymentsChoice, refunds: "delete" } : { id, repayments: repaymentsChoice });
+  const discardPayload = refundsChoice === "delete" ? { id, repayments: repaymentsChoice, refunds: "delete" } : { id, repayments: repaymentsChoice };
+  if (partner && discardPairOn_()) {   // the other half in the same trip
+    const res = await callApi("discardEntry", Object.assign(discardPayload, { pair_id: partner.id }));
+    if (res && res.pair_failed) showAppMessage_(tr("delete.exchangeBothFailed", { error: res.pair_failed }));
+    partner = null;
+  } else await callApi("discardEntry", discardPayload);
   if (partner) {
     try { await callApi("discardEntry", { id: partner.id }); }
     catch (err) { showAppMessage_(tr("delete.exchangeBothFailed", { error: err.message })); }
