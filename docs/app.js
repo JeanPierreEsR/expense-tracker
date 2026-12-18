@@ -1207,24 +1207,48 @@ function deviceName_() {
 // holds nothing).
 // keepSaves: the sign-in was REFUSED (session ended elsewhere, code no longer valid), not chosen (owner, 2026-12-18): every save still
 // waiting stays on this phone, as it does for a lost connection, and goes out by itself once the person signs in again to the SAME copy.
-// Another copy signing in on this phone gets none of them, not even a "Not saved" row: they are dropped unseen (Carlos, testers 2.94.2).
+// Another copy signing in on this phone never sees them, not even as a "Not saved" row (Carlos, testers 2.94.2): they are set aside under
+// their own copy's address (PARKED_SAVES_KEY_) and come back, to be sent, when that copy signs in again (owner, 2026-12-18), kept 90 days.
 // A button's save (kept only while the app stays open) that is gone by then is named in one note.
 const KEPT_SAVES_KEY_ = "keptSavesCopy";
 function signedIn_() { return !!(getSessionToken() || getAccessCode()); }
+const PARKED_SAVES_KEY_ = "parkedSaves";
+const PARKED_KEYS_ = () => [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY];
+const PARKED_DAYS_ = 90;
 function keptSavesCheck_() {   // called before anything is sent: true = go on
-  let kept = null;
+  const here = getApiUrl();
+  if (!here) return true;
+  let kept = null, parked = {};
   try { kept = JSON.parse(localStorage.getItem(KEPT_SAVES_KEY_) || "null"); } catch (e) { /* none */ }
-  if (!kept || !getApiUrl() || kept.copy === getApiUrl()) return true;
-  try { localStorage.removeItem(KEPT_SAVES_KEY_); } catch (e) { /* (gone with the saves) */ }
-  clearWaitingSaves_();
-  return false;
+  try { parked = JSON.parse(localStorage.getItem(PARKED_SAVES_KEY_) || "{}") || {}; } catch (e) { parked = {}; }
+  const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch (e) { return []; } };
+  let changed = false;
+  // Another copy signed in: this phone's waiting saves are the other copy's. Set aside, out of sight, under its address.
+  if (kept && kept.copy !== here) {
+    const box = parked[kept.copy] || { at: Date.now(), lists: {} };
+    PARKED_KEYS_().forEach((k) => { const list = read(k); if (list.length) box.lists[k] = (box.lists[k] || []).concat(list); });
+    if (Object.keys(box.lists).length) parked[kept.copy] = box;
+    clearWaitingSaves_();
+    try { localStorage.removeItem(KEPT_SAVES_KEY_); } catch (e) { /* (set aside anyway) */ }
+    changed = true;
+  }
+  // Back on a copy that has saves set aside: they come back ahead of anything newer, and go out as usual.
+  if (parked[here]) {
+    PARKED_KEYS_().forEach((k) => { const list = parked[here].lists[k]; if (list && list.length) localStorage.setItem(k, JSON.stringify(list.concat(read(k)))); });
+    delete parked[here];
+    changed = true;
+  }
+  Object.keys(parked).forEach((c) => { if (Date.now() - (parked[c].at || 0) > PARKED_DAYS_ * 86400000) { delete parked[c]; changed = true; } });
+  if (changed) {
+    try { if (Object.keys(parked).length) localStorage.setItem(PARKED_SAVES_KEY_, JSON.stringify(parked)); else localStorage.removeItem(PARKED_SAVES_KEY_); } catch (e) { /* storage full */ }
+  }
+  return true;
 }
 // After signing in: the kept saves go out by themselves; the note names only button saves lost meanwhile (the app was closed).
 function showLostSavesNote_() {
   let kept = null;
   try { kept = JSON.parse(localStorage.getItem(KEPT_SAVES_KEY_) || "null"); } catch (e) { return; }
-  if (!kept || !signedIn_()) return;
-  if (!keptSavesCheck_()) return;
+  if (!kept || !signedIn_() || kept.copy !== getApiUrl()) return;   // another copy's names are never shown here
   try { localStorage.removeItem(KEPT_SAVES_KEY_); } catch (e) { /* only the note */ }
   const still = new Set(screenJobsWaiting_.map(screenJobWhat_));
   const names = (kept.names || []).filter((n) => !still.has(n));
@@ -18183,6 +18207,7 @@ async function init() {
   }
 
   document.getElementById("setup-screen").hidden = true;
+  keptSavesCheck_();   // before anything is drawn: another copy's waiting saves are set aside unseen, this copy's own come back
   document.getElementById("date").value = todayLocalISO();
   renderCurrencyChips("entry");
   setupEntrySearch_();
