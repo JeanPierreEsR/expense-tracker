@@ -40,7 +40,10 @@ var RULE_PACK_RULE_KEYS_ = ['id', 'bank', 'sender', 'label', 'skip', 'cardIsDest
   // 2026-11-30: `paidFrom` {label, kind} = the digits of the person's account that paid a card bill (`cardIsDestination`): From.
   'paidFrom',
   // 2026-12-02: `toBank` {label} = the name of the bank the person's own money went to ("Banco destino Sip"), for `transferIfOwn`.
-  'toBank'];
+  'toBank',
+  // 2026-12-18: `fee` {label, orLabel, totalLabel} = the bank's fee for the operation, saved as its own waiting "Bank fees" entry linked to
+  // the main one (BCP transfers abroad). `totalLabel` = the line with what left the account; fee = that total minus the amount.
+  'fee'];
 var RULE_PACK_RAILS_ = ['yape', 'plin'];
 var RULE_PACK_ADDRESS_ = /^[a-z0-9._%+-]+@[a-z0-9-]+(\.[a-z0-9-]+)+$/;
 
@@ -108,7 +111,9 @@ function rulePackCheckRule_(r, where, errors, strict) {
   if (r.amount !== undefined) {
     if (!r.amount || typeof r.amount !== 'object') errors.push(where + '.amount: needs {label} or {from}');
     else {
-      Object.keys(r.amount).forEach(function (k) { if (k !== 'label' && k !== 'from' && k !== 'orLabel') errors.push(where + '.amount: unknown field ' + k); });
+      Object.keys(r.amount).forEach(function (k) { if (k !== 'label' && k !== 'from' && k !== 'orLabel' && k !== 'codes') errors.push(where + '.amount: unknown field ' + k); });
+      // `codes: true` (2026-12-18): the amount may also be written with the currency's code ("USD 1,000.00", BCP transfers abroad).
+      if (r.amount.codes !== undefined && typeof r.amount.codes !== 'boolean') errors.push(where + '.amount.codes: true or false');
       if (r.amount.label !== undefined) rulePackText_(r.amount.label, where + '.amount.label', errors);
       if (r.amount.orLabel !== undefined) rulePackText_(r.amount.orLabel, where + '.amount.orLabel', errors);   // 2026-11-26: a second line to read it from
       if (r.amount.from !== undefined && ['body', 'subject'].indexOf(r.amount.from) === -1) errors.push(where + '.amount.from: body or subject');
@@ -145,6 +150,14 @@ function rulePackCheckRule_(r, where, errors, strict) {
       }
       if (rc.skipWords !== undefined && !(rc.skipWords === Math.floor(rc.skipWords) && rc.skipWords >= 0 && rc.skipWords <= 5)) errors.push(where + '.recipient.skipWords: 0 to 5');
       if (rc.afterWord !== undefined && !(typeof rc.afterWord === 'string' && /^\S{1,20}$/.test(rc.afterWord))) errors.push(where + '.recipient.afterWord: one word');
+    }
+  }
+  if (r.fee !== undefined) {
+    var fe = r.fee;
+    if (!fe || typeof fe !== 'object' || Array.isArray(fe) || (fe.label === undefined && fe.totalLabel === undefined)) errors.push(where + '.fee: needs {label} or {totalLabel}');
+    else {
+      Object.keys(fe).forEach(function (k) { if (['label', 'orLabel', 'totalLabel'].indexOf(k) === -1) errors.push(where + '.fee: unknown field ' + k); });
+      ['label', 'orLabel', 'totalLabel'].forEach(function (k) { if (fe[k] !== undefined) rulePackText_(fe[k], where + '.fee.' + k, errors); });
     }
   }
   if (r.externalId !== undefined) rulePackLabel_(r.externalId, where + '.externalId', errors);
@@ -392,7 +405,8 @@ function rulePackCompile_(r) {
     var amountText = r.amount && r.amount.from === 'subject' ? subject
       : (r.amount && r.amount.label ? (afterLabel_(body, rulePackEscape_(r.amount.label))
         || (r.amount.orLabel ? afterLabel_(body, rulePackEscape_(r.amount.orLabel)) : null) || body) : body);
-    var amt = extractAmount_(amountText);
+    var readAmount = function (text) { return r.amount && r.amount.codes ? amountWithCode_(text) : extractAmount_(text); };
+    var amt = readAmount(amountText);
     if (!amt) return null;
     var merchant = null;
     if (r.merchant && r.merchant.label) merchant = afterLabel_(body, rulePackEscape_(r.merchant.label));
@@ -473,9 +487,34 @@ function rulePackCompile_(r) {
     if (r.accountName) fields.accountName = afterLabel_(body, rulePackEscape_(r.accountName.label));
     if (r.cardName) fields.cardName = subjectCardName_(subject, r.cardName.subjectAfter);
     if (r.paidFrom) { var paidFrom = digitsAfter(r.paidFrom); if (paidFrom) fields.fromLast4 = paidFrom; }
+    if (r.fee) { var fee = rulePackFee_(r.fee, body, amt, readAmount); if (fee) fields.fee = fee; }
     return fields;
   };
   return rule;
+}
+
+// An amount written with a sign (S/, $, US$) or with the currency's code before or after the number ("USD 1,000.00", "1000.00 USD").
+function amountWithCode_(text) {
+  var signed = extractAmount_(text);
+  if (signed) return signed;
+  var m = String(text || '').match(/\b(USD|PEN)\s*([\d,]+(?:\.\d{1,2})?)|([\d,]+(?:\.\d{1,2})?)\s*(USD|PEN)\b/i);
+  if (!m) return null;
+  var amount = parseFloat(String(m[2] || m[3]).replace(/,/g, ''));
+  return amount > 0 ? { amount: amount, currency: String(m[1] || m[4]).toUpperCase() } : null;
+}
+
+// The fee of a pack rule's operation (`fee`), or 0. From the total that left the account minus the amount when that total is in the same
+// currency, else from the fee's own line. Never more than the amount itself (a misread line must not make a fee bigger than the transfer).
+function rulePackFee_(spec, body, amt, readAmount) {
+  var line = function (label) { return label ? afterLabel_(body, rulePackEscape_(label)) : null; };
+  var fee = 0;
+  var total = spec.totalLabel ? readAmount(line(spec.totalLabel)) : null;
+  if (total && total.currency === amt.currency && total.amount >= amt.amount) fee = Math.round((total.amount - amt.amount) * 100) / 100;
+  else {
+    var own = readAmount(line(spec.label)) || readAmount(line(spec.orLabel));
+    if (own && own.currency === amt.currency) fee = own.amount;
+  }
+  return fee > 0 && fee < amt.amount ? fee : 0;
 }
 
 // ---- storage ----

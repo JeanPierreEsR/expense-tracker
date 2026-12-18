@@ -1414,6 +1414,8 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
   appendRowObject('Entries', entry);
   autoTagTravelEntry_(entry);   // Travel is Annual by default
   results.created++;
+  var feeEntry = appendEmailFeeEntry_(entry, fields);   // the operation's fee, its own waiting "Bank fees" entry (EmailFees.gs)
+  if (feeEntry) results.created++;
   try { noteBankMailSeen_(rule.bank, dateStr); } catch (err) { console.error('noteBankMailSeen_: ' + err); }   // More → Bank emails ticks this bank
   try { noteBankKindSeen_(rule, dateStr); } catch (err) { console.error('noteBankKindSeen_: ' + err); }   // ...and this kind of transaction
 
@@ -1425,6 +1427,10 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     sendTelegramEntryNotification_(entry, guessedCategory ? categoryLabel_(guessedCategory) : null, telegramAutoReason_(guess));
   } catch (err) {
     console.error('Telegram notification failed: ' + err);
+  }
+  if (feeEntry) {
+    try { sendTelegramEntryNotification_(feeEntry.entry, feeEntry.categoryLabel, null); }
+    catch (err) { console.error('Telegram notification failed: ' + err); }
   }
 }
 
