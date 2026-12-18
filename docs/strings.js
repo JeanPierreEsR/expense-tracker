@@ -173,6 +173,8 @@
     "notSaved.note": { en: { one: "⚠️ {n} change wasn't saved — tap the red bar at the top.", other: "⚠️ {n} changes weren't saved — tap the red bar at the top." }, es: { one: "⚠️ {n} cambio no se guardó: toca la barra roja de arriba.", other: "⚠️ {n} cambios no se guardaron: toca la barra roja de arriba." } },
     "notSaved.confirmWhat": { en: "Confirm · {what}", es: "Confirmar · {what}" },
     "notSaved.discardWhat": { en: "Discard · {what}", es: "Descartar · {what}" },
+    "signin.lostSaves": { en: { one: "You were signed out before this was sent, so it was not saved:\n\n{list}\n\nAdd it again if you still need it.", other: "You were signed out before these {n} were sent, so they were not saved:\n\n{list}\n\nAdd them again if you still need them." }, es: { one: "Se cerró tu sesión antes de enviar esto, así que no se guardó:\n\n{list}\n\nVuelve a agregarlo si aún lo necesitas.", other: "Se cerró tu sesión antes de enviar estos {n}, así que no se guardaron:\n\n{list}\n\nVuelve a agregarlos si aún los necesitas." } },
+    "signin.lostMore": { en: { one: "…and 1 more", other: "…and {n} more" }, es: { one: "…y 1 más", other: "…y {n} más" } },
     "notSaved.newWhat": { en: "New entry · {what}", es: "Movimiento nuevo · {what}" },
     "notSaved.editWhat": { en: "Change · {what}", es: "Cambio · {what}" },
     "notSaved.backInReview": { en: "It's back in Needs review.", es: "Volvió a Por revisar." },
@@ -6130,6 +6132,7 @@
     "hist.savedGuessed": { en: { one: "{n} entry was filed under the category you used for the same or similar places.", other: "{n} entries were filed under the categories you used for the same or similar places." }, es: { one: "{n} movimiento se archivó en la categoría que usaste para el mismo lugar o uno parecido.", other: "{n} movimientos se archivaron en las categorías que usaste para el mismo lugar o uno parecido." } },
     "entry.noCategoryYet": { en: "No category yet", es: "Sin categoría todavía" },
     "entry.categorizeLater": { en: "Categorize later", es: "Categorizar después" },
+    "entry.savedCountedAs": { en: "Counted as this month's “{item}”", es: "Cuenta como “{item}” de este mes" },
     "entry.savedGuessed": { en: "Entry saved under {category}, like your earlier ones", es: "Movimiento guardado en {category}, como los anteriores" },
     "entry.savedNoCategory": { en: "Entry saved with no category — tidy it later in More › My data › Tidy my history", es: "Movimiento guardado sin categoría: ordénalo luego en Más › Mis datos › Ordenar mi historial" },
     // ---- spreadsheet statements (CSV / Excel; docs/statement-table.js) ----

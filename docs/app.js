@@ -1205,7 +1205,36 @@ function deviceName_() {
 // What this phone keeps about the signed-in owner: the session key, any old
 // stored code, and the cached financial data / drafts (so a signed-out device
 // holds nothing).
-function clearLocalSignIn_() {
+// keepNames: the sign-in was REFUSED (session ended elsewhere, code no longer valid), not chosen: the waiting saves still go, but their
+// short names (never amounts) are kept so that, signed in again to the SAME copy, one note lists what was not saved (testers 2.105.0:
+// they vanished with nothing said). Kept 7 days at most; another copy signing in drops them unseen.
+const LOST_SAVES_KEY_ = "lostSavesNote";
+function waitingSaveNames_() {
+  const names = [];
+  getQueuedEdits_().forEach((e) => names.push(tr(e.kind === "create" ? "notSaved.newWhat" : "notSaved.editWhat",
+    { what: (e.fields && (e.fields.description || (e.fields.category_id && categoryName(e.fields.category_id)))) || tr("confirm.thisEntry") })));
+  getMoneyQueue_().forEach((q) => { if (q.label) names.push(q.label); });
+  getQueuedReviewActions_().concat(getReviewNotSaved_()).forEach((a) => { const w = a && a.what; names.push((w && typeof w === "object" ? w.description : w) || tr("confirm.thisEntry")); });
+  screenJobsWaiting_.concat(screenNotSaved_.map((n) => n.job)).forEach((j) => { if (j) names.push(screenJobWhat_(j)); });
+  return [...new Set(names.filter(Boolean))];
+}
+function keepLostSaveNames_() {
+  try {
+    const names = waitingSaveNames_();
+    if (names.length) localStorage.setItem(LOST_SAVES_KEY_, JSON.stringify({ copy: getApiUrl(), at: Date.now(), names: names.slice(0, 20), more: Math.max(0, names.length - 20) }));
+  } catch (e) { /* only the note is lost */ }
+}
+// After signing in: the note, once, if it belongs to this copy.
+function showLostSavesNote_() {
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(LOST_SAVES_KEY_) || "null"); localStorage.removeItem(LOST_SAVES_KEY_); } catch (e) { return; }
+  if (!kept || kept.copy !== getApiUrl() || Date.now() - kept.at > 7 * 24 * 3600 * 1000 || !(kept.names || []).length) return;
+  const list = kept.names.map((n) => "• " + n).join("\n") + (kept.more ? "\n" + tr("signin.lostMore", { n: kept.more }) : "");
+  showAppMessage_(tr("signin.lostSaves", { n: kept.names.length + (kept.more || 0), list }));
+}
+function clearLocalSignIn_(opts) {
+  if (opts && opts.keepNames) keepLostSaveNames_();
+  else try { localStorage.removeItem(LOST_SAVES_KEY_); } catch (e) { /* nothing kept */ }
   localStorage.removeItem("sessionToken");
   localStorage.removeItem("accessCode");
   localStorage.removeItem(STARTUP_CACHE_KEY);
@@ -1499,7 +1528,7 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
   if (!json.ok && (json.code === "invalid_access_code" || json.error === "Invalid access code") && getSessionToken()) {
     // This device's session was ended (signed out from another device, the
     // sheet menu, or unused for 90 days): go back to the sign-in screen.
-    clearLocalSignIn_();
+    clearLocalSignIn_({ keepNames: true });
     showSignedOutScreen_(tr("signin.signedOutHere"));
   }
   if (!json.ok && /^Unknown action/.test(String(json.error || ""))) {
@@ -2146,6 +2175,7 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
     if (homeCur() !== "PEN") { document.getElementById("currency").value = homeCur(); renderCurrencyChips("entry"); }
   }
   if (typeof maybeShowWelcome_ === "function") maybeShowWelcome_();
+  showLostSavesNote_();   // signed in again after a refused sign-in dropped saves: what they were
   syncLanguageSetting_();
   renderOwnNameCard_();
   maybeAskPausedProgrammed_();
@@ -10342,15 +10372,23 @@ async function flushEntryEdit_(id) {
         if (edit.kind === "create") {
           // The real row (PEN value, guessed category…) replaces the typed one a moment later.
           refreshEntryList().catch(() => {});
-          refreshExpectedRecurring();
+          // An item of the same category that leaves "Programmed this month" with this save is the one it counted as (Andrés, testers
+          // 2.105.0: the item vanished with nothing said). Not when the person linked it themselves.
+          const before = expectedShown_ && !edit.linkRecurringId ? new Map(expectedShown_) : null;
+          const expected = refreshExpectedRecurring().then(() => {
+            if (!before || !expectedShown_ || !created) return null;
+            const gone = [...before.values()].filter((i) => !expectedShown_.has(i.id) && i.category_id && i.category_id === created.category_id);
+            return gone.length === 1 ? gone[0] : null;
+          }).catch(() => null);
           afterNewEntrySaved_();
           if (businessOn() && !document.getElementById("screen-business-detail").hidden) refreshBusinessDetail_().catch(() => {});
           await Promise.race([Promise.resolve(glance).catch(() => {}), sleep(8000)]);   // "Saved" once the totals show it too
+          const countedAs = await Promise.race([expected, sleep(3000).then(() => null)]);
           hideToast_(tr("entry.saving"));
           if (linkFailed) showToast_(tr("paid.linkFailed"));
           else if (created && created.guessed_category_name) showToast_(tr("entry.savedGuessed", { category: created.guessed_category_name }));
           else if (created && edit.fields.type === "expense" && !created.category_id) showToast_(tr("entry.savedNoCategory"));
-          else showSavedWithUndo_(edit);
+          else showSavedWithUndo_(edit, countedAs ? tr("entry.savedCountedAs", { item: countedAs.description || countedAs.category_name }) : "");
         }
         break;
       }
@@ -17893,7 +17931,7 @@ async function migrateLegacyCodeToSession_() {
     localStorage.removeItem("accessCode");
   } catch (err) {
     if (err.code === "wrong_code" || err.code === "locked" || /wrong|too many/i.test(err.message)) {
-      clearLocalSignIn_();
+      clearLocalSignIn_({ keepNames: true });
       showSignedOutScreen_(err.message);
     }
   }
@@ -18315,7 +18353,7 @@ async function init() {
     if (err.code === "invalid_access_code" || err.message === "Invalid access code") {
       // Keep showing cached data under a now-invalid code, and every
       // action would keep silently failing — surface it instead.
-      clearLocalSignIn_();
+      clearLocalSignIn_({ keepNames: true });
       showSignedOutScreen_(tr("signin.codeRejected"));
       return;
     }
@@ -22248,7 +22286,7 @@ function dismissUndoToast_() {
 // "Saved: −PEN 23.50 · Restaurants [Undo]" (design review 2026-11-12: the toast said only "Entry saved" and the new row
 // could be screens away). Undo = delete it, offered only for a plain expense or income (no split, friend, link or repeat),
 // where deleting touches nothing else.
-function showSavedWithUndo_(edit) {
+function showSavedWithUndo_(edit, note) {
   const f = edit.fields || {};
   const plain = (f.type === "expense" || f.type === "income") && (!f.paid_by || f.paid_by === "me") && !(edit.splits && edit.splits.length)
     && !edit.linkRecurringId && !edit.repeat && !edit.bill;
@@ -22258,7 +22296,7 @@ function showSavedWithUndo_(edit) {
   const total = parts ? Math.round((Number(f.amount) || 0) * 100 + parts.reduce((n, p) => n + Math.round((Number(p.amount) || 0) * 100), 0)) / 100 : Number(f.amount) || 0;
   const what = [formatAmount(total, f.currency || homeCur(), sign),
     parts ? tr("entry.savedCategories", { n: parts.length + 1 }) : f.category_id ? categoryName(f.category_id) : (f.description || "")].filter(Boolean).join(" · ");
-  const text = tr("entry.savedWhat", { what });
+  const text = tr("entry.savedWhat", { what }) + (note ? ". " + note : "");   // note: e.g. "Counted as this month's “Rent”"
   if (!plain) { showToast_(text); return; }
   showUndoToast_(text, async () => {
     try {
@@ -32408,6 +32446,8 @@ function setExpectedOpen_(open) {
 }
 document.getElementById("expected-head").addEventListener("click", () => setExpectedOpen_(!expectedOpen_));
 
+// What "Programmed this month" shows (id → item): a new entry that makes one leave it is said to count as it (counted-as note).
+let expectedShown_ = null;
 async function refreshExpectedRecurring(prefetchedGroups) {
   refreshBusinessHomeCard_();   // the separate business card under this one follows the same refreshes (hidden unless the pack is on)
   const card = document.getElementById("expected-recurring-card");
@@ -32430,6 +32470,8 @@ async function refreshExpectedRecurring(prefetchedGroups) {
     }
   }
 
+  expectedShown_ = new Map();
+  groups.forEach((g) => g.items.forEach((i) => { if (!i.refund) expectedShown_.set(i.id, i); }));
   waitingIncomeShown_ = groups.some((g) => g.items.some((i) => i.waiting));
   if (!groups.length) {
     card.hidden = true;
