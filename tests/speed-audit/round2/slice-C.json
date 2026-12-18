@@ -1,0 +1,462 @@
+[
+ {
+  "id": "app.js:16294",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "annualNoteEl.querySelector(\"button\")",
+  "in": "openBudgetDrilldown"
+ },
+ {
+  "id": "app.js:22178",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "actions.querySelector(\".deleted-all\")",
+  "in": "refreshDeletedScreen_"
+ },
+ {
+  "id": "app.js:22212",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "box.querySelector(\".deleted-all\")",
+  "in": "deletedMoveBox_"
+ },
+ {
+  "id": "app.js:22216",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "box.querySelector(\".deleted-forget\")",
+  "in": "deletedMoveBox_"
+ },
+ {
+  "id": "app.js:22758",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "change",
+  "target": "document.getElementById(\"annualcu-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22765",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"annualcu-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22769",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "ev.target.closest(\".tidy-lines\")"
+ },
+ {
+  "id": "app.js:22770",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "ev.target.closest(\".annualcu-undo\")"
+ },
+ {
+  "id": "app.js:22788",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "ev.target.closest(\".tidy-apply\")"
+ },
+ {
+  "id": "app.js:22795",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"annualcu-apply-all-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22800",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"annualcu-finish-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:22851",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "ev.target.closest(\".tidy-open-entry\")"
+ },
+ {
+  "id": "app.js:22868",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"tidy-apply-all-btn\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:24607",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "document.getElementById(\"move-summary\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:24610",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "b.dataset.keep === \"1\""
+ },
+ {
+  "id": "app.js:24629",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "change",
+  "target": "document.getElementById(\"move-summary\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "app.js:24630",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.id === \"move-merge\""
+ },
+ {
+  "id": "statements.js:395",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-find-toggle\")",
+  "in": "openFindCard"
+ },
+ {
+  "id": "statements.js:480",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-coverage-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:480",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\".stmt-older-link\")"
+ },
+ {
+  "id": "statements.js:481",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "change",
+  "target": "$(\"statement-find-results\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:481",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.classList.contains(\"stmt-find-pick\")"
+ },
+ {
+  "id": "statements.js:482",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-find-results\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:483",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.id === \"statement-find-read\""
+ },
+ {
+  "id": "statements.js:484",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.classList.contains(\"stmt-find-group\")"
+ },
+ {
+  "id": "statements.js:489",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.id === \"statement-find-all\""
+ },
+ {
+  "id": "statements.js:716",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "btn",
+  "in": "offerSample"
+ },
+ {
+  "id": "statements.js:717",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "fullBtn",
+  "in": "offerSample"
+ },
+ {
+  "id": "statements.js:742",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "ssEl_(\"ss-close\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:743",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "ssEl_(\"ss-done\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:744",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "ssEl_(\"ss-send\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:1203",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "body.querySelector(\".imp-go\")",
+  "in": "renderTableMapping"
+ },
+ {
+  "id": "statements.js:1883",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "b",
+  "in": "renderPreview"
+ },
+ {
+  "id": "statements.js:2088",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.classList.contains(\"tm-nname\")"
+ },
+ {
+  "id": "statements.js:2089",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.classList.contains(\"tm-nlast4\")"
+ },
+ {
+  "id": "statements.js:2097",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "forget",
+  "in": "renderTableMapping"
+ },
+ {
+  "id": "statements.js:2187",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "body.querySelector(\".imp-go\")",
+  "in": "handleStatementFiles"
+ },
+ {
+  "id": "statements.js:3893",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-batches\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:3902",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "!e.target.closest(\"#statement-batches-more\")"
+ },
+ {
+  "id": "statements.js:3913",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-file-input\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:3929",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"stmt-digits-card\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:3936",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "input",
+  "target": "$(\"statement-history\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:3937",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.dataset && e.target.dataset.dueStmt !== undefined"
+ },
+ {
+  "id": "statements.js:3941",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\"#statement-add-accounts\")"
+ },
+ {
+  "id": "statements.js:3944",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\"#statement-open-accounts\")"
+ },
+ {
+  "id": "statements.js:3979",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "na.dataset.pick === \"add\""
+ },
+ {
+  "id": "statements.js:4074",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "change",
+  "target": "$(\"statement-history\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4075",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "historyPlan && e.target.dataset && e.target.dataset.ncpm !== undefined"
+ },
+ {
+  "id": "statements.js:4083",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "!historyPlan || !e.target.classList || !e.target.classList.contains(\"stmt-platform\")"
+ },
+ {
+  "id": "statements.js:4086",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "a.group === Number(e.target.dataset.pgroup)"
+ },
+ {
+  "id": "statements.js:4086",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.dataset.pgroup !== undefined"
+ },
+ {
+  "id": "statements.js:4085",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.dataset.pidx !== undefined"
+ },
+ {
+  "id": "statements.js:4116",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "touchstart",
+  "target": "scroll",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4133",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "touchend",
+  "target": "scroll",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4137",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-inbox-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4139",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\".stmt-inbox-earlier-toggle\")"
+ },
+ {
+  "id": "statements.js:4152",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-gaps-list\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4158",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "e.target.closest(\"#statement-open-accounts\")"
+ },
+ {
+  "id": "statements.js:4164",
+  "kind": "branch",
+  "area": "mydata",
+  "target": "!((meta && meta.paymentMethods) || []).some((p) => p.id === id) && typeof loadMeta === \"function\""
+ },
+ {
+  "id": "statements.js:4182",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-batches\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4183",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-password-ok\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4184",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-password-cancel\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4185",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "keydown",
+  "target": "$(\"statement-password-input\")",
+  "in": "(top level)"
+ },
+ {
+  "id": "statements.js:4499",
+  "kind": "handler",
+  "area": "mydata",
+  "event": "click",
+  "target": "$(\"statement-review-status\")",
+  "in": "onStatusTap"
+ }
+]
