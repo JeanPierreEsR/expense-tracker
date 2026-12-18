@@ -129,6 +129,7 @@ function getCapabilities_() {
     practiceTrips: true,   // removePracticeTrips + suggestions/alerts skip the practice trip: the Trips & events practice is only offered where this exists
     practiceExchange: true,   // removePracticeExchange + the exchange-house / pairing / last-account memories skip the practice's legs: the Currency exchange practice is only offered where this exists
     pmRemove: true,   // removePaymentMethod (one Delete: unused = deleted, with history = hidden) + the built-in Cash account (settings.cash_account_id); an older backend keeps Delete + Hide
+    getMany: true,   // getMany({ reads }): up to 6 looking reads in one call sharing one memory; _then reads share it too (Speed Batch 4)
     thenReads: true,   // a save may carry payload._then (reads to answer in the same reply, runThenReads_ in Api.gs); an older backend never gets it
     entryRepeat: true,
     fastSaves: true,   // 2026-11-30: saves go to the Sheet half as often (withSaveMemo_, Api.gs); the What's new note on balances waits for it

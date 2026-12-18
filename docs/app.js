@@ -1331,6 +1331,28 @@ function withThen_(payload, reads) {
   return ok && list.length ? Object.assign({}, payload, { _then: list }) : payload;
 }
 
+// Reads asked for together go in ONE call (Speed Batch 4, 2026-12-17; backend getMany, which reads each sheet once for all of them).
+// batchReads_(fn) runs fn; every read it starts right away (callApi of a get…/list… not already waiting here or on its way) joins one
+// getMany instead of its own call (up to 6 per call). A read the server could not answer in the bundle is asked on its own (so it shows
+// its real error); a bundle that fails fails each read with that error, as its own call would. An older backend: each read on its own.
+let apiBatch_ = null;
+const GET_MANY_MAX_ = 6;
+function batchReads_(fn) {
+  if (apiBatch_ || !(meta && meta.capabilities && meta.capabilities.getMany)) return fn();
+  const batch = apiBatch_ = [];
+  let out;
+  try { out = fn(); } finally { apiBatch_ = null; }
+  const alone = (b) => callApiCounted_(b.action, b.payload, 1, b.startedAt).then(b.resolve, b.reject);
+  for (let i = 0; i < batch.length; i += GET_MANY_MAX_) {
+    const chunk = batch.slice(i, i + GET_MANY_MAX_);
+    if (chunk.length === 1) { alone(chunk[0]); continue; }
+    callApiCounted_("getMany", { reads: chunk.map((b) => [b.action, b.payload || {}]) }, 1, performance.now()).then((answers) => {
+      chunk.forEach((b, k) => { const a = answers && answers[k]; if (a && a.ok) b.resolve(a.data); else alone(b); });
+    }, (err) => chunk.forEach((b) => b.reject(err)));
+  }
+  return out;
+}
+
 // Asks the server for some lists AHEAD of the screen that needs them (a practice sends the person to Overview next): the screen's own
 // calls then join the call still on its way, or take its answer if it already came back (kept up to a minute, dropped by any save).
 function preloadReads_(calls, ttl) {
@@ -1365,7 +1387,9 @@ async function callApi(action, payload, attempt = 1, startedAt = performance.now
     }
     const flying = apiInflight_.get(key);
     if (flying && flying.gen === apiWriteGen_) return flying.promise.then(apiCopy_);
-    const promise = callApiCounted_(action, payload, attempt, startedAt);
+    const promise = apiBatch_
+      ? new Promise((resolve, reject) => apiBatch_.push({ action, payload, startedAt, resolve, reject }))   // joins the bundle (batchReads_)
+      : callApiCounted_(action, payload, attempt, startedAt);
     const mine = { gen: apiWriteGen_, promise };
     apiInflight_.set(key, mine);
     promise.then(() => {}, () => {}).then(() => { if (apiInflight_.get(key) === mine) apiInflight_.delete(key); });
@@ -10166,7 +10190,15 @@ function redrawEntriesSafely_() {
 function entryThenReads_(edit, withSplits) {
   const f = edit.fields || {};
   const onScreen = (id) => { const el = document.getElementById(id); return !!el && !el.hidden; };
+  // Home's figures, and for a new entry its list and Programmed items card, come back with the save (Speed Batch 4: 3 calls in 2 waves
+  // became none; the backend reads each sheet once for all of these). Same payloads as refreshHomeGlance_ / refreshEntryList /
+  // refreshExpectedRecurring, so their own calls right after take these answers.
+  const created = edit.kind === "create" || Array.isArray(edit.parts);
   return [
+    ["getHomeGlance", {}],
+    created && ["listEntries", { limit: entriesShown + 1 }],
+    edit.kind === "create" && ["listExpectedRecurringItems", {}],
+    businessOn() && document.getElementById("business-expected-card") && ["listExpectedPayments", { scope: "home", today: todayLocalISO() }],   // (Home's Business card)
     (f.trip_id || onScreen("screen-trips")) && ["listTrips", {}],   // (an expense in a trip: the Trips screen is where it is checked next)
     (withSplits || (f.paid_by && f.paid_by !== "me")) && onScreen("screen-loans") && ["listLoanBalances", loansScopePayload_()]
   ];
@@ -13036,7 +13068,7 @@ function afterNewEntrySaved_() {
 let tabsAheadTimer_ = null;
 function refreshTabsAhead_() {
   clearTimeout(tabsAheadTimer_);
-  tabsAheadTimer_ = setTimeout(() => {
+  tabsAheadTimer_ = setTimeout(() => batchReads_(() => {   // Overview, balances and Budgets in ONE call (Speed Batch 4)
     tabsAheadTimer_ = null;
     if (Spotlight.isRunning()) return;
     if (document.getElementById("screen-overview").hidden && overviewShownKey_) refreshOverview().catch(() => {});
@@ -13046,7 +13078,7 @@ function refreshTabsAhead_() {
       Object.keys(budgetsCache_).forEach((k) => delete budgetsCache_[k]);   // no remembered period may come back with old figures
       refreshBudgets().catch(() => {});
     }
-  }, 1500);
+  }), 1500);
 }
 
 // The "+" shows only on Home ("entries") and Overview, and only while the bottom bar does.

@@ -228,16 +228,25 @@ var ONCE_ACTIONS_ = {
 
 // Speed (2026-11-02): the app can ask a save to bring back the lists it reloads right after (payload._then =
 // [[action, payload], …]); each costs the phone a whole extra trip to Google otherwise (~2.5 s). Only looking actions
-// (get…/list…), at most 5; each answers { ok, data } or { ok: false } on its own, never failing the save that already
-// happened. Capability thenReads.
-function runThenReads_(reads) {
+// (get…/list…); each answers { ok, data } or { ok: false } on its own, never failing the save that already happened.
+// Capability thenReads. Speed Batch 4 (2026-12-17): up to 6, and they share ONE memory (each sheet read once for all of them:
+// Home's three lists after a save went from 33 sheet reads to 13). The start-up bundle keeps its own memory, so it runs apart.
+// The same runner answers getMany (several looking reads in one call, capability getMany).
+var READS_SHARED_MAX_ = 6;
+function runThenReads_(reads) { return runReadsShared_(reads); }
+function runReadsShared_(reads) {
   if (!Array.isArray(reads)) return [];
-  return reads.slice(0, 5).map(function (r) {
-    var action = r && r[0];
-    if (typeof action !== 'string' || !/^(get|list)[A-Z]/.test(action)) return { ok: false };
-    try { return { ok: true, data: routeAction(action, (r[1] && typeof r[1] === 'object') ? r[1] : {}) }; }
+  var list = reads.slice(0, READS_SHARED_MAX_);
+  var readable = function (r) { var a = r && r[0]; return typeof a === 'string' && /^(get|list)[A-Z]/.test(a) && a !== 'getMany'; };
+  var one = function (r) {
+    try { return { ok: true, data: routeAction(r[0], (r[1] && typeof r[1] === 'object') ? r[1] : {}) }; }
     catch (e) { return { ok: false }; }
+  };
+  var out = list.map(function () { return null; });
+  withRowsMemo_(function () {
+    list.forEach(function (r, i) { if (readable(r) && !MEMO_SKIP_ACTIONS_[r[0]]) out[i] = one(r); });
   });
+  return list.map(function (r, i) { return out[i] || (readable(r) ? one(r) : { ok: false }); });
 }
 
 function applePayDoor_(e) {
@@ -344,7 +353,7 @@ function routeActionOnce_(action, payload) {
 // these used to re-read the same sheet 2-9 times per call. Anything that opens a sheet to change it drops that sheet's copy
 // (getSheet), so getMeta's repairs are safe here too (2026-11-19: it read Entries three times and took 34-53 s on the owner's
 // Sheet, past the app's 25 s limit). The start-up bundle handles its own memory.
-var MEMO_SKIP_ACTIONS_ = { getStartupBundle: 1 };
+var MEMO_SKIP_ACTIONS_ = { getStartupBundle: 1, getMany: 1 };   // (getMany shares one memory across its reads itself: runReadsShared_)
 
 // Saves that read the same tabs again and again (speed audit 2026-12-16, root cause 1: a plain discard read Loans 7 times and
 // Entries 5): each tab is read once per request, and every write forgets the tab it writes (getSheet, memoDrop_), so a read after a
@@ -400,6 +409,7 @@ function routeActionSwitch_(action, payload) {
     case 'getStartupBundle': return getStartupBundle(payload);
     case 'createEntry': return createEntry(payload);
     case 'saveEntryAll': return saveEntryAll(payload);
+    case 'getMany': return runReadsShared_(payload.reads);   // several looking reads in one trip, one memory (Speed Batch 4)
     case 'saveEntryAllMany': return saveEntryAllMany(payload);
     case 'listEntries': return listEntries(payload);
     case 'listPeriodFlows': return listPeriodFlows(payload);

@@ -22,6 +22,7 @@
  "getLatestRateOnOrBefore": 1,
  "getLoanDeleteInfo": 3,
  "getManualGaps": 5,
+ "getMany": 14,
  "getMeta": 8,
  "getMonthlyHistory": 3,
  "getOwnerNames": 0,

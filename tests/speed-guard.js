@@ -38,7 +38,8 @@ function measure() {
     listEntriesForRecurringMonth: { id: (rec[0] || {}).id, month: ym },
     getPaymentMethodMovements: { id: (pms[0] || {}).id, payment_method_id: (pms[0] || {}).id },
     getPeriodSummary: { period: "month", month: ym }, getExchangeRate: { currency: "USD", month: ym },
-    getLatestRateOnOrBefore: { currency: "USD", month: ym }
+    getLatestRateOnOrBefore: { currency: "USD", month: ym },
+    getMany: { reads: [["getHomeGlance", {}], ["listEntries", { limit: 51 }], ["listExpectedRecurringItems", {}]] }   // Home after a save
   };
   // Every LOOKING action of the API (they change nothing, so the order does not matter).
   const src = fs.readFileSync(path.join(__dirname, "../backend/Api.gs"), "utf8");
