@@ -129,12 +129,15 @@ function getCapabilities_() {
     practiceTrips: true,   // removePracticeTrips + suggestions/alerts skip the practice trip: the Trips & events practice is only offered where this exists
     practiceExchange: true,   // removePracticeExchange + the exchange-house / pairing / last-account memories skip the practice's legs: the Currency exchange practice is only offered where this exists
     pmRemove: true,   // removePaymentMethod (one Delete: unused = deleted, with history = hidden) + the built-in Cash account (settings.cash_account_id); an older backend keeps Delete + Hide
+    getMany: true,   // getMany({ reads }): up to 6 looking reads in one call sharing one memory; _then reads share it too (Speed Batch 4)
+    finishOnboarding: true,   // the welcome's answers in one call (Api.gs finishOnboarding_)
     thenReads: true,   // a save may carry payload._then (reads to answer in the same reply, runThenReads_ in Api.gs); an older backend never gets it
     entryRepeat: true,
     fastSaves: true,   // 2026-11-30: saves go to the Sheet half as often (withSaveMemo_, Api.gs); the What's new note on balances waits for it
     refunds: true,   // Refunds.gs: recordRefund / cancelExpectedRefund / applyRefundMatch, refund_of on entries; an older backend shows no Refund… button
     reviewTags: true,   // listPendingEntries carries each waiting entry's tagIds; Needs review's "Tags" button and Edit mode's "Tag (n)" save tags on waiting entries
     programPending: true,   // addRecurringExpense takes `pending_entry_id`: a waiting (Needs review) entry given a future date in the full form becomes that Programmed item, in the same call
+    programSplitsEdit: true,   // updateRecurringExpense takes `splits` too ([] clears them): a Programmed item with a split saves in ONE call
     programSplits: true,   // addRecurringExpense takes `splits` (and saves them in the same call): a future-dated SHARED expense becomes a Programmed item; an older backend keeps it a normal entry
     recurringPayments: true,   // listRecurringPayments: the "Past payments" group of the Programmed item window    // saveEntryAll takes `repeat`: the entry form's "Repeat…" makes a Programmed item from the entry and links it
     incomeSplit: true,   // saveEntryAll / saveEntrySplits take splits on an INCOME (a friend's part becomes a debt the person owes, Loans.gs typeCanSplit_); an older backend refuses them, so the phone hides "Split with friends" on an income and What's new keeps its note for later
