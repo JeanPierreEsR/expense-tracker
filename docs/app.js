@@ -2162,6 +2162,7 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
   if (typeof refreshExtrasRow_ === "function") refreshExtrasRow_();
   // The order dates are written in (More → My profile → How I type dates); nothing chosen = the language decides, as before.
   if (meta.settings) I18n.setDateOrder(String(meta.settings.date_format || "").toLowerCase());
+  if (typeof repaintDateInputs_ === "function") repaintDateInputs_();   // the date boxes follow the order the server has
   syncTextVariant_();   // a company copy's own words ("contact", "Split with others")
   syncNavFromMeta_();   // the tabs this person chose (More → My profile → My tabs), on every phone
   // A friend's copy remembers the quick currency buttons they chose (Settings favorite_currencies) on a new phone too.
@@ -45711,5 +45712,42 @@ attachDateRange_({ startId: "custom-start", endId: "custom-end", titleKey: "peri
 attachDateRange_({ startId: "export-start", endId: "export-end", titleKey: "period.dates", startRequired: false, noEnd: "open" });
 attachDateRange_({ startId: "trip-start", endId: "trip-end", titleKey: "trips.dates", startRequired: true, noEnd: "single" });
 attachDateRange_({ startId: "recurring-start-date", endId: "recurring-end-date", titleKey: "recModal.dates", startRequired: true, noEnd: "open" });
+
+// ---- Date boxes in the person's own date style (owner, 2026-12-18; Tomás, testers 2.105.0) ----
+// A phone draws a date box in ITS region's style ("18/12/2026") while the app writes dates in the order chosen in My profile
+// ("Dec 18, 2026"). Every date box keeps working as before (tapping it opens the phone's own calendar), but its text is made
+// invisible and the same date is written over it in the app's style. The box is wrapped in a .date-dress span; `.value` set from
+// code redraws the text too. Boxes already hidden with a value of their own (the "from … to" pairs, attachDateRange_) are left alone.
+const nativeInputValue_ = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+function dressDateInput_(input) {
+  if (input.dataset.dressed || input.hidden || Object.getOwnPropertyDescriptor(input, "value") || !input.parentNode) return;
+  input.dataset.dressed = "1";
+  const wrap = document.createElement("span");
+  wrap.className = "date-dress";
+  const text = document.createElement("span");
+  text.className = "date-dress-text";
+  text.setAttribute("aria-hidden", "true");
+  input.replaceWith(wrap);
+  wrap.append(input, text);
+  input.classList.add("date-dressed");
+  const paint = () => { text.textContent = listDate_(nativeInputValue_.get.call(input)); };
+  input.paintDate_ = paint;
+  Object.defineProperty(input, "value", { configurable: true, get() { return nativeInputValue_.get.call(this); },
+    set(v) { nativeInputValue_.set.call(this, v); paint(); } });
+  input.addEventListener("input", paint);
+  input.addEventListener("change", paint);
+  paint();
+}
+function repaintDateInputs_() {
+  document.querySelectorAll("input.date-dressed").forEach((i) => { if (i.paintDate_) i.paintDate_(); });   // (never a fake "change": the app reacts to those)
+}
+function dressDateInputsIn_(root) {
+  if (!root || root.nodeType !== 1) return;
+  if (root.tagName === "INPUT") { if (root.type === "date") dressDateInput_(root); return; }
+  if (!root.getElementsByTagName("input").length) return;
+  root.querySelectorAll('input[type="date"]').forEach(dressDateInput_);
+}
+dressDateInputsIn_(document.body);
+new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach(dressDateInputsIn_))).observe(document.body, { childList: true, subtree: true });
 
 init();

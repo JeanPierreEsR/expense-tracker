@@ -686,6 +686,16 @@ input[type="date"] {
   max-width: 100%;
 }
 
+/* A date box in the app's own date style (owner, 2026-12-18): the phone's text is invisible and the app's is written over it. */
+.date-dress { position: relative; display: block; max-width: 100%; min-width: 0; }
+.date-dress:has(> input[hidden]) { display: none; }
+input.date-dressed { color: transparent; -webkit-text-fill-color: transparent; }
+input.date-dressed::-webkit-date-and-time-value { color: transparent; -webkit-text-fill-color: transparent; }
+input.date-dressed::-webkit-datetime-edit { color: transparent; -webkit-text-fill-color: transparent; }
+.date-dress-text { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 13px; font-size: 1rem; color: var(--text);
+  pointer-events: none; white-space: nowrap; overflow: hidden; }
+.date-dress:has(> input:disabled) .date-dress-text { color: var(--muted); }
+
 .row {
   display: grid;
   grid-template-columns: 1fr 1fr;
