@@ -71,7 +71,7 @@ test("the screen: a pencil on the card, tick rows, a fixed bar with Confirm and 
   const docs = (f) => fs.readFileSync(path.join(__dirname, "..", "..", "docs", f), "utf8");
   const html = docs("index.html"), app = docs("app.js"), strings = docs("strings.js");
   for (const id of ["review-edit-btn", "review-editbar", "review-done-btn", "review-confirm-selected-btn", "review-discard-selected-btn"]) assert.match(html, new RegExp(`id="${id}"`), id);
-  assert.match(app, /callApi\("confirmEntries", \{ items \}\)/);
+  assert.match(app, /callApi\("confirmEntries", withThen_\(\{ items: groups\[g\] \}/);
   assert.match(app, /callApi\("discardEntries", \{ ids \}\)/);
   assert.match(app, /busy: "reviewBulk\.confirming"/);
   assert.match(app, /busy: "reviewBulk\.discarding"/);

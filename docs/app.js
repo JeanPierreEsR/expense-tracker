@@ -1205,7 +1205,64 @@ function deviceName_() {
 // What this phone keeps about the signed-in owner: the session key, any old
 // stored code, and the cached financial data / drafts (so a signed-out device
 // holds nothing).
-function clearLocalSignIn_() {
+// keepSaves: the sign-in was REFUSED (session ended elsewhere, code no longer valid), not chosen (owner, 2026-12-18): every save still
+// waiting stays on this phone, as it does for a lost connection, and goes out by itself once the person signs in again to the SAME copy.
+// Another copy signing in on this phone never sees them, not even as a "Not saved" row (Carlos, testers 2.94.2): they are set aside under
+// their own copy's address (PARKED_SAVES_KEY_) and come back, to be sent, when that copy signs in again (owner, 2026-12-18), kept 90 days.
+// A button's save (kept only while the app stays open) that is gone by then is named in one note.
+const KEPT_SAVES_KEY_ = "keptSavesCopy";
+function signedIn_() { return !!(getSessionToken() || getAccessCode()); }
+const PARKED_SAVES_KEY_ = "parkedSaves";
+const PARKED_KEYS_ = () => [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY];
+const PARKED_DAYS_ = 90;
+function keptSavesCheck_() {   // called before anything is sent: true = go on
+  const here = getApiUrl();
+  if (!here) return true;
+  let kept = null, parked = {};
+  try { kept = JSON.parse(localStorage.getItem(KEPT_SAVES_KEY_) || "null"); } catch (e) { /* none */ }
+  try { parked = JSON.parse(localStorage.getItem(PARKED_SAVES_KEY_) || "{}") || {}; } catch (e) { parked = {}; }
+  const read = (k) => { try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch (e) { return []; } };
+  let changed = false;
+  // Another copy signed in: this phone's waiting saves are the other copy's. Set aside, out of sight, under its address.
+  if (kept && kept.copy !== here) {
+    const box = parked[kept.copy] || { at: Date.now(), lists: {} };
+    PARKED_KEYS_().forEach((k) => { const list = read(k); if (list.length) box.lists[k] = (box.lists[k] || []).concat(list); });
+    if (Object.keys(box.lists).length) parked[kept.copy] = box;
+    clearWaitingSaves_();
+    try { localStorage.removeItem(KEPT_SAVES_KEY_); } catch (e) { /* (set aside anyway) */ }
+    changed = true;
+  }
+  // Back on a copy that has saves set aside: they come back ahead of anything newer, and go out as usual.
+  if (parked[here]) {
+    PARKED_KEYS_().forEach((k) => { const list = parked[here].lists[k]; if (list && list.length) localStorage.setItem(k, JSON.stringify(list.concat(read(k)))); });
+    delete parked[here];
+    changed = true;
+  }
+  Object.keys(parked).forEach((c) => { if (Date.now() - (parked[c].at || 0) > PARKED_DAYS_ * 86400000) { delete parked[c]; changed = true; } });
+  if (changed) {
+    try { if (Object.keys(parked).length) localStorage.setItem(PARKED_SAVES_KEY_, JSON.stringify(parked)); else localStorage.removeItem(PARKED_SAVES_KEY_); } catch (e) { /* storage full */ }
+  }
+  return true;
+}
+// After signing in: the kept saves go out by themselves; the note names only button saves lost meanwhile (the app was closed).
+function showLostSavesNote_() {
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(KEPT_SAVES_KEY_) || "null"); } catch (e) { return; }
+  if (!kept || !signedIn_() || kept.copy !== getApiUrl()) return;   // another copy's names are never shown here
+  try { localStorage.removeItem(KEPT_SAVES_KEY_); } catch (e) { /* only the note */ }
+  const still = new Set(screenJobsWaiting_.map(screenJobWhat_));
+  const names = (kept.names || []).filter((n) => !still.has(n));
+  if (!names.length) { retryWaitingSaves_(); return; }
+  showAppMessage_(tr("signin.lostSaves", { n: names.length, list: names.map((n) => "• " + n).join("\n") }));
+  retryWaitingSaves_();
+}
+function clearLocalSignIn_(opts) {
+  const keep = !!(opts && opts.keepSaves);
+  try {
+    if (keep) localStorage.setItem(KEPT_SAVES_KEY_, JSON.stringify({ copy: getApiUrl(), at: Date.now(),
+      names: [...new Set(screenJobsWaiting_.concat(screenNotSaved_.map((n) => n.job)).filter(Boolean).map(screenJobWhat_))] }));
+    else localStorage.removeItem(KEPT_SAVES_KEY_);
+  } catch (e) { /* storage blocked */ }
   localStorage.removeItem("sessionToken");
   localStorage.removeItem("accessCode");
   localStorage.removeItem(STARTUP_CACHE_KEY);
@@ -1215,7 +1272,7 @@ function clearLocalSignIn_() {
   localStorage.removeItem(HOME_GLANCE_CACHE_KEY);   // the Home summary holds the person's own numbers
   localStorage.removeItem(BALANCES_CACHE_KEY);   // the account balances too
   clearSearchCache_();
-  clearWaitingSaves_();
+  if (!keep) clearWaitingSaves_();
 }
 
 // Signing out (or Delete everything, or a session ended elsewhere) empties every save still waiting on this phone and every
@@ -1499,8 +1556,9 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
   if (!json.ok && (json.code === "invalid_access_code" || json.error === "Invalid access code") && getSessionToken()) {
     // This device's session was ended (signed out from another device, the
     // sheet menu, or unused for 90 days): go back to the sign-in screen.
-    clearLocalSignIn_();
-    showSignedOutScreen_(tr("signin.signedOutHere"));
+    const waiting = unsentSaveCount_();
+    clearLocalSignIn_({ keepSaves: true });
+    showSignedOutScreen_(tr("signin.signedOutHere") + (waiting ? " " + tr("signin.savesKept", { n: waiting }) : ""));
   }
   if (!json.ok && /^Unknown action/.test(String(json.error || ""))) {
     // The app is newer than this copy's backend (it asked for something the backend does not have yet): say so, and offer the update.
@@ -1514,6 +1572,8 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
   if (!json.ok) {
     const failure = new Error(json.error || tr("error.unknown"));
     failure.code = json.code;   // the app recognises some errors by code, not by their (translated) text
+    // Signed out by the server: a save waits for the next sign-in, as for a lost connection (isUnreachable_).
+    if (json.code === "invalid_access_code" || json.error === "Invalid access code") failure.signedOut = true;
     throw failure;
   }
   return json.data;
@@ -1823,6 +1883,7 @@ function beforeAppDate_() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function syncBeforeAppDate_(input, on) {
+  if (input.dataset.typed) return;   // a date the person typed is theirs (Lucía, testers 2.105.0: hers jumped three years back unseen)
   const today = todayLocalISO(), before = beforeAppDate_();
   if (on && input.value === today) input.value = before;
   else if (!on && input.value === before) input.value = today;
@@ -2132,6 +2193,7 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
   if (typeof refreshExtrasRow_ === "function") refreshExtrasRow_();
   // The order dates are written in (More → My profile → How I type dates); nothing chosen = the language decides, as before.
   if (meta.settings) I18n.setDateOrder(String(meta.settings.date_format || "").toLowerCase());
+  if (typeof repaintDateInputs_ === "function") repaintDateInputs_();   // the date boxes follow the order the server has
   syncTextVariant_();   // a company copy's own words ("contact", "Split with others")
   syncNavFromMeta_();   // the tabs this person chose (More → My profile → My tabs), on every phone
   // A friend's copy remembers the quick currency buttons they chose (Settings favorite_currencies) on a new phone too.
@@ -2145,6 +2207,7 @@ async function loadMeta(prefetchedMeta, skipFormPopulate) {
     if (homeCur() !== "PEN") { document.getElementById("currency").value = homeCur(); renderCurrencyChips("entry"); }
   }
   if (typeof maybeShowWelcome_ === "function") maybeShowWelcome_();
+  showLostSavesNote_();   // signed in again after a refused sign-in dropped saves: what they were
   syncLanguageSetting_();
   renderOwnNameCard_();
   maybeAskPausedProgrammed_();
@@ -4897,7 +4960,7 @@ function dropReviewCard_(id) {
 }
 
 function isUnreachable_(err) {
-  return !!err && err.message === tr("error.unreachable");
+  return !!err && (err.message === tr("error.unreachable") || !!err.signedOut);   // signed out: waits for the next sign-in
 }
 
 // The server refused a confirmation sent in the background: nothing was changed, so the entry goes back to the review list
@@ -5763,7 +5826,9 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (backgroundSaved && backgroundSaved.kind === "create") {
       closeNewEntrySheet_();
       renderEntryListFromCache_();   // the new row, marked "Saving…"
-      showToast_(tr("entry.saving"));
+      // Stays until the save AND Home's totals have landed (saving standard; Tomás, testers 2.105.0: it went after 3.5 s while a slow
+      // save was still on its way and the totals card still showed the old figures); flushEntryEdit_ replaces it with "Saved".
+      showToast_(tr("entry.saving"), true);
       flushEntryEdit_(backgroundSaved.id);   // not awaited — runs in the background
     } else if (backgroundSaved && backgroundSaved.kind === "money") {
       closeNewEntrySheet_();   // its "Saving…" toast is already up (queueMoneyAction_)
@@ -9793,6 +9858,7 @@ function settleReview_(id, err, value) {
 
 function sendReviewLine_() {
   if (reviewSending_) return reviewSending_;
+  if (!signedIn_() || !keptSavesCheck_()) return Promise.resolve();
   dropOtherCopySaves_();
   reviewSending_ = (async () => {
     try {
@@ -9836,14 +9902,20 @@ function reviewConfirmPayload_(a) {
     project_split: a.split || undefined, parts: a.parts || undefined };
 }
 
+// What a Confirm brings back: Home's list and its totals (testers 2.105.0, Valeria: on a slow connection the totals stayed old until
+// the last group of a long "Confirm the N that are ready"; now they move with every group, at no extra call).
+const REVIEW_BULK_FIRST_ = 10;   // "Confirm the N that are ready": above twice this many, the first group goes on its own, the rest in one call
+const reviewThenReads_ = () => [["listEntries", { limit: entriesShown + 1 }], ["getHomeGlance", {}]];
+
 async function sendReviewMany_(batch) {
-  const res = await callApi("saveEntryAllMany", withThen_({ items: batch.map(reviewConfirmPayload_) }, [["listEntries", { limit: entriesShown + 1 }]]));
+  const res = await callApi("saveEntryAllMany", withThen_({ items: batch.map(reviewConfirmPayload_) }, reviewThenReads_()));
   const byId = new Map(((res && res.results) || []).map((r) => [String(r.id), r]));
   batch.forEach((a) => {
     const r = byId.get(String(a.id));
     if (r && r.ok) reviewLanded_(a, r.out);
     else reviewItemFailed_(a, Object.assign(new Error((r && r.error) || tr("error.unknown")), { code: r && r.code }));
   });
+  refreshHomeGlance_(true);   // the totals this group brought back
 }
 
 // An item the server saved: out of the line, and its follow-ups (what a single Confirm always did).
@@ -9874,8 +9946,7 @@ function reviewItemFailed_(a, err) {
 async function sendReviewOne_(a) {
   if (a.action === "confirm" && entrySaveOne_()) {
     // One trip: the row's changes, the confirm, its split and tags (backend saveEntryAll, kind "confirm").
-    const res = await callApi("saveEntryAll", withThen_(Object.assign({ kind: "confirm" }, reviewConfirmPayload_(a)),
-      [["listEntries", { limit: entriesShown + 1 }]]));
+    const res = await callApi("saveEntryAll", withThen_(Object.assign({ kind: "confirm" }, reviewConfirmPayload_(a)), reviewThenReads_()));
     return res;
   }
   if (a.action === "confirm") {
@@ -10291,6 +10362,7 @@ async function flushEntryEdit_(id) {
           }
         });
       } catch (err) {
+        hideToast_(tr("entry.saving"));   // the amber bar or the "Not saved" list says what became of it
         if (saveMayWait_(err)) {
           markQueuedEditStatus_(id, "saving", null, true);
           noteSaveWaiting_();
@@ -10321,7 +10393,9 @@ async function flushEntryEdit_(id) {
         balanceEstimateLanded_(id);
         unqueueEntryEdit_(id);
         redrawEntriesSafely_();
-        refreshHomeGlance_(true);   // the totals at the top of Home now include this edit
+        const glance = refreshHomeGlance_(true);   // the totals at the top of Home now include this edit
+        // An edit landing while Overview is on screen shows there too (a new entry does it in afterNewEntrySaved_).
+        if (edit.kind !== "create" && !document.getElementById("screen-overview").hidden) refreshOverview().catch(() => {});
         // A shared or friend-paid expense changes what friends owe: a Loans tab on screen shows it as soon as the save lands
         // (it used to wait for the next reload — the Loans practice sat on "One moment…" meanwhile).
         const sharedExpense = edit.fields && (edit.fields.type === "expense" || edit.fields.type === undefined)
@@ -10331,13 +10405,23 @@ async function flushEntryEdit_(id) {
         if (edit.kind === "create") {
           // The real row (PEN value, guessed category…) replaces the typed one a moment later.
           refreshEntryList().catch(() => {});
-          refreshExpectedRecurring();
+          // An item of the same category that leaves "Programmed this month" with this save is the one it counted as (Andrés, testers
+          // 2.105.0: the item vanished with nothing said). Not when the person linked it themselves.
+          const before = expectedShown_ && !edit.linkRecurringId ? new Map(expectedShown_) : null;
+          const expected = refreshExpectedRecurring().then(() => {
+            if (!before || !expectedShown_ || !created) return null;
+            const gone = [...before.values()].filter((i) => !expectedShown_.has(i.id) && i.category_id && i.category_id === created.category_id);
+            return gone.length === 1 ? gone[0] : null;
+          }).catch(() => null);
           afterNewEntrySaved_();
           if (businessOn() && !document.getElementById("screen-business-detail").hidden) refreshBusinessDetail_().catch(() => {});
+          await Promise.race([Promise.resolve(glance).catch(() => {}), sleep(8000)]);   // "Saved" once the totals show it too
+          const countedAs = await Promise.race([expected, sleep(3000).then(() => null)]);
+          hideToast_(tr("entry.saving"));
           if (linkFailed) showToast_(tr("paid.linkFailed"));
           else if (created && created.guessed_category_name) showToast_(tr("entry.savedGuessed", { category: created.guessed_category_name }));
           else if (created && edit.fields.type === "expense" && !created.category_id) showToast_(tr("entry.savedNoCategory"));
-          else showSavedWithUndo_(edit);
+          else showSavedWithUndo_(edit, countedAs ? tr("entry.savedCountedAs", { item: countedAs.description || countedAs.category_name }) : "");
         }
         break;
       }
@@ -10349,6 +10433,8 @@ async function flushEntryEdit_(id) {
       entryEditFlushing_.delete(id);
       entryEditFlushStarted_.delete(id);
     }
+    syncOverviewLoading_();
+    if (!entryEditFlushing_.size) hideToast_(tr("entry.saving"));   // never left up once nothing is on its way
   }
 }
 
@@ -10388,7 +10474,7 @@ function renderSaveWaitingBanner_() {
 }
 ["offline", "online"].forEach((ev) => window.addEventListener(ev, () => { renderSaveFailedBanner_(); redrawEntriesSafely_(); }));
 function retryWaitingSaves_() {
-  if (!(meta && meta.categories)) return;
+  if (!(meta && meta.categories) || !signedIn_() || !keptSavesCheck_()) return;
   dropOtherCopySaves_();
   const edits = getQueuedEdits_().filter((e) => e.waitingNet);
   const money = getMoneyQueue_().some((q) => q.status === "saving");
@@ -10423,6 +10509,7 @@ document.addEventListener("visibilitychange", () => {
 // landing before the app was last closed gets retried now, instead of
 // silently waiting for the owner to notice and re-open that entry.
 function flushAllQueuedEdits_() {
+  if (!signedIn_() || !keptSavesCheck_()) return;
   dropOtherCopySaves_();
   getQueuedEdits_().forEach((e) => flushEntryEdit_(e.id));
 }
@@ -10592,7 +10679,7 @@ let moneyFlushing_ = false;
 
 // One at a time, in the order saved. Called after every save, at startup, and when a failed one is retried.
 async function flushMoneyQueue_() {
-  if (moneyFlushing_) return;
+  if (moneyFlushing_ || !signedIn_() || !keptSavesCheck_()) return;
   dropOtherCopySaves_();
   moneyFlushing_ = true;
   try {
@@ -11344,6 +11431,17 @@ async function confirmReviewBulk_(chosen) {
     if (!byTrip.has(e.suggested_trip_id)) byTrip.set(e.suggested_trip_id, []);
     byTrip.get(e.suggested_trip_id).push(e);
   });
+  // Two or more trips: ONE question, a tick per trip with how many go to it, one button (Lucía, testers 2.105.0: a question per trip).
+  const tripAsks = [...byTrip].map(([tripId, list]) => ({ trip: (meta.trips || []).find((t) => t.id === tripId), list })).filter((x) => x.trip)
+    .sort((a, b) => String(a.trip.start_date).localeCompare(String(b.trip.start_date)));   // by date, oldest first
+  if (tripAsks.length > 1) {
+    const n = tripAsks.reduce((sum, x) => sum + x.list.length, 0);
+    const answer = await askConfirmApp_(tr("reviewBulk.tripsAsk", { n }), tr("reviewBulk.tripsAdd"), { plain: true, cancel: tr("reviewBulk.tripsLeave"), closeValue: null,
+      ticks: tripAsks.map((x) => ({ label: tr("reviewBulk.tripsRow", { trip: tripLabel_(x.trip), n: x.list.length }) })) });
+    if (answer === null) return;
+    (answer || []).forEach((i) => tripAsks[i].list.forEach((e) => { tripOf.set(e.id, tripAsks[i].trip.id); tripsSet.add(e.id); }));
+    byTrip.clear();
+  }
   for (const [tripId, list] of byTrip) {
     const trip = (meta.trips || []).find((t) => t.id === tripId);
     if (!trip) continue;
@@ -11375,7 +11473,23 @@ async function confirmReviewBulk_(chosen) {
   reviewAfterBulk_(new Set(ready.concat(repayGo).map((e) => e.id)));
   let result = null;
   saveBehindScreen_(async () => {
-    result = await callApi("confirmEntries", { items });
+    // The first ~10 go on their own and bring Home's list and totals back, so Home moves early in a long confirm; the rest go in ONE call
+    // (testers 2.105.0; every call costs a fixed ~16 s on a 7,000-entry copy, so groups of 10 all the way made 47 take 3x longer).
+    // Both halves of a currency exchange stay in one group: the server confirms an exchange only with its other half beside it.
+    const units = new Map();
+    items.forEach((it) => { const e = byId.get(it.id); const key = e && e.type === "transfer" && e.exchange_pair ? "x:" + e.exchange_pair : "i:" + it.id; units.set(key, (units.get(key) || []).concat([it])); });
+    const groups = [];
+    for (const unit of units.values()) {
+      if (!groups.length || (items.length > 2 * REVIEW_BULK_FIRST_ && groups.length === 1 && groups[0].length >= REVIEW_BULK_FIRST_)) groups.push([]);
+      groups[groups.length - 1].push(...unit);
+    }
+    const all = { confirmed: [], kept: [] };
+    for (let g = 0; g < groups.length; g++) {
+      const r = await callApi("confirmEntries", withThen_({ items: groups[g] }, reviewThenReads_()));
+      ["confirmed", "kept", "repaid", "tag_asks", "link_skipped", "linked"].forEach((k) => { if (r && r[k]) all[k] = (all[k] || []).concat(r[k]); });
+      if (g < groups.length - 1) { refreshEntryList().catch(() => {}); refreshHomeGlance_(true); }
+    }
+    result = all;
   }, async () => {
     refreshEntryList().catch(() => {});
     refreshExpectedRecurring().catch(() => {});
@@ -14793,10 +14907,15 @@ function trackOverviewLoad_(promise) {
   screen.classList.add("overview-loading");
   const done = () => {
     overviewBusyCount_ = Math.max(0, overviewBusyCount_ - 1);
-    if (!overviewBusyCount_) screen.classList.remove("overview-loading");
+    syncOverviewLoading_();
   };
   Promise.resolve(promise).then(done, done);
   return promise;
+}
+// Still loading while an entry save is on its way (Andrés, testers 2.105.0): figures read before it landed are not the final ones,
+// and the refresh after it (afterNewEntrySaved_, or the edit's own) ends it.
+function syncOverviewLoading_() {
+  document.getElementById("screen-overview").classList.toggle("overview-loading", overviewBusyCount_ > 0 || entryEditFlushing_.size > 0);
 }
 
 function refreshOverview() { return trackOverviewLoad_(refreshOverviewInner_()); }
@@ -17846,7 +17965,7 @@ async function migrateLegacyCodeToSession_() {
     localStorage.removeItem("accessCode");
   } catch (err) {
     if (err.code === "wrong_code" || err.code === "locked" || /wrong|too many/i.test(err.message)) {
-      clearLocalSignIn_();
+      clearLocalSignIn_({ keepSaves: true });
       showSignedOutScreen_(err.message);
     }
   }
@@ -18088,6 +18207,7 @@ async function init() {
   }
 
   document.getElementById("setup-screen").hidden = true;
+  keptSavesCheck_();   // before anything is drawn: another copy's waiting saves are set aside unseen, this copy's own come back
   document.getElementById("date").value = todayLocalISO();
   renderCurrencyChips("entry");
   setupEntrySearch_();
@@ -18268,7 +18388,7 @@ async function init() {
     if (err.code === "invalid_access_code" || err.message === "Invalid access code") {
       // Keep showing cached data under a now-invalid code, and every
       // action would keep silently failing — surface it instead.
-      clearLocalSignIn_();
+      clearLocalSignIn_({ keepSaves: true });
       showSignedOutScreen_(tr("signin.codeRejected"));
       return;
     }
@@ -19697,6 +19817,23 @@ function maybeShowWelcome_() {
   if (!caps.onboarding || done || !welcomeEl_("welcome-overlay").hidden) return;
   startWelcome_(false);
 }
+// The answers were sent just before the app closed (Sol, testers 2.105.0): "Setting up your app…" while the server is asked every 5 s whether
+// they arrived; once it says so, the welcome ends as if the save had just finished. After a minute with no sign of them they are sent
+// again (their batch ids keep a repeat from making second copies).
+const WELCOME_SENT_WAIT_MS_ = 10 * 60 * 1000;
+async function welcomeAwaitSent_() {
+  ["welcome-questions", "welcome-fits", "welcome-company", "welcome-accounts", "welcome-platforms"].forEach((id) => { welcomeEl_(id).hidden = true; });
+  welcomeEl_("welcome-saving").hidden = false;
+  for (let i = 0; i < 12; i++) {
+    await sleep(5000);
+    try {
+      const m = await callApi("getMeta", { tz: phoneTz_() });
+      if (m && m.capabilities && !m.capabilities.onboarding) { welcomeSaved_(); return; }
+    } catch (e) { /* no answer: ask again */ }
+  }
+  welcome_.step = 4;
+  finishWelcome_();
+}
 // preview = true (More → Preview the welcome flow): the same screens, but nothing is sent or stored anywhere; leaving reloads the app.
 function startWelcome_(preview) {
   // A new person's first screen is in their phone's language, whatever address the app was opened from (Sol, 2026-11-09).
@@ -19723,6 +19860,8 @@ function startWelcome_(preview) {
   if (saved) {
     Object.assign(welcome_, saved.state, { preview: false, appLang: lang, bankOpen: null, form: null, done: false });
     if (welcome_.lang && welcome_.lang !== I18n.getLang()) I18n.setLang(welcome_.lang);
+    if (welcome_.sentAt && Date.now() - welcome_.sentAt < WELCOME_SENT_WAIT_MS_) { welcomeAwaitSent_(); return; }
+    delete welcome_.sentAt;
     showWelcomeStep_(saved.step);
     return;
   }
@@ -20570,6 +20709,10 @@ async function finishWelcome_() {
   ["welcome-questions", "welcome-fits", "welcome-company", "welcome-accounts", "welcome-platforms"].forEach((id) => { welcomeEl_(id).hidden = true; });
   welcomeEl_("welcome-saving").hidden = false;
   welcomeEl_("welcome-overlay").scrollTop = 0;
+  // Kept on the phone: closed while this is on its way, the welcome reopens on "Setting up your app…" and asks the server, instead of
+  // showing step 4 again (Sol, testers 2.105.0).
+  welcome_.sentAt = Date.now();
+  welcomeSaveProgress_();
   try {
     const caps = (meta && meta.capabilities) || {};
     const occ = welcome_.occ && welcome_.occ.list.length && caps.occupation ? welcome_.occ : null;
@@ -20590,11 +20733,18 @@ async function finishWelcome_() {
     if (caps.finishOnboarding && !companyWelcome_()) await callApi("finishOnboarding", parts);
     else await finishWelcomeSteps_(parts);
   } catch (err) {
+    delete welcome_.sentAt;
+    welcomeSaveProgress_();
     showWelcomeStep_(4);
     errEl.textContent = tr("wa.error");
     btn.disabled = false; btn.textContent = tr("welcome.next");
     return;
   }
+  welcomeSaved_();
+}
+// The answers are on the server: what the app does next (from finishWelcome_, or after a reopen found them saved).
+function welcomeSaved_() {
+  const btn = waEl_("wp-next-btn");
   btn.disabled = false; btn.textContent = tr("welcome.next");
   welcome_.done = true;   // saved: nothing more to resume (#11)
   welcomeForgetProgress_();
@@ -22171,7 +22321,7 @@ function dismissUndoToast_() {
 // "Saved: −PEN 23.50 · Restaurants [Undo]" (design review 2026-11-12: the toast said only "Entry saved" and the new row
 // could be screens away). Undo = delete it, offered only for a plain expense or income (no split, friend, link or repeat),
 // where deleting touches nothing else.
-function showSavedWithUndo_(edit) {
+function showSavedWithUndo_(edit, note) {
   const f = edit.fields || {};
   const plain = (f.type === "expense" || f.type === "income") && (!f.paid_by || f.paid_by === "me") && !(edit.splits && edit.splits.length)
     && !edit.linkRecurringId && !edit.repeat && !edit.bill;
@@ -22181,7 +22331,7 @@ function showSavedWithUndo_(edit) {
   const total = parts ? Math.round((Number(f.amount) || 0) * 100 + parts.reduce((n, p) => n + Math.round((Number(p.amount) || 0) * 100), 0)) / 100 : Number(f.amount) || 0;
   const what = [formatAmount(total, f.currency || homeCur(), sign),
     parts ? tr("entry.savedCategories", { n: parts.length + 1 }) : f.category_id ? categoryName(f.category_id) : (f.description || "")].filter(Boolean).join(" · ");
-  const text = tr("entry.savedWhat", { what });
+  const text = tr("entry.savedWhat", { what }) + (note ? ". " + note : "");   // note: e.g. "Counted as this month's “Rent”"
   if (!plain) { showToast_(text); return; }
   showUndoToast_(text, async () => {
     try {
@@ -31440,9 +31590,8 @@ async function openRecurringModal(re, prefill) {
 
   // Loaded after the modal is already showing, same reasoning as
   // startEditEntry's own split fetch not blocking the (already-visible)
-  // entry form — always lands in Custom mode, the one mode that can
-  // represent exactly what's stored regardless of whether it was
-  // originally entered as Equal or Custom.
+  // entry form — lands in Equal when the stored shares are exactly an equal
+  // split, otherwise in Custom (the mode that shows exactly what's stored).
   if (re && re.split_total > 0.005) {
     const splits = await callApi("getRecurringExpenseSplits", { recurringExpenseId: re.id });
     if (splits.length) applyRecurringSplitRows_(splits);
@@ -31454,8 +31603,13 @@ async function openRecurringModal(re, prefill) {
 
 // Shows these splits [{friend_id, amount}] in the modal, in Custom mode.
 function applyRecurringSplitRows_(splits) {
-  recurringSplitMode = "custom";
-  document.querySelectorAll("#recurring-split-mode-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === "custom"));
+  // Shares that are exactly what Equal gives (yours included) reopen as Equal (Lucía, testers 2.105.0: they reopened as Custom);
+  // anything else reopens as Custom, the mode that shows exactly what is stored.
+  const amount = parseFloat(document.getElementById("recurring-amount").value) || 0;
+  const { shareEach } = computeEqualShares(amount, splits.map((s) => s.friend_id));
+  const equal = amount > 0 && splits.every((s) => Math.abs(Number(s.amount) - shareEach) < 0.005);
+  recurringSplitMode = equal ? "equal" : "custom";
+  document.querySelectorAll("#recurring-split-mode-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === recurringSplitMode));
   splits.forEach((s) => {
     recurringSplitFriendIds.add(s.friend_id);
     recurringCustomSplitAmounts[s.friend_id] = String(s.amount);
@@ -32327,6 +32481,8 @@ function setExpectedOpen_(open) {
 }
 document.getElementById("expected-head").addEventListener("click", () => setExpectedOpen_(!expectedOpen_));
 
+// What "Programmed this month" shows (id → item): a new entry that makes one leave it is said to count as it (counted-as note).
+let expectedShown_ = null;
 async function refreshExpectedRecurring(prefetchedGroups) {
   refreshBusinessHomeCard_();   // the separate business card under this one follows the same refreshes (hidden unless the pack is on)
   const card = document.getElementById("expected-recurring-card");
@@ -32349,6 +32505,8 @@ async function refreshExpectedRecurring(prefetchedGroups) {
     }
   }
 
+  expectedShown_ = new Map();
+  groups.forEach((g) => g.items.forEach((i) => { if (!i.refund) expectedShown_.set(i.id, i); }));
   waitingIncomeShown_ = groups.some((g) => g.items.some((i) => i.waiting));
   if (!groups.length) {
     card.hidden = true;
@@ -39179,6 +39337,20 @@ function askConfirmApp_(text, okLabel, opts) {
       choicesBox.appendChild(b);
     });
     choicesBox.hidden = !(opts.choices || []).length;
+    // `ticks` = [{ label, checked }]: a tick row each, above the main button, which then answers with the indexes ticked.
+    const ticksBox = document.getElementById("app-confirm-checks");
+    ticksBox.textContent = "";
+    (opts.ticks || []).forEach((t, i) => {
+      const row = document.createElement("label");
+      row.className = "settle-choose-row";
+      const box = document.createElement("input");
+      box.type = "checkbox"; box.checked = t.checked !== false; box.dataset.i = String(i);
+      const span = document.createElement("span");
+      span.textContent = t.label;
+      row.append(box, span);
+      ticksBox.appendChild(row);
+    });
+    ticksBox.hidden = !(opts.ticks || []).length;
     const ids = ["app-confirm-ok", "app-confirm-back", "app-confirm-close"];
     // The second tap of a double tap lands on the window itself: for its first 0.4 s nothing answers it (Nico, 2026-11-09: it flashed
     // and vanished; it could as well have landed on the red button).
@@ -39186,7 +39358,7 @@ function askConfirmApp_(text, okLabel, opts) {
     backdrop.dataset.openedAt = String(openedAt);
     const tooSoon = () => Date.now() - openedAt < APP_CONFIRM_SETTLE_MS_;
     const done = (v) => { if (tooSoon()) return; backdrop.hidden = true; ids.forEach((id) => { document.getElementById(id).onclick = null; }); choicesBox.textContent = ""; appConfirmOpen_.delete(text); resolve(v); };
-    ok.onclick = () => done(true);
+    ok.onclick = () => done(opts.ticks ? [...ticksBox.querySelectorAll("input:checked")].map((b) => Number(b.dataset.i)) : true);
     back.onclick = () => done(false);
     document.getElementById("app-confirm-close").onclick = () => done(opts.closeValue !== undefined ? opts.closeValue : false);   // ✕ can mean "stop" where Back is an answer
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // the keyboard would cover it
@@ -40211,6 +40383,7 @@ function openBankLoanForm_() {
   if (!bizField.hidden) fillBusinessOptions_(document.getElementById("bank-business"), companyDefaultPick_() || "c:" + meta.companies[0].id);
   ["bank-lender", "bank-description", "bank-amount", "bank-gen-count", "bank-gen-payment", "bank-gen-rate", "bank-gen-fee"].forEach((id) => { document.getElementById(id).value = ""; });
   document.getElementById("bank-date").value = todayLocalISO();
+  delete document.getElementById("bank-date").dataset.typed;
   document.getElementById("bank-gen-first").value = bankAddMonths_(todayLocalISO(), 1);
   delete document.getElementById("bank-gen-first").dataset.touched;
   document.querySelector('input[name="bank-mode"][value="rate"]').checked = true;
@@ -40311,7 +40484,7 @@ function bankFirstFollowsDate_() {
   first.value = bankAddPeriod_(date, document.getElementById("bank-gen-freq").value || "monthly", 1);
 }
 document.getElementById("bank-gen-first").addEventListener("change", (e) => { e.target.dataset.touched = "1"; });
-document.getElementById("bank-date").addEventListener("change", bankFirstFollowsDate_);
+document.getElementById("bank-date").addEventListener("change", (e) => { if (e.isTrusted) e.target.dataset.typed = "1"; bankFirstFollowsDate_(); });
 document.getElementById("bank-gen-freq").addEventListener("change", bankFirstFollowsDate_);
 
 document.getElementById("bank-gen-btn").addEventListener("click", async () => {
@@ -40362,7 +40535,7 @@ document.getElementById("bank-gen-btn").addEventListener("click", async () => {
   if (bankDraft_.rows.some((r) => Number(r.principal) < 0)) {   // the wait before the first installment costs more interest than an installment pays
     bankDraft_.rows = [];
     bankRenderRows_();
-    errEl.textContent = tr("bank.firstTooFar");
+    errEl.textContent = startDate ? tr("bank.firstTooFarDates", { start: listDate_(startDate), first: listDate_(first) }) : tr("bank.firstTooFar");
     return;
   }
   bankRenderRows_();
@@ -45573,5 +45746,42 @@ attachDateRange_({ startId: "custom-start", endId: "custom-end", titleKey: "peri
 attachDateRange_({ startId: "export-start", endId: "export-end", titleKey: "period.dates", startRequired: false, noEnd: "open" });
 attachDateRange_({ startId: "trip-start", endId: "trip-end", titleKey: "trips.dates", startRequired: true, noEnd: "single" });
 attachDateRange_({ startId: "recurring-start-date", endId: "recurring-end-date", titleKey: "recModal.dates", startRequired: true, noEnd: "open" });
+
+// ---- Date boxes in the person's own date style (owner, 2026-12-18; Tomás, testers 2.105.0) ----
+// A phone draws a date box in ITS region's style ("18/12/2026") while the app writes dates in the order chosen in My profile
+// ("Dec 18, 2026"). Every date box keeps working as before (tapping it opens the phone's own calendar), but its text is made
+// invisible and the same date is written over it in the app's style. The box is wrapped in a .date-dress span; `.value` set from
+// code redraws the text too. Boxes already hidden with a value of their own (the "from … to" pairs, attachDateRange_) are left alone.
+const nativeInputValue_ = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
+function dressDateInput_(input) {
+  if (input.dataset.dressed || input.hidden || Object.getOwnPropertyDescriptor(input, "value") || !input.parentNode) return;
+  input.dataset.dressed = "1";
+  const wrap = document.createElement("span");
+  wrap.className = "date-dress";
+  const text = document.createElement("span");
+  text.className = "date-dress-text";
+  text.setAttribute("aria-hidden", "true");
+  input.replaceWith(wrap);
+  wrap.append(input, text);
+  input.classList.add("date-dressed");
+  const paint = () => { text.textContent = listDate_(nativeInputValue_.get.call(input)); };
+  input.paintDate_ = paint;
+  Object.defineProperty(input, "value", { configurable: true, get() { return nativeInputValue_.get.call(this); },
+    set(v) { nativeInputValue_.set.call(this, v); paint(); } });
+  input.addEventListener("input", paint);
+  input.addEventListener("change", paint);
+  paint();
+}
+function repaintDateInputs_() {
+  document.querySelectorAll("input.date-dressed").forEach((i) => { if (i.paintDate_) i.paintDate_(); });   // (never a fake "change": the app reacts to those)
+}
+function dressDateInputsIn_(root) {
+  if (!root || root.nodeType !== 1) return;
+  if (root.tagName === "INPUT") { if (root.type === "date") dressDateInput_(root); return; }
+  if (!root.getElementsByTagName("input").length) return;
+  root.querySelectorAll('input[type="date"]').forEach(dressDateInput_);
+}
+dressDateInputsIn_(document.body);
+new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach(dressDateInputsIn_))).observe(document.body, { childList: true, subtree: true });
 
 init();
