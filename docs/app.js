@@ -1205,36 +1205,40 @@ function deviceName_() {
 // What this phone keeps about the signed-in owner: the session key, any old
 // stored code, and the cached financial data / drafts (so a signed-out device
 // holds nothing).
-// keepNames: the sign-in was REFUSED (session ended elsewhere, code no longer valid), not chosen: the waiting saves still go, but their
-// short names (never amounts) are kept so that, signed in again to the SAME copy, one note lists what was not saved (testers 2.105.0:
-// they vanished with nothing said). Kept 7 days at most; another copy signing in drops them unseen.
-const LOST_SAVES_KEY_ = "lostSavesNote";
-function waitingSaveNames_() {
-  const names = [];
-  getQueuedEdits_().forEach((e) => names.push(tr(e.kind === "create" ? "notSaved.newWhat" : "notSaved.editWhat",
-    { what: (e.fields && (e.fields.description || (e.fields.category_id && categoryName(e.fields.category_id)))) || tr("confirm.thisEntry") })));
-  getMoneyQueue_().forEach((q) => { if (q.label) names.push(q.label); });
-  getQueuedReviewActions_().concat(getReviewNotSaved_()).forEach((a) => { const w = a && a.what; names.push((w && typeof w === "object" ? w.description : w) || tr("confirm.thisEntry")); });
-  screenJobsWaiting_.concat(screenNotSaved_.map((n) => n.job)).forEach((j) => { if (j) names.push(screenJobWhat_(j)); });
-  return [...new Set(names.filter(Boolean))];
+// keepSaves: the sign-in was REFUSED (session ended elsewhere, code no longer valid), not chosen (owner, 2026-12-18): every save still
+// waiting stays on this phone, as it does for a lost connection, and goes out by itself once the person signs in again to the SAME copy.
+// Another copy signing in on this phone gets none of them, not even a "Not saved" row: they are dropped unseen (Carlos, testers 2.94.2).
+// A button's save (kept only while the app stays open) that is gone by then is named in one note.
+const KEPT_SAVES_KEY_ = "keptSavesCopy";
+function signedIn_() { return !!(getSessionToken() || getAccessCode()); }
+function keptSavesCheck_() {   // called before anything is sent: true = go on
+  let kept = null;
+  try { kept = JSON.parse(localStorage.getItem(KEPT_SAVES_KEY_) || "null"); } catch (e) { /* none */ }
+  if (!kept || !getApiUrl() || kept.copy === getApiUrl()) return true;
+  try { localStorage.removeItem(KEPT_SAVES_KEY_); } catch (e) { /* (gone with the saves) */ }
+  clearWaitingSaves_();
+  return false;
 }
-function keepLostSaveNames_() {
-  try {
-    const names = waitingSaveNames_();
-    if (names.length) localStorage.setItem(LOST_SAVES_KEY_, JSON.stringify({ copy: getApiUrl(), at: Date.now(), names: names.slice(0, 20), more: Math.max(0, names.length - 20) }));
-  } catch (e) { /* only the note is lost */ }
-}
-// After signing in: the note, once, if it belongs to this copy.
+// After signing in: the kept saves go out by themselves; the note names only button saves lost meanwhile (the app was closed).
 function showLostSavesNote_() {
   let kept = null;
-  try { kept = JSON.parse(localStorage.getItem(LOST_SAVES_KEY_) || "null"); localStorage.removeItem(LOST_SAVES_KEY_); } catch (e) { return; }
-  if (!kept || kept.copy !== getApiUrl() || Date.now() - kept.at > 7 * 24 * 3600 * 1000 || !(kept.names || []).length) return;
-  const list = kept.names.map((n) => "• " + n).join("\n") + (kept.more ? "\n" + tr("signin.lostMore", { n: kept.more }) : "");
-  showAppMessage_(tr("signin.lostSaves", { n: kept.names.length + (kept.more || 0), list }));
+  try { kept = JSON.parse(localStorage.getItem(KEPT_SAVES_KEY_) || "null"); } catch (e) { return; }
+  if (!kept || !signedIn_()) return;
+  if (!keptSavesCheck_()) return;
+  try { localStorage.removeItem(KEPT_SAVES_KEY_); } catch (e) { /* only the note */ }
+  const still = new Set(screenJobsWaiting_.map(screenJobWhat_));
+  const names = (kept.names || []).filter((n) => !still.has(n));
+  if (!names.length) { retryWaitingSaves_(); return; }
+  showAppMessage_(tr("signin.lostSaves", { n: names.length, list: names.map((n) => "• " + n).join("\n") }));
+  retryWaitingSaves_();
 }
 function clearLocalSignIn_(opts) {
-  if (opts && opts.keepNames) keepLostSaveNames_();
-  else try { localStorage.removeItem(LOST_SAVES_KEY_); } catch (e) { /* nothing kept */ }
+  const keep = !!(opts && opts.keepSaves);
+  try {
+    if (keep) localStorage.setItem(KEPT_SAVES_KEY_, JSON.stringify({ copy: getApiUrl(), at: Date.now(),
+      names: [...new Set(screenJobsWaiting_.concat(screenNotSaved_.map((n) => n.job)).filter(Boolean).map(screenJobWhat_))] }));
+    else localStorage.removeItem(KEPT_SAVES_KEY_);
+  } catch (e) { /* storage blocked */ }
   localStorage.removeItem("sessionToken");
   localStorage.removeItem("accessCode");
   localStorage.removeItem(STARTUP_CACHE_KEY);
@@ -1244,7 +1248,7 @@ function clearLocalSignIn_(opts) {
   localStorage.removeItem(HOME_GLANCE_CACHE_KEY);   // the Home summary holds the person's own numbers
   localStorage.removeItem(BALANCES_CACHE_KEY);   // the account balances too
   clearSearchCache_();
-  clearWaitingSaves_();
+  if (!keep) clearWaitingSaves_();
 }
 
 // Signing out (or Delete everything, or a session ended elsewhere) empties every save still waiting on this phone and every
@@ -1528,8 +1532,9 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
   if (!json.ok && (json.code === "invalid_access_code" || json.error === "Invalid access code") && getSessionToken()) {
     // This device's session was ended (signed out from another device, the
     // sheet menu, or unused for 90 days): go back to the sign-in screen.
-    clearLocalSignIn_({ keepNames: true });
-    showSignedOutScreen_(tr("signin.signedOutHere"));
+    const waiting = unsentSaveCount_();
+    clearLocalSignIn_({ keepSaves: true });
+    showSignedOutScreen_(tr("signin.signedOutHere") + (waiting ? " " + tr("signin.savesKept", { n: waiting }) : ""));
   }
   if (!json.ok && /^Unknown action/.test(String(json.error || ""))) {
     // The app is newer than this copy's backend (it asked for something the backend does not have yet): say so, and offer the update.
@@ -1543,6 +1548,8 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
   if (!json.ok) {
     const failure = new Error(json.error || tr("error.unknown"));
     failure.code = json.code;   // the app recognises some errors by code, not by their (translated) text
+    // Signed out by the server: a save waits for the next sign-in, as for a lost connection (isUnreachable_).
+    if (json.code === "invalid_access_code" || json.error === "Invalid access code") failure.signedOut = true;
     throw failure;
   }
   return json.data;
@@ -4929,7 +4936,7 @@ function dropReviewCard_(id) {
 }
 
 function isUnreachable_(err) {
-  return !!err && err.message === tr("error.unreachable");
+  return !!err && (err.message === tr("error.unreachable") || !!err.signedOut);   // signed out: waits for the next sign-in
 }
 
 // The server refused a confirmation sent in the background: nothing was changed, so the entry goes back to the review list
@@ -9827,6 +9834,7 @@ function settleReview_(id, err, value) {
 
 function sendReviewLine_() {
   if (reviewSending_) return reviewSending_;
+  if (!signedIn_() || !keptSavesCheck_()) return Promise.resolve();
   dropOtherCopySaves_();
   reviewSending_ = (async () => {
     try {
@@ -10442,7 +10450,7 @@ function renderSaveWaitingBanner_() {
 }
 ["offline", "online"].forEach((ev) => window.addEventListener(ev, () => { renderSaveFailedBanner_(); redrawEntriesSafely_(); }));
 function retryWaitingSaves_() {
-  if (!(meta && meta.categories)) return;
+  if (!(meta && meta.categories) || !signedIn_() || !keptSavesCheck_()) return;
   dropOtherCopySaves_();
   const edits = getQueuedEdits_().filter((e) => e.waitingNet);
   const money = getMoneyQueue_().some((q) => q.status === "saving");
@@ -10477,6 +10485,7 @@ document.addEventListener("visibilitychange", () => {
 // landing before the app was last closed gets retried now, instead of
 // silently waiting for the owner to notice and re-open that entry.
 function flushAllQueuedEdits_() {
+  if (!signedIn_() || !keptSavesCheck_()) return;
   dropOtherCopySaves_();
   getQueuedEdits_().forEach((e) => flushEntryEdit_(e.id));
 }
@@ -10646,7 +10655,7 @@ let moneyFlushing_ = false;
 
 // One at a time, in the order saved. Called after every save, at startup, and when a failed one is retried.
 async function flushMoneyQueue_() {
-  if (moneyFlushing_) return;
+  if (moneyFlushing_ || !signedIn_() || !keptSavesCheck_()) return;
   dropOtherCopySaves_();
   moneyFlushing_ = true;
   try {
@@ -17932,7 +17941,7 @@ async function migrateLegacyCodeToSession_() {
     localStorage.removeItem("accessCode");
   } catch (err) {
     if (err.code === "wrong_code" || err.code === "locked" || /wrong|too many/i.test(err.message)) {
-      clearLocalSignIn_({ keepNames: true });
+      clearLocalSignIn_({ keepSaves: true });
       showSignedOutScreen_(err.message);
     }
   }
@@ -18354,7 +18363,7 @@ async function init() {
     if (err.code === "invalid_access_code" || err.message === "Invalid access code") {
       // Keep showing cached data under a now-invalid code, and every
       // action would keep silently failing — surface it instead.
-      clearLocalSignIn_({ keepNames: true });
+      clearLocalSignIn_({ keepSaves: true });
       showSignedOutScreen_(tr("signin.codeRejected"));
       return;
     }
