@@ -1823,6 +1823,7 @@ function beforeAppDate_() {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
 function syncBeforeAppDate_(input, on) {
+  if (input.dataset.typed) return;   // a date the person typed is theirs (Lucía, testers 2.105.0: hers jumped three years back unseen)
   const today = todayLocalISO(), before = beforeAppDate_();
   if (on && input.value === today) input.value = before;
   else if (!on && input.value === before) input.value = today;
@@ -11358,6 +11359,17 @@ async function confirmReviewBulk_(chosen) {
     if (!byTrip.has(e.suggested_trip_id)) byTrip.set(e.suggested_trip_id, []);
     byTrip.get(e.suggested_trip_id).push(e);
   });
+  // Two or more trips: ONE question, a tick per trip with how many go to it, one button (Lucía, testers 2.105.0: a question per trip).
+  const tripAsks = [...byTrip].map(([tripId, list]) => ({ trip: (meta.trips || []).find((t) => t.id === tripId), list })).filter((x) => x.trip)
+    .sort((a, b) => String(a.trip.start_date).localeCompare(String(b.trip.start_date)));   // by date, oldest first
+  if (tripAsks.length > 1) {
+    const n = tripAsks.reduce((sum, x) => sum + x.list.length, 0);
+    const answer = await askConfirmApp_(tr("reviewBulk.tripsAsk", { n }), tr("reviewBulk.tripsAdd"), { plain: true, cancel: tr("reviewBulk.tripsLeave"), closeValue: null,
+      ticks: tripAsks.map((x) => ({ label: tr("reviewBulk.tripsRow", { trip: tripLabel_(x.trip), n: x.list.length }) })) });
+    if (answer === null) return;
+    (answer || []).forEach((i) => tripAsks[i].list.forEach((e) => { tripOf.set(e.id, tripAsks[i].trip.id); tripsSet.add(e.id); }));
+    byTrip.clear();
+  }
   for (const [tripId, list] of byTrip) {
     const trip = (meta.trips || []).find((t) => t.id === tripId);
     if (!trip) continue;
@@ -19732,6 +19744,23 @@ function maybeShowWelcome_() {
   if (!caps.onboarding || done || !welcomeEl_("welcome-overlay").hidden) return;
   startWelcome_(false);
 }
+// The answers were sent just before the app closed (Sol, testers 2.105.0): "Setting up your app…" while the server is asked every 5 s whether
+// they arrived; once it says so, the welcome ends as if the save had just finished. After a minute with no sign of them they are sent
+// again (their batch ids keep a repeat from making second copies).
+const WELCOME_SENT_WAIT_MS_ = 10 * 60 * 1000;
+async function welcomeAwaitSent_() {
+  ["welcome-questions", "welcome-fits", "welcome-company", "welcome-accounts", "welcome-platforms"].forEach((id) => { welcomeEl_(id).hidden = true; });
+  welcomeEl_("welcome-saving").hidden = false;
+  for (let i = 0; i < 12; i++) {
+    await sleep(5000);
+    try {
+      const m = await callApi("getMeta", { tz: phoneTz_() });
+      if (m && m.capabilities && !m.capabilities.onboarding) { welcomeSaved_(); return; }
+    } catch (e) { /* no answer: ask again */ }
+  }
+  welcome_.step = 4;
+  finishWelcome_();
+}
 // preview = true (More → Preview the welcome flow): the same screens, but nothing is sent or stored anywhere; leaving reloads the app.
 function startWelcome_(preview) {
   // A new person's first screen is in their phone's language, whatever address the app was opened from (Sol, 2026-11-09).
@@ -19758,6 +19787,8 @@ function startWelcome_(preview) {
   if (saved) {
     Object.assign(welcome_, saved.state, { preview: false, appLang: lang, bankOpen: null, form: null, done: false });
     if (welcome_.lang && welcome_.lang !== I18n.getLang()) I18n.setLang(welcome_.lang);
+    if (welcome_.sentAt && Date.now() - welcome_.sentAt < WELCOME_SENT_WAIT_MS_) { welcomeAwaitSent_(); return; }
+    delete welcome_.sentAt;
     showWelcomeStep_(saved.step);
     return;
   }
@@ -20605,6 +20636,10 @@ async function finishWelcome_() {
   ["welcome-questions", "welcome-fits", "welcome-company", "welcome-accounts", "welcome-platforms"].forEach((id) => { welcomeEl_(id).hidden = true; });
   welcomeEl_("welcome-saving").hidden = false;
   welcomeEl_("welcome-overlay").scrollTop = 0;
+  // Kept on the phone: closed while this is on its way, the welcome reopens on "Setting up your app…" and asks the server, instead of
+  // showing step 4 again (Sol, testers 2.105.0).
+  welcome_.sentAt = Date.now();
+  welcomeSaveProgress_();
   try {
     const caps = (meta && meta.capabilities) || {};
     const occ = welcome_.occ && welcome_.occ.list.length && caps.occupation ? welcome_.occ : null;
@@ -20625,11 +20660,18 @@ async function finishWelcome_() {
     if (caps.finishOnboarding && !companyWelcome_()) await callApi("finishOnboarding", parts);
     else await finishWelcomeSteps_(parts);
   } catch (err) {
+    delete welcome_.sentAt;
+    welcomeSaveProgress_();
     showWelcomeStep_(4);
     errEl.textContent = tr("wa.error");
     btn.disabled = false; btn.textContent = tr("welcome.next");
     return;
   }
+  welcomeSaved_();
+}
+// The answers are on the server: what the app does next (from finishWelcome_, or after a reopen found them saved).
+function welcomeSaved_() {
+  const btn = waEl_("wp-next-btn");
   btn.disabled = false; btn.textContent = tr("welcome.next");
   welcome_.done = true;   // saved: nothing more to resume (#11)
   welcomeForgetProgress_();
@@ -31475,9 +31517,8 @@ async function openRecurringModal(re, prefill) {
 
   // Loaded after the modal is already showing, same reasoning as
   // startEditEntry's own split fetch not blocking the (already-visible)
-  // entry form — always lands in Custom mode, the one mode that can
-  // represent exactly what's stored regardless of whether it was
-  // originally entered as Equal or Custom.
+  // entry form — lands in Equal when the stored shares are exactly an equal
+  // split, otherwise in Custom (the mode that shows exactly what's stored).
   if (re && re.split_total > 0.005) {
     const splits = await callApi("getRecurringExpenseSplits", { recurringExpenseId: re.id });
     if (splits.length) applyRecurringSplitRows_(splits);
@@ -31489,8 +31530,13 @@ async function openRecurringModal(re, prefill) {
 
 // Shows these splits [{friend_id, amount}] in the modal, in Custom mode.
 function applyRecurringSplitRows_(splits) {
-  recurringSplitMode = "custom";
-  document.querySelectorAll("#recurring-split-mode-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === "custom"));
+  // Shares that are exactly what Equal gives (yours included) reopen as Equal (Lucía, testers 2.105.0: they reopened as Custom);
+  // anything else reopens as Custom, the mode that shows exactly what is stored.
+  const amount = parseFloat(document.getElementById("recurring-amount").value) || 0;
+  const { shareEach } = computeEqualShares(amount, splits.map((s) => s.friend_id));
+  const equal = amount > 0 && splits.every((s) => Math.abs(Number(s.amount) - shareEach) < 0.005);
+  recurringSplitMode = equal ? "equal" : "custom";
+  document.querySelectorAll("#recurring-split-mode-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === recurringSplitMode));
   splits.forEach((s) => {
     recurringSplitFriendIds.add(s.friend_id);
     recurringCustomSplitAmounts[s.friend_id] = String(s.amount);
@@ -39214,6 +39260,20 @@ function askConfirmApp_(text, okLabel, opts) {
       choicesBox.appendChild(b);
     });
     choicesBox.hidden = !(opts.choices || []).length;
+    // `ticks` = [{ label, checked }]: a tick row each, above the main button, which then answers with the indexes ticked.
+    const ticksBox = document.getElementById("app-confirm-checks");
+    ticksBox.textContent = "";
+    (opts.ticks || []).forEach((t, i) => {
+      const row = document.createElement("label");
+      row.className = "settle-choose-row";
+      const box = document.createElement("input");
+      box.type = "checkbox"; box.checked = t.checked !== false; box.dataset.i = String(i);
+      const span = document.createElement("span");
+      span.textContent = t.label;
+      row.append(box, span);
+      ticksBox.appendChild(row);
+    });
+    ticksBox.hidden = !(opts.ticks || []).length;
     const ids = ["app-confirm-ok", "app-confirm-back", "app-confirm-close"];
     // The second tap of a double tap lands on the window itself: for its first 0.4 s nothing answers it (Nico, 2026-11-09: it flashed
     // and vanished; it could as well have landed on the red button).
@@ -39221,7 +39281,7 @@ function askConfirmApp_(text, okLabel, opts) {
     backdrop.dataset.openedAt = String(openedAt);
     const tooSoon = () => Date.now() - openedAt < APP_CONFIRM_SETTLE_MS_;
     const done = (v) => { if (tooSoon()) return; backdrop.hidden = true; ids.forEach((id) => { document.getElementById(id).onclick = null; }); choicesBox.textContent = ""; appConfirmOpen_.delete(text); resolve(v); };
-    ok.onclick = () => done(true);
+    ok.onclick = () => done(opts.ticks ? [...ticksBox.querySelectorAll("input:checked")].map((b) => Number(b.dataset.i)) : true);
     back.onclick = () => done(false);
     document.getElementById("app-confirm-close").onclick = () => done(opts.closeValue !== undefined ? opts.closeValue : false);   // ✕ can mean "stop" where Back is an answer
     if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // the keyboard would cover it
@@ -40246,6 +40306,7 @@ function openBankLoanForm_() {
   if (!bizField.hidden) fillBusinessOptions_(document.getElementById("bank-business"), companyDefaultPick_() || "c:" + meta.companies[0].id);
   ["bank-lender", "bank-description", "bank-amount", "bank-gen-count", "bank-gen-payment", "bank-gen-rate", "bank-gen-fee"].forEach((id) => { document.getElementById(id).value = ""; });
   document.getElementById("bank-date").value = todayLocalISO();
+  delete document.getElementById("bank-date").dataset.typed;
   document.getElementById("bank-gen-first").value = bankAddMonths_(todayLocalISO(), 1);
   delete document.getElementById("bank-gen-first").dataset.touched;
   document.querySelector('input[name="bank-mode"][value="rate"]').checked = true;
@@ -40346,7 +40407,7 @@ function bankFirstFollowsDate_() {
   first.value = bankAddPeriod_(date, document.getElementById("bank-gen-freq").value || "monthly", 1);
 }
 document.getElementById("bank-gen-first").addEventListener("change", (e) => { e.target.dataset.touched = "1"; });
-document.getElementById("bank-date").addEventListener("change", bankFirstFollowsDate_);
+document.getElementById("bank-date").addEventListener("change", (e) => { if (e.isTrusted) e.target.dataset.typed = "1"; bankFirstFollowsDate_(); });
 document.getElementById("bank-gen-freq").addEventListener("change", bankFirstFollowsDate_);
 
 document.getElementById("bank-gen-btn").addEventListener("click", async () => {
@@ -40397,7 +40458,7 @@ document.getElementById("bank-gen-btn").addEventListener("click", async () => {
   if (bankDraft_.rows.some((r) => Number(r.principal) < 0)) {   // the wait before the first installment costs more interest than an installment pays
     bankDraft_.rows = [];
     bankRenderRows_();
-    errEl.textContent = tr("bank.firstTooFar");
+    errEl.textContent = startDate ? tr("bank.firstTooFarDates", { start: listDate_(startDate), first: listDate_(first) }) : tr("bank.firstTooFar");
     return;
   }
   bankRenderRows_();
