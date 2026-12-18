@@ -5763,7 +5763,9 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (backgroundSaved && backgroundSaved.kind === "create") {
       closeNewEntrySheet_();
       renderEntryListFromCache_();   // the new row, marked "Saving…"
-      showToast_(tr("entry.saving"));
+      // Stays until the save AND Home's totals have landed (saving standard; Tomás, testers 2.105.0: it went after 3.5 s while a slow
+      // save was still on its way and the totals card still showed the old figures); flushEntryEdit_ replaces it with "Saved".
+      showToast_(tr("entry.saving"), true);
       flushEntryEdit_(backgroundSaved.id);   // not awaited — runs in the background
     } else if (backgroundSaved && backgroundSaved.kind === "money") {
       closeNewEntrySheet_();   // its "Saving…" toast is already up (queueMoneyAction_)
@@ -9836,14 +9838,20 @@ function reviewConfirmPayload_(a) {
     project_split: a.split || undefined, parts: a.parts || undefined };
 }
 
+// What a Confirm brings back: Home's list and its totals (testers 2.105.0, Valeria: on a slow connection the totals stayed old until
+// the last group of a long "Confirm the N that are ready"; now they move with every group, at no extra call).
+const REVIEW_BULK_FIRST_ = 10;   // "Confirm the N that are ready": above twice this many, the first group goes on its own, the rest in one call
+const reviewThenReads_ = () => [["listEntries", { limit: entriesShown + 1 }], ["getHomeGlance", {}]];
+
 async function sendReviewMany_(batch) {
-  const res = await callApi("saveEntryAllMany", withThen_({ items: batch.map(reviewConfirmPayload_) }, [["listEntries", { limit: entriesShown + 1 }]]));
+  const res = await callApi("saveEntryAllMany", withThen_({ items: batch.map(reviewConfirmPayload_) }, reviewThenReads_()));
   const byId = new Map(((res && res.results) || []).map((r) => [String(r.id), r]));
   batch.forEach((a) => {
     const r = byId.get(String(a.id));
     if (r && r.ok) reviewLanded_(a, r.out);
     else reviewItemFailed_(a, Object.assign(new Error((r && r.error) || tr("error.unknown")), { code: r && r.code }));
   });
+  refreshHomeGlance_(true);   // the totals this group brought back
 }
 
 // An item the server saved: out of the line, and its follow-ups (what a single Confirm always did).
@@ -9874,8 +9882,7 @@ function reviewItemFailed_(a, err) {
 async function sendReviewOne_(a) {
   if (a.action === "confirm" && entrySaveOne_()) {
     // One trip: the row's changes, the confirm, its split and tags (backend saveEntryAll, kind "confirm").
-    const res = await callApi("saveEntryAll", withThen_(Object.assign({ kind: "confirm" }, reviewConfirmPayload_(a)),
-      [["listEntries", { limit: entriesShown + 1 }]]));
+    const res = await callApi("saveEntryAll", withThen_(Object.assign({ kind: "confirm" }, reviewConfirmPayload_(a)), reviewThenReads_()));
     return res;
   }
   if (a.action === "confirm") {
@@ -10291,6 +10298,7 @@ async function flushEntryEdit_(id) {
           }
         });
       } catch (err) {
+        hideToast_(tr("entry.saving"));   // the amber bar or the "Not saved" list says what became of it
         if (saveMayWait_(err)) {
           markQueuedEditStatus_(id, "saving", null, true);
           noteSaveWaiting_();
@@ -10321,7 +10329,9 @@ async function flushEntryEdit_(id) {
         balanceEstimateLanded_(id);
         unqueueEntryEdit_(id);
         redrawEntriesSafely_();
-        refreshHomeGlance_(true);   // the totals at the top of Home now include this edit
+        const glance = refreshHomeGlance_(true);   // the totals at the top of Home now include this edit
+        // An edit landing while Overview is on screen shows there too (a new entry does it in afterNewEntrySaved_).
+        if (edit.kind !== "create" && !document.getElementById("screen-overview").hidden) refreshOverview().catch(() => {});
         // A shared or friend-paid expense changes what friends owe: a Loans tab on screen shows it as soon as the save lands
         // (it used to wait for the next reload — the Loans practice sat on "One moment…" meanwhile).
         const sharedExpense = edit.fields && (edit.fields.type === "expense" || edit.fields.type === undefined)
@@ -10334,6 +10344,8 @@ async function flushEntryEdit_(id) {
           refreshExpectedRecurring();
           afterNewEntrySaved_();
           if (businessOn() && !document.getElementById("screen-business-detail").hidden) refreshBusinessDetail_().catch(() => {});
+          await Promise.race([Promise.resolve(glance).catch(() => {}), sleep(8000)]);   // "Saved" once the totals show it too
+          hideToast_(tr("entry.saving"));
           if (linkFailed) showToast_(tr("paid.linkFailed"));
           else if (created && created.guessed_category_name) showToast_(tr("entry.savedGuessed", { category: created.guessed_category_name }));
           else if (created && edit.fields.type === "expense" && !created.category_id) showToast_(tr("entry.savedNoCategory"));
@@ -10349,6 +10361,8 @@ async function flushEntryEdit_(id) {
       entryEditFlushing_.delete(id);
       entryEditFlushStarted_.delete(id);
     }
+    syncOverviewLoading_();
+    if (!entryEditFlushing_.size) hideToast_(tr("entry.saving"));   // never left up once nothing is on its way
   }
 }
 
@@ -11375,7 +11389,23 @@ async function confirmReviewBulk_(chosen) {
   reviewAfterBulk_(new Set(ready.concat(repayGo).map((e) => e.id)));
   let result = null;
   saveBehindScreen_(async () => {
-    result = await callApi("confirmEntries", { items });
+    // The first ~10 go on their own and bring Home's list and totals back, so Home moves early in a long confirm; the rest go in ONE call
+    // (testers 2.105.0; every call costs a fixed ~16 s on a 7,000-entry copy, so groups of 10 all the way made 47 take 3x longer).
+    // Both halves of a currency exchange stay in one group: the server confirms an exchange only with its other half beside it.
+    const units = new Map();
+    items.forEach((it) => { const e = byId.get(it.id); const key = e && e.type === "transfer" && e.exchange_pair ? "x:" + e.exchange_pair : "i:" + it.id; units.set(key, (units.get(key) || []).concat([it])); });
+    const groups = [];
+    for (const unit of units.values()) {
+      if (!groups.length || (items.length > 2 * REVIEW_BULK_FIRST_ && groups.length === 1 && groups[0].length >= REVIEW_BULK_FIRST_)) groups.push([]);
+      groups[groups.length - 1].push(...unit);
+    }
+    const all = { confirmed: [], kept: [] };
+    for (let g = 0; g < groups.length; g++) {
+      const r = await callApi("confirmEntries", withThen_({ items: groups[g] }, reviewThenReads_()));
+      ["confirmed", "kept", "repaid", "tag_asks", "link_skipped", "linked"].forEach((k) => { if (r && r[k]) all[k] = (all[k] || []).concat(r[k]); });
+      if (g < groups.length - 1) { refreshEntryList().catch(() => {}); refreshHomeGlance_(true); }
+    }
+    result = all;
   }, async () => {
     refreshEntryList().catch(() => {});
     refreshExpectedRecurring().catch(() => {});
@@ -14793,10 +14823,15 @@ function trackOverviewLoad_(promise) {
   screen.classList.add("overview-loading");
   const done = () => {
     overviewBusyCount_ = Math.max(0, overviewBusyCount_ - 1);
-    if (!overviewBusyCount_) screen.classList.remove("overview-loading");
+    syncOverviewLoading_();
   };
   Promise.resolve(promise).then(done, done);
   return promise;
+}
+// Still loading while an entry save is on its way (Andrés, testers 2.105.0): figures read before it landed are not the final ones,
+// and the refresh after it (afterNewEntrySaved_, or the edit's own) ends it.
+function syncOverviewLoading_() {
+  document.getElementById("screen-overview").classList.toggle("overview-loading", overviewBusyCount_ > 0 || entryEditFlushing_.size > 0);
 }
 
 function refreshOverview() { return trackOverviewLoad_(refreshOverviewInner_()); }
