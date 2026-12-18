@@ -234,6 +234,28 @@ var ONCE_ACTIONS_ = {
 // The same runner answers getMany (several looking reads in one call, capability getMany).
 var READS_SHARED_MAX_ = 6;
 function runThenReads_(reads) { return runReadsShared_(reads); }
+
+// The welcome's answers in ONE call (Speed Batch 4, 2026-12-17; capability finishOnboarding): it was up to five calls one after
+// the other. Each part runs as its own call would, checks included, in the same order; a part not sent is skipped. The category
+// packs never block the welcome (a failure there is noted and the rest goes on), as on the phone before; any other failure stops
+// it, and the welcome asks again (each part is safe to repeat, as it was).
+var FINISH_ONBOARDING_STEPS_ = [['accounts', 'saveOnboardingAccounts'], ['platforms', 'saveOnboardingPlatforms'], ['ownerNames', 'saveOwnerNames'],
+  ['business', 'setBusinessFeatures'], ['profile', 'applyProfile', true], ['onboarding', 'saveOnboarding']];
+function finishOnboarding_(payload) {
+  var out = {};
+  FINISH_ONBOARDING_STEPS_.forEach(function (s) {
+    var part = payload[s[0]];
+    if (!part || typeof part !== 'object') return;
+    try {
+      checkMoneyPayload_(s[1], part);
+      out[s[0]] = routeAction(s[1], part);
+    } catch (e) {
+      if (!s[2]) throw e;
+      out[s[0]] = { failed: true };
+    }
+  });
+  return out;
+}
 function runReadsShared_(reads) {
   if (!Array.isArray(reads)) return [];
   var list = reads.slice(0, READS_SHARED_MAX_);
@@ -397,6 +419,7 @@ function routeActionSwitch_(action, payload) {
     case 'listSampleEmails': return listSampleEmails(payload);
     case 'getSampleEmail': return getSampleEmail(payload);
     case 'saveOnboarding': return saveOnboarding(payload);
+    case 'finishOnboarding': return finishOnboarding_(payload);
     case 'saveDateOrder': return saveDateOrder(payload);
     case 'saveNavTabs': return saveNavTabs(payload);
     case 'eraseEverything': return eraseEverything(payload);

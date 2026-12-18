@@ -1352,6 +1352,23 @@ function batchReads_(fn) {
   }
   return out;
 }
+// Starts reads together (one bundled call; none at all for those a save already brought back); the code that needs each one then
+// asks for it as usual and is handed the same answer (kept like a save's brought-back answer). A failure here is left to that code.
+function startReads_(reads) {
+  batchReads_(() => (reads || []).filter(Boolean).forEach(([a, p]) => {
+    const key = apiReadKey_(a, p);
+    if (apiPrefill_.has(key) || apiInflight_.has(key)) return;   // already here (a save brought it back) or on its way
+    const gen = apiWriteGen_;
+    callApi(a, p).then((data) => {
+      if (gen === apiWriteGen_ && !apiPrefill_.has(key)) apiPrefill_.set(key, { gen, at: Date.now(), data });
+    }, () => {});
+  }));
+}
+// After a change to the lists (categories, tags, accounts): the lists themselves, what the screen on show adds, and Home's business card.
+function metaThenReads_(...more) {
+  return [["getMeta", { tz: phoneTz_() }], ...more,
+    businessOn() && document.getElementById("business-expected-card") && ["listExpectedPayments", { scope: "home", today: todayLocalISO() }]];
+}
 
 // Asks the server for some lists AHEAD of the screen that needs them (a practice sends the person to Overview next): the screen's own
 // calls then join the call still on its way, or take its answer if it already came back (kept up to a minute, dropped by any save).
@@ -10531,6 +10548,9 @@ function removeMoneyItem_(id) {
 async function afterMoneySaved_(item) {
   const ctx = item.ctx || {};
   if (["addLoan", "updateLoan", "forgiveLoan", "updateSettlement", "recordRepayment"].includes(item.action)) {
+    // The other screens' lists in ONE call (Speed Batch 4), asked for below as before.
+    startReads_([["listEntries", { limit: entriesShown + 1 }], waitingIncomeShown_ && ["listExpectedRecurringItems", {}],
+      item.action === "recordRepayment" && ["listPendingEntries", {}]]);
     refreshEntriesInBackground_();
     if (waitingIncomeShown_) refreshExpectedRecurring().catch(() => {});   // a repayment may have covered an income waiting
     await refreshLoans();
@@ -10555,11 +10575,15 @@ async function afterMoneySaved_(item) {
   }
 }
 
-// The lists afterMoneySaved_ reloads, brought back by the save itself (withThen_).
+// The lists afterMoneySaved_ reloads, brought back by the save itself (withThen_): for a loan, what the Loans tab and the person's
+// screen (when it stays open) show, with the same payloads they ask with (the Loans list asks withUnreadable: it was missed until
+// Speed Batch 4, 2026-12-17, so the brought-back list was never used).
 function moneyThenReads_(item) {
   const ctx = item.ctx || {};
   if (["addLoan", "updateLoan", "forgiveLoan", "updateSettlement", "recordRepayment"].includes(item.action)) {
-    return [["listLoanBalances", loansScopePayload_()]];
+    const detailOpen = ctx.friendId && !document.getElementById("loan-detail-modal-backdrop").hidden && loanDetailScope_.friendId === ctx.friendId;
+    return [["listLoanBalances", { ...loansScopePayload_(), withUnreadable: true }], ["listSettledLoanFriends", loansScopePayload_()],
+      detailOpen && ["getFriendLoanDetail", { friendId: ctx.friendId }]];
   }
   return [["listEntries", { limit: entriesShown + 1 }]];   // (only the list on screen: more reads make the save land later)
 }
@@ -20513,6 +20537,18 @@ function openWelcomeShare_(then) {
   openPerfShareModal_(() => { step.hidden = true; then(); });
 }
 
+// The welcome's answers one call at a time: an older backend (no finishOnboarding), and a company copy.
+async function finishWelcomeSteps_(parts) {
+  if (parts.accounts) await callApi("saveOnboardingAccounts", parts.accounts);
+  if (parts.platforms) await callApi("saveOnboardingPlatforms", parts.platforms);
+  if (parts.ownerNames) await callApi("saveOwnerNames", parts.ownerNames);
+  // A company copy: the company, its projects and the sector's categories in one call (it also turns the pack on).
+  if (companyWelcome_()) await callApi("saveCompanySetup", { sector: welcome_.company.sector, name: welcome_.company.name.trim(), projects: welcome_.company.projects });
+  else if (parts.business) await callApi("setBusinessFeatures", parts.business);
+  if (parts.profile) { try { await callApi("applyProfile", parts.profile); } catch (e) { /* never blocks the welcome */ } }
+  await callApi("saveOnboarding", parts.onboarding);
+}
+
 async function finishWelcome_() {
   const btn = waEl_("wp-next-btn");
   btn.disabled = true; btn.textContent = tr("welcome.saving");
@@ -20535,22 +20571,24 @@ async function finishWelcome_() {
   welcomeEl_("welcome-saving").hidden = false;
   welcomeEl_("welcome-overlay").scrollTop = 0;
   try {
-    if (welcome_.accounts.length) {
-      await callApi("saveOnboardingAccounts", { batch: welcome_.batch, lang: welcome_.lang, links: welcome_.links,
-        accounts: welcome_.accounts.map((a) => ({ cid: a.cid, bank: a.bank, kind: a.kind, currencies: a.currencies || undefined, alias: a.alias, last4: a.last4, showLast4: a.showLast4 })) });
-    }
-    if (welcome_.platforms.length) await callApi("saveOnboardingPlatforms", { batch: welcome_.platformsBatch, names: welcome_.platforms });
-    if (welcome_.ownName && meta && meta.capabilities && meta.capabilities.ownName) await callApi("saveOwnerNames", { names: [welcome_.ownName] });   // a typed name is confirmed at once
-    // A company copy: the company, its projects and the sector's categories in one call (it also turns the pack on).
-    if (companyWelcome_()) await callApi("saveCompanySetup", { sector: welcome_.company.sector, name: welcome_.company.name.trim(), projects: welcome_.company.projects });
-    else if (welcome_.business) await callApi("setBusinessFeatures", { on: true });   // before the "answered" mark, so an interrupted save asks again
-    // The category packs. An older backend lacks the action (the app only asks one that says it has it), and a failure here never blocks the
-    // welcome: the same packs can be added later from More → My profile → What fits me.
-    const occ = welcome_.occ && welcome_.occ.list.length && meta && meta.capabilities && meta.capabilities.occupation ? welcome_.occ : null;
-    if (!companyWelcome_() && (welcome_.fits.length || occ) && meta && meta.capabilities && meta.capabilities.profile) {
-      try { await callApi("applyProfile", Object.assign({ answers: occ ? fitsAnswersWithOcc_(welcome_.fits, occ) : welcome_.fits }, occ ? { occupation: occ } : {})); } catch (e) { /* see above */ }
-    }
-    await callApi("saveOnboarding", { language: welcome_.lang, dateOrder: welcome_.order, homeCurrency: welcome_.home, currencies: welcome_.currencies });
+    const caps = (meta && meta.capabilities) || {};
+    const occ = welcome_.occ && welcome_.occ.list.length && caps.occupation ? welcome_.occ : null;
+    const parts = {
+      accounts: welcome_.accounts.length ? { batch: welcome_.batch, lang: welcome_.lang, links: welcome_.links,
+        accounts: welcome_.accounts.map((a) => ({ cid: a.cid, bank: a.bank, kind: a.kind, currencies: a.currencies || undefined, alias: a.alias, last4: a.last4, showLast4: a.showLast4 })) } : null,
+      platforms: welcome_.platforms.length ? { batch: welcome_.platformsBatch, names: welcome_.platforms } : null,
+      ownerNames: welcome_.ownName && caps.ownName ? { names: [welcome_.ownName] } : null,   // a typed name is confirmed at once
+      business: !companyWelcome_() && welcome_.business ? { on: true } : null,   // before the "answered" mark, so an interrupted save asks again
+      // The category packs. Only where the backend has them; a failure here never blocks the welcome: the same packs can be added
+      // later from More → My profile → What fits me.
+      profile: !companyWelcome_() && (welcome_.fits.length || occ) && caps.profile
+        ? Object.assign({ answers: occ ? fitsAnswersWithOcc_(welcome_.fits, occ) : welcome_.fits }, occ ? { occupation: occ } : {}) : null,
+      onboarding: { language: welcome_.lang, dateOrder: welcome_.order, homeCurrency: welcome_.home, currencies: welcome_.currencies }
+    };
+    // All of it in ONE call where the backend can (Speed Batch 4, 2026-12-17: up to five calls one after the other). A company
+    // copy's welcome keeps its own steps (its company setup is its own call).
+    if (caps.finishOnboarding && !companyWelcome_()) await callApi("finishOnboarding", parts);
+    else await finishWelcomeSteps_(parts);
   } catch (err) {
     showWelcomeStep_(4);
     errEl.textContent = tr("wa.error");
@@ -25145,8 +25183,10 @@ async function loadTagCounts_() {
     renderTagsList_();
   } catch (err) { /* counts are a nicety: the list works without them */ }
 }
+const tagsThenReads_ = () => metaThenReads_(tagsManageOn_() && ["getTagCounts", {}]);
 async function refreshTagsAfterChange_() {
   tagCounts_ = null;
+  startReads_(tagsThenReads_());   // together, in one call (Speed Batch 4)
   await loadMeta();
   renderTagsList_();
   if (drilldownTag_ && currentDrilldown) currentDrilldown.refetch();   // its list: the new name, or closed once the tag is gone
@@ -25192,7 +25232,7 @@ document.getElementById("tag-modal-save").addEventListener("click", () => {
   if (name === t.name) { closeTagModal_(); return; }
   if (tagNameTakenApp_(name, t.id)) { err.textContent = tr("tagsScreen.exists", { name }); return; }
   closeTagModal_();
-  saveBehindScreen_(() => callApi("renameTag", { id: t.id, name }), refreshTagsAfterChange_,
+  saveBehindScreen_(() => callApi("renameTag", withThen_({ id: t.id, name }, tagsThenReads_())), refreshTagsAfterChange_,
     { what: nsWhat_("tag", name), reopen: () => openTagModal_(t), form: "tag-modal-backdrop" });
 });
 document.getElementById("tag-modal-delete").addEventListener("click", () => { if (tagModalTag_) askDeleteTag_(tagModalTag_); });
@@ -25204,7 +25244,7 @@ async function askDeleteTag_(t) {
   if (!await askConfirmApp_(ask, tr("confirmBtn.delete"))) return;
   closeTagModal_();
   markDeleting_("tag:" + t.id);
-  saveBehindScreen_(() => callApi("deleteTag", { id: t.id }), async () => {
+  saveBehindScreen_(() => callApi("deleteTag", withThen_({ id: t.id }, tagsThenReads_())), async () => {
     unmarkDeleting_("tag:" + t.id);
     await refreshTagsAfterChange_();
   });
@@ -25213,7 +25253,7 @@ document.getElementById("tags-add-btn").addEventListener("click", async () => {
   const name = await askName_(tr("prompt.tagName"));
   if (!name) return;
   if (tagNameTakenApp_(name)) { appMessage_(tr("tagsScreen.exists", { name })); return; }
-  saveBehindScreen_(() => callApi("addTag", { name }), refreshTagsAfterChange_, { what: nsWhat_("tag", name) });
+  saveBehindScreen_(() => callApi("addTag", withThen_({ name }, tagsThenReads_())), refreshTagsAfterChange_, { what: nsWhat_("tag", name) });
 });
 
 // ---- "Add units" (Business 2, piece 5; company copies only) ----
@@ -25432,7 +25472,7 @@ function showCategoriesAgainFlow_(chosen) {
   const ids = chosen.map((c) => c.id);
   dropUndoKind_("categories");
   let result = null;
-  saveBehindScreen_(async () => { result = await callApi("showCategories", { ids }); }, refreshCategoriesAfterChange_, {
+  saveBehindScreen_(async () => { result = await callApi("showCategories", withThen_({ ids }, catsThenReads_())); }, refreshCategoriesAfterChange_, {
     busy: "bulkShow.busy",
     done: () => result ? tr("bulkShow.done", { n: result.shown, names: shortNames_(chosen.map((c) => c.name)) }) : "",
   });
@@ -25670,7 +25710,9 @@ function closeCatModal_() {
 }
 
 // Reloads the lists (every picker follows) and redraws this screen.
+const catsThenReads_ = () => metaThenReads_(["getCategoryCounts", {}]);
 async function refreshCategoriesAfterChange_() {
+  startReads_(catsThenReads_());   // together, in one call (Speed Batch 4)
   await loadMeta();
   renderCategoriesList_();
 }
@@ -25717,7 +25759,7 @@ document.getElementById("cat-save-btn").addEventListener("click", async () => {
     if (!document.getElementById("cat-earning-wrap").hidden) payload.income_kind = document.getElementById("cat-earning").value;
     const editingCat = catModalState.id ? meta.categories.find((c) => c.id === catModalState.id) : null;
     closeCatModal_();
-    saveBehindScreen_(() => callApi("saveCategory", payload), refreshCategoriesAfterChange_,
+    saveBehindScreen_(() => callApi("saveCategory", withThen_(payload, catsThenReads_())), refreshCategoriesAfterChange_,
       { what: nsWhat_("category", payload.name.trim()), reopen: () => openCatModal_(editingCat), form: "cat-modal-backdrop" });
   } catch (err) { errorEl.textContent = err.message; }
   finally { btn.disabled = false; }
@@ -31786,7 +31828,11 @@ document.getElementById("recurring-save-btn").addEventListener("click", async ()
         let recurringExpenseId = savingId;
         // (the list reloaded below comes back with the last of these saves: one trip less)
         const listBack = [["listRecurringExpenses", {}]];
-        if (savingId) {
+        // Where the backend takes the split with the item, ONE call (Speed Batch 4); an older one: the item, then its split.
+        if (splits !== null && (meta.capabilities || {}).programSplitsEdit) {
+          if (savingId) await callApi("updateRecurringExpense", withThen_(Object.assign({ id: savingId }, fields, { splits }), listBack));
+          else await callApi("addRecurringExpense", withThen_(Object.assign({}, fields, { splits }), listBack));
+        } else if (savingId) {
           await callApi("updateRecurringExpense", splits !== null ? Object.assign({ id: savingId }, fields) : withThen_(Object.assign({ id: savingId }, fields), listBack));
         } else {
           const created = await callApi("addRecurringExpense", splits !== null ? fields : withThen_(fields, listBack));
@@ -31795,7 +31841,7 @@ document.getElementById("recurring-save-btn").addEventListener("click", async ()
         // Always sent, even as [] — that's how a previously-split item gets
         // its split cleared when the toggle is turned back off, same as the
         // entry form's own saveEntrySplits call.
-        if (splits !== null) {
+        if (splits !== null && !(meta.capabilities || {}).programSplitsEdit) {
           await callApi("saveRecurringExpenseSplits", withThen_({ recurringExpenseId, splits }, listBack));
         }
         if (suggestionBox) {

@@ -941,6 +941,8 @@ function updateRecurringExpense(payload) {
     if (field === 'frequency') value = normalizeRecurringFrequency_(value);
     setCellByRow_(sheet, headers, rowIndex, field, value);
   });
+  // Its split in the same call (capability programSplitsEdit, Speed Batch 4, 2026-12-17: it was a second call); [] clears it.
+  if (Array.isArray(payload.splits)) saveRecurringExpenseSplits({ recurringExpenseId: payload.id, splits: payload.splits });
   return { done: true };
 }
 

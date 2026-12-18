@@ -121,8 +121,10 @@ test("the screens: a Home card with ✓ / ✗, the name line in the welcome, and
   assert.match(html, /id="wa-name-block" hidden[\s\S]*id="wa-name"/);
   assert.match(app, /meta\.capabilities\.ownName \? String\(meta\.ownNameAsk/, "an older backend never shows the card");
   assert.match(app, /callApi\("answerOwnName", \{ name, yes \}\)/);
-  assert.match(app, /saveOwnerNames", \{ names: \[welcome_\.ownName\] \}/, "a name typed in the welcome is confirmed at once");
-  assert.match(app, /welcome_\.ownName && [^\n]*await callApi\("saveOwnerNames"[\s\S]*setBusinessFeatures/, "saved before the welcome is marked answered");
+  assert.match(app, /ownerNames: welcome_\.ownName && caps\.ownName \? \{ names: \[welcome_\.ownName\] \}/, "a name typed in the welcome is confirmed at once");
+  assert.match(app, /if \(parts\.ownerNames\) await callApi\("saveOwnerNames"[\s\S]*setBusinessFeatures[\s\S]*saveOnboarding/, "saved before the welcome is marked answered");
+  // In one call (Speed Batch 4): the server runs the parts in the same order.
+  assert.match(doc("backend", "Api.gs"), /\['ownerNames', 'saveOwnerNames'\],\s*\['business', 'setBusinessFeatures'\][\s\S]*\['onboarding', 'saveOnboarding'\]\]/);
   assert.match(app, /entry\.maybe_own \?/);
   for (const k of ["ownName.title", "ownName.hint", "ownName.yes", "ownName.no", "ownName.error", "wa.nameTitle", "wa.nameHint", "wa.namePlaceholder", "review.maybeYours"]) {
     assert.match(strings, new RegExp(`"${k.replace(".", "\\.")}": \\{ en: ".+", es: ".+" \\}`), `${k} in both languages`);
