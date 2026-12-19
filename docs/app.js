@@ -11515,10 +11515,8 @@ async function confirmReviewBulk_(chosen) {
     }
     result = all;
   }, async () => {
-    refreshEntryList().catch(() => {});
-    refreshExpectedRecurring().catch(() => {});
-    refreshHomeGlance_(true);
-    await refreshReviewQueue(undefined, true).catch(() => {});
+    // All together, and waited for: "Confirming…" stays until Home's lists and totals show it (loading sweep 2026-12-19).
+    await allRefreshed_(refreshEntryList(), refreshExpectedRecurring(), refreshHomeGlance_(true), refreshReviewQueue(undefined, true));
     if (result && result.tag_asks && result.tag_asks.length) askProgrammedTags_(result.tag_asks);
     if (result && (result.link_skipped || []).length) {
       showAppMessage_(tr("reviewBulk.linkSkipped", { names: result.link_skipped.map((k) => { const e = byId.get(k.id); return e ? reviewShortName_(e) : ""; }).filter(Boolean).join(", ") }));
