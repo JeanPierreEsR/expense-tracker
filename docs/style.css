@@ -1569,7 +1569,8 @@ body.sheet-open {
 .review-item-fields .review-x-out,
 .review-item-fields .review-x-in,
 .review-item-fields .review-platform,
-.review-item-fields .review-land { grid-column: 1 / -1; }
+.review-item-fields .review-land,
+.review-item-fields .review-learn { grid-column: 1 / -1; }
 .review-item-fields .review-transfer-label { margin: 2px 0 -4px; font-size: 0.75rem; font-weight: 600; }
 
 .review-item-actions {
@@ -4735,3 +4736,8 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
    rule (.add-inline + .add-inline, margin-top) must not push the second one down. */
 .be-unread-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .be-unread-btns button.add-inline { margin: 0; }
+
+/* An account's numbers learned from Needs review (AccountCci.gs, owner 2026-12-19): "•••• 1234 ✕", one per number, side by side. */
+.pm-also-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.pm-also-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--r-pill); padding: 0 4px 0 12px; font-size: 0.8125rem; min-height: 44px; }
+.pm-also-x { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; }

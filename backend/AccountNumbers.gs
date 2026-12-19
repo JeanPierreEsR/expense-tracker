@@ -42,12 +42,19 @@ function pmLast4List_(pm) {
   pmMoreLast4Items_(pm).forEach(function (it) { if (out.indexOf(it.digits) === -1) out.push(it.digits); });
   return out;
 }
+// Every number that identifies the account when matching: its own (above), then those learned from Needs review (AccountCci.gs). The CCI
+// is matched apart, only where an e-mail names a CCI (pmHasCci_). Statement coverage keeps pmLast4List_ (one row per own number).
+function pmIdKeys_(pm) {
+  var out = pmLast4List_(pm);
+  pmAlsoList_(pm).forEach(function (k) { if (out.indexOf(k) === -1) out.push(k); });
+  return out;
+}
 function pmHasLast4_(pm, digits) {
   var k = covKey_(digits);
-  return /^\d{4}$/.test(k) && pmLast4List_(pm).indexOf(k) !== -1;
+  return /^\d{4}$/.test(k) && pmIdKeys_(pm).indexOf(k) !== -1;
 }
-// No digits at all (neither the main ones nor another currency's).
-function pmHasNoDigits_(pm) { return !pmLast4List_(pm).length; }
+// No digits at all (neither the main ones nor another currency's, nor one learned).
+function pmHasNoDigits_(pm) { return !pmIdKeys_(pm).length; }
 
 // The currency the main digits belong to: the person's main currency when the account has it, else its first currency ('' = none known).
 function pmMainDigitsCurrency_(currencies) {

@@ -179,6 +179,7 @@ function getCapabilities_() {
     accountAddCurrency: true,
     exchangeOtherPending: true,   // listExchangeOtherPending + recordCurrencyExchange other_pending_id: both sides from Needs review (testers 2.68.2)   // addAccountCurrency: the exchange form's "Add USD to this account" (testers 2.68.2); older backends: no button
     accountMove: true,   // previewAccountMove / moveAccountHistory / undoAccountMove + Payment Methods.old_last_4 (AccountMove.gs); an older backend lacks them, so the account window hides "Move its history…"
+    accountCci: true,   // Payment Methods cci_last_4 (a bank account's interbank code, last 4 per currency) and also_last_4 (numbers learned from Needs review; saveEntryAll `learn_digits`): AccountCci.gs
     accountNumbers: true,   // Payment Methods.last_4_more: a bank account in two currencies holds each one's last 4 digits; moveAccountHistory takes `merge` (AccountNumbers.gs)
     accountSplitAdd: true,   // previewAccountSplit / splitAccount take add_currencies: an account whose entries are in currencies it does not list can be separated (they are added first)
     accountSplit: true,   // previewAccountSplit / splitAccount: one currency of a bank account leaves for a new account with its number and history; Restore via restoreAccountMove (AccountNumbers.gs)

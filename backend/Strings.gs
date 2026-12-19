@@ -256,6 +256,7 @@ var BACKEND_STRINGS_ = {
   "err.moveClosed": { en: "This would change closed months ({months}). Reopen them first, then move the history.", es: "Esto cambiaría meses cerrados ({months}). Reábrelos primero y luego pasa el historial." },
   "err.moveUndoGone": { en: "That move is no longer in Recently deleted, so it cannot be restored.", es: "Ese traslado ya no está en Eliminados recientemente, así que no se puede restaurar." },
   "err.pmHasOtherDigits": { en: "{name} already has other last 4 digits ({digits}). Choose “No, it's a new account” or change them in More → Accounts, cards & platforms.", es: "{name} ya tiene otros últimos 4 dígitos ({digits}). Elige “No, es una cuenta nueva” o cámbialos en Más → Cuentas, tarjetas y plataformas." },
+  "err.pmCci": { en: "Paste the whole CCI (20 digits) or type its last 4.", es: "Pega el CCI completo (20 dígitos) o escribe sus últimos 4." },
   "err.pmLast4": { en: "Last 4 digits must be exactly 4 numbers (or leave it blank).", es: "Los últimos 4 dígitos deben ser exactamente 4 números (o déjalo en blanco)." },
   "err.pmBank": { en: "That bank doesn't exist.", es: "Ese banco no existe." },
   "err.pmNameTaken": { en: "Another account already has that name.", es: "Ya hay otra cuenta con ese nombre." },

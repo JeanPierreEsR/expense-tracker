@@ -670,7 +670,7 @@ var EMAIL_RULES = [
       };
       // To the person's own account at another bank, named by its CCI: To = the account with those digits.
       var toLast4 = own ? (cciAccountLast4_(body, 'Cuenta destino') || cciAccountLast4_(body, 'Destinatario')) : null;
-      if (toLast4) { fields.toLast4 = toLast4; fields.toOwnAlways = true; }
+      if (toLast4) { fields.toLast4 = toLast4; fields.toOwnAlways = true; fields.toCci = cciLast4_(body, 'Cuenta destino') || cciLast4_(body, 'Destinatario'); }
       // No name, only a product + account number: maybe one of the person's own Interbank accounts (resolved in processOneMessage_).
       var ownMaybe = own ? null : interbankDestAccountLast4_(body, 'Cuenta destino');
       if (ownMaybe) fields.toIfOwnLast4 = ownMaybe;
@@ -839,7 +839,7 @@ var EMAIL_RULES = [
         accountName: afterLabel_(body, 'Origen')
       };
       var toLast4 = own ? cciAccountLast4_(body, 'Destino') : null;
-      if (toLast4) { fields.toLast4 = toLast4; fields.toOwnAlways = true; }
+      if (toLast4) { fields.toLast4 = toLast4; fields.toOwnAlways = true; fields.toCci = cciLast4_(body, 'Destino'); }
       return fields;
     }
   },
@@ -1356,7 +1356,10 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
   // expense, waiting in Needs review like everything automated.
   if (fields.toLast4) {
     var destBank = banks.find(function (b) { return b.name === rule.bank; });
-    var dests = pmsWithLast4_(paymentMethods.filter(function (pm) { return !paymentMethod || pm.id !== paymentMethod.id; }), fields.toLast4,
+    var notFrom = paymentMethods.filter(function (pm) { return !paymentMethod || pm.id !== paymentMethod.id; });
+    // A CCI in the e-mail: the account whose interbank code the person typed ends that way comes first, at any bank (AccountCci.gs).
+    var byCci = fields.toCci ? pmByCci_(notFrom, fields.toCci) : null;
+    var dests = byCci ? [byCci] : pmsWithLast4_(notFrom, fields.toLast4,
       destBank ? { bankId: destBank.id } : {});   // (a replaced card's old digits too, same bank only: AccountMove.gs)
     if (dests.length === 1) { ensureEntriesToPaymentMethodColumn_(); entry.to_payment_method_id = dests[0].id; }
     else if (fields.toOwnAlways) { /* always one of the person's own accounts: stays a transfer, To left blank for review */ }
@@ -1410,6 +1413,7 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
   var payeeGuess = (guessCtx.payee && !fields.defaultCategory && !fields.exchangeLeg && !mailNamedTo)
     ? applyPayeeGuessToNewEntry_(entry, guessCtx.payee.hist, guessCtx.payee.lookups) : null;
   if (payeeGuess) { ensureEntriesToPaymentMethodColumn_(); guess = { categoryId: entry.type === 'investment' ? '' : entry.category_id, reason: payeeGuess.reason, quiet: payeeGuess.quiet }; }
+  noteEntryEmailDigits_(entry, fields, rule, banks);   // digits that matched no account: Needs review may offer to remember them (AccountCci.gs)
   botCardComing_(entry.id);   // its message follows below: the bots' catch-up must not send a second one (WhatsAppBot.gs)
   appendRowObject('Entries', entry);
   autoTagTravelEntry_(entry);   // Travel is Annual by default

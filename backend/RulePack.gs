@@ -465,6 +465,10 @@ function rulePackCompile_(r) {
     var fields = { type: r.type, amount: amt.amount, currency: amt.currency, description: description, last4: last4,
       externalId: r.externalId ? afterLabel_(body, rulePackEscape_(r.externalId.label)) : null };
     if (toLast4) fields.toLast4 = toLast4;
+    var cciOf = function (spec) {   // a CCI's own last 4 (AccountCci.gs): the account whose interbank code ends that way comes first
+      return spec && spec.kind === 'cci' ? (cciLast4_(body, rulePackEscape_(spec.label)) || (spec.orLabel ? cciLast4_(body, rulePackEscape_(spec.orLabel)) : null)) : null;
+    };
+    if (toLast4) { var toCci = cciOf(r.to); if (toCci) fields.toCci = toCci; }
     if (r.merchant) fields.merchant = merchant;   // like the code rules: a transfer names no merchant
     if (r.review === true && r.type !== 'transferIfOwn') fields.needsReview = true;   // always waits in Needs review (Yape), like the code rules say it
     if (r.category) { fields.defaultCategory = r.category.name; if (r.category.orName) fields.defaultCategoryAlt = r.category.orName; }
@@ -475,7 +479,7 @@ function rulePackCompile_(r) {
       fields.type = own ? 'transfer' : 'expense';
       fields.needsReview = !own;   // spelled out for an own-account transfer too (false), exactly like the code rules: the twin check found the difference on the owner's real mail
       var ownTo = own && r.to ? digitsAfter(r.to) : null;
-      if (ownTo) { fields.toLast4 = ownTo; fields.toOwnAlways = true; }   // the person's own account: a transfer even when the app lacks it
+      if (ownTo) { fields.toLast4 = ownTo; fields.toOwnAlways = true; var ownCci = cciOf(r.to); if (ownCci) fields.toCci = ownCci; }   // the person's own account: a transfer even when the app lacks it
       var ownToBank = own && r.toBank ? afterLabel_(body, rulePackEscape_(r.toBank.label)) : null;
       if (ownToBank) { fields.toBankName = ownToBank; fields.toOwnAlways = true; }
       // Interbank only (2026-11-23): no name, only the destination's account number, maybe one of the person's own Interbank accounts.
