@@ -892,6 +892,7 @@ var BACKEND_STRINGS_ = {
   "desc.cardlessRequest": { en: "Cardless withdrawal: request only, not a confirmation", es: "Retiro sin tarjeta: solo la solicitud, no confirma el retiro" },
   "desc.cardlessRequestOther": { en: "Cardless withdrawal for someone else: request only, not a confirmation", es: "Retiro sin tarjeta para otra persona: solo la solicitud, no confirma el retiro" },
   "desc.exchangeHouse": { en: "Currency exchange ({name})", es: "Cambio de moneda ({name})" },
+  "desc.operationFee": { en: "Fee: {what}", es: "Comisión: {what}" },
   "xch.sideOut": { en: "the money that left", es: "el dinero que salió" },
   "xch.sideIn": { en: "the money that arrived", es: "el dinero que llegó" },
   "xch.badDate": { en: "Pick the date of the exchange", es: "Elige la fecha del cambio" },

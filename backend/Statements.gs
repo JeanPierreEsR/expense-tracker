@@ -472,7 +472,7 @@ function analyzeStatements(payload) {
   getAllRows('Entry Splits').forEach(function (r) { if (r.entry_id) lockedIds[r.entry_id] = 'shared'; });
   getAllRows('Loans').forEach(function (r) { if (r.origin === 'entry' && r.entry_id) lockedIds[r.entry_id] = 'shared'; });
   getAllRows('Settlements').forEach(function (r) { if (r.gap_entry_id) lockedIds[r.gap_entry_id] = 'repayment'; });
-  var result = matchStatements_(matcherInput, entries.filter(function (e) { return !forgivenIds[e.id]; }), { loanTransferIds: loanTransferIds, repaymentTotals: buildRepaymentTotalsForMatching_(), chargeRatio: chargeExpectedRatio_, lockedIds: lockedIds, flips: !!payload.flips });
+  var result = matchStatements_(matcherInput, entries.filter(function (e) { return !forgivenIds[e.id]; }), { loanTransferIds: loanTransferIds, repaymentTotals: Object.assign(feeTotalsForMatching_(entries), buildRepaymentTotalsForMatching_()), chargeRatio: chargeExpectedRatio_, lockedIds: lockedIds, flips: !!payload.flips });
   tick('matcher');
   var entryById = {};
   entries.forEach(function (e) { entryById[e.id] = e; });
