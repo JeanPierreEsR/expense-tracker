@@ -44,6 +44,7 @@ function runAutomationBody_() {
     runAutomationStep_('bot undo copies', failures, purgeOldBotActionsIfAny_);   // kept 30 days even when the bot goes quiet (BotUndo.gs)
     runAutomationStep_('sheet tabs', failures, placeNewSheetTabs_);   // a tab the app added goes into its group (SheetTabs.gs)
     runAutomationStep_('health report', [], healthReportIfDue_);   // Monday's message to the owner (HealthReport.gs); never an alert
+    runAutomationStep_('friend check', [], friendCheckIfDue_);     // morning note when a friend's phone had trouble (HealthReport.gs)
   }
   runAutomationStep_('timer time', [], timerTimeWarnIfDue_);   // the owner's warning near Google's daily limit (HealthReport.gs)
   if (featureOn_('gmail')) runAutomationStep_('statement inbox', failures, function () { scanStatementInbox_(); retryStatementInboxNudges_(); });
