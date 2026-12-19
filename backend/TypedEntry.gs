@@ -178,6 +178,12 @@ function typedReadLine_(text, home) {
   var amount = parseTypedAmount_(token);
   if (!(amount > 0)) return null;
   var before = s.slice(0, num.index), after = s.slice(num.index + num[0].length);
+  // No number on its own and the only one is part of a word ("x2 rifas Alondra, category donations"; owner, 2026-12-19): words,
+  // not a purchase, so they go to the last transaction like any other text. A currency code glued before it ("USD10") still counts.
+  if (glued) {
+    var word = /([A-Za-zÀ-ÿ]+)$/.exec(before);
+    if (word && !(word[1].length === 3 && KNOWN_CURRENCY_CODES_.indexOf(word[1].toUpperCase()) >= 0)) return null;
+  }
   // A number with an odd shape ("12.3.4", "1,5,5") was only partly readable: plain digits with decimals, or groups of three.
   if (!/^\d+(?:[.,]\d+)?$/.test(token) && !/^\d{1,3}(?:([.,])\d{3})+(?:[.,]\d{1,2})?$/.test(token)) return { odd: true };
   if (typedOddAmount_(amount, before, after)) return { odd: true };

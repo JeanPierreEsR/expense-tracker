@@ -85,3 +85,17 @@ test("a card for an expense with no payment method shows a ❓ line", () => {
   const text = rt.run(`formatEntryForTelegram_(getEntryById_(${JSON.stringify(e.id)}), null)`);
   assert.match(text, /💳 ❓ not set — reply, for example, “account [^”]+”/);
 });
+
+// "x2 rifas Alondra, category donations" (owner, 2026-12-19) was answered "That amount doesn't look right": the 2 glued to the x
+// was read as an amount. A number inside a word is not an amount: the words go to the last card.
+test("a number inside a word ('x2 rifas …') is not an amount: the message edits the last card", () => {
+  const { rt, pending, card, say, sent, entry } = setup();
+  const e = pending[0];
+  card(e);
+  const count = rt.rows("Entries").length;
+  say("x2 rifas Alondra, category groceries");
+  assert.equal(entry(e.id).description, "x2 rifas Alondra");
+  assert.equal(rt.rows("Entries").length, count, "no new entry");
+  assert.doesNotMatch(sent(), /doesn't look right/);
+  assert.equal(rt.run("JSON.stringify(typedReadLine_('USD10 Netflix', 'PEN'))").includes('"amount":10'), true, "a code glued before still counts");
+});
