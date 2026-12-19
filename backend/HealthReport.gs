@@ -1,0 +1,283 @@
+/**
+ * The owner's weekly health message and the warning near Google's daily timer limit (ideas from the speed logs, step 1,
+ * owner 2026-12-19; specs/review-telegram-email.md § Weekly health message).
+ *
+ * Two parts, both on the OWNER's copy only (a friend's copy has no Telegram, and its timer time is its own Google account's):
+ *   - Timer time: the two timers (the 15-minute automation and the 5-minute keep-warm ping) note when they start and add their run
+ *     time to a small daily counter in a Script Property (never in the Sheet). A run Google cuts off at 6 minutes never reaches its
+ *     end, so the next run finds its start note and counts it as 6 minutes and one cut-off. 8 days are kept. A free Google account
+ *     gets 90 minutes of timer time a day; past TIMER_WARN_MIN_ in a day the owner gets one Telegram warning that day.
+ *   - Every Monday after 9:00 (the person's time zone) one Telegram message about the 7 days before: timer time, each phone that
+ *     reports (calls, failures leaving out "no connection", retries, release, or how long it has been quiet), what was done in Needs
+ *     review per bank, and how full the two report tabs are. Built only from what is already collected: "Perf Reports" and
+ *     "Beta Events" are read, never changed (reportRowsSince_, PerfReports.gs).
+ * Nothing here may break the automation: every part is a runAutomationStep_ with its own catch, and a message that could not be sent
+ * is tried again at the next run.
+ */
+
+var TIMER_TIME_KEY_ = 'TIMER_TIME:';           // + 'automation' | 'ping'
+var TIMER_CUT_MS_ = 6 * 60 * 1000;             // Google stops a run at 6 minutes
+var TIMER_KEEP_DAYS_ = 8;
+var TIMER_LIMIT_MIN_ = 90;                     // a free Google account's daily timer time (Google's published quota)
+var TIMER_WARN_MIN_ = 80;                      // owner's choice 2026-12-19 (70% would warn every day at today's use)
+var TIMER_WARNED_KEY_ = 'TIMER_WARNED_DAY';
+var HEALTH_REPORT_WEEK_KEY_ = 'HEALTH_REPORT_WEEK';
+var HEALTH_REPORT_HOUR_ = 9;
+var HEALTH_QUIET_DAYS_ = 30;                   // a phone silent longer than this (an old test phone) is left out
+var HEALTH_BANKS_MAX_ = 6;
+
+// ---- Timer time ----
+
+function timerDay_(ms) {
+  return Utilities.formatDate(new Date(ms), personTz_(), 'yyyy-MM-dd');
+}
+
+function timerRead_(fn) {
+  try {
+    var v = JSON.parse(PropertiesService.getScriptProperties().getProperty(TIMER_TIME_KEY_ + fn) || '{}');
+    if (!v || typeof v !== 'object') v = {};
+    if (!v.days || typeof v.days !== 'object') v.days = {};
+    return v;
+  } catch (e) { return { days: {} }; }
+}
+
+function timerWrite_(fn, v) {
+  var keep = Object.keys(v.days).sort().slice(-TIMER_KEEP_DAYS_);
+  var days = {};
+  keep.forEach(function (d) { days[d] = v.days[d]; });
+  v.days = days;
+  PropertiesService.getScriptProperties().setProperty(TIMER_TIME_KEY_ + fn, JSON.stringify(v));
+}
+
+function timerAdd_(v, startMs, ms, cut) {
+  var d = timerDay_(startMs);
+  var day = v.days[d] || (v.days[d] = { ms: 0, runs: 0, cut: 0 });
+  day.ms += Math.max(0, ms);
+  day.runs++;
+  if (cut) day.cut++;
+}
+
+// A timer run starts. A start note still there from an earlier run means that run never finished: Google cut it off.
+function timerStart_(fn, nowMs) {
+  try {
+    var now = nowMs || Date.now();
+    var v = timerRead_(fn);
+    if (v.open && now - v.open >= TIMER_CUT_MS_) timerAdd_(v, v.open, TIMER_CUT_MS_, true);
+    v.open = now;
+    timerWrite_(fn, v);
+  } catch (e) { console.error('timer time: ' + e); }   // measuring must never stop a run
+}
+
+function timerEnd_(fn, nowMs) {
+  try {
+    var now = nowMs || Date.now();
+    var v = timerRead_(fn);
+    if (!v.open) return;
+    timerAdd_(v, v.open, now - v.open, false);
+    delete v.open;
+    timerWrite_(fn, v);
+  } catch (e) { console.error('timer time: ' + e); }
+}
+
+// { 'yyyy-MM-dd': { ms, runs, cut } } with both timers added together. A run still going counts up to now.
+function timerDays_(nowMs) {
+  var out = {};
+  ['automation', 'ping'].forEach(function (fn) {
+    var v = timerRead_(fn);
+    Object.keys(v.days).forEach(function (d) {
+      var o = out[d] || (out[d] = { ms: 0, runs: 0, cut: 0 });
+      o.ms += Number(v.days[d].ms) || 0;
+      o.runs += Number(v.days[d].runs) || 0;
+      o.cut += Number(v.days[d].cut) || 0;
+    });
+    if (v.open && nowMs > v.open) {
+      var d = timerDay_(v.open);
+      var o = out[d] || (out[d] = { ms: 0, runs: 0, cut: 0 });
+      o.ms += Math.min(nowMs - v.open, TIMER_CUT_MS_);
+    }
+  });
+  return out;
+}
+
+// The automation step that took longest on average over the runs kept (Triggers.gs, last 24 runs), or ''.
+function slowestTimerStep_() {
+  var sum = {}, n = {};
+  getAutomationTimings_().forEach(function (run) {
+    Object.keys((run && run.steps) || {}).forEach(function (s) {
+      sum[s] = (sum[s] || 0) + (Number(run.steps[s]) || 0);
+      n[s] = (n[s] || 0) + 1;
+    });
+  });
+  var best = '', bestMs = 0;
+  Object.keys(sum).forEach(function (s) {
+    var avg = sum[s] / n[s];
+    if (avg > bestMs) { best = s; bestMs = avg; }
+  });
+  return best ? { step: best, seconds: Math.round(bestMs / 1000) } : null;
+}
+
+function minutes_(ms) { return Math.round(ms / 60000); }
+
+// The warning: once a day, when today's timer time passes TIMER_WARN_MIN_. Returns { sent } or { skipped }.
+function timerTimeWarnIfDue_(nowMs) {
+  if (isFriendCopy_()) return { skipped: 'friend' };
+  var now = nowMs || Date.now();
+  var today = timerDay_(now);
+  var props = PropertiesService.getScriptProperties();
+  if (props.getProperty(TIMER_WARNED_KEY_) === today) return { skipped: 'warned' };
+  var day = timerDays_(now)[today];
+  if (!day || day.ms < TIMER_WARN_MIN_ * 60000) return { skipped: 'under' };
+  if (!getOwnerTelegramChatId_()) return { skipped: 'no telegram' };
+  var slow = slowestTimerStep_();
+  var text = tr_('health.timerWarn', { min: minutes_(day.ms), limit: TIMER_LIMIT_MIN_ })
+    + (slow ? '\n' + tr_('health.timerSlowest', { step: slow.step, s: slow.seconds }) : '');
+  var sent = false;
+  try { sent = sendTelegramText_(text); } catch (e) { console.error('timer warning: ' + e); }
+  if (sent) props.setProperty(TIMER_WARNED_KEY_, today);
+  return { sent: sent };
+}
+
+// ---- The weekly message ----
+
+function healthReportDue_(nowMs) {
+  if (isFriendCopy_()) return false;
+  var tz = personTz_();
+  var d = new Date(nowMs);
+  var day = Utilities.formatDate(d, tz, 'yyyy-MM-dd').split('-');
+  if (new Date(Date.UTC(Number(day[0]), Number(day[1]) - 1, Number(day[2]))).getUTCDay() !== 1) return false;   // Monday there
+  if (Number(Utilities.formatDate(d, tz, 'HH')) < HEALTH_REPORT_HOUR_) return false;
+  return PropertiesService.getScriptProperties().getProperty(HEALTH_REPORT_WEEK_KEY_) !== timerDay_(nowMs);
+}
+
+// The hourly step. Returns { sent } or { skipped }.
+function healthReportIfDue_(nowMs) {
+  var now = nowMs || Date.now();
+  if (!healthReportDue_(now)) return { skipped: 'not due' };
+  if (!getOwnerTelegramChatId_()) return { skipped: 'no telegram' };
+  var sent = false;
+  try { sent = sendTelegramText_(buildHealthReport_(now)); } catch (e) { console.error('health report: ' + e); }
+  if (sent) PropertiesService.getScriptProperties().setProperty(HEALTH_REPORT_WEEK_KEY_, timerDay_(now));
+  return { sent: sent };
+}
+
+function healthIso_(ms) { return perfIso_(ms); }
+
+// A bank code from Beta Events ("bcp", "banco_falabella", or a place such as "no_account") -> what the owner reads.
+function healthBankName_(slug) {
+  if (BETA_QUEUE_PLACES_.hasOwnProperty(slug)) return tr_('health.place.' + slug);
+  var known = bankCatalogNames_().concat(BANK_NAMES);
+  for (var i = 0; i < known.length; i++) if (betaSlug_(known[i]) === slug) return bankShortName_(known[i]);
+  return slug;
+}
+
+// The whole message as text, for the 7 days before `nowMs`. Pure reading: nothing is written anywhere.
+function buildHealthReport_(nowMs) {
+  var DAY = 86400000;
+  var since7 = healthIso_(nowMs - 7 * DAY), since28 = healthIso_(nowMs - 28 * DAY);
+  var perf = reportRowsSince_(PERF_REPORTS_SHEET_, PERF_REPORT_HEADERS_, healthIso_(nowMs - (HEALTH_QUIET_DAYS_ + 1) * DAY));
+  var beta = reportRowsSince_(BETA_SHEET_, BETA_HEADERS_, since28);
+  var lines = [tr_('health.title', { from: timerDay_(nowMs - 7 * DAY), to: timerDay_(nowMs - DAY) })];
+
+  // Timer time: the 7 days before today that were measured.
+  lines.push('');
+  var days = timerDays_(nowMs), today = timerDay_(nowMs), first = timerDay_(nowMs - 7 * DAY);
+  var measured = Object.keys(days).filter(function (d) { return d >= first && d < today; }).sort();
+  if (!measured.length) {
+    lines.push(tr_('health.timerNone'));
+  } else {
+    var total = 0, cut = 0, worst = measured[0];
+    measured.forEach(function (d) { total += days[d].ms; cut += days[d].cut; if (days[d].ms > days[worst].ms) worst = d; });
+    lines.push(tr_('health.timerAvg', { min: minutes_(total / measured.length), limit: TIMER_LIMIT_MIN_, n: measured.length }));
+    lines.push(tr_('health.timerWorst', { day: worst, min: minutes_(days[worst].ms), cut: cut }));
+    var slow = slowestTimerStep_();
+    if (slow) lines.push(tr_('health.timerSlowest', { step: slow.step, s: slow.seconds }));
+  }
+
+  // Phones.
+  var phones = {};
+  perf.rows.forEach(function (r) {
+    var id = String(r.install_id);
+    if (!id) return;
+    var p = phones[id] || (phones[id] = { label: '', device: '', lastAt: '', app: '', calls: 0, failed: 0, retries: 0 });
+    var at = String(r.at);
+    if (at >= p.lastAt) { p.lastAt = at; p.label = String(r.label).trim(); p.device = String(r.device).trim(); if (String(r.app_version)) p.app = String(r.app_version); }
+    if (at < since7 || String(r.kind) !== 'call') return;
+    p.calls++;
+    if (String(r.ok) === 'no') p.failed++;
+    if (Number(r.attempts) > 1) p.retries++;
+  });
+  // A failed call whose phone also sent its reason (Beta Events, "network" = no connection) is not counted: offline is not a problem.
+  var offline = {};
+  beta.rows.forEach(function (r) {
+    if (String(r.at) < since7 || String(r.kind) !== 'error' || String(r.detail) !== 'network') return;
+    offline[String(r.install_id)] = (offline[String(r.install_id)] || 0) + 1;
+  });
+  var ids = Object.keys(phones).sort(function (a, b) {
+    var oa = phones[a].label.toLowerCase() === 'owner' ? 0 : 1, ob = phones[b].label.toLowerCase() === 'owner' ? 0 : 1;
+    return oa - ob || (phones[a].label < phones[b].label ? -1 : phones[a].label > phones[b].label ? 1 : 0);
+  });
+  var nameCount = {};
+  ids.forEach(function (id) { var l = phones[id].label; nameCount[l] = (nameCount[l] || 0) + 1; });
+  lines.push('');
+  lines.push(tr_('health.phones'));
+  var anyPhone = false;
+  ids.forEach(function (id) {
+    var p = phones[id];
+    var name = p.label.toLowerCase() === 'owner' ? tr_('health.you') : p.label === '(no name)' ? tr_('health.noName') : p.label;
+    if (nameCount[p.label] > 1) name += ' (' + p.device + ')';
+    var release = /^\d+\.\d+\.\d+$/.test(p.app) ? p.app : '';
+    anyPhone = true;
+    if (p.calls) {
+      var failed = Math.max(0, p.failed - (offline[id] || 0));
+      lines.push(tr_(release ? 'health.phoneLine' : 'health.phoneLineNoRelease',
+        { name: name, calls: healthInt_(p.calls), failed: healthInt_(failed), retries: healthInt_(p.retries), release: release }));
+    } else {
+      var quiet = Math.floor((nowMs - Date.parse(p.lastAt)) / DAY);
+      lines.push(tr_('health.phoneQuiet', { name: name, n: quiet, last: p.lastAt.substring(0, 10), release: release || '?' }));
+    }
+  });
+  if (!anyPhone) lines.push(tr_('health.noReports'));
+
+  // Needs review, per bank.
+  var banks = {};
+  beta.rows.forEach(function (r) {
+    if (String(r.at) < since7) return;
+    var kind = String(r.kind);
+    if (kind !== 'queue' && kind !== 'queue_edit') return;
+    var b = banks[String(r.detail)] || (banks[String(r.detail)] = { handled: 0, discarded: 0, fields: {} });
+    if (kind === 'queue') {
+      b.handled++;
+      if (String(r.name) === 'discarded') b.discarded++;
+    } else {
+      b.fields[String(r.name)] = (b.fields[String(r.name)] || 0) + 1;
+    }
+  });
+  var slugs = Object.keys(banks).filter(function (s) { return banks[s].handled; })
+    .sort(function (a, b) { return banks[b].handled - banks[a].handled || (a < b ? -1 : 1); });
+  if (slugs.length) {
+    lines.push('');
+    lines.push(tr_('health.review'));
+    slugs.slice(0, HEALTH_BANKS_MAX_).forEach(function (s) {
+      var b = banks[s], top = '', topN = 0;
+      Object.keys(b.fields).sort().forEach(function (f) { if (b.fields[f] > topN) { top = f; topN = b.fields[f]; } });
+      lines.push(tr_('health.reviewLine', { bank: healthBankName_(s), n: b.handled, discarded: b.discarded })
+        + (top ? tr_('health.reviewTop', { field: tr_('health.field.' + top) }) : ''));
+    });
+  }
+
+  // How full the two tabs are, and how many weeks of room at the last 4 weeks' pace.
+  lines.push('');
+  [[PERF_REPORTS_SHEET_, perf, PERF_MAX_ROWS_], [BETA_SHEET_, beta, BETA_MAX_ROWS_]].forEach(function (t) {
+    var recent = t[1].rows.filter(function (r) { return String(r.received_at) >= since28; }).length;
+    var perWeek = recent / 4;
+    var room = perWeek > 0 ? Math.floor(Math.max(0, t[2] - t[1].total) / perWeek) : 0;
+    var key = perWeek <= 0 ? 'health.tabRows' : room > 520 ? 'health.tabRoomPlenty' : 'health.tabRoom';
+    lines.push(tr_(key, { tab: t[0], rows: healthInt_(t[1].total), n: room }));
+  });
+  return lines.join('\n');
+}
+
+// 35449 -> "35,449" (every number a person reads has thousands separators, CLAUDE.md § 3).
+function healthInt_(n) {
+  return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}

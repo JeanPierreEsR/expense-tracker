@@ -193,3 +193,31 @@ function listPerfPhones_() {
   });
   return { phones: phones };
 }
+
+// Read-only (weekly health message, HealthReport.gs; ideas from the speed logs, step 1, owner 2026-12-19): the rows of one report tab
+// ("Perf Reports" or "Beta Events") RECEIVED at or after `sinceIso`, as objects keyed by the tab's headers, oldest first. Rows are only
+// ever appended, in the order they arrive, so it reads from the bottom up in chunks and stops at the first chunk that reaches an
+// older row: a weekly read stays a few thousand rows however big the tab grows. It never writes, sorts or deletes anything.
+var REPORT_READ_CHUNK_ = 2000;
+function reportRowsSince_(sheetName, headers, sinceIso) {
+  var sheet = SpreadsheetApp.getActiveSpreadsheet().getSheetByName(sheetName);
+  var last = sheet ? sheet.getLastRow() : 0;
+  var out = [];
+  var bottom = last;
+  while (bottom >= 2) {
+    var top = Math.max(2, bottom - REPORT_READ_CHUNK_ + 1);
+    var values = sheet.getRange(top, 1, bottom - top + 1, headers.length).getValues();
+    var older = false;
+    for (var i = values.length - 1; i >= 0; i--) {
+      var received = String(values[i][0]);
+      if (received < sinceIso) { older = true; break; }
+      var row = {};
+      for (var c = 0; c < headers.length; c++) row[headers[c]] = values[i][c];
+      out.push(row);
+    }
+    if (older) break;
+    bottom = top - 1;
+  }
+  out.reverse();
+  return { rows: out, total: Math.max(0, last - 1) };
+}

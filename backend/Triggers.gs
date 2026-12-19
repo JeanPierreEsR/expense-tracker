@@ -14,6 +14,15 @@ function runAutomation() {
   // runs either — check via menu item 12/13's wording, or the Apps
   // Script project's Triggers page, to confirm one of the two is active.
   AUTOMATION_RUN_ = { at: new Date().toISOString(), t0: Date.now(), steps: {} };
+  timerStart_('automation');   // Google's daily timer time (HealthReport.gs)
+  try {
+    runAutomationBody_();
+  } finally {
+    timerEnd_('automation');
+  }
+}
+
+function runAutomationBody_() {
   var changesAtStart = DATA_CHANGE_SEQ_;   // ready answers are prepared at the end only if this run changed something
   runAutomationStep_('ping', [], pingWebApp_);
   var failures = [];
@@ -34,7 +43,9 @@ function runAutomation() {
     runAutomationStep_('investment categories', failures, backfillInvestmentCategories_);
     runAutomationStep_('bot undo copies', failures, purgeOldBotActionsIfAny_);   // kept 30 days even when the bot goes quiet (BotUndo.gs)
     runAutomationStep_('sheet tabs', failures, placeNewSheetTabs_);   // a tab the app added goes into its group (SheetTabs.gs)
+    runAutomationStep_('health report', [], healthReportIfDue_);   // Monday's message to the owner (HealthReport.gs); never an alert
   }
+  runAutomationStep_('timer time', [], timerTimeWarnIfDue_);   // the owner's warning near Google's daily limit (HealthReport.gs)
   if (featureOn_('gmail')) runAutomationStep_('statement inbox', failures, function () { scanStatementInbox_(); retryStatementInboxNudges_(); });
   else runAutomationStep_('statement inbox', failures, retryStatementInboxNudges_);
   runAutomationStep_('sheet tabs tidy', failures, tidySheetTabsInBackground_);   // the one-time tidy, a minute a run until done (SheetTabs.gs)
@@ -272,6 +283,17 @@ function removeAutomationTriggers_() {
 // real request isn't documented or guaranteed, so this is judged by the
 // performance log's "cold" count over time, not assumed to fully work.
 function pingWebApp_() {
+  // Counted as its own timer run only when the 5-minute timer started it (inside runAutomation it is part of that run's time).
+  if (AUTOMATION_RUN_) return pingWebAppBody_();
+  timerStart_('ping');
+  try {
+    return pingWebAppBody_();
+  } finally {
+    timerEnd_('ping');
+  }
+}
+
+function pingWebAppBody_() {
   var url = getWebAppUrl_();
   if (!url || !featureOn_('keepawake')) return;   // not known yet / not approved: nothing to ping
   try {
