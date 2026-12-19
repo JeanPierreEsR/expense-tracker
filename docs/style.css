@@ -3549,6 +3549,10 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .overview-stale > .card.ov-period > *, #pace-card.ov-loading > *, #balances-card.ov-loading > * { display: none !important; }
 /* The moving circle in front of it, like every loading line (owner, 2026-11-13): ::before is the circle, ::after the text. */
 .overview-stale > .card.ov-period::before, #pace-card.ov-loading::before, #balances-card.ov-loading::before { content: ""; display: inline-block; width: 14px; height: 14px; box-sizing: border-box; margin: 6px 0.45em 6px 0; vertical-align: -0.2em; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: stmt-spin 0.8s linear infinite; }
+.budgets-stale #budgets-list > *, .budgets-stale #budgets-later, .budgets-stale #budgets-status-line, .budgets-stale #budgets-today-hint, .budgets-stale #budgets-summary-card { display: none !important; }
+/* Budgets moving to a period not fetched yet: "Loading…" with the moving circle, in place of the old period's rows (loading sweep 2026-12-18). */
+.budgets-stale #budgets-list::before { content: ""; display: inline-block; width: 14px; height: 14px; box-sizing: border-box; margin: 6px 0.45em 6px 0; vertical-align: -0.2em; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: stmt-spin 0.8s linear infinite; }
+.budgets-stale #budgets-list::after { content: attr(data-loading); display: inline; color: var(--muted); font-size: 1rem; }
 .overview-stale > .card.ov-period::after, #pace-card.ov-loading::after, #balances-card.ov-loading::after { content: attr(data-loading); display: inline; color: var(--muted); font-size: 1rem; }
 @keyframes ov-appear { from { opacity: 0; } to { opacity: 1; } }
 
