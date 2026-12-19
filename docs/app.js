@@ -12820,14 +12820,10 @@ document.getElementById("exchange-save-btn").addEventListener("click", async () 
     closeExchangeModal_();
   }
   if (otherPendingId) dropReviewCard_(otherPendingId);
-  saveBehindScreen_(async () => {
-    await callApi("recordCurrencyExchange", body);
-    showToast_(tr("xch.saved"));
-  }, async () => {
-    refreshEntryList();
-    refreshReviewQueue().catch(() => {});
-    refreshBalances().catch(() => {});
-  });
+  // "Saving…" until the lists show it, then "Exchange saved" (loading sweep 2026-12-19: that message came at the server's answer,
+  // and the waiting card stayed in Needs review a moment longer).
+  saveBehindScreen_(() => callApi("recordCurrencyExchange", body),
+    () => allRefreshed_(refreshEntryList(), refreshReviewQueue(), refreshBalances()), { done: "xch.saved" });
 });
 
 // ---- New-entry sheet + the round "+" button ----
@@ -13589,11 +13585,7 @@ document.getElementById("xsugg-close").addEventListener("click", () => { documen
 // for a window that just closed, and this list stays open (quick taps through it were silently dropped).
 const xsuggSend_ = (action, payload, after) => callApi(action, payload).then(after)
   .catch((err) => { appMessage_(tr("common.notSaved", { error: err.message })); refreshHomeGlance_(true); });   // (the pair is offered again)
-const xsuggAfter_ = async () => {
-  await refreshEntryList().catch(() => {});
-  refreshHomeGlance_(true);
-  if (searchActive) refreshSearchAfterEdit_().catch(() => {});
-};
+const xsuggAfter_ = () => allRefreshed_(refreshEntryList(), refreshHomeGlance_(true), searchActive && refreshSearchAfterEdit_());   // (waited for: the status stays until Home shows it)
 async function openExchangeSuggest_() {
   const backdrop = document.getElementById("xsugg-backdrop");
   const body = document.getElementById("xsugg-body");
@@ -38650,7 +38642,12 @@ async function refreshLoans() {
   checkBox.innerHTML = checkLines.map((t) => `<span class="loans-sheetcheck-line">${t}</span>`).join("<br>");
   checkBox.querySelectorAll(".loans-sheetover-friend").forEach((b) => b.addEventListener("click", () => openLoanDetail(b.dataset.friendId, b.dataset.name)));
   if (firstLoad) { await renderSettledPeople_(settledCall).catch(() => {}); endFirstLoad(); }
-  else renderSettledPeople_(settledCall);
+  else {
+    // A refresh (after a save): its status stays until the settled people and the movements list show it (loading sweep 2026-12-19).
+    loanMovesShown_ = null;
+    await renderSettledPeople_(settledCall).catch(() => {});
+    if (loanMovesShown_) await loanMovesShown_;
+  }
   offerLoansTip_();   // only now that everything has arrived (loading standard)
 }
 
@@ -40038,6 +40035,7 @@ document.getElementById("history-modal-backdrop").addEventListener("click", (e) 
 });
 
 // People with loan history but nothing owing: a collapsed list at the bottom of the Loans tab, so their history can still be opened.
+let loanMovesShown_ = null;   // the "All loans and repayments" list being reloaded (a save's refresh waits for it)
 async function renderSettledPeople_(call) {
   const card = document.getElementById("loans-settled-card");
   const toggle = document.getElementById("loans-settled-toggle");
@@ -40057,7 +40055,7 @@ async function renderSettledPeople_(call) {
   const title = document.getElementById("loans-settled-title");
   title.textContent = tr("loans.settledTitle", { n: people.length });
   title.hidden = !wasOpen;
-  renderLoanMovesCard_(loansHasPeople_ || people.length > 0);
+  loanMovesShown_ = renderLoanMovesCard_(loansHasPeople_ || people.length > 0);
   toggle.onclick = () => {
     list.hidden = !list.hidden;
     title.hidden = list.hidden;
@@ -40146,7 +40144,7 @@ function renderLoanMovesCard_(hasAny) {
   const open = loanMovesOpen_();
   document.getElementById("loans-moves-toggle").textContent = tr(open ? "loans.moves.hide" : "loans.moves.show");
   list.hidden = !open;
-  if (open) loadLoanMoves_(false);   // a refresh keeps what is shown until the new list replaces it
+  if (open) return loadLoanMoves_(false);   // a refresh keeps what is shown until the new list replaces it
 }
 
 document.getElementById("loans-moves-toggle").addEventListener("click", () => {
