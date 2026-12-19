@@ -816,6 +816,11 @@ input.date-dressed::-webkit-datetime-edit { color: transparent; -webkit-text-fil
   color: var(--text-2);
 }
 .part-line .part-amt.part-amt-bad { color: var(--danger); }
+/* A repayment's extra turned into a loan: the amount is the extra's own, shown but not typed (owner, 2026-12-19). */
+#review-transfer-amount[readonly] {
+  background: var(--surface);
+  color: var(--text-2);
+}
 .part-line .part-del {
   flex: 0 0 44px;
   width: 44px;

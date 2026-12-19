@@ -234,7 +234,7 @@ function matchStatements_(statements, entries, opts) {
         // One bank line for a repayment that is two entries (what the loans took + its extra income/expense): the line is their sum.
         var viaRepayment = false, gapId = '';
         var rep = repaymentTotals[e.id];
-        if (!ok && rep && !used[rep.gapEntryId]) {
+        if (!ok && rep && !used[rep.gapEntryId] && !used[rep.gapEntryId + '|' + st.pmId]) {
           var sumEffects = stmtEntryEffects_(e, st.pmId, rep.total);
           if (sumEffects && sumEffects.some(function (x) { return Math.abs(x - l.amount) < 0.005; })) { ok = true; viaRepayment = true; gapId = rep.gapEntryId; }
         }
@@ -249,9 +249,10 @@ function matchStatements_(statements, entries, opts) {
     pairs.sort(function (a, b) { return (a.dd - b.dd) || (b.sim - a.sim) || (b.own - a.own); });
     pairs.forEach(function (p) {
       if (res[p.li].status === 'matched' || used[stmtUsedKey_(p.e, st.pmId)]) return;
-      if (p.gapId && used[p.gapId]) return;
+      if (p.gapId && (used[p.gapId] || used[p.gapId + '|' + st.pmId])) return;
       used[stmtUsedKey_(p.e, st.pmId)] = true;
-      if (p.gapId) used[p.gapId] = true;   // the extra entry is explained by the same bank line
+      // the extra entry is explained by the same bank line (a loan's money entry, a transfer, is used per account: both keys)
+      if (p.gapId) { used[p.gapId] = true; used[p.gapId + '|' + st.pmId] = true; }
       res[p.li] = {
         status: 'matched', entryId: p.e.id, dayDiff: p.dd,
         entryHadNoAccount: !p.e.payment_method_id && !p.e.to_payment_method_id,

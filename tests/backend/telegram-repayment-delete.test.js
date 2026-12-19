@@ -114,6 +114,8 @@ test("the app's discardEntry refuses either entry of a repayment, and converting
   const { rt, f, pm, extraId, movementId } = setup();
   assert.throws(() => rt.api("discardEntry", { id: extraId }), /part of a repayment/);
   assert.throws(() => rt.api("discardEntry", { id: movementId }), /part of a repayment/);
-  assert.throws(() => rt.api("convertEntryToLoan", { entry_id: extraId, friend_id: f.id, direction: "i_owe_them", amount: 20, currency: "PEN", date: today(), payment_method_id: pm }), /extra part of a repayment/);
+  // Only as a loan of its whole amount (owner, 2026-12-19; overpayment-to-loan.test.js): anything else is refused.
+  assert.throws(() => rt.api("convertEntryToRepayment", { entry_id: extraId, friend_id: f.id, direction: "i_owe_them", amount: 20, currency: "PEN", date: today(), payment_method_id: pm, overpay_pending_ok: true }), /extra part of a repayment/);
+  assert.throws(() => rt.api("convertEntryToLoan", { entry_id: extraId, friend_id: f.id, direction: "i_owe_them", amount: 1, currency: "PEN", date: today(), payment_method_id: pm }), /extra part of|can only be a loan/);
   assert.equal(rt.rows("Entries").some((e) => e.id === extraId), true);
 });
