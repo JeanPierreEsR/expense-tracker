@@ -1472,11 +1472,13 @@ async function callApi(action, payload, attempt = 1, startedAt = performance.now
   apiWriteGen_++;
   apiPrefill_.clear();
   const reads = payload && payload._then;
+  const slowToken = isSaveAction_(action) ? saveSlowStart_(action, startedAt) : 0;
   try {
     const out = await callApiCounted_(action, payload, attempt, startedAt);
     try { popAfterSave_(action, payload, out); } catch (e) { /* counting never breaks a save */ }
     return out;
   } finally {
+    if (slowToken) saveSlowEnd_(slowToken);
     apiWriteGen_++;
     const answers = reads && apiThenAnswers_.get(reads);
     if (answers) {
@@ -1661,6 +1663,61 @@ function perfRecordCall_(action, totalMs, attempts, serverMs, cold, ok, parts) {
   };
   if (Array.isArray(parts) && parts.length) entry.parts = parts.slice(0, 12).map((p) => [String(p[0]).slice(0, 60), Math.round(Number(p[1]) || 0)]);
   perfAppend_(entry);
+  if (ok) saveUsualRecord_(action, totalMs);
+}
+
+// ---- "Saving… slower than usual" (ideas from the speed logs, idea 1; owner 2026-12-19) ----
+// Each phone keeps, for itself only (never sent, never shown), the last 20 waits of each kind of save that went through. While the
+// "Saving…" message is up and a save has taken 3 times its usual (never before 8 s; 15 s until 5 waits are known), the same message
+// says "slower than usual, still going". Not "slow connection": while a save is on its way the phone cannot tell a slow connection
+// from a slow server. Never with no connection (the amber waiting bar says that).
+const SAVE_USUAL_KEY_ = "saveUsual";
+const SAVE_USUAL_KEEP_ = 20, SAVE_USUAL_MIN_ = 5, SAVE_SLOW_TIMES_ = 3, SAVE_SLOW_FLOOR_MS_ = 8000, SAVE_SLOW_DEFAULT_MS_ = 15000;
+const saveInflight_ = new Map();   // token -> { action, start (performance.now()) }
+let saveInflightSeq_ = 0;
+let saveSlowTimer_ = null;
+function isSaveAction_(action) { return !API_READ_RE_.test(action) && !API_NEUTRAL_.has(action) && action !== "getMany"; }
+function saveUsualRead_() {
+  try { const v = JSON.parse(localStorage.getItem(SAVE_USUAL_KEY_) || "{}"); return v && typeof v === "object" ? v : {}; } catch (e) { return {}; }
+}
+function saveUsualRecord_(action, ms) {
+  try {
+    if (!isSaveAction_(action) || !(ms >= 0)) return;
+    const all = saveUsualRead_();
+    const list = Array.isArray(all[action]) ? all[action] : [];
+    list.push(Math.round(ms));
+    all[action] = list.slice(-SAVE_USUAL_KEEP_);
+    localStorage.setItem(SAVE_USUAL_KEY_, JSON.stringify(all));
+  } catch (e) { /* never breaks a save */ }
+}
+// The wait after which a save of `action` counts as slower than usual on this phone (ms).
+function saveSlowAfterMs_(action) {
+  const list = saveUsualRead_()[action];
+  if (!Array.isArray(list) || list.length < SAVE_USUAL_MIN_) return SAVE_SLOW_DEFAULT_MS_;
+  const a = list.slice().sort((x, y) => x - y), m = Math.floor(a.length / 2);
+  const usual = a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+  return Math.max(SAVE_SLOW_TIMES_ * usual, SAVE_SLOW_FLOOR_MS_);
+}
+function saveSlowStart_(action, startedAt) {
+  const token = ++saveInflightSeq_;
+  saveInflight_.set(token, { action, start: startedAt });
+  if (!saveSlowTimer_) saveSlowTimer_ = setInterval(saveSlowTick_, 1000);
+  return token;
+}
+function saveSlowEnd_(token) {
+  saveInflight_.delete(token);
+  if (!saveInflight_.size && saveSlowTimer_) { clearInterval(saveSlowTimer_); saveSlowTimer_ = null; }
+}
+// Every second while a save is on its way: the words change only on the "Saving…" message itself (its dataset.msg stays the same,
+// so whatever hides "Saving…" later still finds it).
+function saveSlowTick_() {
+  const el = document.getElementById("app-toast");
+  if (!el || el.hidden || el.dataset.msg !== tr("common.savingToast") || navigator.onLine === false) return;
+  const now = performance.now();
+  let slow = false;
+  saveInflight_.forEach((s) => { if (now - s.start >= saveSlowAfterMs_(s.action)) slow = true; });
+  const text = tr("common.savingSlow");
+  if (slow && el.dataset.slow !== text) { el.textContent = text; el.dataset.slow = text; }
 }
 
 // How often the calls of a group waited for another save to finish (the server's "lock wait" part, 2026-12-17) and the longest wait:
@@ -13016,6 +13073,7 @@ let appToastTimer_ = null;
 function showToast_(text, sticky, ms) {
   const el = document.getElementById("app-toast");
   el.textContent = text;
+  delete el.dataset.slow;
   el.dataset.msg = text;   // the words as given: a leading emoji is swapped for a line icon on screen (EMOJI_ICON_), so the text changes
   el.hidden = false;
   clearTimeout(appToastTimer_);
