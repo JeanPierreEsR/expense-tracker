@@ -247,6 +247,10 @@ function buildHealthReport_(nowMs) {
   });
   if (!anyPhone) lines.push(tr_('health.noReports'));
 
+  // Slower than the week before (idea 8).
+  var slower = healthSlowerLines_(perf.rows, nowMs);
+  if (slower.length) { lines.push(''); lines = lines.concat(slower); }
+
   // Needs review, per bank.
   var banks = {};
   beta.rows.forEach(function (r) {
@@ -289,4 +293,169 @@ function buildHealthReport_(nowMs) {
 // 35449 -> "35,449" (every number a person reads has thousands separators, CLAUDE.md § 3).
 function healthInt_(n) {
   return String(Math.round(Number(n) || 0)).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+}
+
+// ---- Slower than the week before (idea 8, owner 2026-12-19) ----
+
+var SLOWER_MIN_CALLS_ = 30;        // calls of one action in EACH week, all phones together
+var SLOWER_MIN_RATIO_ = 1.3;       // at least 30% slower...
+var SLOWER_MIN_MS_ = 500;          // ...and at least half a second more
+var SLOWER_MAX_LINES_ = 5;
+
+function healthMedian_(xs) {
+  if (!xs.length) return 0;
+  var a = xs.slice().sort(function (x, y) { return x - y; });
+  var m = Math.floor(a.length / 2);
+  return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2;
+}
+
+function healthSeconds_(ms) { return (Math.round(ms / 100) / 10).toFixed(1); }
+
+function healthReleaseCmp_(a, b) {
+  var x = a.split('.'), y = b.split('.');
+  for (var i = 0; i < 3; i++) if (Number(x[i]) !== Number(y[i])) return Number(x[i]) - Number(y[i]);
+  return 0;
+}
+
+// Lines for the Monday message: each common action whose typical phone wait (median, successful calls) this week is clearly
+// above the week before. Empty when nothing got slower.
+function healthSlowerLines_(rows, nowMs) {
+  var DAY = 86400000;
+  var start = healthIso_(nowMs - 7 * DAY), before = healthIso_(nowMs - 14 * DAY), end = healthIso_(nowMs);
+  var acts = {}, relNow = {}, relBefore = {};
+  rows.forEach(function (r) {
+    if (String(r.kind) !== 'call' || String(r.ok) === 'no') return;
+    var at = String(r.at);
+    if (at < before || at >= end) return;
+    var total = Number(r.total_ms);
+    if (!(total >= 0) || String(r.total_ms) === '') return;
+    var w = at >= start ? 'now' : 'before';
+    var app = String(r.app_version);
+    if (/^\d+\.\d+\.\d+$/.test(app)) (w === 'now' ? relNow : relBefore)[app] = 1;
+    var a = acts[String(r.action)] || (acts[String(r.action)] = { now: [], before: [], sNow: [], sBefore: [] });
+    a[w].push(total);
+    var server = Number(r.server_ms);
+    if (String(r.server_ms) !== '' && server >= 0) a[w === 'now' ? 'sNow' : 'sBefore'].push(server);
+  });
+  var found = [];
+  Object.keys(acts).forEach(function (name) {
+    var a = acts[name];
+    if (a.now.length < SLOWER_MIN_CALLS_ || a.before.length < SLOWER_MIN_CALLS_) return;
+    var m1 = healthMedian_(a.now), m0 = healthMedian_(a.before);
+    if (m1 < m0 * SLOWER_MIN_RATIO_ || m1 - m0 < SLOWER_MIN_MS_) return;
+    found.push({ name: name, m1: m1, m0: m0, pct: m0 > 0 ? Math.round((m1 / m0 - 1) * 100) : 0, calls: a.now.length,
+      s1: healthMedian_(a.sNow), s0: healthMedian_(a.sBefore), hasServer: a.sNow.length > 0 && a.sBefore.length > 0 });
+  });
+  if (!found.length) return [];
+  found.sort(function (x, y) { return (y.m1 - y.m0) - (x.m1 - x.m0) || (x.name < y.name ? -1 : 1); });
+  var lines = [tr_('health.slowerTitle')];
+  found.slice(0, SLOWER_MAX_LINES_).forEach(function (f) {
+    lines.push(tr_('health.slowerLine', { action: f.name, now: healthSeconds_(f.m1), before: healthSeconds_(f.m0),
+      pct: f.pct, calls: healthInt_(f.calls) })
+      + (f.hasServer ? tr_('health.slowerServer', { now: healthSeconds_(f.s1), before: healthSeconds_(f.s0) }) : ''));
+  });
+  var newer = Object.keys(relNow).filter(function (v) { return !relBefore[v]; }).sort(healthReleaseCmp_);
+  if (newer.length) lines.push(tr_('health.slowerReleases', { list: newer.join(', ') }));
+  return lines;
+}
+
+// ---- A friend may need a hand (idea 6, owner 2026-12-19) ----
+// Every morning from 9:00 (the person's time zone), one Telegram message about YESTERDAY, only when a friend's phone had trouble:
+// failed calls (leaving out "no connection"), calls that needed many tries, or a phone that has gone quiet. The owner's own phone
+// is left out (its Performance log shows it, and its offline failures would message every day).
+
+var FRIEND_CHECK_DAY_KEY_ = 'FRIEND_CHECK_DAY';
+var FRIEND_QUIET_TOLD_KEY_ = 'FRIEND_QUIET_TOLD';    // { install_id: last report time already told about }
+var FRIEND_CHECK_HOUR_ = 9;
+var FRIEND_FAILED_MIN_ = 3;          // failed calls in a day, not counting no connection
+var FRIEND_TRIES_MIN_ = 5;           // calls in a day that needed...
+var FRIEND_TRIES_EACH_ = 3;          // ...this many tries or more
+var FRIEND_QUIET_DAYS_ = 14;
+
+function friendCheckDue_(nowMs) {
+  if (isFriendCopy_()) return false;
+  if (Number(Utilities.formatDate(new Date(nowMs), personTz_(), 'HH')) < FRIEND_CHECK_HOUR_) return false;
+  return PropertiesService.getScriptProperties().getProperty(FRIEND_CHECK_DAY_KEY_) !== timerDay_(nowMs);
+}
+
+// The text for the morning after, or '' when nothing is wrong. `told` (quiet phones already messaged) is updated in place.
+function buildFriendCheck_(nowMs, told) {
+  var DAY = 86400000;
+  var yesterday = timerDay_(nowMs - DAY);
+  var perf = reportRowsSince_(PERF_REPORTS_SHEET_, PERF_REPORT_HEADERS_, healthIso_(nowMs - (HEALTH_QUIET_DAYS_ + 2) * DAY));
+  var beta = reportRowsSince_(BETA_SHEET_, BETA_HEADERS_, healthIso_(nowMs - 3 * DAY));
+  var phones = {};
+  perf.rows.forEach(function (r) {
+    var id = String(r.install_id);
+    if (!id) return;
+    var p = phones[id] || (phones[id] = { label: '', device: '', lastAt: '', app: '', failed: {}, tries: 0 });
+    var at = String(r.at);
+    if (at >= p.lastAt) { p.lastAt = at; p.label = String(r.label).trim(); p.device = String(r.device).trim(); if (String(r.app_version)) p.app = String(r.app_version); }
+    if (String(r.kind) !== 'call' || timerDay_(Date.parse(at)) !== yesterday) return;
+    if (String(r.ok) === 'no') p.failed[String(r.action)] = (p.failed[String(r.action)] || 0) + 1;
+    if (Number(r.attempts) >= FRIEND_TRIES_EACH_) p.tries++;
+  });
+  beta.rows.forEach(function (r) {   // a failure the phone said was "no connection" is not trouble
+    var p = phones[String(r.install_id)];
+    if (!p || String(r.kind) !== 'error' || String(r.detail) !== 'network') return;
+    if (timerDay_(Date.parse(String(r.at))) !== yesterday) return;
+    var a = String(r.name);
+    if (p.failed[a]) p.failed[a]--;
+  });
+  var ids = Object.keys(phones).filter(function (id) { return phones[id].label.toLowerCase() !== 'owner'; })
+    .sort(function (a, b) { return phones[a].label < phones[b].label ? -1 : phones[a].label > phones[b].label ? 1 : 0; });
+  var nameCount = {};
+  ids.forEach(function (id) { var l = phones[id].label; nameCount[l] = (nameCount[l] || 0) + 1; });
+  var lines = [];
+  ids.forEach(function (id) {
+    var p = phones[id];
+    var name = p.label === '(no name)' ? tr_('health.noName') : p.label;
+    if (nameCount[p.label] > 1) name += ' (' + p.device + ')';
+    var release = /^\d+\.\d+\.\d+$/.test(p.app) ? p.app : '?';
+    var failedActs = Object.keys(p.failed).filter(function (a) { return p.failed[a] > 0; })
+      .sort(function (a, b) { return p.failed[b] - p.failed[a] || (a < b ? -1 : 1); });
+    var failed = failedActs.reduce(function (n, a) { return n + p.failed[a]; }, 0);
+    if (failed >= FRIEND_FAILED_MIN_) {
+      lines.push(tr_('friendCheck.failed', { name: name, n: failed, release: release,
+        list: failedActs.map(function (a) { return a + ' ' + p.failed[a]; }).join(', ') }));
+    }
+    if (p.tries >= FRIEND_TRIES_MIN_) lines.push(tr_('friendCheck.tries', { name: name, n: p.tries, k: FRIEND_TRIES_EACH_, release: release }));
+    var quiet = Math.floor((nowMs - Date.parse(p.lastAt)) / DAY);
+    if (quiet >= FRIEND_QUIET_DAYS_ && quiet <= HEALTH_QUIET_DAYS_ && told[id] !== p.lastAt) {
+      lines.push(tr_('friendCheck.quiet', { name: name, n: quiet, last: p.lastAt.substring(0, 10), release: release }));
+      told[id] = p.lastAt;
+    }
+    if (quiet < FRIEND_QUIET_DAYS_ && told[id]) delete told[id];   // back again: a later quiet spell is told again
+  });
+  return lines.length ? [tr_('friendCheck.title')].concat(lines).join('\n') : '';
+}
+
+// The hourly step. Returns { sent } or { skipped }. The first run ever only notes the phones already quiet (they are not news).
+function friendCheckIfDue_(nowMs) {
+  var now = nowMs || Date.now();
+  if (!friendCheckDue_(now)) return { skipped: 'not due' };
+  if (!getOwnerTelegramChatId_()) return { skipped: 'no telegram' };
+  var props = PropertiesService.getScriptProperties();
+  var raw = props.getProperty(FRIEND_QUIET_TOLD_KEY_);
+  var first = raw === null;
+  var told = {};
+  try { told = raw ? JSON.parse(raw) : {}; } catch (e) { told = {}; }
+  var text = buildFriendCheck_(now, told);
+  if (first) {
+    // Baseline: the build above noted every phone already quiet in `told`; build again with those noted, so only the other
+    // signs are sent.
+    var again = {};
+    Object.keys(told).forEach(function (k) { again[k] = told[k]; });
+    text = buildFriendCheck_(now, again);
+  }
+  var sent = true;
+  if (text) {
+    sent = false;
+    try { sent = sendTelegramText_(text); } catch (e) { console.error('friend check: ' + e); }
+  }
+  if (sent) {
+    props.setProperty(FRIEND_QUIET_TOLD_KEY_, JSON.stringify(told));
+    props.setProperty(FRIEND_CHECK_DAY_KEY_, timerDay_(now));
+  }
+  return text ? { sent: sent } : { skipped: 'nothing' };
 }
