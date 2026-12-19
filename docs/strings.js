@@ -227,6 +227,7 @@
     "signin.discardSaves": { en: { one: "Sign out and discard it", other: "Sign out and discard them" }, es: { one: "Cerrar sesión y descartarlo", other: "Cerrar sesión y descartarlos" } },
     "signin.waitSaves": { en: { one: "Wait and send it", other: "Wait and send them" }, es: { one: "Esperar y enviarlo", other: "Esperar y enviarlos" } },
     "common.savingToast": { en: "💾 Saving…", es: "💾 Guardando…" },
+    "common.savingSlow": { en: "💾 Saving… slower than usual, still going", es: "💾 Guardando… más lento que de costumbre, sigue en curso" },
     "common.deletingToast": { en: "⏳ Deleting…", es: "⏳ Eliminando…" },
     "common.stoppingToast": { en: "⏳ Stopping…", es: "⏳ Deteniendo…" },
     "common.notSaved": { en: "That was NOT saved: {error}", es: "Eso NO se guardó: {error}" },
