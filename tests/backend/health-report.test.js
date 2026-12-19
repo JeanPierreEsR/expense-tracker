@@ -131,29 +131,40 @@ test("the weekly message shows the timer days measured", () => {
   rt.run(`AUTOMATION_TIMINGS_KEY_; PropertiesService.getScriptProperties().setProperty('AUTOMATION_TIMINGS', JSON.stringify([{ steps: { emails: 4000, budgets: 90000 } }]))`);
   const text = report(rt);
   assert.match(text, /Google timer time: 75 min a day on average \(2 days measured; a free account gets 90\)/);
-  assert.match(text, /Worst day: 2026-12-19, 100 min\. Runs cut off at 6 minutes: 0/);
+  assert.match(text, /Worst day: 2026-12-19, 100 min\n/);
+  assert.match(text, /Runs cut off at 6 minutes \(or stuck\): none in the week/);
   assert.match(text, /Slowest step lately: "budgets", 90 s a run/);
 });
 
 const telegramTexts = (rt) => rt.svc.fetchLog.filter((f) => /sendMessage/.test(f.url)).map((f) => JSON.parse(f.options.payload).text);
 
-test("the warning goes once a day, only past 80 minutes, never on a friend's copy", () => {
+test("the weekly message counts the runs cut off, with the day that had most", () => {
+  const rt = appWithWeek();
+  const cutAt = (t) => rt.run(`timerStart_('automation', ${t}); timerStart_('automation', ${t + 15 * MIN}); timerEnd_('automation', ${t + 16 * MIN});`);
+  cutAt(MONDAY_10 - 3 * DAY);
+  cutAt(MONDAY_10 - 2 * DAY); cutAt(MONDAY_10 - 2 * DAY + HOUR);
+  assert.match(report(rt), /Runs cut off at 6 minutes \(or stuck\): 3 in the week, most on 2026-12-19 \(2\)/);
+  rt.run(`REQUEST_LANG_ = 'es'`);
+  assert.match(report(rt), /Ejecuciones cortadas a los 6 minutos \(o colgadas\): 3 en la semana, la mayoría el 2026-12-19 \(2\)/);
+});
+
+test("the warning goes once a day, only past 240 minutes, never on a friend's copy", () => {
   const { rt } = freshApp({ small: true });
   linkTelegram(rt);
-  const start = MONDAY_10 - 2 * HOUR;
-  rt.run(`timerStart_('automation', ${start}); timerEnd_('automation', ${start + 79 * MIN});`);
+  const start = MONDAY_10 - 5 * HOUR;
+  rt.run(`timerStart_('automation', ${start}); timerEnd_('automation', ${start + 239 * MIN});`);
   assert.equal(rt.run(`timerTimeWarnIfDue_(${MONDAY_10})`).skipped, "under");
   rt.run(`timerStart_('ping', ${start}); timerEnd_('ping', ${start + 2 * MIN});`);
   assert.equal(rt.run(`timerTimeWarnIfDue_(${MONDAY_10})`).sent, true);
   assert.equal(rt.run(`timerTimeWarnIfDue_(${MONDAY_10 + HOUR})`).skipped, "warned");
   const texts = telegramTexts(rt);
   assert.equal(texts.length, 1);
-  assert.match(texts[0], /Google timer time today: 81 min of the 90/);
+  assert.match(texts[0], /Google timer time today: 241 min, past the 240-minute warning line/);
 
   const friend = freshApp({ small: true }).rt;
   linkTelegram(friend);
   friend.svc.props.set("FEATURES", "keepawake");
-  friend.run(`timerStart_('automation', ${start}); timerEnd_('automation', ${start + 85 * MIN});`);
+  friend.run(`timerStart_('automation', ${start}); timerEnd_('automation', ${start + 250 * MIN});`);
   assert.equal(friend.run(`timerTimeWarnIfDue_(${MONDAY_10})`).skipped, "friend");
 });
 

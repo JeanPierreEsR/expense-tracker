@@ -6,7 +6,9 @@
  *   - Timer time: the two timers (the 15-minute automation and the 5-minute keep-warm ping) note when they start and add their run
  *     time to a small daily counter in a Script Property (never in the Sheet). A run Google cuts off at 6 minutes never reaches its
  *     end, so the next run finds its start note and counts it as 6 minutes and one cut-off. 8 days are kept. A free Google account
- *     gets 90 minutes of timer time a day; past TIMER_WARN_MIN_ in a day the owner gets one Telegram warning that day.
+ *     gets 90 minutes of timer time a day by Google's published table, but the owner's copy runs well above it without failing; past
+ *     TIMER_WARN_MIN_ in a day the owner gets one Telegram warning that day. A run that hangs and fails later (8 minutes) leaves its
+ *     start note too, so it is counted as a cut-off as well.
  *   - Every Monday after 9:00 (the person's time zone) one Telegram message about the 7 days before: timer time, each phone that
  *     reports (calls, failures leaving out "no connection", retries, release, or how long it has been quiet), what was done in Needs
  *     review per bank, and how full the two report tabs are. Built only from what is already collected: "Perf Reports" and
@@ -19,7 +21,8 @@ var TIMER_TIME_KEY_ = 'TIMER_TIME:';           // + 'automation' | 'ping'
 var TIMER_CUT_MS_ = 6 * 60 * 1000;             // Google stops a run at 6 minutes
 var TIMER_KEEP_DAYS_ = 8;
 var TIMER_LIMIT_MIN_ = 90;                     // a free Google account's daily timer time (Google's published quota)
-var TIMER_WARN_MIN_ = 80;                      // owner's choice 2026-12-19 (70% would warn every day at today's use)
+var TIMER_WARN_MIN_ = 240;                     // owner's choice 2026-12-19: ~20% above the worst day seen (202 min); the copy has
+                                               // run at 142-202 min a day with no daily-limit failure, so 90 is not what stops it
 var TIMER_WARNED_KEY_ = 'TIMER_WARNED_DAY';
 var HEALTH_REPORT_WEEK_KEY_ = 'HEALTH_REPORT_WEEK';
 var HEALTH_REPORT_HOUR_ = 9;
@@ -129,7 +132,7 @@ function timerTimeWarnIfDue_(nowMs) {
   if (!day || day.ms < TIMER_WARN_MIN_ * 60000) return { skipped: 'under' };
   if (!getOwnerTelegramChatId_()) return { skipped: 'no telegram' };
   var slow = slowestTimerStep_();
-  var text = tr_('health.timerWarn', { min: minutes_(day.ms), limit: TIMER_LIMIT_MIN_ })
+  var text = tr_('health.timerWarn', { min: minutes_(day.ms), warn: TIMER_WARN_MIN_, limit: TIMER_LIMIT_MIN_ })
     + (slow ? '\n' + tr_('health.timerSlowest', { step: slow.step, s: slow.seconds }) : '');
   var sent = false;
   try { sent = sendTelegramText_(text); } catch (e) { console.error('timer warning: ' + e); }
@@ -185,10 +188,16 @@ function buildHealthReport_(nowMs) {
   if (!measured.length) {
     lines.push(tr_('health.timerNone'));
   } else {
-    var total = 0, cut = 0, worst = measured[0];
-    measured.forEach(function (d) { total += days[d].ms; cut += days[d].cut; if (days[d].ms > days[worst].ms) worst = d; });
+    var total = 0, cut = 0, worst = measured[0], mostCut = measured[0];
+    measured.forEach(function (d) {
+      total += days[d].ms; cut += days[d].cut;
+      if (days[d].ms > days[worst].ms) worst = d;
+      if (days[d].cut > days[mostCut].cut) mostCut = d;
+    });
     lines.push(tr_('health.timerAvg', { min: minutes_(total / measured.length), limit: TIMER_LIMIT_MIN_, n: measured.length }));
-    lines.push(tr_('health.timerWorst', { day: worst, min: minutes_(days[worst].ms), cut: cut }));
+    lines.push(tr_('health.timerWorst', { day: worst, min: minutes_(days[worst].ms) }));
+    // Runs Google stopped at 6 minutes (or that hung and failed): the problem that really happens, unlike the daily limit.
+    lines.push(cut ? tr_('health.timerCuts', { n: cut, day: mostCut, most: days[mostCut].cut }) : tr_('health.timerCutsNone'));
     var slow = slowestTimerStep_();
     if (slow) lines.push(tr_('health.timerSlowest', { step: slow.step, s: slow.seconds }));
   }
