@@ -5233,6 +5233,15 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         }
         // A repayment's own money entry turned into a NEW LOAN: the repayment is cancelled (convertRepaymentToLoan).
         // Money that arrived can only be a loan the friend gave, money that left only one the owner gave.
+        // A repayment's extra turned into a loan (owner, 2026-12-19): money that left is a loan the owner gave, money that
+        // arrived one received, of the extra's whole amount and currency (the server says the same).
+        if (isLoanKind && editingRepaymentExtra_) {
+          const arrived = editingEntryOriginalType === "income";
+          if (direction !== (arrived ? "i_owe_them" : "they_owe_me")) throw new Error(tr(arrived ? "convert.extraLoanIn" : "convert.extraLoanOut"));
+          if (currency !== editingRepaymentExtra_.currency || Math.abs(Number(amount) - Math.abs(Number(editingRepaymentExtra_.total))) > 0.004) {
+            throw new Error(tr("convert.extraLoanAmount", { friend: editingRepaymentExtra_.friend, cur: editingRepaymentExtra_.currency, amount: moneyFmt(Math.abs(Number(editingRepaymentExtra_.total))) }));
+          }
+        }
         const fromRepayment = isLoanKind && !!editingRepayment_;
         if (fromRepayment) {
           const moneyIn = editingRepayment_.direction === "they_owe_me";
@@ -43354,6 +43363,12 @@ function openReviewTransferModal(entry, mode) {
     .sort((x, y) => Math.abs(y.net) - Math.abs(x.net))[0];
   // Only a real hint picks someone: the place's past choice, or (a repayment) the friend with the debt it pays. Else "Pick a friend…".
   document.getElementById("review-transfer-friend").value = hintedFriend ? hintedFriend.id : owedFriend ? owedFriend.id : "";
+  // A repayment's extra turned into a loan (owner, 2026-12-19): the same person to start with, and the extra's whole amount
+  // (another amount is changed in the repayment's editor first; the server refuses it too).
+  const extra = mode === "loan" && entry.link && entry.link.kind === "repaymentExtra" ? entry.link : null;
+  if (extra && meta.friends.some((f) => f.id === extra.friend_id)) document.getElementById("review-transfer-friend").value = extra.friend_id;
+  document.getElementById("review-transfer-amount").readOnly = !!extra;
+  if (extra) document.getElementById("review-transfer-context").textContent += ". " + tr("review.extraToLoanNote", { friend: extra.friend || "" });
   syncRepayWay_();
   fillReviewOverpay_(incoming);
   document.getElementById("review-transfer-amount").value = Math.abs(Number(entry.amount));   // (before the loans' sync: it compares with it)

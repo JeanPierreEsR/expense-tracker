@@ -712,6 +712,27 @@ function ensureSettlementsGapColumn_() {
   if (headers.indexOf('gap_entry_id') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('gap_entry_id'));
 }
 
+// gap_loan_id = the loan a repayment's extra was turned into (owner, 2026-12-19, convertEntryToLoan on the extra). Only for
+// bank statements: the bank shows ONE line for the repayment and that money, so the matcher adds the loan's money entry.
+function ensureSettlementsGapLoanColumn_() {
+  if (memoHasColumns_('Settlements', ['gap_loan_id'])) return;
+  var sheet = headerSheet_('Settlements');
+  var headers = getHeaders(sheet);
+  if (headers.indexOf('gap_loan_id') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('gap_loan_id'));
+}
+
+// A repayment's extra turned into a loan: the money that left can only be a loan the owner gave (an extra that arrived, one
+// received), of the extra's whole amount and currency (another amount is changed in the repayment's editor first).
+function checkExtraToLoan_(entry, payload, part) {
+  var arrived = entry.type === 'income';
+  if (payload.direction !== (arrived ? 'i_owe_them' : 'they_owe_me')) throw new Error(tr_(arrived ? 'convert.extraLoanIn' : 'convert.extraLoanOut'));
+  var amount = Math.round(Math.abs(Number(entry.amount)) * 100) / 100;
+  if (String(payload.currency || '').toUpperCase() !== String(entry.currency || '').toUpperCase() ||
+      Math.abs(Number(payload.amount) - amount) > 0.004) {
+    throw new Error(tr_('convert.extraLoanAmount', { friend: part.friend, cur: entry.currency, amount: moneyFmt_(amount) }));
+  }
+}
+
 // The live gap entry of a repayment's rows (null when none, or when the entry was deleted).
 function gapEntryOfRows_(rows) {
   for (var i = 0; i < rows.length; i++) {
@@ -1152,10 +1173,11 @@ function updateLoanStatusFromSettlements_(loanId) {
   if (String(loan.pending_income) === '1') syncWaitingIncomeMarker_(loan, status);
 }
 
-function recordSettlementRow_(loanId, date, amount, paymentMethodId, offsetLoanId, transferEntryId, limited, gapEntryId) {
+function recordSettlementRow_(loanId, date, amount, paymentMethodId, offsetLoanId, transferEntryId, limited, gapEntryId, gapLoanId) {
   appendRowObject('Settlements', {
     limited: limited ? 1 : '',
     gap_entry_id: gapEntryId || '',
+    gap_loan_id: gapLoanId || '',
     id: Utilities.getUuid(),
     loan_id: loanId,
     date: date,
@@ -2121,9 +2143,16 @@ function convertEntryInto_(payload, kind) {
       throw new Error(tr_(left ? (kind === 'loan' ? 'convert.depositIsLent' : 'convert.depositIsPaid') : (kind === 'loan' ? 'convert.withdrawalIsBorrowed' : 'convert.withdrawalIsReceived')));
     }
   }
-  // A repayment's extra income / expense is part of that repayment: converting it would delete it on its own.
+  // A repayment's extra income / expense is part of that repayment: converting it would delete it on its own. One way out
+  // (owner, 2026-12-19): the extra becomes a LOAN of its whole amount, the repayment keeps what its loans took, and the new
+  // loan is remembered on the repayment's rows (`gap_loan_id`) so the bank's one line still matches the two.
   var asPart = repaymentPartInfo_(entry.id);
-  if (asPart && asPart.kind === 'gap') throw new Error(tr_('typeChange.isRepaymentExtra'));
+  var extraRows = null;
+  if (asPart && asPart.kind === 'gap') {
+    if (kind !== 'loan' || bankInstallmentEntryIds_()[entry.id]) throw new Error(tr_('typeChange.isRepaymentExtra'));
+    checkExtraToLoan_(entry, payload, asPart);
+    extraRows = repaymentOfEntry_(entry.id).rows;
+  }
   if (payload.direction !== 'they_owe_me' && payload.direction !== 'i_owe_them') throw new Error(tr_('err.invalidDirection'));
   if (!getAllRows('Friends').some(function (f) { return f.id === payload.friend_id; })) throw new Error(tr_('err.friendNotFound'));
   if (!(Number(payload.amount) > 0)) throw new Error(tr_('err.validAmount'));
@@ -2208,6 +2237,11 @@ function convertEntryInto_(payload, kind) {
         project_id: payload.project_id,   // only sent for a partner's loan on a company copy (Partners.gs); blank otherwise
         company_id: payload.company_id
       });
+      if (extraRows) {
+        ensureSettlementsGapLoanColumn_();
+        extraRows.forEach(function (r) { updateRowFields_('Settlements', r.id, { gap_entry_id: '', gap_loan_id: loan.id }); });
+        return { loan: loan, from_extra: true };
+      }
       rememberPayeeHabit_(entry, 'loan', payload);   // PayeeGuess.gs: the next one from this place gets a suggestion
       return { loan: loan };
     }
@@ -2496,10 +2530,22 @@ function syncRepaymentAfterEntryEdit_(entryId, fields) {
 function buildRepaymentTotalsForMatching_() {
   ensureSettlementsGapColumn_();
   var out = {};
+  var loans = null;   // (gap_loan_id is only read: a copy with no such column has no extra turned into a loan)
   getAllRows('Settlements').forEach(function (s) {
-    if (s.offset_loan_id || !s.transfer_entry_id || !s.gap_entry_id || out[s.transfer_entry_id]) return;
-    var te = getEntryById_(s.transfer_entry_id), ge = getEntryById_(s.gap_entry_id);
-    if (!te || !ge) return;
+    if (s.offset_loan_id || !s.transfer_entry_id || out[s.transfer_entry_id]) return;
+    var ge = null;
+    if (s.gap_entry_id) ge = getEntryById_(s.gap_entry_id);
+    else if (s.gap_loan_id) {
+      // An extra turned into a loan: the loan's own money entry, when it moved the same account in the same currency.
+      loans = loans || getAllRows('Loans');
+      var loan = loans.find(function (l) { return l.id === s.gap_loan_id; });
+      ge = loan && loan.transfer_entry_id ? getEntryById_(loan.transfer_entry_id) : null;
+    }
+    if (!ge) return;
+    var te = getEntryById_(s.transfer_entry_id);
+    if (!te) return;
+    if (s.gap_loan_id && !s.gap_entry_id && (String(ge.currency) !== String(te.currency) ||
+        (ge.payment_method_id || ge.to_payment_method_id) !== (te.payment_method_id || te.to_payment_method_id))) return;
     out[s.transfer_entry_id] = { gapEntryId: ge.id, total: Math.round((Number(te.amount) + Number(ge.amount)) * 100) / 100 };
   });
   return out;
@@ -3288,6 +3334,7 @@ function getFriendRepaymentHistory(payload) {
       g.amount += part.amount;
       if (s.limited) g.limited = true;
       if (s.gap_entry_id && !g.gap_entry_id) g.gap_entry_id = s.gap_entry_id;
+      if (s.gap_loan_id && !g.gap_loan_id) g.gap_loan_id = s.gap_loan_id;
       // one loan paid in two pieces by the same repayment (e.g. after "Apply to a loan") is still ONE loan on the line
       var same = g.parts.find(function (x) { return x.loan_id === part.loan_id; });
       if (same) same.amount = Math.round((same.amount + part.amount) * 100) / 100; else g.parts.push(part);
@@ -3300,7 +3347,8 @@ function getFriendRepaymentHistory(payload) {
       payment_method_id: s.payment_method_id || '', has_transfer_entry: !!s.transfer_entry_id, transfer_entry_id: s.transfer_entry_id || '',
       parts: s.offset_loan_id ? [] : [part],
       limited: !!s.limited && !s.offset_loan_id,
-      gap_entry_id: (!s.offset_loan_id && s.gap_entry_id) || ''
+      gap_entry_id: (!s.offset_loan_id && s.gap_entry_id) || '',
+      gap_loan_id: (!s.offset_loan_id && s.gap_loan_id) || ''   // its extra was turned into a loan: never linked to another entry
     };
     lines.push(line);
     if (!s.offset_loan_id && s.transfer_entry_id) groups[s.transfer_entry_id] = line;
@@ -3384,7 +3432,7 @@ function linkEarlierGapEntries_(lines, loans) {
   var gapSheet = null, gapHeaders = null;
   var claimed = {};
   getAllRows('Settlements').forEach(function (st) { if (st.gap_entry_id) claimed[st.gap_entry_id] = true; });
-  var candidates = lines.filter(function (l) { return !l.is_offset && !l.gap_entry_id && l.transfer_entry_id; });
+  var candidates = lines.filter(function (l) { return !l.is_offset && !l.gap_entry_id && !l.gap_loan_id && l.transfer_entry_id; });
   if (!candidates.length) return;
   var entries = getAllRows('Entries');
   candidates.forEach(function (line) {
@@ -3436,6 +3484,8 @@ function reassignRepayment(payload) {
   if (!anchorLoan) throw new Error(tr_('err.loanNotFound'));
 
   var oldTotal = Math.round(group.reduce(function (sum, s) { return sum + Number(s.amount); }, 0) * 100) / 100;
+  // An extra already turned into a loan stays remembered on the rewritten rows (bank statements: one line for both).
+  var gapLoanId = (group.find(function (s) { return s.gap_loan_id; }) || {}).gap_loan_id || '';
   // The total that arrived = what sits on loans + the part held in its income/expense entry (if any).
   var oldGapEntry = gapEntryOfRows_(group);
   var oldGapAmount = oldGapEntry ? Math.round(Number(oldGapEntry.amount) * 100) / 100 : 0;
@@ -3521,7 +3571,7 @@ function reassignRepayment(payload) {
   group.forEach(function (s) { ids[s.id] = true; });
   deleteRowsWhere_('Settlements', function (s) { return ids[s.id]; });
   plan.forEach(function (item) {
-    recordSettlementRow_(item.loan_id, newDate, item.amount, newPm, '', first.transfer_entry_id || '', limit, gapEntryId);
+    recordSettlementRow_(item.loan_id, newDate, item.amount, newPm, '', first.transfer_entry_id || '', limit, gapEntryId, gapLoanId);
     touched[item.loan_id] = true;
   });
   Object.keys(touched).forEach(updateLoanStatusFromSettlements_);
