@@ -2448,6 +2448,7 @@
     "forgive.context": { en: "{name} · {cur} {amount} remaining", es: "{name} · quedan {cur} {amount}" },
     "forgive.convertIncome": { en: "Convert remaining balance to income", es: "Convertir el saldo restante en ingreso" },
     "forgive.recordedExpense": { en: " — this will be recorded as an expense in the category below.", es: " — se registrará como gasto en la categoría de abajo." },
+    "forgive.budgetChecking": { en: "⏳ Checking your budgets…", es: "⏳ Revisando tus presupuestos…" },
     "forgive.budgetAfter": { en: "Counts in the {name} budget: {pct}% after this ({cur} {spent} of {cur} {amount}).", es: "Se cuenta en el presupuesto {name}: {pct}% después de esto ({cur} {spent} de {cur} {amount})." },
     "forgive.recordedIncome": { en: " — this will be recorded as income in the category below.", es: " — se registrará como ingreso en la categoría de abajo." },
 
@@ -2634,6 +2635,7 @@
     "budgetModal.alertHint": { en: "Comma-separated percentages of the budget. You'll get an alert the first time spending crosses each one, once per period.", es: "Porcentajes del presupuesto separados por comas. Recibirás un aviso la primera vez que el gasto cruce cada uno, una vez por periodo." },
     "budgetModal.save": { en: "Save budget", es: "Guardar presupuesto" },
     "budgetModal.delete": { en: "Delete this budget", es: "Eliminar este presupuesto" },
+    "budgetModal.rateChecking": { en: "⏳ Checking the exchange rate…", es: "⏳ Revisando el tipo de cambio…" },
     "budgetModal.noRate": { en: "⚠️ No exchange rate saved for {currency} yet.", es: "⚠️ Aún no hay un tipo de cambio registrado para {currency}." },
     "budgetModal.edit": { en: "Edit budget", es: "Editar presupuesto" },
 

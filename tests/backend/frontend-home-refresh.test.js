@@ -8,7 +8,7 @@ const app = fs.readFileSync(path.join(__dirname, "..", "..", "docs", "app.js"), 
 const between = (from, to) => app.slice(app.indexOf(from), app.indexOf(to, app.indexOf(from)));
 
 test("deleting one entry, a plain Confirm and a new rate each ask for fresh numbers", () => {
-  assert.match(between("async function confirmAndDiscardEntry_", 'document.getElementById("delete-entry-btn")'), /refreshHomeGlance_\(true\);\s*\/\/[^\n]*\n\s*return true;/);
+  assert.match(between("async function confirmAndDiscardEntry_", 'document.getElementById("delete-entry-btn")'), /refreshHomeGlance_\(true\);[^\n]*\n\s*await allRefreshed_\(refreshLoans\(\), glance\);[^\n]*\n\s*return true;/);   // (waited for since the loading sweep, 2026-12-18)
   assert.match(between('confirmBtn.addEventListener("click"', 'discardBtn.addEventListener("click"'), /applyReviewAction_[\s\S]*refreshHomeGlance_\(true\)/);
   assert.match(between('callApi("setExchangeRate", usd ? { currency, month, per_usd: rate } : { currency, month, rate })', "catch (err)"), /refreshHomeGlance_\(true\)/);
 });

@@ -4723,6 +4723,7 @@ function renderRateMeaning_() {
     el.hidden = false;
     return;
   }
+  if (st && !st.firstEver && !st.prevKnown && raw > 0) { el.textContent = tr("budgetModal.rateChecking"); el.hidden = false; return; }   // (until the server says whether it is the first rate)
   if (!st || !st.firstEver || !(raw > 0)) { el.hidden = true; return; }
   const usdFrom = st.inverted ? usdRateTarget_(st.currency) : "USD", usdTo = st.inverted ? "USD" : usdRateTarget_(st.currency);
   const from = st.usd ? usdFrom : st.inverted ? homeCur() : st.currency;
@@ -4751,9 +4752,11 @@ function openRateModal(currency, month, required, existingRate) {
         opening.inverted = usd ? strongerThanUsd_(currency, prev) : weakerThanMain_(currency, prev);
         renderRateModalLabels_();
       }
-      if (prev == null) { opening.firstEver = true; if (rateModalState === opening) renderRateMeaning_(); }
+      opening.prevKnown = true;
+      if (prev == null) opening.firstEver = true;
+      if (rateModalState === opening) renderRateMeaning_();
       return prev;
-    }).catch(() => null);
+    }).catch(() => { opening.prevKnown = true; if (rateModalState === opening) renderRateMeaning_(); return null; });
     document.getElementById("rate-modal-title").textContent = tr("rateModal.titleWithCurrency", { currency });
     const monthWords = I18n.fmtMonthYear(new Date(yy, mm - 1, 1), true);
     opening.monthWords = monthWords;
@@ -5278,10 +5281,13 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           const one = !(chosen && chosen.length) ? oneForgiveAlloc_(CHOOSE_ENTRY_) : null;
           if (one) Object.assign(conversionPayload, { allocations: [one], limit: true, forgive_rest: true });   // one loan, its small rest forgiven
         }
+        // "Saving…" stays until the lists have caught up (refreshAfterPopupEdit below; loading sweep 2026-12-18: it went at the
+        // server's answer and the lists changed seconds later); a refusal takes it away at once.
         try {
           result = popupHiddenEarly ? await callApi(conversionAction, conversionPayload) : await callConversion_(conversionAction, conversionPayload);
-        } finally {
+        } catch (convErr) {
           hideToast_(tr("common.savingToast"));
+          throw convErr;
         }
         if (wasPending) { dropReviewCard_(editingEntryId); refreshReviewQueue().catch(() => {}); refreshHomeGlance_(true); }
         exitEditMode();
@@ -5435,6 +5441,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         document.getElementById("edit-entry-modal-backdrop").hidden = true;
         popupHiddenEarly = true;
         entrySheetSavingBehind_ = true;
+        showToast_(tr("common.savingToast"), true);   // (until the lists have caught up, as the other conversions)
       }
       await callConversion_("convertRepaymentToEntry", {
         entry_id: editingEntryId,
@@ -5479,6 +5486,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         document.getElementById("edit-entry-modal-backdrop").hidden = true;
         popupHiddenEarly = true;
         entrySheetSavingBehind_ = true;
+        showToast_(tr("common.savingToast"), true);   // (until the lists have caught up, as the other conversions)
       }
       await callConversion_("convertLoanToEntry", {
         entry_id: editingEntryId,
@@ -5785,8 +5793,10 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     updateRepeatField_();
 
     if (!backgroundSaved) {
-      await refreshEntryList();
-      refreshExpectedRecurring();
+      // A conversion saved behind the screen waits for these too ("Saving…" is up until the screens show it).
+      const expectedShown = refreshExpectedRecurring();
+      await Promise.all([refreshEntryList(), popupHiddenEarly && Promise.resolve(expectedShown).catch(() => {}),
+        popupHiddenEarly && refreshLoans().catch(() => {})]);
       // A project screen underneath shows the income just saved (and what is still expected).
       if (businessOn() && !document.getElementById("screen-business-detail").hidden) refreshBusinessDetail_().catch(() => {});
     }
@@ -5796,10 +5806,14 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       closeConfirmPendingPopup();
       sendPendingConfirmInBackground_(pendingId);
     } else if (editingViaPopup) {
-      // A conversion saved behind the screen: say it landed (the form's own notice went with the hidden pop-up).
-      if (popupHiddenEarly && lastFormNotice_) showToast_(lastFormNotice_, false, 6000);
+      // A conversion saved behind the screen: say it landed (the form's own notice went with the hidden pop-up) once the lists
+      // show it; until then "Saving…" stays.
       entrySheetSavingBehind_ = false;
       await refreshAfterPopupEdit(sheetSeq);
+      if (popupHiddenEarly) {
+        if (lastFormNotice_) showToast_(lastFormNotice_, false, 6000);
+        else hideToast_(tr("common.savingToast"));
+      }
     } else if (programmedInstead) {
       // Stays on the (now-cleared) form instead of jumping back to the
       // category picker like a normal save does — that jump would hide
@@ -5853,7 +5867,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     if (errorEl.textContent && errorEl.scrollIntoView) errorEl.scrollIntoView({ block: "nearest", behavior: "smooth" });
   } finally {
     submitBtn.disabled = false;
-    if (popupHiddenEarly) entrySheetSavingBehind_ = false;
+    if (popupHiddenEarly) { entrySheetSavingBehind_ = false; hideToast_(tr("common.savingToast")); }   // (a refusal or a failed refresh: never left on)
   }
 });
 
@@ -9512,6 +9526,9 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
     if (await askConfirmApp_(tr("delete.exchangeBoth", { amount: formatAmount(exchangePartner.amount, exchangePartner.currency), date: listDate_(exchangePartner.date) }), tr("confirmBtn.deleteBoth"), { cancel: tr("confirmBtn.onlyThisOne") })) partner = exchangePartner;
   }
   if (onConfirmed) onConfirmed();
+  // "Deleting…" stays until the server is done AND the totals and lists have caught up; the caller takes it away after its own
+  // refresh (loading sweep 2026-12-18: the window closed and nothing said a delete was still on its way).
+  showToast_(tr("common.deletingToast"), true);
   const discardPayload = refundsChoice === "delete" ? { id, repayments: repaymentsChoice, refunds: "delete" } : { id, repayments: repaymentsChoice };
   if (partner && discardPairOn_()) {   // the other half in the same trip
     const res = await callApi("discardEntry", Object.assign(discardPayload, { pair_id: partner.id }));
@@ -9522,8 +9539,8 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
     try { await callApi("discardEntry", { id: partner.id }); }
     catch (err) { showAppMessage_(tr("delete.exchangeBothFailed", { error: err.message })); }
   }
-  refreshLoans().catch(() => {});
-  refreshHomeGlance_(true);   // the totals at the top of Home no longer include it
+  const glance = refreshHomeGlance_(true);   // the totals at the top of Home no longer include it
+  await allRefreshed_(refreshLoans(), glance);   // (waited for: "Deleting…" stays until they show it)
   return true;
 }
 
@@ -9558,6 +9575,7 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
     if (refundOf) refundRemovingOf_.delete(refundOf);
     renderEntryListFromCache_();
     if (wasPopup) await refreshUnderPopup_();   // the window closed when the person confirmed: it may now hold a new entry
+    hideToast_(tr("common.deletingToast"));
     showAppMessage_(err.message);
     return;
   } finally {
@@ -9565,11 +9583,13 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
   }
   if (!ok) { if (refundOf) refundRemovingOf_.delete(refundOf); return; }
   try { await refreshEntryList(); }   // the entry is gone from the server by now
+  catch (e) { /* the list shows its own error */ }
   finally { if (refundOf) refundRemovingOf_.delete(refundOf); }
   deletingEntryIds_.delete(id);
   renderEntryListFromCache_();
-  refreshExpectedRecurring();
-  if (wasPopup) await refreshUnderPopup_();   // the same: never close the window again
+  try {
+    await Promise.all([Promise.resolve(refreshExpectedRecurring()).catch(() => {}), wasPopup && refreshUnderPopup_()]);   // the same: never close the window again
+  } finally { hideToast_(tr("common.deletingToast")); }
 });
 
 // ---- Editing as a pop-up (from an Overview drill-down) ----
@@ -10609,7 +10629,7 @@ function queueMoneyAction_(action, payload, label, ctx, replaces) {
   items.push({ id, action, payload: Object.assign({}, payload, { client_id: id }), label, ctx: ctx || {}, status: "saving", lastError: null, queuedAt: Date.now(), copy: saveCopy_() });
   setMoneyQueue_(items);
   renderSaveFailedBanner_();
-  showToast_(tr("common.savingToast"));
+  showToast_(tr("common.savingToast"), true);   // stays until the save AND the screens' refresh are done (flushMoneyQueue_; loading sweep 2026-12-18)
   if (guided_ && guided_.watchMoney === action && Spotlight.isRunning()) guided_.moneyId = id;   // the Record repayment tutorial follows this save
   flushMoneyQueue_();
   return id;
@@ -10651,9 +10671,8 @@ async function afterMoneySaved_(item) {
     if (ctx.convert) await refreshEntryList();
     if (item.action === "recordRepayment") refreshReviewQueue().catch(() => {});
   } else {
-    await refreshEntryList();
-    refreshReviewQueue().catch(() => {});
-    refreshBalances().catch(() => {});
+    // (together, and waited for: "Saving…" stays until Home and its cards show the exchange)
+    await Promise.all([refreshEntryList(), refreshReviewQueue().catch(() => {}), refreshBalances().catch(() => {})]);
     if (ctx.partner) {   // a partner's money from the "+": the Partners card, a loan's Loans tab, a new partner in the lists
       refreshOverview().catch(() => {});
       if (ctx.loan) refreshLoans().catch(() => {});
@@ -10676,6 +10695,7 @@ function moneyThenReads_(item) {
 }
 
 let moneyFlushing_ = false;
+const moneyStillSaving_ = () => getMoneyQueue_().some((q) => q.status === "saving" && !q.waitingNet);
 
 // One at a time, in the order saved. Called after every save, at startup, and when a failed one is retried.
 async function flushMoneyQueue_() {
@@ -10716,10 +10736,14 @@ async function flushMoneyQueue_() {
           : tr(item.payload && item.payload.limit ? "money.repaidLimited" : "money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
       } else if (item.action === "recordRepayment" && result && result.forgiven && result.forgiven.length) {
         showToast_(tr("repay.forgivenRest", { cur: result.currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
+      } else if (moneyStillSaving_()) {
+        showToast_(tr("common.savingToast"), true);   // the next one is on its way: "Saved" waits for it
       } else {
         showToast_(tr("common.savedToast"));
       }
     }
+    // Nothing more on its way (failed, or waiting for the connection: the amber bar / the red bar say so): "Saving…" goes.
+    if (!moneyStillSaving_()) hideToast_(tr("common.savingToast"));
   } finally {
     moneyFlushing_ = false;
   }
@@ -11943,14 +11967,14 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
     if (chargeBtn) chargeBtn.addEventListener("click", () => {
       item.remove();
       saveBehindScreen_(() => callApi("fillChargeFromReview", { pendingId: entry.id, entryId: entry.charge_match.entryId }),
-        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); }, reviewFail_(entry));
+        () => allRefreshed_(refreshReviewQueue(), refreshHomeGlance_(true), refreshEntryList()), reviewFail_(entry));
     });
 
     const refundBtn = item.querySelector(".review-refund-btn");
     if (refundBtn) refundBtn.addEventListener("click", () => {
       item.remove();
       saveBehindScreen_(() => callApi("applyRefundMatch", { pending_id: entry.id, entry_id: entry.refund_match.entry_id }),
-        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); }, reviewFail_(entry));
+        () => allRefreshed_(refreshReviewQueue(), refreshHomeGlance_(true), refreshEntryList(), refreshExpectedRecurring(), refreshLoans()), reviewFail_(entry));
     });
 
     const waitingBtn = item.querySelector(".review-waiting-btn");
@@ -11959,7 +11983,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       item.remove();
       saveBehindScreen_(() => callApi("convertEntryToRepayment", { entry_id: entry.id, friend_id: m.friend_id, direction: "they_owe_me", amount: Math.abs(Number(entry.amount)), currency: entry.currency, date: entry.date,
         payment_method_id: entry.payment_method_id, description: entry.description, require_owed: true, overpay_pending_ok: true, allocations: [{ loan_id: m.loan_id, amount: Math.abs(Number(entry.amount)) }] }),
-        () => { refreshReviewQueue(); refreshHomeGlance_(true); refreshEntryList(); refreshExpectedRecurring(); refreshLoans().catch(() => {}); }, reviewFail_(entry));
+        () => allRefreshed_(refreshReviewQueue(), refreshHomeGlance_(true), refreshEntryList(), refreshExpectedRecurring(), refreshLoans()), reviewFail_(entry));
     });
 
     confirmBtn.addEventListener("click", reviewCardOnce_(item, async () => {
@@ -12150,13 +12174,16 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       // A "Loading…" while the latest copy comes (a few seconds on a phone; nothing showed, speed audit 2026-12-16); a second tap meanwhile
       // does nothing.
       let rowEditsLoading = false;
-      const withRowEdits = (open) => async () => {
+      // ahead: what the window will ask for as it opens, asked together with the entry so it opens whole (loading sweep 2026-12-18:
+      // the exchange window's "other side waiting" list filled in a moment after the window).
+      const withRowEdits = (open, ahead) => async () => {
         if (rowEditsLoading) return;
         rowEditsLoading = true;
         const loading = tr("common.loading");
         showToast_(loading, true);
         let merged = null;
-        try { merged = await entryWithRowEdits(false); } finally { hideToast_(loading); rowEditsLoading = false; }
+        const early = ahead ? ahead() : null;
+        try { merged = await entryWithRowEdits(false); if (early) await early.catch(() => {}); } finally { hideToast_(loading); rowEditsLoading = false; }
         if (merged) open(merged);
       };
       // The full form opens at the tap with "Loading…" and fills once the latest copy is here (loading standard).
@@ -12196,8 +12223,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         dropReviewCard_(entry.id);
         saveBehindScreen_(() => callApi("convertPendingToTransfer", body), async () => {
           makeTransferBtn.disabled = false;
-          refreshReviewQueue().catch(() => {});
-          refreshEntryList();
+          await allRefreshed_(refreshReviewQueue(), refreshEntryList());
         }, reviewFail_(entry));
       });
       const loanBtn = item.querySelector(".review-loan-btn");
@@ -12209,7 +12235,8 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       // Money that arrived (an income, or a transfer with only a "To") is the "arrived" side; anything else left.
       const exchangeBtn = item.querySelector(".review-exchange-btn");
       if (exchangeBtn) exchangeBtn.addEventListener("click", withRowEdits((e) =>
-        openExchangeModal_({ entry: e, leg: e.type === "income" || (e.type === "transfer" && e.to_payment_method_id && !e.payment_method_id) ? "in" : "out" })));
+        openExchangeModal_({ entry: e, leg: e.type === "income" || (e.type === "transfer" && e.to_payment_method_id && !e.payment_method_id) ? "in" : "out" }),
+        () => exchangeOtherPendingAsk_(entry.id)));
     }
 
     reviewPutBackRowEdits_(item, rowEdits.get(entry.id));
@@ -12597,6 +12624,13 @@ function fillExchangeForm_(opts) {
 // Made from a waiting item: the other side may be waiting too (the bank's e-mail of the money that arrived). Picking it fills that
 // side and, on Save, turns it in place instead of leaving it in Needs review as a possible duplicate (testers 2.68.2, Valeria).
 let exchangeOtherPendingId_ = "";
+let exchangeOtherPendingPre_ = null;   // { id, p }: asked before the window opened (Needs review's button), used once
+function exchangeOtherPendingAsk_(id) {
+  if (!((meta && meta.capabilities) || {}).exchangeOtherPending) return null;
+  const p = callApi("listExchangeOtherPending", { id });
+  exchangeOtherPendingPre_ = { id, p };
+  return p;
+}
 async function fillExchangeOtherPending_(entry, leg) {
   const box = document.getElementById("exchange-other-pending");
   const sel = document.getElementById("exchange-other-pending-sel");
@@ -12604,7 +12638,9 @@ async function fillExchangeOtherPending_(entry, leg) {
   box.hidden = true;
   if (!entry || !((meta && meta.capabilities) || {}).exchangeOtherPending) return;
   let list = [];
-  try { list = await callApi("listExchangeOtherPending", { id: entry.id }); } catch (e) { return; }
+  const pre = exchangeOtherPendingPre_ && exchangeOtherPendingPre_.id === entry.id ? exchangeOtherPendingPre_.p : null;
+  exchangeOtherPendingPre_ = null;
+  try { list = await (pre || callApi("listExchangeOtherPending", { id: entry.id })); } catch (e) { return; }
   if (!exchangeContext_ || exchangeContext_.entry.id !== entry.id || !list.length) return;
   sel.innerHTML = `<option value="">${escapeHtml(tr("xch.otherPendingNone"))}</option>` + list.map((x) =>
     `<option value="${escapeHtml(x.id)}">${escapeHtml(`${listDate_(x.date)} · ${x.description || tr("review.transactionFallback")} · ${formatAmount(x.amount, x.currency)}`)}</option>`).join("");
@@ -13079,6 +13115,11 @@ function formRestore_(snap) {
 //   what  — what it was, for its "Not saved" row (text, or a function returning it); default: "A change in <screen>";
 //   reopen — opens its form again (the boxes are then filled with what was typed, from `form`, the sheet's id), on screen `at` if given;
 //            default: back to the screen it was made on.
+// For a save's `after`: the refreshes run together and the save's "Saving…" waits for all of them (a failed one shows its own error).
+// Loading sweep 2026-12-18: started without waiting, "Saving…" went while the lists were still on their way.
+function allRefreshed_(...jobs) {
+  return Promise.all(jobs.map((j) => Promise.resolve(j).catch(() => {})));
+}
 function saveBehindScreen_(work, after, opts) {
   holdTaps_();
   // "Saving…" stays until the save AND its refresh are done (owner, 2026-11-14: a new category showed no saving status: the message
@@ -16193,7 +16234,8 @@ let drilldownBudget = null;
 let drilldownProjection = null;
 let drilldownProjectionDetail = null;
 
-async function openDrilldownWithPayload_(payload, titleText, subtitleText, render) {
+// waitFor: another answer the sheet needs (a budget's chart): "Loading…" stays until it has arrived too (loading standard).
+async function openDrilldownWithPayload_(payload, titleText, subtitleText, render, waitFor) {
   const backdrop = document.getElementById("drilldown-modal-backdrop");
   const title = document.getElementById("drilldown-title");
   const subtitle = document.getElementById("drilldown-subtitle");
@@ -16216,6 +16258,7 @@ async function openDrilldownWithPayload_(payload, titleText, subtitleText, rende
   const thisDrilldown = currentDrilldown;
   try {
     const entries = await callApi("listEntries", payload);
+    if (waitFor) await Promise.resolve(waitFor).catch(() => {});
     if (currentDrilldown !== thisDrilldown) return;
     (render || renderDrilldownEntries)(entries);
   } catch (err) {
@@ -16511,10 +16554,14 @@ async function openBudgetDrilldown(budget) {
   // A monthly budget doesn't count Annual-tagged expenses (a yearly one does).
   if (budget.period_type !== "yearly") payload.excludeAnnual = true;
 
+  // The chart is asked for together with the list, and the sheet shows both at once (loading sweep 2026-12-18: the chart popped
+  // in a moment after the list).
+  const chartAsked = budgetChartSeries_(budget);
   await openDrilldownWithPayload_(
     payload,
     `${(p.category_name ? p.category_icon : budget.category_icon) ? (p.category_name ? p.category_icon : budget.category_icon) + " " : ""}${p.category_name || budget.category_name}`,
-    tr(p.effectivePeriodType === "yearly" ? "drill.budgetYear" : p.effectivePeriodType === "weekly" ? "drill.budgetWeek" : "drill.budgetMonth", { cur: p.currency || budget.currency, amount: moneyFmt(p.effectiveAmount) })
+    tr(p.effectivePeriodType === "yearly" ? "drill.budgetYear" : p.effectivePeriodType === "weekly" ? "drill.budgetWeek" : "drill.budgetMonth", { cur: p.currency || budget.currency, amount: moneyFmt(p.effectiveAmount) }),
+    null, chartAsked
   );
 
   // What the Annual tag kept out of this monthly budget, with a tap that lists those entries (owner, 2026-11-07).
@@ -16534,23 +16581,20 @@ async function openBudgetDrilldown(budget) {
     });
   }
 
-  loadAndRenderBudgetChart_(budget);
+  loadAndRenderBudgetChart_(budget, chartAsked);
 }
 
-// Fetches this budget's daily spend + recurring expenses for its own
-// period and draws the chart — kept separate from the entries fetch above
-// (and not awaited there) so a slow/failed chart never blocks the
-// transaction list from showing.
-async function loadAndRenderBudgetChart_(budget) {
-  const chartEl = document.getElementById("drilldown-chart");
+function budgetChartSeries_(budget) {
   const p = budget.progress;
+  return callApi("getBudgetChartSeries", { budgetId: budget.id, startDate: p.startDate, endDate: p.endDate, periodType: p.effectivePeriodType });
+}
+
+// Draws this budget's daily spend + recurring expenses for its own period. The list waits for it (openBudgetDrilldown), but a
+// failed chart never blocks the list: it is just left out.
+async function loadAndRenderBudgetChart_(budget, asked) {
+  const chartEl = document.getElementById("drilldown-chart");
   try {
-    const data = await callApi("getBudgetChartSeries", {
-      budgetId: budget.id,
-      startDate: p.startDate,
-      endDate: p.endDate,
-      periodType: p.effectivePeriodType
-    });
+    const data = await (asked || budgetChartSeries_(budget));
     // The drill-down may have been closed, or moved on to a different
     // budget, while this was in flight.
     if (!drilldownBudget || drilldownBudget.id !== budget.id) return;
@@ -17289,6 +17333,10 @@ async function refreshBudgetRateWarning_(budget) {
     hasRate = budget.progress.rateAvailable;
   } else {
     const month = todayLocalISO().slice(0, 7);
+    // While the server checks, the line says so (loading sweep 2026-12-18: the warning popped in seconds after the currency was picked).
+    document.getElementById("budget-rate-warning-text").textContent = tr("budgetModal.rateChecking");
+    document.getElementById("budget-rate-warning-link").hidden = true;
+    warning.hidden = false;
     try {
       // Fallback-to-latest, not an exact match on today's month — a budget
       // reads its own currency's rate the same way (latestRateAtOrBefore_
@@ -17307,6 +17355,7 @@ async function refreshBudgetRateWarning_(budget) {
   if (document.getElementById("budget-currency").value !== currency) return;
 
   warning.hidden = hasRate;
+  document.getElementById("budget-rate-warning-link").hidden = false;
   if (!hasRate) document.getElementById("budget-rate-warning-text").textContent = tr("budgetModal.noRate", { currency });
 }
 
@@ -17571,9 +17620,17 @@ async function refreshBudgets() {
   if (budgetsLoadedKey_ !== budgetsKey && budgetsCache_[budgetsKey]) {
     budgetsLoaded_ = budgetsCache_[budgetsKey].budgets; budgetsSummary_ = budgetsCache_[budgetsKey].summary; budgetsLater_ = budgetsCache_[budgetsKey].later || [];
     budgetsLoadedKey_ = budgetsKey; setLoadFailed_("budgets", null); drawBudgets_();
+    document.getElementById("screen-budgets").classList.remove("budgets-stale");
   }
   // First load: "Loading…" under the heading, never an empty card (loading standard; testers saw 4-5 s of a bare "Budgets", 2026-11-07).
   // Later refreshes keep the rows on screen until the new ones replace them.
+  // A period not fetched yet while another's rows are on screen: they make way for "Loading…" until the new ones arrive (loading
+  // sweep 2026-12-18: the old month's figures stayed under the new month's title, with no sign), as Overview does.
+  const budgetsScreen = document.getElementById("screen-budgets");
+  if (budgetsLoadedKey_ !== null && budgetsLoadedKey_ !== budgetsKey) {
+    document.getElementById("budgets-list").dataset.loading = tr("common.loading");
+    budgetsScreen.classList.add("budgets-stale");
+  }
   if (budgetsLoadedKey_ === null && !document.getElementById("budgets-list").children.length) {
     document.getElementById("budgets-list").innerHTML = loadingHtml_();
     document.getElementById("budgets-empty-note").hidden = true;
@@ -17581,7 +17638,13 @@ async function refreshBudgets() {
   }
   let data;
   try { data = await (budgetsPreloads_[budgetsKey] || callApi("listBudgets", projectionPeriodPayload_())); }
-  catch (err) { if (budgetsLoadedKey_ !== budgetsKey) setLoadFailed_("budgets", err); throw err; }
+  catch (err) {
+    if (budgetsKey === JSON.stringify(projectionPeriodPayload_())) budgetsScreen.classList.remove("budgets-stale");
+    if (budgetsLoadedKey_ !== budgetsKey) setLoadFailed_("budgets", err);
+    throw err;
+  }
+  if (budgetsKey !== JSON.stringify(projectionPeriodPayload_())) { budgetsCache_[budgetsKey] = data; return; }   // the person already moved on to another period (its own call draws it)
+  budgetsScreen.classList.remove("budgets-stale");
   budgetsLoadedKey_ = budgetsKey;
   setLoadFailed_("budgets", null);
   budgetsLoaded_ = data.budgets;   // (the first-use practice checks it for a budget the person already has)
@@ -24173,8 +24236,14 @@ async function refreshAccountSuggestions_() {
   let finished = false;
   try { finished = localStorage.getItem("accountCurSuggestDone") === "1" || Date.now() - Number(localStorage.getItem("accountCurSuggestLater") || 0) < 30 * 86400000; } catch (err) { /* private mode */ }
   if (finished || !((meta && meta.capabilities) || {}).accountCurrencySuggest || Spotlight.isRunning()) { card.hidden = true; return; }
+  // Had rows last time: the card keeps its place with "Loading…" while they come, so it never pops in above the list and pushes it
+  // down under a finger (loading sweep 2026-12-18).
+  let hadRows = false;
+  try { hadRows = localStorage.getItem("accountCurSuggestHad") === "1"; } catch (err) { /* private mode */ }
+  if (hadRows && card.hidden) { card.innerHTML = loadingHtml_(); card.hidden = false; }
   let res;
   try { res = await callApi("getAccountCurrencySuggestions", {}); } catch (err) { card.hidden = true; return; }
+  try { localStorage.setItem("accountCurSuggestHad", res.accounts.length ? "1" : "0"); } catch (err) { /* private mode */ }
   if (!res.accounts.length || document.getElementById("screen-accounts").hidden) { card.hidden = true; return; }
   const picked = {};
   card.innerHTML = `<h2 style="margin-top:0;">${escapeHtml(tr("acur.title"))}</h2><p class="hint">${escapeHtml(tr("acur.hint"))}</p>`;
@@ -25554,7 +25623,7 @@ function renderCategoriesList_(opts) {
   });
   syncCategoriesEditBar_();
   syncCategoriesSearch_();
-  if (!(opts && opts.noCounts)) loadCategoryCounts_();   // (not on every letter typed in the search box)
+  if (!(opts && opts.noCounts)) catCountsShown_ = loadCategoryCounts_();   // (not on every letter typed in the search box)
   const shown = meta.categories.filter((c) => categoryListed_(c) && !catHidden_(c)).length;
   document.getElementById("cats-fold-count").textContent = tr("categories.foldCount", { n: shown });
 }
@@ -25861,10 +25930,13 @@ function closeCatModal_() {
 
 // Reloads the lists (every picker follows) and redraws this screen.
 const catsThenReads_ = () => metaThenReads_(["getCategoryCounts", {}]);
+let catCountsShown_ = null;   // the counts being filled in under the list just drawn
 async function refreshCategoriesAfterChange_() {
   startReads_(catsThenReads_());   // together, in one call (Speed Batch 4)
   await loadMeta();
+  catCountsShown_ = null;
   renderCategoriesList_();
+  if (catCountsShown_) await catCountsShown_;   // a save's status stays until the counts are there too (loading sweep 2026-12-18)
 }
 
 document.querySelectorAll("#cat-type-tabs .type-tab").forEach((tab) => {
@@ -25956,11 +26028,16 @@ document.getElementById("cat-delete-btn").addEventListener("click", async () => 
   // Entries use it: they must go somewhere, so ask where instead of refusing.
   if (n > 0) { showCatReassign_(cat, "categories.reassignHint", n); return; }
   if (!await askConfirmApp_(tr("categories.confirmDelete", { name: cat.name }), tr("confirmBtn.delete"))) return;
+  // "Deleting…" from the tap until the list is redrawn (loading sweep 2026-12-18: nothing showed while it worked).
+  const deleting = tr("common.deletingToast");
+  showToast_(deleting, true);
   try {
     await callApi("deleteCategory", { id: cat.id });
     closeCatModal_();
     await refreshCategoriesAfterChange_();
+    hideToast_(deleting);
   } catch (err) {
+    hideToast_(deleting);
     // Not used by any entry, but by a programmed item or budget: offer to move those too.
     if (n === 0 && meta.categories.some((c) => c.type === cat.type && c.id !== cat.id)) showCatReassign_(cat, "categories.reassignOtherUse", 0);
     else errorEl.textContent = err.message;
@@ -25977,13 +26054,15 @@ document.getElementById("cat-reassign-btn").addEventListener("click", async () =
   if (!await askConfirmApp_(tr("categories.confirmMove", { from: cat.name, to: target.name }), tr("confirmBtn.yes"), { plain: true })) return;
   const btn = document.getElementById("cat-reassign-btn");
   btn.disabled = true;
+  const saving = tr("common.savingToast");
+  showToast_(saving, true);   // (until the list is redrawn, as Delete)
   try {
     await callApi("deleteCategory", { id: cat.id, reassign_to: target.id });
     closeCatModal_();
     await refreshCategoriesAfterChange_();
     refreshEntriesInBackground_();
   } catch (err) { errorEl.textContent = err.message; }
-  finally { btn.disabled = false; }
+  finally { btn.disabled = false; hideToast_(saving); }
 });
 
 document.getElementById("cat-modal-close").addEventListener("click", closeCatModal_);
@@ -26610,6 +26689,9 @@ function renderTripGroupForm_(form, d) {
     if (!(amount > 0)) { errEl.textContent = tr("trips.groupAmountErr"); return; }
     const btn = ev.target;
     btn.disabled = true;
+    // "Saving…" at once and until the trip's screen shows the payment (loading sweep 2026-12-18: only a greyed button for seconds).
+    const saving = tr("common.savingToast");
+    showToast_(saving, true);
     try {
       const categoryId = catBlock.hidden ? "" : catSel.value;
       const result = await callApi("recordTripSettlement", {
@@ -26624,10 +26706,11 @@ function renderTripGroupForm_(form, d) {
         note += tr((categoryId ? "repay.overpaidRecorded" : "repay.overpaidPending") + (isIncome ? "Income" : "Expense"), { cur: result.currency, amount: moneyFmt(result.overpaid) });
         refreshReviewQueue().catch(() => {});
       }
+      await allRefreshed_(refreshLoans(), refreshTripDetail_());
       showFormNotice_(note);
-      refreshLoans().catch(() => {});
-      await refreshTripDetail_();
+      showToast_(note, false, 6000);   // (in place of "Saving…": what was saved, on the trip's screen too)
     } catch (err) {
+      hideToast_(saving);
       errEl.textContent = tr("trips.loadFailed", { error: err.message });
       btn.disabled = false;
     }
@@ -31592,9 +31675,20 @@ async function openRecurringModal(re, prefill) {
   // startEditEntry's own split fetch not blocking the (already-visible)
   // entry form — lands in Equal when the stored shares are exactly an equal
   // split, otherwise in Custom (the mode that shows exactly what's stored).
+  // While its shares come, "Loading…" says so and Save waits: saved before they arrived, the item would lose its split (loading sweep
+  // 2026-12-18: the split part popped in a moment after the window).
   if (re && re.split_total > 0.005) {
-    const splits = await callApi("getRecurringExpenseSplits", { recurringExpenseId: re.id });
-    if (splits.length) applyRecurringSplitRows_(splits);
+    const loading = tr("common.loading");
+    const saveBtn = document.getElementById("recurring-save-btn");
+    showToast_(loading, true);
+    if (saveBtn) saveBtn.disabled = true;
+    try {
+      const splits = await callApi("getRecurringExpenseSplits", { recurringExpenseId: re.id });
+      if (splits.length && editingRecurringId === re.id) applyRecurringSplitRows_(splits);
+    } finally {
+      hideToast_(loading);
+      if (saveBtn) saveBtn.disabled = false;
+    }
   }
   // A proposal for a bill the owner usually shares (e.g. the gas paid for the
   // whole flat) starts with the same friends and the latest amounts.
@@ -31644,7 +31738,7 @@ function renderRecurringSkips_(re) {
           renderRecurringSkips_(re);
           throw err;
         }
-      }, () => { refreshRecurringExpenses(); refreshExpectedRecurring(); });
+      }, () => allRefreshed_(refreshRecurringExpenses(), refreshExpectedRecurring()));
     });
     list.appendChild(row);
   });
@@ -31778,6 +31872,8 @@ document.getElementById("recurring-link-selected-btn").addEventListener("click",
   if (!entryIds.length) return;
 
   linkBtn.disabled = true;
+  const saving = tr("common.savingToast");
+  showToast_(saving, true);   // until the rows have left and the expected payments show them (loading sweep 2026-12-18: nothing showed)
   try {
     await callApi("linkEntriesToRecurring", { recurringExpenseId: editingRecurringId, entryIds });
     // Remove the now-linked rows rather than re-running the whole search —
@@ -31787,8 +31883,10 @@ document.getElementById("recurring-link-selected-btn").addEventListener("click",
     const remaining = document.querySelectorAll("#recurring-link-list .link-candidate-row").length;
     document.getElementById("recurring-link-empty-note").hidden = remaining > 0;
     linkBtn.hidden = remaining === 0;
-    refreshExpectedRecurring();
+    await allRefreshed_(refreshExpectedRecurring());
+    showToast_(tr("common.savedToast"), false, 1800);
   } catch (err) {
+    hideToast_(saving);
     document.getElementById("recurring-form-error").textContent = err.message;
   } finally {
     linkBtn.disabled = false;
@@ -32073,9 +32171,8 @@ const recurringStopCapable_ = () => !!(meta && meta.capabilities && meta.capabil
 const recurringStoppable_ = (re) => re.frequency !== "once" && !(re.start_date && re.start_date > localTodayISO_());
 const recurringDeleteWhat_ = (re) => describeForConfirm_(re.description || re.category_name || "", re.amount ? `${re.currency} ${re.amount}` : "");
 
-function afterRecurringChange_() {
-  refreshRecurringExpenses();
-  if (!document.getElementById("screen-trip-detail").hidden) refreshTripDetail_();
+function afterRecurringChange_() {   // (awaited: the save's status stays until the list is redrawn, loading sweep 2026-12-18)
+  return allRefreshed_(refreshRecurringExpenses(), !document.getElementById("screen-trip-detail").hidden && refreshTripDetail_());
 }
 const recurringName_ = (re) => re.description || re.category_name || "";
 function runRecurringDelete_(re) {
@@ -32234,7 +32331,7 @@ async function startRecurringBulkDelete_(items) {
       result = await callApi("stopRecurringAtLastPayment", { ids: stoppable.map((re) => re.id) });
       if (rest.length) await callApi("deleteRecurringExpenses", { ids: rest.map((re) => re.id) });
     }, async () => {
-      afterRecurringChange_();
+      await afterRecurringChange_();
       if (!result) return;
       // Say exactly what happened to whom: stopped (with each end date), deleted, and left as they are.
       const skippedIds = new Set((result.skipped || []).map((x) => x.id));
@@ -32648,8 +32745,7 @@ async function skipRecurringThisMonth_(item) {
   // Behind the screen (saving standard; speed sweep 2026-11-21): "Saving…" at once, the list follows when the server is done.
   const month = todayLocalISO().slice(0, 7);
   saveBehindScreen_(() => callApi("skipRecurringOccurrence", { id: item.id, month }), async () => {
-    await refreshExpectedRecurring();
-    refreshRecurringExpenses();
+    await allRefreshed_(refreshExpectedRecurring(), refreshRecurringExpenses());
   });
 }
 
@@ -33479,8 +33575,7 @@ function closeProjectionMethodModal_() {
 // After a method changed: redraw Projections and, if a category's detail is open, reload it.
 async function afterProjectionMethodChange_() {
   const reopen = drilldownProjection && currentDrilldown && currentDrilldown.refetch ? currentDrilldown.refetch : null;
-  refreshProjectionsScreen();
-  if (reopen) reopen();
+  return allRefreshed_(refreshProjectionsScreen(), reopen && reopen());   // (awaited by the saves that want their status to stay until then)
 }
 
 document.getElementById("projections-method-btn").addEventListener("click", () => { popSet_(PROJ_METHOD_USED_KEY_, true); openProjectionMethodModal_({}); });
@@ -33591,13 +33686,18 @@ document.getElementById("pmm-apply-best").addEventListener("click", async () => 
   if (!pmmState) return;
   if (!await askConfirmApp_(tr("pmm.useBestEachConfirm"), tr("confirmBtn.yes"), { plain: true })) return;
   const resultEl = document.getElementById("pmm-apply-best-result");
+  // "Saving…" at once, until the projections show the new methods (loading sweep 2026-12-18: the first sign came ~1 s after the tap).
+  const saving = tr("common.savingToast");
+  showToast_(saving, true);
   try {
     const res = await callApi("applyBestProjectionMethods");
     document.getElementById("pmm-apply-best").hidden = true;
     resultEl.textContent = res.changed.length ? tr("pmm.applied", { n: res.changed.length }) : tr("pmm.appliedNone");
-    afterProjectionMethodChange_();
+    await afterProjectionMethodChange_();
   } catch (err) {
     resultEl.textContent = err.message;
+  } finally {
+    hideToast_(saving);
   }
 });
 
@@ -39513,11 +39613,13 @@ async function deleteOrphanLoan_(l, friend) {
       return;
     }
     markDeleting_("loan:" + l.id);
+    showToast_(tr("common.deletingToast"), true);   // (until both screens show it gone, as the loan window's Delete)
     try { await callApi("deleteLoan", { id: l.id, repayments }); }
     catch (e) { unmarkDeleting_("loan:" + l.id); throw e; }
-    await openLoanDetail(friend.id, friend.name);
-    refreshLoans();
+    await allRefreshed_(openLoanDetail(friend.id, friend.name), refreshLoans());
+    hideToast_(tr("common.deletingToast"));
   } catch (err) {
+    hideToast_(tr("common.deletingToast"));
     showAppMessage_(err.message);
   }
 }
@@ -41427,10 +41529,10 @@ async function openChargesModal_() {
     box.innerHTML = `<p class="charge-line-error">${escapeHtml(err.message)}</p>`;
   }
 }
+// (waited for by its callers: "Saving…" / "Deleting…" stays until Home shows the change, loading sweep 2026-12-18)
 function chargeDoneRefresh_() {
   renderChargesList_();
-  refreshHomeGlance_(true);
-  refreshEntryList();
+  return Promise.all([Promise.resolve(refreshHomeGlance_(true)).catch(() => {}), refreshEntryList().catch(() => {})]);
 }
 function renderChargesList_() {
   const box = document.getElementById("charges-list");
@@ -41491,8 +41593,10 @@ function renderChargesList_() {
     });
     line.querySelector(".charge-delete").addEventListener("click", async () => {
       const summary = describeForConfirm_(c.description || "", formatAmount(c.amount, c.currency), c.date);
-      const done = await confirmAndDiscardEntry_(c.id, "expense", summary, () => { drop(); renderChargesList_(); });
-      if (done) chargeDoneRefresh_();
+      let done = false;
+      try { done = await confirmAndDiscardEntry_(c.id, "expense", summary, () => { drop(); renderChargesList_(); }); }
+      catch (err) { showAppMessage_(err.message); }
+      try { if (done) await chargeDoneRefresh_(); } finally { hideToast_(tr("common.deletingToast")); }
     });
     box.appendChild(line);
     if (caret && caret.id === String(c.id)) { amtInput.focus({ preventScroll: true }); amtInput.setSelectionRange(caret.start, caret.end); }
@@ -41765,9 +41869,11 @@ document.getElementById("loan-delete-btn").addEventListener("click", async () =>
     // delete changes nothing for it: the practice's cleanup removes its loan anyway.
     tipNoteLoanDeleted_(loanDesc);
     closeLoanModal();
+    // "Deleting…" at once and until the friend's screen and the Loans tab show it gone (loading sweep 2026-12-18).
+    showToast_(tr("common.deletingToast"), true);
     try { await callApi("deleteLoan", { id: loanId, repayments }); }
-    catch (e) { unmarkDeleting_("loan:" + loanId); throw e; }
-    await refreshAfterLoanModalChange_();
+    catch (e) { unmarkDeleting_("loan:" + loanId); hideToast_(tr("common.deletingToast")); throw e; }
+    try { await refreshAfterLoanModalChange_(); } finally { hideToast_(tr("common.deletingToast")); }
   } catch (err) {
     if (document.getElementById("loan-modal-backdrop").hidden) showAppMessage_(err.message);   // the form already closed
     else errorEl.textContent = err.message;
@@ -42893,14 +42999,16 @@ function openForgiveModal(loan, returnFriend) {
   // Which budget the forgiven amount will count in, and where that leaves it (owner, 2026-11-07: forgiving silently pushed Restaurants
   // to 117%). Fetched behind the open form; the line shows once it has arrived and follows the amount, category and date.
   forgiveBudgets_ = null;
+  forgiveBudgetsAsked_ = false;
   document.getElementById("forgive-budget-note").hidden = true;
   if (hasBalance && entryType === "expense") {
     const forLoan = loan;
+    forgiveBudgetsAsked_ = true;
     callApi("listBudgets", {}).then((data) => {
       if (forgiveLoanTarget !== forLoan) return;
       forgiveBudgets_ = data.budgets || [];
       updateForgiveBudgetNote_();
-    }).catch(() => {});
+    }).catch(() => { if (forgiveLoanTarget === forLoan) { forgiveBudgetsAsked_ = false; updateForgiveBudgetNote_(); } });
   }
 
   const backdrop = document.getElementById("forgive-modal-backdrop");
@@ -42908,7 +43016,7 @@ function openForgiveModal(loan, returnFriend) {
   backdrop.hidden = false;
 }
 
-let forgiveBudgets_ = null;
+let forgiveBudgets_ = null, forgiveBudgetsAsked_ = false;
 function updateForgiveBudgetNote_() {
   const note = document.getElementById("forgive-budget-note");
   const loan = forgiveLoanTarget;
@@ -42916,6 +43024,13 @@ function updateForgiveBudgetNote_() {
   const date = document.getElementById("forgive-date").value;
   const amount = parseFloat(document.getElementById("forgive-amount").value.replace(",", "."));
   note.hidden = true;
+  note.classList.remove("over");
+  // Picked before the budgets have arrived: the line says it is checking, so it never pops in unannounced (loading sweep 2026-12-18).
+  if (loan && !forgiveBudgets_ && forgiveBudgetsAsked_ && categoryId && date && amount > 0) {
+    note.textContent = tr("forgive.budgetChecking");
+    note.hidden = false;
+    return;
+  }
   if (!loan || !forgiveBudgets_ || !categoryId || !date || !(amount > 0)) return;
   // Budgets covering this category whose current period holds the date, in the loan's own currency (no conversion guessed here).
   const hits = forgiveBudgets_.filter((b) => {
