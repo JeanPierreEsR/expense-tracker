@@ -60,7 +60,29 @@ function normalizeMerchant_(raw) {
   // Card networks append the city/country ("... LI PE" = Lima, Peru).
   if (tokens.length > 1 && tokens[tokens.length - 1] === 'pe') tokens.pop();
   if (tokens.length > 1 && tokens[tokens.length - 1] === 'li') tokens.pop();
+  // The payment company in front ("izi la parri sani") or Amazon's "mktplace pmts" at the end (2026-12-20): the same shop paid
+  // through Izipay and directly is one shop. Keys stored before keep their prefix in the Sheet; every reader passes them through
+  // here again (this function gives the same answer twice), so what was learned under "izi …" still counts.
+  if (tokens.length > 1 && PAY_PREFIX_KEYS_[tokens[0]]) tokens.shift();
+  if (tokens.length > 2 && tokens[tokens.length - 2] === 'mktplace' && tokens[tokens.length - 1] === 'pmts') tokens.splice(-2, 2);
   return tokens.join(' ');
+}
+
+// Payment companies a card's charge can name before the shop (owner's list, 2026-12-20; IZI = Izipay and CULQI are Peru's,
+// specs/peru.md). As the bank writes them: the name, then "*" (or, for the longer names, a space), then the shop.
+var PAY_PREFIX_KEYS_ = { izi: 1, izipay: 1, sumup: 1, culqi: 1, merpago: 1, mercadopago: 1, payu: 1, dlo: 1, paypal: 1, sq: 1 };
+var PAY_PREFIX_STAR_RE_ = /^\s*(IZI|IZIPAY|SUMUP|CULQI|MERPAGO|MERCADOPAGO|PAYU|DLO|PAYPAL|SQ)\s*\*\s*/i;
+var PAY_PREFIX_SPACE_RE_ = /^\s*(IZI|IZIPAY|SUMUP|CULQI|MERPAGO|MERCADOPAGO|PAYPAL)\s+(?=\S)/i;
+var PAY_SUFFIX_RE_ = /\s+MKTPLACE\s+PMTS\b.*$/i;
+
+// A shop's name as the person reads it, without the payment company: "IZI*LA PARRI SANI" -> "LA PARRI SANI",
+// "AMAZON MKTPLACE PMTS" -> "AMAZON". Never empties a name (nothing left = the name as the bank wrote it); case left alone.
+function tidyShopName_(raw) {
+  if (!raw) return raw;
+  var s = String(raw), t = s.replace(PAY_PREFIX_STAR_RE_, '');
+  if (t === s) t = s.replace(PAY_PREFIX_SPACE_RE_, '');
+  t = t.replace(PAY_SUFFIX_RE_, '');
+  return /[A-Za-z0-9]/.test(t) ? t.trim() : s;
 }
 
 /**
@@ -84,7 +106,8 @@ function buildGuessContext_() {
   getAllRows('Entries').forEach(function (e) {
     if (e.type !== 'expense' || !e.merchant || !expenseCatIds[e.category_id] || isPracticeReview_(e)) return;
     if (e.status !== 'confirmed' && e.source !== 'import') return;
-    var h = history[e.merchant] || (history[e.merchant] = { counts: {}, total: 0 });
+    var key = normalizeMerchant_(e.merchant);   // (a key stored before 2026-12-20 may still carry a payment company's name)
+    var h = history[key] || (history[key] = { counts: {}, total: 0 });
     h.counts[e.category_id] = (h.counts[e.category_id] || 0) + 1;
     h.total++;
   });

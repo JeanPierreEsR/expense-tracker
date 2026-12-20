@@ -96,7 +96,7 @@ function buildPayeeHistory_() {
   });
   payeeHabitRows_().forEach(function (r) {
     if (!r.key || !r.friend_id) return;
-    add(String(r.key), { sig: r.kind + '|' + r.friend_id + '|' + (r.direction || ''), type: r.kind, friendId: r.friend_id, direction: r.direction || '' });
+    add(normalizeMerchant_(String(r.key)) || String(r.key), { sig: r.kind + '|' + r.friend_id + '|' + (r.direction || ''), type: r.kind, friendId: r.friend_id, direction: r.direction || '' });
   });
   return hist;
 }

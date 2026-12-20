@@ -1232,6 +1232,13 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     fields.exchangeLeg = true;
   }
 
+  // A purchase's shop without the payment company that took the card ("IZI*LA PARRI SANI" -> "LA PARRI SANI", CategoryGuess.gs),
+  // for every bank and the rule pack alike (2026-12-20).
+  if (fields.type === 'expense') {
+    if (fields.description) fields.description = tidyShopName_(fields.description);
+    if (fields.merchant) fields.merchant = tidyShopName_(fields.merchant);
+  }
+
   // A purchase whose shop is a card company (any bank's e-mail, the rule pack's `cardPayments`): it is the payment of that card, which the card
   // company's own e-mail makes; this one only says which account paid (CardPayments.gs, DinersPaidFrom.gs).
   var cardPaidBank = cardPaymentBankFor_(rule, fields, banks, paymentMethods);

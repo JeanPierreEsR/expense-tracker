@@ -154,6 +154,9 @@ function stmtCleanDescription_(text) {
   return stmtTitleCase_(clean);
 }
 
+// A purchase line's shop as the entry's name: without the payment company that took the card ("IZI*LA PARRI SANI", 2026-12-20).
+function stmtShopDescription_(text) { return stmtCleanDescription_(tidyShopName_(String(text || ''))); }
+
 function stmtFeeDescription_(text) {
   var d = String(text || '');
   if (/ITF/i.test(d)) return 'ITF (bank transaction tax)';
@@ -465,7 +468,7 @@ function applyStatementDecisionsRun_(payload) {
       if (!(Math.abs(pd.l.amount) > 0)) throw new Error(tr_('sa.notPending'));
       var pdOut = pd.l.amount < 0;
       var madePd = newEntry({ type: pdOut ? 'expense' : 'income', date: pd.l.date, amount: Math.abs(pd.l.amount), currency: pd.l.currency, category_id: '',
-        description: stmtCleanDescription_(pd.l.description), payment_method_id: requirePm(pd).id, status: 'pending', external_id: 'stmt-' + pd.key,
+        description: pdOut ? stmtShopDescription_(pd.l.description) : stmtCleanDescription_(pd.l.description), payment_method_id: requirePm(pd).id, status: 'pending', external_id: 'stmt-' + pd.key,
         merchant: pdOut ? stmtMerchantKey_(pd.l.description) : '' });
       if (madePd) report.created.pending = (report.created.pending || 0) + 1;
       remember(pd, 'added', madePd ? creations[creations.length - 1].id : '');
@@ -545,7 +548,7 @@ function applyStatementDecisionsRun_(payload) {
         catP = a.category;
       }
       var madeP = newEntry({ type: 'expense', date: p.l.date, amount: Math.abs(p.l.amount), currency: p.l.currency, category_id: catP,
-        description: a.description ? String(a.description) : stmtCleanDescription_(p.l.description), payment_method_id: requirePm(p).id,
+        description: a.description ? String(a.description) : stmtShopDescription_(p.l.description), payment_method_id: requirePm(p).id,
         status: 'pending', external_id: 'stmt-' + p.key, merchant: stmtMerchantKey_(p.l.description) });
       if (madeP) report.created.purchases++;
       remember(p, 'added', madeP ? creations[creations.length - 1].id : '');
@@ -565,7 +568,7 @@ function applyStatementDecisionsRun_(payload) {
       var madeH = newEntry({ type: 'expense', date: hx.l.date, currency: hx.l.currency, category_id: revFor ? (revFor[col.category_id] || '') : hxCat.id, payment_method_id: requirePm(hx).id,
         recurring_expense_id: isRev ? '' : planLinkFor(a), recurring_month: isRev ? '' : planMonthFor(a, hx.l.date),
         amount: isRev ? -hx.l.amount : Math.abs(hx.l.amount),
-        description: isRev ? tr_('desc.reversal', { text: stmtCleanDescription_(String(hx.l.description).replace(/^\s*REV\.?\s*/i, '')) }) : stmtCleanDescription_(hx.l.description),
+        description: isRev ? tr_('desc.reversal', { text: stmtCleanDescription_(String(hx.l.description).replace(/^\s*REV\.?\s*/i, '')) }) : stmtShopDescription_(hx.l.description),
         status: 'confirmed', external_id: 'stmt-' + hx.key, merchant: stmtMerchantKey_(String(hx.l.description).replace(/^\s*REV\.?\s*/i, '')),
         refund_of: revFor && stmtRefundTarget_(a.entryId, hx.l, refundTargets) ? String(a.entryId) : '' });
       if (madeH && revFor) { var revT = stmtRefundTarget_(a.entryId, hx.l, refundTargets); if (revT) revT.left = Math.round((revT.left - hx.l.amount) * 100) / 100; }
