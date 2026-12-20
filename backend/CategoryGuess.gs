@@ -60,7 +60,7 @@ function normalizeMerchant_(raw) {
   // Card networks append the city/country ("... LI PE" = Lima, Peru).
   if (tokens.length > 1 && tokens[tokens.length - 1] === 'pe') tokens.pop();
   if (tokens.length > 1 && tokens[tokens.length - 1] === 'li') tokens.pop();
-  // The payment company in front ("izi la parri sani") or Amazon's "mktplace pmts" at the end (2026-12-20): the same shop paid
+  // The payment company in front ("izi la brasa norte") or Amazon's "mktplace pmts" at the end (2026-12-20): the same shop paid
   // through Izipay and directly is one shop. Keys stored before keep their prefix in the Sheet; every reader passes them through
   // here again (this function gives the same answer twice), so what was learned under "izi …" still counts.
   if (tokens.length > 1 && PAY_PREFIX_KEYS_[tokens[0]]) tokens.shift();
@@ -75,7 +75,7 @@ var PAY_PREFIX_STAR_RE_ = /^\s*(IZI|IZIPAY|SUMUP|CULQI|MERPAGO|MERCADOPAGO|PAYU|
 var PAY_PREFIX_SPACE_RE_ = /^\s*(IZI|IZIPAY|SUMUP|CULQI|MERPAGO|MERCADOPAGO|PAYPAL)\s+(?=\S)/i;
 var PAY_SUFFIX_RE_ = /\s+MKTPLACE\s+PMTS\b.*$/i;
 
-// A shop's name as the person reads it, without the payment company: "IZI*LA PARRI SANI" -> "LA PARRI SANI",
+// A shop's name as the person reads it, without the payment company: "IZI*LA BRASA NORTE" -> "LA BRASA NORTE",
 // "AMAZON MKTPLACE PMTS" -> "AMAZON". Never empties a name (nothing left = the name as the bank wrote it); case left alone.
 function tidyShopName_(raw) {
   if (!raw) return raw;

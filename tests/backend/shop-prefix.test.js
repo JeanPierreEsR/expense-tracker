@@ -1,5 +1,5 @@
 // Shop names without the payment company that took the card (backend/CategoryGuess.gs tidyShopName_; owner, 2026-12-20):
-// "IZI*LA PARRI SANI" -> "LA PARRI SANI" in bank e-mails, statement files and Apple Pay, and the hidden shop key drops it too, so
+// "IZI*LA BRASA NORTE" -> "LA BRASA NORTE" in bank e-mails, statement files and Apple Pay, and the hidden shop key drops it too, so
 // what the app learned under "izi …" still counts. Made-up shops, amounts and numbers only.
 const test = require("node:test");
 const assert = require("node:assert/strict");
@@ -11,8 +11,8 @@ const key = (rt, t) => run(rt, `normalizeMerchant_(${JSON.stringify(t)})`);
 
 test("the payment company in front (or Amazon's at the end) is removed; nothing else", () => {
   const { rt } = freshApp({ small: true });
-  assert.equal(tidy(rt, "IZI*LA PARRI SANI"), "LA PARRI SANI");
-  assert.equal(tidy(rt, "IZI *LA PARRI SANI"), "LA PARRI SANI");
+  assert.equal(tidy(rt, "IZI*LA BRASA NORTE"), "LA BRASA NORTE");
+  assert.equal(tidy(rt, "IZI *LA BRASA NORTE"), "LA BRASA NORTE");
   assert.equal(tidy(rt, "SUMUP *CAFE ROMA"), "CAFE ROMA");
   assert.equal(tidy(rt, "SUMUP CAFE ROMA"), "CAFE ROMA");
   assert.equal(tidy(rt, "CULQI*TIENDA SOL"), "TIENDA SOL");
@@ -31,8 +31,8 @@ test("the payment company in front (or Amazon's at the end) is removed; nothing 
   assert.equal(tidy(rt, "IZI*"), "IZI*");
   assert.equal(tidy(rt, "Sumup *Cafe Roma"), "Cafe Roma");
   // The hidden key: the same shop through Izipay or directly is one shop, and an old key read again gives the new one.
-  assert.equal(key(rt, "IZI*LA PARRI SANI"), "la parri sani");
-  assert.equal(key(rt, "izi la parri sani"), "la parri sani");
+  assert.equal(key(rt, "IZI*LA BRASA NORTE"), "la brasa norte");
+  assert.equal(key(rt, "izi la brasa norte"), "la brasa norte");
   assert.equal(key(rt, "amazon mktplace pmts"), "amazon");
   assert.equal(key(rt, "izipay"), "izipay");
 });
@@ -42,15 +42,15 @@ test("a bank e-mail's purchase arrives without the payment company, and an older
   const cat = rt.rows("Categories").find((c) => c.type === "expense");
   // Two confirmed purchases saved before this change, under the old key with the prefix.
   ["2026-01-05", "2026-01-12"].forEach((date, i) => rt.run(`appendRowObject('Entries', ${JSON.stringify({
-    id: "old-izi-" + i, type: "expense", date, amount: 30, currency: "PEN", category_id: cat.id, description: "IZI*LA PARRI SANI",
-    paid_by: "me", status: "confirmed", source: "email", merchant: "izi la parri sani", created_at: date + "T12:00:00" })})`));
-  // As the key in the real Sheet shows it ("izi la parri sani"): the e-mail's own text cleaner drops a "*", so the reader gets "IZI LA …".
-  bcpEmail(rt, { merchant: "IZI *LA PARRI SANI", op: "PREFIX-1" });
+    id: "old-izi-" + i, type: "expense", date, amount: 30, currency: "PEN", category_id: cat.id, description: "IZI*LA BRASA NORTE",
+    paid_by: "me", status: "confirmed", source: "email", merchant: "izi la brasa norte", created_at: date + "T12:00:00" })})`));
+  // As the key in the real Sheet shows it ("izi la brasa norte"): the e-mail's own text cleaner drops a "*", so the reader gets "IZI LA …".
+  bcpEmail(rt, { merchant: "IZI *LA BRASA NORTE", op: "PREFIX-1" });
   rt.run("processEmails()");
   const e = rt.rows("Entries").find((x) => String(x.external_id || "").includes("PREFIX-1"));
   assert.ok(e, "read");
-  assert.equal(e.description, "LA PARRI SANI");
-  assert.equal(e.merchant, "la parri sani");
+  assert.equal(e.description, "LA BRASA NORTE");
+  assert.equal(e.merchant, "la brasa norte");
   assert.equal(e.category_id, cat.id, "the category learned under the old key is still guessed");
 });
 

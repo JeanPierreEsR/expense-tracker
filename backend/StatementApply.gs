@@ -154,7 +154,7 @@ function stmtCleanDescription_(text) {
   return stmtTitleCase_(clean);
 }
 
-// A purchase line's shop as the entry's name: without the payment company that took the card ("IZI*LA PARRI SANI", 2026-12-20).
+// A purchase line's shop as the entry's name: without the payment company that took the card ("IZI*LA BRASA NORTE", 2026-12-20).
 function stmtShopDescription_(text) { return stmtCleanDescription_(tidyShopName_(String(text || ''))); }
 
 function stmtFeeDescription_(text) {

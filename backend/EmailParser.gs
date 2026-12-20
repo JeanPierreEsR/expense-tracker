@@ -1232,7 +1232,7 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     fields.exchangeLeg = true;
   }
 
-  // A purchase's shop without the payment company that took the card ("IZI*LA PARRI SANI" -> "LA PARRI SANI", CategoryGuess.gs),
+  // A purchase's shop without the payment company that took the card ("IZI*LA BRASA NORTE" -> "LA BRASA NORTE", CategoryGuess.gs),
   // for every bank and the rule pack alike (2026-12-20).
   if (fields.type === 'expense') {
     if (fields.description) fields.description = tidyShopName_(fields.description);
