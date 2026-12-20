@@ -108,6 +108,10 @@ function boot() {
       addBudget({ category_id: 'demo-annual-budget', amount: 12000, currency: 'PEN', period_type: 'yearly', start: 'always' });
     })()`);
   }
+  // AUDIT_STATES=1 (speed audit round 2, 2026-12-16): every situation the made-up data never had (a friend owing in two currencies,
+  // a refund waiting, an encrypted statement…), so every button of the app can be tapped. AUDIT_STATES=loans,home picks some.
+  // Built in tests/speed-audit/round2/states.js; made-up data only.
+  if (process.env.AUDIT_STATES) require("../speed-audit/round2/states").apply(rt, data, process.env.AUDIT_STATES);
   // Export data: mail goes nowhere here; GET /__mail lists what "would have been" sent.
   rt.api("admin_setExportEmail", { email: "owner@example.com" });
   // FRIEND_COPY=1 behaves like an app made by the installer (FEATURES set), e.g. to check what a new person does not see.
@@ -126,6 +130,8 @@ function boot() {
   if (!process.env.HEALS_DEMO) {
     try { rt.api("getStartupBundle", {}); rt.api("applyPayorMerge", {}); rt.api("answerAnnualItems", { apply: false }); } catch (e) { console.error("start-up heals: " + e.message); }
   }
+  // AUDIT_STATES: what must be set up after the start-up heals answered their one-time questions (the people-merge question).
+  if (process.env.AUDIT_STATES) require("../speed-audit/round2/states").after(rt, process.env.AUDIT_STATES);
   // Bank e-mails at a chosen moment and the Telegram / WhatsApp bots as a chat (channels.js); Telegram's and Meta's servers are imitated.
   world = channels.attach(rt);
 }
@@ -175,10 +181,23 @@ http.createServer((req, res) => {
     req.on("data", (c) => (body += c));
     req.on("end", () => {
       const readsBefore = rt.stats.reads, cellsBefore = rt.stats.cellsRead;
+      // AUDIT_LOG=<file> (speed audit, 2026-12-16): one JSON line per request with its sheet reads, cells and the sheets read twice.
+      const audit = process.env.AUDIT_LOG ? { t0: Date.now(), w0: rt.stats.writes, cw0: rt.stats.cellsWritten } : null;
+      if (audit) rt.stats.bySheet = {};
+      const cpu0 = process.hrtime.bigint();
       const reply = rt.rawPost(body, Object.fromEntries(new URL(req.url, "http://x").searchParams));   // ?k=… = the Apple Pay shortcut
+      if (audit) {
+        let action = "?", payload = null;
+        try { const b = JSON.parse(body); action = b.action; payload = b.payload; } catch (e) { /* not JSON */ }
+        const bySheet = rt.stats.bySheet || {};
+        delete rt.stats.bySheet;
+        fs.appendFileSync(process.env.AUDIT_LOG, JSON.stringify({ at: audit.t0, action, reads: rt.stats.reads - readsBefore, cells: rt.stats.cellsRead - cellsBefore,
+          writes: rt.stats.writes - audit.w0, cellsWritten: rt.stats.cellsWritten - audit.cw0, cpuMs: Number(process.hrtime.bigint() - cpu0) / 1e6, bySheet,
+          ok: !!(reply && reply.ok !== false), payload: JSON.stringify(payload || null).length > 4000 ? "(big)" : payload }) + "\n");
+      }
       // SLOW=1: answer as late as the real backend does on a phone (fitted to the owner's speed log, 2026-10: ~2.3 s per
       // trip to Google, ~0.1 s per read call, ~10 ms per 1,000 cells read), to feel and time waits the instant fake hides.
-      const wait = process.env.SLOW ? 2300 + 100 * (rt.stats.reads - readsBefore) + (rt.stats.cellsRead - cellsBefore) / 100 : 0;
+      const wait = process.env.SLOW_FIXED ? Number(process.env.SLOW_FIXED) : process.env.SLOW ? 2300 + 100 * (rt.stats.reads - readsBefore) + (rt.stats.cellsRead - cellsBefore) / 100 : 0;   // SLOW_FIXED=<ms>: the same wait for every call (speed audit)
       setTimeout(() => {
         // Open to other localhost pages, like the real web app is: a second harness (a friend's copy) reports app speed to this one.
         res.writeHead(200, { "Content-Type": "application/json", "Access-Control-Allow-Origin": "*" });

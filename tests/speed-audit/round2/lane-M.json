@@ -1,0 +1,662 @@
+[
+ {
+  "id": "app.js:43243",
+  "verdict": "reachable",
+  "what": "A card row in the 'known only from statements' box of Balances",
+  "needs": "A card with statement_closed (statement import with closing balance)",
+  "build": "/__typerow into 'Statement Uploads' with closing_json and period_end for a credit card, or import a card statement CSV",
+  "reach": "Overview > Balances card",
+  "selector": "#balances-card .balance-stmt-item",
+  "note": ""
+ },
+ {
+  "id": "app.js:43408",
+  "verdict": "reachable",
+  "what": "'Use statement balance' in the add-balance form",
+  "needs": "As 43243, balance form opened on that card",
+  "build": "Same",
+  "reach": "Tap the stmt card row",
+  "selector": "#balance-from-stmt-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:43719",
+  "verdict": "reachable",
+  "what": "'Start from a statement' tip button in the add-balance form",
+  "needs": "Account of type debit/credit and Statements entry present",
+  "build": "Default",
+  "reach": "More > Accounts > account > Add balance",
+  "selector": "#balance-stmt-tip-btn",
+  "note": ""
+ },
+ {
+  "verdict": "reachable",
+  "what": "Recently deleted: 'Restore all' button of one deleted batch",
+  "needs": "At least one batch in 'Deleted Entries' (30-day safety copy), i.e. 2+ entries deleted together from Home's edit mode (bulk delete). Round 1 probably consumed its batch with the per-row 'Restore' (.deleted-one) first.",
+  "build": "Home > pencil (edit mode) > tick 2 entries > bottom bar Delete (n) > confirm. Do this TWICE so one batch stays for 'Restore all' and another for 'Delete for good' (22178 vs the forget button); do NOT tap a row's 'Restore' on the batch you want to use for Restore all. No env switch needed (capability entriesRestore exists on the test backend).",
+  "reach": "More > #more-my-data-btn > #more-deleted-btn (Recently deleted, sub-screen screen-deleted-entries).",
+  "selector": "#deleted-list .deleted-batch-actions button.deleted-all",
+  "note": "Saves behind the screen (saveBehindScreen_), so the batch vanishes after a refresh. Selectors repeat per batch; use the one inside the batch built for this.",
+  "id": "app.js:22178"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Recently deleted: 'Restore' button of an ACCOUNT MOVE record",
+  "needs": "A recorded account move (Account Moves sheet, backend AccountMove.gs; capability accountMoveOn_). Appears as a box at the top of the Recently deleted list, one per move, kept 30 days.",
+  "build": "Perform a real move on the test copy: More > Accounts > open an account (e.g. 'Backup debit') > #pm-move-btn 'Move or join with another account…' > pick a target in #move-to (e.g. 'Savings') > wait for the preview in #move-summary > tap #move-save-btn > confirm. Do it twice (two moves) so one can be restored and one forgotten. A split (separating an account in two currencies) makes the same kind of box.",
+  "reach": "More > #more-my-data-btn > #more-deleted-btn. The move boxes come first, before entry batches.",
+  "selector": "#deleted-list .deleted-batch:first-child .deleted-all  (the batch whose title says the account was moved: tr move.recordTitle)",
+  "note": "The same selector class .deleted-all is used by entry batches; tell them apart by the title text. Restoring runs behind the screen and reloads accounts, so do it last in a run.",
+  "id": "app.js:22212"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Recently deleted: 'Delete for good' button of an ACCOUNT MOVE record (asks a confirmation first)",
+  "needs": "Same as app.js:22212 (a recorded account move).",
+  "build": "Same as app.js:22212; use a second move so the first can be restored.",
+  "reach": "More > #more-my-data-btn > #more-deleted-btn > the move box.",
+  "selector": "#deleted-list .deleted-batch .deleted-forget (inside the move box)",
+  "note": "Opens askConfirmApp_ ('#app-confirm-ok' to accept); after that the box is removed and forgetAccountMove is called.",
+  "id": "app.js:22216"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Annual clean-up card (Tidy my history): the category dropdown of a group",
+  "needs": "The owner-only one-time card #annualcu-card with at least one group (an expense in the 'Annual budget' category). Handler is a change event on #annualcu-list: choosing a category in .tidy-select.",
+  "build": "Owner-style copy with ANNUAL_DEMO=1 (owner copy, NOT FRIEND_COPY; test server creates category key annual_budget 'Annual budget' with 5 expenses: 'Demo Air Lima-Cusco' x2, 'Demo TV store', one with no description, 'Demo hotel Cusco' pending, plus a yearly budget on it). For the groups to have a SUGGESTION (needed for Apply-all and for a pre-filled category) also POST /__typerow {sheet:'Entries', fields:{id:'ab-sug-1', type:'expense', date:<a recent date>, amount:'100', currency:'PEN', category_id:<id of an expense category e.g. Shopping/Home>, description:'Demo TV store', paid_by:'me', status:'confirmed', source:'manual'}} (same for 'Demo Air Lima-Cusco' with category Transport/Travel) - the suggestion needs an earlier CONFIRMED entry with the same description key in another category (backend categorySuggestion_, >=80% agreement).",
+  "reach": "More tab (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-tidy-btn (Tidy my history); the card #annualcu-card sits under the Tidy list (only when meta.capabilities.annualCleanup and owner copy).",
+  "selector": "#annualcu-list .tidy-group .tidy-select (use selectOption with a category value)",
+  "note": "Round 1 never had ANNUAL_DEMO. The same change handler also clears a failed row's error.",
+  "id": "app.js:22758"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Annual clean-up card: any tap inside a group row (the delegating click handler)",
+  "needs": "Same as 22758: at least one group in #annualcu-list.",
+  "build": "Owner-style copy with ANNUAL_DEMO=1 (owner copy, NOT FRIEND_COPY; test server creates category key annual_budget 'Annual budget' with 5 expenses: 'Demo Air Lima-Cusco' x2, 'Demo TV store', one with no description, 'Demo hotel Cusco' pending, plus a yearly budget on it). For the groups to have a SUGGESTION (needed for Apply-all and for a pre-filled category) also POST /__typerow {sheet:'Entries', fields:{id:'ab-sug-1', type:'expense', date:<a recent date>, amount:'100', currency:'PEN', category_id:<id of an expense category e.g. Shopping/Home>, description:'Demo TV store', paid_by:'me', status:'confirmed', source:'manual'}} (same for 'Demo Air Lima-Cusco' with category Transport/Travel) - the suggestion needs an earlier CONFIRMED entry with the same description key in another category (backend categorySuggestion_, >=80% agreement).",
+  "reach": "More tab (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-tidy-btn (Tidy my history); the card #annualcu-card sits under the Tidy list (only when meta.capabilities.annualCleanup and owner copy).",
+  "selector": "#annualcu-list .tidy-group (any child; the handler itself runs on any click inside a row)",
+  "note": "The branches below (lines, undo, apply) are the real targets.",
+  "id": "app.js:22765"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Annual clean-up card: 'Show the lines' toggle of a group",
+  "needs": "A group with entries (always true once the card shows).",
+  "build": "Owner-style copy with ANNUAL_DEMO=1 (owner copy, NOT FRIEND_COPY; test server creates category key annual_budget 'Annual budget' with 5 expenses: 'Demo Air Lima-Cusco' x2, 'Demo TV store', one with no description, 'Demo hotel Cusco' pending, plus a yearly budget on it). For the groups to have a SUGGESTION (needed for Apply-all and for a pre-filled category) also POST /__typerow {sheet:'Entries', fields:{id:'ab-sug-1', type:'expense', date:<a recent date>, amount:'100', currency:'PEN', category_id:<id of an expense category e.g. Shopping/Home>, description:'Demo TV store', paid_by:'me', status:'confirmed', source:'manual'}} (same for 'Demo Air Lima-Cusco' with category Transport/Travel) - the suggestion needs an earlier CONFIRMED entry with the same description key in another category (backend categorySuggestion_, >=80% agreement).",
+  "reach": "More tab (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-tidy-btn (Tidy my history); the card #annualcu-card sits under the Tidy list (only when meta.capabilities.annualCleanup and owner copy).",
+  "selector": "#annualcu-list .tidy-group .tidy-lines",
+  "note": "Opens the list of up to 3 sample lines (FOLLOW_SAMPLES) with the pending mark for the hotel entry.",
+  "id": "app.js:22769"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Annual clean-up card: Undo on a group that was already moved",
+  "needs": "A group in status 'done' (cuState_), i.e. Apply was tapped on it first; the done row shows 'annualcu-undo'.",
+  "build": "Owner-style copy with ANNUAL_DEMO=1 (owner copy, NOT FRIEND_COPY; test server creates category key annual_budget 'Annual budget' with 5 expenses: 'Demo Air Lima-Cusco' x2, 'Demo TV store', one with no description, 'Demo hotel Cusco' pending, plus a yearly budget on it). For the groups to have a SUGGESTION (needed for Apply-all and for a pre-filled category) also POST /__typerow {sheet:'Entries', fields:{id:'ab-sug-1', type:'expense', date:<a recent date>, amount:'100', currency:'PEN', category_id:<id of an expense category e.g. Shopping/Home>, description:'Demo TV store', paid_by:'me', status:'confirmed', source:'manual'}} (same for 'Demo Air Lima-Cusco' with category Transport/Travel) - the suggestion needs an earlier CONFIRMED entry with the same description key in another category (backend categorySuggestion_, >=80% agreement). Then apply one group first (22788) so its row turns into a done row.",
+  "reach": "More tab (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-tidy-btn (Tidy my history); the card #annualcu-card sits under the Tidy list (only when meta.capabilities.annualCleanup and owner copy). Pick a category on a group, tap its .tidy-apply, wait for the row to say moved.",
+  "selector": "#annualcu-list .annualcu-done .annualcu-undo",
+  "note": "Do not apply ALL groups before undoing, or the card reloads to its Finish step (22800). Undo calls undoAnnualCleanup.",
+  "id": "app.js:22770"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Annual clean-up card: Apply on one group (after choosing a category)",
+  "needs": "A group not busy/done. The branch needs a category: if the select is empty a field error shows instead (a second, cheap path).",
+  "build": "Owner-style copy with ANNUAL_DEMO=1 (owner copy, NOT FRIEND_COPY; test server creates category key annual_budget 'Annual budget' with 5 expenses: 'Demo Air Lima-Cusco' x2, 'Demo TV store', one with no description, 'Demo hotel Cusco' pending, plus a yearly budget on it). For the groups to have a SUGGESTION (needed for Apply-all and for a pre-filled category) also POST /__typerow {sheet:'Entries', fields:{id:'ab-sug-1', type:'expense', date:<a recent date>, amount:'100', currency:'PEN', category_id:<id of an expense category e.g. Shopping/Home>, description:'Demo TV store', paid_by:'me', status:'confirmed', source:'manual'}} (same for 'Demo Air Lima-Cusco' with category Transport/Travel) - the suggestion needs an earlier CONFIRMED entry with the same description key in another category (backend categorySuggestion_, >=80% agreement).",
+  "reach": "More tab (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-tidy-btn (Tidy my history); the card #annualcu-card sits under the Tidy list (only when meta.capabilities.annualCleanup and owner copy). Choose a category in the group's select (or rely on the suggestion), tap .tidy-apply.",
+  "selector": "#annualcu-list .tidy-group .tidy-apply",
+  "note": "Calls applyAnnualCleanup through cuEnqueue_. Order for the whole card: lines (22769) > apply one (22788) > undo it (22770) > apply-all (22795) > finish (22800).",
+  "id": "app.js:22788"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Annual clean-up card: 'Apply all suggestions' button",
+  "needs": "At least one group with a suggestion (g.suggestion) that is not yet queued; the button hides otherwise.",
+  "build": "Owner-style copy with ANNUAL_DEMO=1 (owner copy, NOT FRIEND_COPY; test server creates category key annual_budget 'Annual budget' with 5 expenses: 'Demo Air Lima-Cusco' x2, 'Demo TV store', one with no description, 'Demo hotel Cusco' pending, plus a yearly budget on it). For the groups to have a SUGGESTION (needed for Apply-all and for a pre-filled category) also POST /__typerow {sheet:'Entries', fields:{id:'ab-sug-1', type:'expense', date:<a recent date>, amount:'100', currency:'PEN', category_id:<id of an expense category e.g. Shopping/Home>, description:'Demo TV store', paid_by:'me', status:'confirmed', source:'manual'}} (same for 'Demo Air Lima-Cusco' with category Transport/Travel) - the suggestion needs an earlier CONFIRMED entry with the same description key in another category (backend categorySuggestion_, >=80% agreement).",
+  "reach": "More tab (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-tidy-btn (Tidy my history); the card #annualcu-card sits under the Tidy list (only when meta.capabilities.annualCleanup and owner copy).",
+  "selector": "#annualcu-apply-all-btn",
+  "note": "With the extra 'Demo TV store' / 'Demo Air' confirmed entries in another category the suggestion exists. The 'no description' group never has one, so it needs a manual pick + Apply afterwards.",
+  "id": "app.js:22795"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Annual clean-up card: 'Finish' button (turns the yearly budget into 'Everything marked Annual' and hides the old category)",
+  "needs": "Every expense of the old category has been moved (card reloaded with 0 groups, then #annualcu-finish shows). Finish refuses while any expense is left.",
+  "build": "Owner-style copy with ANNUAL_DEMO=1 (owner copy, NOT FRIEND_COPY; test server creates category key annual_budget 'Annual budget' with 5 expenses: 'Demo Air Lima-Cusco' x2, 'Demo TV store', one with no description, 'Demo hotel Cusco' pending, plus a yearly budget on it). For the groups to have a SUGGESTION (needed for Apply-all and for a pre-filled category) also POST /__typerow {sheet:'Entries', fields:{id:'ab-sug-1', type:'expense', date:<a recent date>, amount:'100', currency:'PEN', category_id:<id of an expense category e.g. Shopping/Home>, description:'Demo TV store', paid_by:'me', status:'confirmed', source:'manual'}} (same for 'Demo Air Lima-Cusco' with category Transport/Travel) - the suggestion needs an earlier CONFIRMED entry with the same description key in another category (backend categorySuggestion_, >=80% agreement). Then move ALL 5 expenses: apply-all, and pick a category + Apply for the blank group; the 'pending' hotel entry also moves.",
+  "reach": "More tab (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-tidy-btn (Tidy my history); the card #annualcu-card sits under the Tidy list (only when meta.capabilities.annualCleanup and owner copy). After the last group is done the card reloads and shows #annualcu-finish.",
+  "selector": "#annualcu-finish-btn",
+  "note": "Asks askConfirmApp_ first (#app-confirm-ok). Run it LAST in the Tidy section: it hides the 'Annual budget' category, so the card disappears afterwards.",
+  "id": "app.js:22800"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Tidy my history: 'Open the entry' button on a line of money paid to a person",
+  "needs": "An uncategorised, confirmed expense whose description reads as a person (Yape/Plin or a transfer with a name), so the Tidy group has person:true and lists every entry (up to 30) each with a button. Backend stmtPersonLine_.",
+  "build": "POST /__typerow twice {sheet:'Entries', fields:{id:'tp-1', type:'expense', date:<recent>, amount:'35', currency:'PEN', category_id:'', description:'YAPE MARIA PEREZ', paid_by:'me', status:'confirmed', source:'manual'}} and 'tp-2' 'TRANSF MARIA PEREZ' (leave category_id empty).",
+  "reach": "More > #more-my-data-btn > #data-tidy-btn > the group 'Yape Maria Perez' > .tidy-lines (show lines) > .tidy-open-entry.",
+  "selector": "#tidy-list .tidy-group .tidy-open-entry",
+  "note": "Opens the edit-entry sheet; close it with #edit-entry-modal-close. Round 1 had .tidy-lines but its seed has no person-looking blank entries.",
+  "id": "app.js:22851"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Tidy my history: 'Apply all N suggestions' button",
+  "needs": "At least one Tidy group (uncategorised confirmed expenses with the same merchant) whose merchant already has categorised entries that agree (>=80%): g.suggestion set.",
+  "build": "POST /__typerow {sheet:'Entries', fields:{id:'td-1', type:'expense', date:<recent>, amount:'20', currency:'PEN', category_id:<Groceries id>, description:'Wong Demo Market', paid_by:'me', status:'confirmed', source:'manual'}} and one more 'td-2' same description with category_id:'' (blank). Reload Tidy.",
+  "reach": "More > #more-my-data-btn > #data-tidy-btn.",
+  "selector": "#tidy-apply-all-btn",
+  "note": "The button text is 'Apply N suggestions'; hidden while no group has a suggestion. Applying shows an Undo toast (showUndoToast_). Check first whether the seed already has such groups (7,000 seeded entries; round 1 may have skipped because it avoided changing data).",
+  "id": "app.js:22868"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Move/join accounts screen: any tap inside the preview (#move-summary delegating click)",
+  "needs": "A preview drawn after picking a target in #move-to (any two accounts).",
+  "build": "More > Accounts > open an account row > #pm-move-btn > pick a target in #move-to.",
+  "reach": "More > #more-accounts-btn > account row (openPmModal_) > #pm-move-btn > #move-to.",
+  "selector": "#move-summary (tap its text)",
+  "note": "The real work is the balance choice below (24610).",
+  "id": "app.js:24607"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Move accounts: 'Keep the new account's balance' / 'Add the old balance' radio buttons",
+  "needs": "previewAccountMove returns balanceChoices: BOTH accounts have a starting balance (Account Opening Balances row) in the same currency and the old account's net amount is not 0 (AccountMove.gs accountMoveBalanceChoices_).",
+  "build": "Pick two accounts, e.g. from 'Backup debit' to 'Savings'. POST /__typerow {sheet:'Account Opening Balances', fields:{id:'ob-1', payment_method_id:<Backup debit id>, currency:'PEN', amount:'800', date:'2026-01-01'}} and {id:'ob-2', payment_method_id:<Savings id>, currency:'PEN', amount:'300', date:'2026-01-01'} (as_of / not_yet may stay empty). First check in More > Accounts whether the seed already has balances on them. Button of the KEEP side: data-keep=\"1\" (this branch); the other side data-keep=\"0\".",
+  "reach": "More > #more-accounts-btn > the from-account's row > #pm-move-btn > #move-to = the to-account > wait for #move-bal-box.",
+  "selector": "#move-bal-box button[data-movebal][data-keep=\"1\"]",
+  "note": "Do not tap #move-save-btn unless you want the move (it is destructive; undone from Recently deleted).",
+  "id": "app.js:24610"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Move accounts: change handler of the preview (the 'Join them into one account' checkbox and the old-bank dropdown)",
+  "needs": "Either a join offer (p.merge) or a move whose old account has 4 digits but no bank (needsBank, shows #move-old-bank).",
+  "build": "JOIN: POST /__typerow two debit accounts of the SAME bank in different currencies: {sheet:'Payment Methods', fields:{id:'mj-a', nickname:'BCP soles Demo', type:'debit', bank_id:<BCP bank id>, currencies:'PEN', last_4:'1111'}} and {id:'mj-b', nickname:'BCP dolares Demo', type:'debit', bank_id:<same>, currencies:'USD', last_4:'2222'} (if the typed rows lack a currencies column on the test sheet, set the currency in More > Accounts instead). BANK DROPDOWN: a debit account with last_4 '3333' and bank_id '' moved to another account.",
+  "reach": "More > #more-accounts-btn > open 'BCP soles Demo' > #pm-move-btn > #move-to = 'BCP dolares Demo'; the checkbox #move-merge shows ticked.",
+  "selector": "#move-merge  (or #move-old-bank)",
+  "note": "Both elements fire the same change handler: the first branch is the checkbox (24630), the rest is the old-bank select.",
+  "id": "app.js:24629"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Move accounts: the 'Join them into one account' checkbox (#move-merge) being toggled",
+  "needs": "previewAccountMove returned merge (two debit accounts of one bank, different currencies, disjoint currency lists; AccountNumbers.gs accountMergePlan_).",
+  "build": "Same JOIN build as app.js:24629.",
+  "reach": "More > #more-accounts-btn > 'BCP soles Demo' > #pm-move-btn > #move-to = 'BCP dolares Demo'.",
+  "selector": "#move-merge",
+  "note": "Toggling it hides #move-merge-box and shows #move-nomerge; button text changes between move.go and move.goMerge.",
+  "id": "app.js:24630"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Bank statements, step 1: the link 'Look through past emails ›' that opens the Past emails card",
+  "needs": "Statements screen in bank mode, capability bankEmails not false, and findFirstUse === false: at least ONE account has a processed statement (coverage account with .last). The toggle is hidden while no statement was ever saved.",
+  "build": "Save one statement first (upload bankPdf from tests/speed-audit/areas/mydata-files.js on Bank statements and finish the 4 steps), or fake it: POST /__typerow {sheet:'Statement Uploads', fields:{id:'su-1', account_key:<last_4 of 'Main debit' from More > Accounts>, account_label:'Main debit', kind:'savings', period_start:'2026-10-01', period_end:'2026-10-31', file_name:'x.pdf', processed_at:'2026-11-02', lines_total:'10', verified:'true', source:'statement'}} (sheet appears after the Statements screen is opened once; else the first listStatementCoverage call creates it). Reopen the screen so coverage reloads. Leave another account with no upload so its row says 'never'.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Scroll to the card 'Past emails' (#statement-find-card).",
+  "selector": "#statement-find-toggle",
+  "note": "Find card state: while NO account has ever had a statement saved, the card shows OPEN ('Start here', #statement-find-body); after one statement is saved (or a Statement Uploads row exists) it folds into the link #statement-find-toggle.",
+  "id": "statements.js:395"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Bank statements: the delegating click on the account status list (#statement-coverage-list)",
+  "needs": "The coverage list drawn and expanded: tap #stmt-status-toggle (the 'N of M accounts up to date' line) to unfold it. Handler runs on any click inside the list.",
+  "build": "Nothing special (seeded debit/credit accounts all appear as rows).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Tap #stmt-status-toggle, then tap any text inside #statement-coverage-list.",
+  "selector": "#statement-coverage-list .stmt-row",
+  "note": "The folded list is hidden by default, which is why round 1 never tapped inside it.",
+  "id": "statements.js:480"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Bank statements: the small link 'Look for older statements' inside an account row that has never had a statement",
+  "needs": "findFirstUse === false (some other account has a processed statement), this account status 'never', and the Past emails card visible (bankEmails capability).",
+  "build": "Same as statements.js:395 (one Statement Uploads row for one account only; the others stay 'never').",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). #stmt-status-toggle to expand the list > .stmt-older-link in a 'never' row.",
+  "selector": "#statement-coverage-list .stmt-older-link",
+  "note": "It calls openFindCard (opens the Past emails body and scrolls to it).",
+  "id": "statements.js:480"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past emails results: change handler (a statement tickbox)",
+  "needs": "Search results drawn by 'Find' (#statement-find-btn), which needs at least one statement e-mail with a PDF in the fake Gmail.",
+  "build": "A made-up Gmail statement mail: POST /__addmail {from:'Diners <estadodecuenta@dinersonline.com.pe>', subject:'Estado de cuenta octubre', body:'adjunto', daysAgo:5, attachments:[{name:'estado_cuenta_oct.pdf', size:42000, bytes:[<the bytes of a PDF as a JSON number array, e.g. tests/speed-audit/areas/mydata-files.js bankPdf().buffer>]}]} (known sender list is backend STATEMENT_SENDERS_: dinersonline, interbank eecc, BCP notificaciones, SIP; any other sender needs 'estado'/'statement'/'cuenta' in the subject or file name). Copy must have the gmail feature: FRIEND_COPY=1 has it (FEATURES gmail,keepawake) and the owner copy has everything. The search covers the last N months (#statement-find-months).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Past emails card > #statement-find-btn.",
+  "selector": "#statement-find-results .stmt-find-pick",
+  "note": "Unsure: the second Gmail search (subject/filename words) goes through matchesForwardWords of the fake; the first (from known senders) is enough with the Diners address.",
+  "id": "statements.js:481"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past emails results: ticking/unticking one statement's checkbox",
+  "needs": "Same as the line above (results shown, each starts ticked).",
+  "build": "A made-up Gmail statement mail: POST /__addmail {from:'Diners <estadodecuenta@dinersonline.com.pe>', subject:'Estado de cuenta octubre', body:'adjunto', daysAgo:5, attachments:[{name:'estado_cuenta_oct.pdf', size:42000, bytes:[<the bytes of a PDF as a JSON number array, e.g. tests/speed-audit/areas/mydata-files.js bankPdf().buffer>]}]} (known sender list is backend STATEMENT_SENDERS_: dinersonline, interbank eecc, BCP notificaciones, SIP; any other sender needs 'estado'/'statement'/'cuenta' in the subject or file name). Copy must have the gmail feature: FRIEND_COPY=1 has it (FEATURES gmail,keepawake) and the owner copy has everything.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Past emails > #statement-find-btn > tap a checkbox.",
+  "selector": "#statement-find-results input.stmt-find-pick",
+  "note": "Updates the 'Read N' button text.",
+  "id": "statements.js:481"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past emails results: click handler (any tap inside the results)",
+  "needs": "Results drawn.",
+  "build": "A made-up Gmail statement mail: POST /__addmail {from:'Diners <estadodecuenta@dinersonline.com.pe>', subject:'Estado de cuenta octubre', body:'adjunto', daysAgo:5, attachments:[{name:'estado_cuenta_oct.pdf', size:42000, bytes:[<the bytes of a PDF as a JSON number array, e.g. tests/speed-audit/areas/mydata-files.js bankPdf().buffer>]}]} (known sender list is backend STATEMENT_SENDERS_: dinersonline, interbank eecc, BCP notificaciones, SIP; any other sender needs 'estado'/'statement'/'cuenta' in the subject or file name). Copy must have the gmail feature: FRIEND_COPY=1 has it (FEATURES gmail,keepawake) and the owner copy has everything.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Past emails > #statement-find-btn.",
+  "selector": "#statement-find-results (any button inside)",
+  "note": "",
+  "id": "statements.js:482"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past emails results: the 'Read N statements' button",
+  "needs": "Results drawn with at least one ticked statement.",
+  "build": "A made-up Gmail statement mail: POST /__addmail {from:'Diners <estadodecuenta@dinersonline.com.pe>', subject:'Estado de cuenta octubre', body:'adjunto', daysAgo:5, attachments:[{name:'estado_cuenta_oct.pdf', size:42000, bytes:[<the bytes of a PDF as a JSON number array, e.g. tests/speed-audit/areas/mydata-files.js bankPdf().buffer>]}]} (known sender list is backend STATEMENT_SENDERS_: dinersonline, interbank eecc, BCP notificaciones, SIP; any other sender needs 'estado'/'statement'/'cuenta' in the subject or file name). Copy must have the gmail feature: FRIEND_COPY=1 has it (FEATURES gmail,keepawake) and the owner copy has everything. Reading it calls addStatementsToInbox then getStatementAttachment; the PDF is then read on the phone (a normal bankPdf reads fine; an encrypted one asks the password).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Past emails > #statement-find-btn > #statement-find-read.",
+  "selector": "#statement-find-read",
+  "note": "Adds the mail's PDF to the Statement Inbox and opens it in step 2, like Open on an inbox row.",
+  "id": "statements.js:483"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past emails results: 'Select all / Deselect all' button of one bank group",
+  "needs": "Results drawn; one group per sender.",
+  "build": "A made-up Gmail statement mail: POST /__addmail {from:'Diners <estadodecuenta@dinersonline.com.pe>', subject:'Estado de cuenta octubre', body:'adjunto', daysAgo:5, attachments:[{name:'estado_cuenta_oct.pdf', size:42000, bytes:[<the bytes of a PDF as a JSON number array, e.g. tests/speed-audit/areas/mydata-files.js bankPdf().buffer>]}]} (known sender list is backend STATEMENT_SENDERS_: dinersonline, interbank eecc, BCP notificaciones, SIP; any other sender needs 'estado'/'statement'/'cuenta' in the subject or file name). Copy must have the gmail feature: FRIEND_COPY=1 has it (FEATURES gmail,keepawake) and the owner copy has everything. Add a second mail from a second sender (e.g. 'BCP <notificaciones@notificacionesbcp.com.pe>') for two groups.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Past emails > #statement-find-btn.",
+  "selector": "#statement-find-results .stmt-find-group",
+  "note": "",
+  "id": "statements.js:484"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past emails results: the top 'Select all / Deselect all' button",
+  "needs": "Results drawn.",
+  "build": "A made-up Gmail statement mail: POST /__addmail {from:'Diners <estadodecuenta@dinersonline.com.pe>', subject:'Estado de cuenta octubre', body:'adjunto', daysAgo:5, attachments:[{name:'estado_cuenta_oct.pdf', size:42000, bytes:[<the bytes of a PDF as a JSON number array, e.g. tests/speed-audit/areas/mydata-files.js bankPdf().buffer>]}]} (known sender list is backend STATEMENT_SENDERS_: dinersonline, interbank eecc, BCP notificaciones, SIP; any other sender needs 'estado'/'statement'/'cuenta' in the subject or file name). Copy must have the gmail feature: FRIEND_COPY=1 has it (FEATURES gmail,keepawake) and the owner copy has everything.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Past emails > #statement-find-btn.",
+  "selector": "#statement-find-all",
+  "note": "",
+  "id": "statements.js:489"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Bank statements, result card of an unreadable PDF: 'Send this statement to JP' button",
+  "needs": "Not the owner copy; a result with a layout the app does not know (or a known layout whose totals do not add up) that has text rows; not already sent (localStorage stmtSampleSent has no key for its rows).",
+  "build": "Friend-style copy: FRIEND_COPY=1 (offerSample returns at once on the owner copy: perfIsOwnerCopy_). Then upload to Bank statements a PDF the app cannot read: tests/journey/files.js pdf([['Some text line one'],['Another line 12.50 text']]) as {name:'weird.pdf', mimeType:'application/pdf', buffer}: verdict 'layout not recognised' (kind empty) calls offerSample(...,'unrecognised'). For 'unverified' (button after a bad balance) use bankPdf with a wrong closing.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > #statement-file-input via the .stmt-upload-btn label > then step 2 card (#statement-results).",
+  "selector": "#statement-results .stmt-result-body button.add-inline  (the one whose text is tr stmtSample.offer)",
+  "note": "Opens the consent sheet #statement-sample-backdrop (ss-*).",
+  "id": "statements.js:716"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Result card: the 'Send the full version' button (shown after the first send, or when this layout was sent before)",
+  "needs": "Same as 716 AND this layout already sent: either tap 716 first then #ss-send (button then appears as fullBtn), or localStorage stmtSampleSent contains the rows' key (set by a previous send).",
+  "build": "Friend-style copy: FRIEND_COPY=1 (offerSample returns at once on the owner copy: perfIsOwnerCopy_). Then upload to Bank statements a PDF the app cannot read: tests/journey/files.js pdf([['Some text line one'],['Another line 12.50 text']]) as {name:'weird.pdf', mimeType:'application/pdf', buffer}: verdict 'layout not recognised' (kind empty) calls offerSample(...,'unrecognised'). For 'unverified' (button after a bad balance) use bankPdf with a wrong closing. Send once through the normal sheet (bank name box #ss-bank filled), or upload the same PDF again after the send.",
+  "reach": "As 716; after the send the card shows the full-version button.",
+  "selector": "#statement-results .stmt-result-body button.add-inline (second one)",
+  "note": "Needs the full-copy consent: #ss-consent must be ticked before #ss-send works.",
+  "id": "statements.js:717"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Send-sample sheet: the round ✕ close button (#ss-close)",
+  "needs": "The sheet open (716 or 717 tapped).",
+  "build": "Friend-style copy: FRIEND_COPY=1 (offerSample returns at once on the owner copy: perfIsOwnerCopy_). Then upload to Bank statements a PDF the app cannot read: tests/journey/files.js pdf([['Some text line one'],['Another line 12.50 text']]) as {name:'weird.pdf', mimeType:'application/pdf', buffer}: verdict 'layout not recognised' (kind empty) calls offerSample(...,'unrecognised'). For 'unverified' (button after a bad balance) use bankPdf with a wrong closing.",
+  "reach": "716 > the sheet.",
+  "selector": "#ss-close",
+  "note": "Also reachable by tapping the dimmed backdrop (global handler presses the ✕).",
+  "id": "statements.js:742"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Send-sample sheet: the 'Done' button of step 2 (#ss-done)",
+  "needs": "A successful send: step 2 of the sheet shows only after #ss-send returned ok (the harness keeps the rows in /__statementsamples).",
+  "build": "Friend-style copy: FRIEND_COPY=1 (offerSample returns at once on the owner copy: perfIsOwnerCopy_). Then upload to Bank statements a PDF the app cannot read: tests/journey/files.js pdf([['Some text line one'],['Another line 12.50 text']]) as {name:'weird.pdf', mimeType:'application/pdf', buffer}: verdict 'layout not recognised' (kind empty) calls offerSample(...,'unrecognised'). For 'unverified' (button after a bad balance) use bankPdf with a wrong closing. Type a bank name in #ss-bank first.",
+  "reach": "716 > #ss-bank text > #ss-send > #ss-done.",
+  "selector": "#ss-done",
+  "note": "",
+  "id": "statements.js:743"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Send-sample sheet: the 'Send' button (#ss-send)",
+  "needs": "Bank name typed in #ss-bank (else it says bank missing); for the full version also #ss-consent ticked.",
+  "build": "Friend-style copy: FRIEND_COPY=1 (offerSample returns at once on the owner copy: perfIsOwnerCopy_). Then upload to Bank statements a PDF the app cannot read: tests/journey/files.js pdf([['Some text line one'],['Another line 12.50 text']]) as {name:'weird.pdf', mimeType:'application/pdf', buffer}: verdict 'layout not recognised' (kind empty) calls offerSample(...,'unrecognised'). For 'unverified' (button after a bad balance) use bankPdf with a wrong closing.",
+  "reach": "716 > #ss-bank > #ss-send.",
+  "selector": "#ss-send",
+  "note": "Sends via callApi; the test server records it (GET /__statementsamples). Try the empty-bank refusal first, then the real send.",
+  "id": "statements.js:744"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Bank statements: warning card 'This looks like another app's export' with the button 'Open Import from another app'",
+  "needs": "On the BANK statements tab, upload a CSV in an app's export layout (a known layout such as Spendee, or any CSV with a category column).",
+  "build": "Upload tests/speed-audit/areas/mydata-files.js importCsv(10,'A') (Spendee layout, with a Category column) on the Bank statements tab (not the Import tab).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). Stay on Bank statements > .stmt-upload-btn > the file.",
+  "selector": ".stmt-result-body .imp-go",
+  "note": "Tapping it switches to the Import tab (showStatementsScreen('import')).",
+  "id": "statements.js:1203"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Columns step: the two 'dates are day/month vs month/day' answer buttons",
+  "needs": "A CSV whose every date is ambiguous (day and month both <= 12, no date above 12, no remembered layout), so state.m.dateOrder is empty.",
+  "build": "Upload {name:'ambiguous.csv', mimeType:'text/csv', buffer: Buffer.from('Date,Description,Amount\\n05/04/2026,SHOP ONE,-10.50\\n06/04/2026,SHOP TWO,-22.00\\n07/04/2026,SHOP THREE,-8.75\\n')} on the Bank statements tab (pick any account when asked).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > .stmt-upload-btn > the file > the Columns card.",
+  "selector": ".tm-dord[data-order=\"dmy\"]  (and [data-order=\"mdy\"])",
+  "note": "Round 1 CSVs used ISO dates, so the question never showed. Round 1's 'unblock' helper only taps it if present.",
+  "id": "statements.js:1883"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Columns step: typing in the 'Name' box of a new account the file will create",
+  "needs": "A file naming an account that does not exist, with 'create new account' chosen: the .tm-newacct block appears with input.tm-nname.",
+  "build": "Import tab (importNewAccounts capability is true on the backend): upload a Spendee-style CSV whose Account column names an account the app does not have, e.g. buffer from tests/journey/files.js spendeeCsv([{date:'2026-11-03',time:'10:15',type:'expense',amount:12.5,currency:'PEN',category:'Groceries',description:'Corner shop 1',account:'Brand New Wallet'}, ...2 more]) (one account value). In the columns card the account choice for 'Brand New Wallet' (.tm-vacct select, or .tm-account when single) has the option 'Create account Brand New Wallet' (value new:Brand New Wallet); pick it.",
+  "reach": "More > #more-my-data-btn > #data-import-btn > .stmt-upload-btn > file > .tm-vacct select (or .tm-account) > the 'create' option.",
+  "selector": ".tm-newacct input.tm-nname",
+  "note": "Typing fires the 'input' handler (renderPreview). Real keyboard typing (fill) is enough.",
+  "id": "statements.js:2088"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Columns step: typing the last 4 digits of the new account (.tm-nlast4)",
+  "needs": "Same as 2088.",
+  "build": "Import tab (importNewAccounts capability is true on the backend): upload a Spendee-style CSV whose Account column names an account the app does not have, e.g. buffer from tests/journey/files.js spendeeCsv([{date:'2026-11-03',time:'10:15',type:'expense',amount:12.5,currency:'PEN',category:'Groceries',description:'Corner shop 1',account:'Brand New Wallet'}, ...2 more]) (one account value). In the columns card the account choice for 'Brand New Wallet' (.tm-vacct select, or .tm-account when single) has the option 'Create account Brand New Wallet' (value new:Brand New Wallet); pick it.",
+  "reach": "Same as 2088; the digits box is inside 'More about this account' (<details class=tm-newmore>) for a plain account, so open that first.",
+  "selector": ".tm-newacct input.tm-nlast4",
+  "note": "For a Yape/Plin account (file names 'Yape'/'Plin') the digits box shows directly.",
+  "id": "statements.js:2089"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Columns step: 'Forget this layout' link on a layout the app has remembered",
+  "needs": "A layout saved on the server by an earlier upload: upload the same CSV header twice, saving ('Use these lines' > preview > Add) the first time; the second upload says 'remembered' and shows .tm-forget.",
+  "build": "Upload importCsv(10,'A') on the Import tab, finish it (Add to my history), then upload a second file with the same columns (importCsv(10,'B')). Or call the backend saveStatementFormat directly. Note Spendee layout is 'known' (state.source 'known') not 'saved': the forget link needs source 'saved', so use bankCsv(10,'B') twice instead on the Bank statements tab (a plain bank-style CSV).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > upload bankCsv, finish, upload bankCsv again.",
+  "selector": ".tm-forget",
+  "note": "Calls deleteStatementFormat and redraws the card.",
+  "id": "statements.js:2097"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Import tab: warning for a PDF 'Statements are read on the Bank statements tab' with the button 'Open Bank statements'",
+  "needs": "On the IMPORT tab upload a PDF (a file that is not a CSV/Excel).",
+  "build": "Upload tests/speed-audit/areas/mydata-files.js bankPdf(10) on the Import tab (#stmt-mode-import).",
+  "reach": "More > #more-my-data-btn > #data-import-btn > .stmt-upload-btn > the PDF.",
+  "selector": ".stmt-result-body .imp-go",
+  "note": "Switches to the Bank statements tab.",
+  "id": "statements.js:2187"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past uploads list: the delegating click handler of #statement-batches",
+  "needs": "At least one saved upload shown in 'Past uploads' of the current tab: finish an upload (Add to my history). Spreadsheet uploads (CSV/Excel) also show a 'Move to Statements/Import' link (.stmt-move-row).",
+  "build": "Round 1 never had a saved upload on this tab: upload and SAVE importCsv(10,'A') (Import tab) or bankCsv (Bank tab).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > #statement-past-btn ('Past uploads') > #statement-batches.",
+  "selector": "#statement-batches .stmt-row (any tap), or .stmt-move-row",
+  "note": ".stmt-move-row (spreadsheet batches) calls setBatchOrigin and reloads both lists.",
+  "id": "statements.js:3893"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past uploads: any tap that is not the 'Show more' button (falls through)",
+  "needs": "At least one saved upload shown in 'Past uploads' of the current tab: finish an upload (Add to my history). Spreadsheet uploads (CSV/Excel) also show a 'Move to Statements/Import' link (.stmt-move-row).",
+  "build": "As 3893.",
+  "reach": "As 3893.",
+  "selector": "#statement-batches .stmt-row-title",
+  "note": "'Show more' (#statement-batches-more) needs 5 or more uploads (BATCHES_FIRST); not needed for this branch.",
+  "id": "statements.js:3902"
+ },
+ {
+  "verdict": "reachable",
+  "what": "The file chooser button: 'Choose statement PDFs' / 'Choose export files' (click on the hidden input marks the picker as waiting)",
+  "needs": "A REAL tap on the label, so the browser opens a file chooser. Round 1 used setInputFiles directly (no click on the input).",
+  "build": "Playwright: const [fc] = await Promise.all([page.waitForEvent('filechooser'), page.locator('label.stmt-upload-btn').locator('visible=true').first().click()]); then fc.setFiles(file) or fc.setFiles([]) (cancel: the 'cancel' listener 3914 too).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > the label.",
+  "selector": "label.stmt-upload-btn  (the input #statement-file-input is hidden)",
+  "note": "Another way: dispatch click on #statement-file-input via page.evaluate. The label tap is the real-phone path.",
+  "id": "statements.js:3913"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 1 nudge card 'N accounts have no last 4 digits' > 'Add digits' button",
+  "needs": "A debit or credit account with no last 4 digits, not hidden and not 'Practice account'; shown only on step 1 and not in Past uploads. All seeded cards have digits.",
+  "build": "POST /__typerow {sheet:'Payment Methods', fields:{id:'pm-nodigits', nickname:'No digits card', type:'credit', bank_id:<Interbank bank id>, last_4:''}} (get bank ids from More > Accounts or the Banks sheet), reload.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). (step 1 shows #stmt-digits-card at its top).",
+  "selector": "#stmt-digits-card .stmt-digits-add",
+  "note": "Opens the account's edit window (openPmModal_).",
+  "id": "statements.js:3929"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan (card statement): typing in the 'pay-by date' box",
+  "needs": "A CREDIT card statement whose file has no pay-by date: backend stmtDueAsks_ returns one ask per such statement. A CSV mapped to a credit card has none (due is only read from PDFs), so it always asks.",
+  "build": "Upload bankCsv(10) on Bank statements, pick a CREDIT account in .tm-account ('Travel card', 'Shop card' or 'BCP card'), Use these lines > Next > the history plan (#statement-history-btn 'Read my statements').",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > file > Columns (.tm-account = a credit card) > .tm-use > #stmt-next-2 > #statement-history-btn.",
+  "selector": "#statement-history input[data-due-stmt]",
+  "note": "Round 1 chose the first account (not a card) so no ask appeared.",
+  "id": "statements.js:3936"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Same input handler: stores the typed pay-by date",
+  "needs": "As 3936.",
+  "build": "As 3936; type a date (page.fill on the date input, value after the close date).",
+  "reach": "As 3936.",
+  "selector": "#statement-history input[data-due-stmt]",
+  "note": "Fills a type=date input; use fill('2026-12-05'), no calendar.",
+  "id": "statements.js:3937"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan: the 'Add N accounts' button for accounts that appear on the statements but are not in the app",
+  "needs": "A statement PDF from an account the app does not have (number's last 4 matches no account), so the plan lists new accounts (summary.newAccounts).",
+  "build": "Upload tests/journey/files.js interbankSavingsPdf({holder:'ANA LO*', number:'200-3009999', ...}) (different last 4 from every account in More > Accounts), via .stmt-upload-btn in Bank mode, then Next and #statement-history-btn.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > PDF > #stmt-next-2 > #statement-history-btn.",
+  "selector": "#statement-add-accounts",
+  "note": "If a seeded account at the same bank has no digits, the plan instead asks 'Is this your account?' (data-acctask buttons) before the button enables.",
+  "id": "statements.js:3941"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan: the 'Review the N accounts added' button (appears after the accounts were created)",
+  "needs": "Tap #statement-add-accounts first; the plan then shows #statement-open-accounts instead.",
+  "build": "As 3941, then tap the add button.",
+  "reach": "As 3941.",
+  "selector": "#statement-open-accounts",
+  "note": "Triggers #more-accounts-btn (switches to the Accounts screen).",
+  "id": "statements.js:3944"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan: 'Keep it out' toggle for an entry that was saved without an account",
+  "needs": "A statement line that matches an entry saved with NO account (same amount, date within the window): section 'In the app with no account' (summary.noAccount).",
+  "build": "Create the entry first: POST /__typerow {sheet:'Entries', fields:{id:'na-1', type:'expense', date:<day D>, amount:'31.50', currency:'PEN', description:'TAXI RIDE DEMO', paid_by:'me', status:'confirmed', source:'manual', payment_method_id:''}}; then upload a bank CSV with a line 'D,TAXI RIDE DEMO,-31.50' and pick 'Main debit' as the account. (Or save an Import with 'No account' first, then the bank CSV with the same lines.)",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > file > Columns (account 'Main debit') > .tm-use > #stmt-next-2 > #statement-history-btn > open the group #statement-history-noaccount.",
+  "selector": "#statement-history [data-noacct][data-pick=\"add\"]",
+  "note": "The 'use' button is the default; the 'add' pick is the toggle. Both go through the same handler.",
+  "id": "statements.js:3979"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan: change handler of #statement-history (move account select and platform select)",
+  "needs": "Either the 'Paid from another account' dropdown or an investment platform dropdown is drawn (below).",
+  "build": "See the next lines.",
+  "reach": "As 3941.",
+  "selector": "#statement-history select.stmt-nc-account, select.stmt-platform",
+  "note": "",
+  "id": "statements.js:4074"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan: choosing an account in 'Paid from another account' for an entry that is not on the statement",
+  "needs": "Section 'Not on this statement': an entry on the statement's account inside the statement period that no line shows (stmtNotCharged_); then tap [data-nc][data-pick=\"move\"] to reveal select.stmt-nc-account.",
+  "build": "Upload a bank CSV with a few lines and map it to 'Main debit' (the 7,000 seeded entries on that account inside the period are mostly not on a 3-line statement, so the section shows up by itself); or add one: POST /__typerow {sheet:'Entries', fields:{id:'nc-1', type:'expense', date:<inside the statement period>, amount:'77.77', currency:'PEN', description:'NOT ON STATEMENT', paid_by:'me', status:'confirmed', source:'manual', payment_method_id:<Main debit id>}}.",
+  "reach": "As 3941, then #statement-history-notcharged > [data-nc=\"0\"][data-pick=\"move\"] > select.stmt-nc-account.",
+  "selector": "#statement-history select.stmt-nc-account",
+  "note": "The select shows only the five most recent accounts then 'More…' (value starting '__'): pick a real account, not More…. Round 1 used a CSV, so find the section after the period includes seeded dates.",
+  "id": "statements.js:4075"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Same change handler, early return for any other control (e.g. the 'Paid from' radio picks, tickboxes)",
+  "needs": "Any change inside #statement-history that is not an account/platform select.",
+  "build": "As 3941.",
+  "reach": "Tick/untick any checkbox in the plan.",
+  "selector": "#statement-history input[type=checkbox]",
+  "note": "",
+  "id": "statements.js:4083"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan: choosing a platform for a GROUP of similar investment lines (pgroup branch inner loop)",
+  "needs": "Needs an INVESTMENT platform account and an unmatched transfer-like line: POST /__typerow {sheet:'Payment Methods', fields:{id:'pm-inv', nickname:'Broker Demo', type:'investment'}}; bank CSV (mapped to 'Main debit') with lines like 'TRANSFERENCIA A CUENTA 5555,-500.00' and 'TRANSFERENCIA A CUENTA 5556,-520.00' (look like a transfer with no partner => set aside as 'waiting', backend stmtLooksLikeTransfer_). Two similar lines (same words, amount within 10%) make one GROUP row; one line makes a single row. Tap the group's 'Count all as investment' button (data-agroup / data-mode=\"investment\") so select.stmt-platform[data-pgroup] shows.",
+  "build": "Needs an INVESTMENT platform account and an unmatched transfer-like line: POST /__typerow {sheet:'Payment Methods', fields:{id:'pm-inv', nickname:'Broker Demo', type:'investment'}}; bank CSV (mapped to 'Main debit') with lines like 'TRANSFERENCIA A CUENTA 5555,-500.00' and 'TRANSFERENCIA A CUENTA 5556,-520.00' (look like a transfer with no partner => set aside as 'waiting', backend stmtLooksLikeTransfer_). Two similar lines (same words, amount within 10%) make one GROUP row; one line makes a single row.",
+  "reach": "As 3941 > open 'Set aside' (#statement-history-aside) > the group's investment button > select.",
+  "selector": "#statement-history select.stmt-platform[data-pgroup]",
+  "note": "The select only renders when historyPlan.summary.platforms is not empty (so the Broker Demo account is required).",
+  "id": "statements.js:4086"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan: platform select for a group, the condition dataset.pgroup !== undefined",
+  "needs": "Same as the previous line.",
+  "build": "Needs an INVESTMENT platform account and an unmatched transfer-like line: POST /__typerow {sheet:'Payment Methods', fields:{id:'pm-inv', nickname:'Broker Demo', type:'investment'}}; bank CSV (mapped to 'Main debit') with lines like 'TRANSFERENCIA A CUENTA 5555,-500.00' and 'TRANSFERENCIA A CUENTA 5556,-520.00' (look like a transfer with no partner => set aside as 'waiting', backend stmtLooksLikeTransfer_). Two similar lines (same words, amount within 10%) make one GROUP row; one line makes a single row.",
+  "reach": "Same.",
+  "selector": "#statement-history select.stmt-platform[data-pgroup]",
+  "note": "Same element; the two branches of line 4086 are evaluated together.",
+  "id": "statements.js:4086"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Step 3 plan: choosing a platform for ONE line counted as an investment",
+  "needs": "Needs an INVESTMENT platform account and an unmatched transfer-like line: POST /__typerow {sheet:'Payment Methods', fields:{id:'pm-inv', nickname:'Broker Demo', type:'investment'}}; bank CSV (mapped to 'Main debit') with lines like 'TRANSFERENCIA A CUENTA 5555,-500.00' and 'TRANSFERENCIA A CUENTA 5556,-520.00' (look like a transfer with no partner => set aside as 'waiting', backend stmtLooksLikeTransfer_). Two similar lines (same words, amount within 10%) make one GROUP row; one line makes a single row. With a single transfer-like line (or 'Show each' inside a group), tap its investment button (data-mode=\"investment\" data-aside=N) so select[data-pidx] shows.",
+  "build": "Needs an INVESTMENT platform account and an unmatched transfer-like line: POST /__typerow {sheet:'Payment Methods', fields:{id:'pm-inv', nickname:'Broker Demo', type:'investment'}}; bank CSV (mapped to 'Main debit') with lines like 'TRANSFERENCIA A CUENTA 5555,-500.00' and 'TRANSFERENCIA A CUENTA 5556,-520.00' (look like a transfer with no partner => set aside as 'waiting', backend stmtLooksLikeTransfer_). Two similar lines (same words, amount within 10%) make one GROUP row; one line makes a single row.",
+  "reach": "As above.",
+  "selector": "#statement-history select.stmt-platform[data-pidx]",
+  "note": "",
+  "id": "statements.js:4085"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Statement viewer: touchstart on the scrolling page area (#stmt-viewer-scroll; the handler only acts on TWO fingers = pinch to zoom)",
+  "needs": "Open the statement viewer (#stmt-viewer-backdrop, full screen) on a PDF: in step 2 a read PDF's result card has a 'See the statement' button (.stmt-see-btn, PDF files only, not CSV), or an inbox row has .stmt-inbox-see. Needs pdf.js (loaded from docs/vendor/pdfjs) and a readable PDF such as bankPdf(). The browser context must have touch enabled (hasTouch) for page.touchscreen.",
+  "build": "A PDF statement: tests/speed-audit/areas/mydata-files.js bankPdf(10) uploaded on Bank statements (or sitting in the inbox). For a real two-finger pinch send CDP Input.dispatchTouchEvent (type touchStart with two touchPoints, then touchMove with the points moving apart, then touchEnd) on #stmt-viewer-scroll; a one-finger touchscreen.tap also fires the listener (it returns at once when touches.length != 2, that is the early branch).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > PDF > step 2 card > .stmt-see-btn.",
+  "selector": "#stmt-viewer-scroll",
+  "note": "touchmove (zoom) lines come right after: they only run with two touches.",
+  "id": "statements.js:4116"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Statement viewer: touchend on #stmt-viewer-scroll (ends a pinch)",
+  "needs": "Same as 4116.",
+  "build": "Same as 4116; any touch tap fires touchstart+touchend.",
+  "reach": "Same as 4116.",
+  "selector": "#stmt-viewer-scroll",
+  "note": "",
+  "id": "statements.js:4133"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Bank statements, step 1 Inbox: the click handler of the inbox rows (Open, See, Dismiss, Open all, 'Already read' fold)",
+  "needs": "At least one row in the Statement Inbox (round 1 had none: the fake Gmail has no statement mails). Needs the gmail feature (FRIEND_COPY has it, owner copy too).",
+  "build": "A made-up Gmail statement mail: POST /__addmail {from:'Diners <estadodecuenta@dinersonline.com.pe>', subject:'Estado de cuenta octubre', body:'adjunto', daysAgo:5, attachments:[{name:'estado_cuenta_oct.pdf', size:42000, bytes:[<the bytes of a PDF as a JSON number array, e.g. tests/speed-audit/areas/mydata-files.js bankPdf().buffer>]}]} (known sender list is backend STATEMENT_SENDERS_: dinersonline, interbank eecc, BCP notificaciones, SIP; any other sender needs 'estado'/'statement'/'cuenta' in the subject or file name). Copy must have the gmail feature: FRIEND_COPY=1 has it (FEATURES gmail,keepawake) and the owner copy has everything. Then POST /__jobs (runs the 15-minute timer: scanStatementInbox_ puts the mail in the Statement Inbox, notified silently on a first scan) and reopen the Statements screen. The row says 'Received Diners ...' with Open / See / Dismiss. To get a row in the 'Already read' fold add also a Statement Inbox row typed with status 'processed' (POST /__typerow {sheet:'Statement Inbox', fields:{id:'si-done', message_id:<id of that mail or any text>, attachment_name:'old.pdf', sender_key:'estadodecuenta@dinersonline.com.pe', bank_label:'Diners', bank_keyword:'diners', received:'2026-09-30', status:'processed', size_kb:'40', notified:'true', account_key:<last_4 of 'Shop card'>}}; the sheet exists after the Statements screen was opened once).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). (the Inbox box is #stmt-inbox-toggle > #statement-inbox-list; opens by itself when something is new).",
+  "selector": "#statement-inbox-list .stmt-inbox-open  (also .stmt-inbox-see, .stmt-inbox-dismiss, .stmt-inbox-open-all with 2+ new rows)",
+  "note": "Open fetches the PDF through getStatementAttachment and reads it (password prompt for an encrypted one). Dismiss asks a confirmation (#app-confirm-ok). With two or more new mails (add a second with another daysAgo) 'Open all N' shows.",
+  "id": "statements.js:4137"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Inbox: the fold 'N already read ›' toggle",
+  "needs": "At least one inbox row that is not 'new' (processed, or older than the account's last processed statement).",
+  "build": "A made-up Gmail statement mail: POST /__addmail {from:'Diners <estadodecuenta@dinersonline.com.pe>', subject:'Estado de cuenta octubre', body:'adjunto', daysAgo:5, attachments:[{name:'estado_cuenta_oct.pdf', size:42000, bytes:[<the bytes of a PDF as a JSON number array, e.g. tests/speed-audit/areas/mydata-files.js bankPdf().buffer>]}]} (known sender list is backend STATEMENT_SENDERS_: dinersonline, interbank eecc, BCP notificaciones, SIP; any other sender needs 'estado'/'statement'/'cuenta' in the subject or file name). Copy must have the gmail feature: FRIEND_COPY=1 has it (FEATURES gmail,keepawake) and the owner copy has everything. Then POST /__jobs (runs the 15-minute timer: scanStatementInbox_ puts the mail in the Statement Inbox, notified silently on a first scan) and reopen the Statements screen. The row says 'Received Diners ...' with Open / See / Dismiss. To get a row in the 'Already read' fold add also a Statement Inbox row typed with status 'processed' (POST /__typerow {sheet:'Statement Inbox', fields:{id:'si-done', message_id:<id of that mail or any text>, attachment_name:'old.pdf', sender_key:'estadodecuenta@dinersonline.com.pe', bank_label:'Diners', bank_keyword:'diners', received:'2026-09-30', status:'processed', size_kb:'40', notified:'true', account_key:<last_4 of 'Shop card'>}}; the sheet exists after the Statements screen was opened once).",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > #statement-inbox-list.",
+  "selector": "#statement-inbox-list .stmt-inbox-earlier-toggle",
+  "note": "Toggling redraws the list; the folded rows have Open and See but no Dismiss.",
+  "id": "statements.js:4139"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Bank statements, Past uploads: 'Mark resolved' / 'Reopen' button of a balance difference note",
+  "needs": "A row in the Statement Gaps sheet: made when a statement's balance was set with an unexplained difference ('set balance' action with gap != 0).",
+  "build": "Fastest: open the Statements screen once (creates the Statement Gaps tab), then POST /__typerow {sheet:'Statement Gaps', fields:{id:'gap-1', payment_method_id:<Main debit id>, account_key:<last_4 of Main debit>, account_label:'Main debit', currency:'PEN', period_end:'2026-10-31', closing:'1500.00', app_balance:'1550.00', gap:'-50.00', status:'open', created_at:'2026-11-02'}} and reload the screen. The note appears in the 'Differences' list (#statement-gaps-list) of Past uploads.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > #statement-past-btn > #statement-gaps-list > .stmt-gap-toggle.",
+  "selector": "#statement-gaps-list .stmt-gap-toggle",
+  "note": "'Resolve' asks a note in askTextApp_ (type text then confirm); after it the button reads 'Reopen' (second tap path, no prompt). The real way: save a statement whose closing differs from the app balance (the balance step's 'set balance' with a leftover).",
+  "id": "statements.js:4152"
+ },
+ {
+  "verdict": "reachable",
+  "what": "After saving: 'Review the N accounts added' button inside the saved message (#statement-review-status)",
+  "needs": "A save that created at least one new account (statement or import naming an unknown account).",
+  "build": "Import tab: the NEWACCT recipe (a Spendee-style CSV with account 'Brand New Wallet'; pick 'create account'), finish all steps and tap the final Add; or Bank tab with a PDF of an unknown account then #statement-add-accounts. The saved message then holds #statement-open-accounts, .stmt-complete-acct (if bank/digits missing) and .stmt-start-bal.",
+  "reach": "Import tab (importNewAccounts capability is true on the backend): upload a Spendee-style CSV whose Account column names an account the app does not have, e.g. buffer from tests/journey/files.js spendeeCsv([{date:'2026-11-03',time:'10:15',type:'expense',amount:12.5,currency:'PEN',category:'Groceries',description:'Corner shop 1',account:'Brand New Wallet'}, ...2 more]) (one account value). In the columns card the account choice for 'Brand New Wallet' (.tm-vacct select, or .tm-account when single) has the option 'Create account Brand New Wallet' (value new:Brand New Wallet); pick it. > Continue > Add to my history.",
+  "selector": "#statement-review-status #statement-open-accounts",
+  "note": "Presses #more-accounts-btn (leaves to the Accounts screen).",
+  "id": "statements.js:4158"
+ },
+ {
+  "verdict": "reachable",
+  "what": "After saving: 'Set a starting balance' button for an account the save just created, tapped before the app has reloaded its account list",
+  "needs": "The account id is not yet in meta.paymentMethods when tapped: a RACE right after the save (the app refreshes meta in the background). Normally loadMeta wins and the branch is skipped.",
+  "build": "As 4158. To force it: throttle/delay the listMeta call (Playwright route on the API with a delay of 3-5 s for the meta action) so the button shows before meta reloads, then tap .stmt-start-bal at once.",
+  "reach": "As 4158.",
+  "selector": "#statement-review-status .stmt-start-bal",
+  "note": "Unsure: the branch condition depends on timing; if meta already holds the new account only the else path (opens the balance window openStartBalanceFor_) runs. Marking it timing-dependent.",
+  "id": "statements.js:4164"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Past uploads: the 'Undo' button of one saved upload (.stmt-undo-row)",
+  "needs": "A saved upload in the list: finish an upload first.",
+  "build": "Upload and save importCsv(10,'A') on Import (or bankCsv on Bank); then reopen Past uploads. Do this section LAST: Undo deletes the entries it made.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > #statement-past-btn > #statement-batches.",
+  "selector": "#statement-batches .stmt-undo-row",
+  "note": "Calls undoBatch(batchId, button); it asks nothing, shows 'Undoing…' in #statement-review-status.",
+  "id": "statements.js:4182"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Password sheet: the 'OK' button",
+  "needs": "An encrypted PDF read (upload or inbox Open). Round 1's PDFs were not encrypted.",
+  "build": "A password-protected PDF statement attached to a mail (or uploaded). No encryption tool is installed here (no qpdf/mutool/pypdf/reportlab). Build it with Swift + PDFKit on the Mac: import PDFKit; let d = PDFDocument(url: URL(fileURLWithPath: 'in.pdf'))!; d.write(to: URL(fileURLWithPath: 'out.pdf'), withOptions: [.userPasswordOption: '1234', .ownerPasswordOption: 'owner-1234']) from the plain bankPdf bytes (unsure: not run here), or `brew install qpdf` then `qpdf --encrypt 1234 owner 128 -- in.pdf out.pdf`. pdf.js (the app's reader) opens both. Type the right password in #statement-password-input then tap OK; a wrong one first shows 'wrong password' (reason 2) and asks again.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > .stmt-upload-btn > the encrypted PDF (or Open on an inbox row built with the mail recipe); the sheet #statement-password-backdrop opens, with the input #statement-password-input.",
+  "selector": "#statement-password-ok",
+  "note": "The password that opens one file is tried silently on the next files of the same visit.",
+  "id": "statements.js:4183"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Password sheet: the 'Skip this file' (cancel) button",
+  "needs": "Same.",
+  "build": "A password-protected PDF statement attached to a mail (or uploaded). No encryption tool is installed here (no qpdf/mutool/pypdf/reportlab). Build it with Swift + PDFKit on the Mac: import PDFKit; let d = PDFDocument(url: URL(fileURLWithPath: 'in.pdf'))!; d.write(to: URL(fileURLWithPath: 'out.pdf'), withOptions: [.userPasswordOption: '1234', .ownerPasswordOption: 'owner-1234']) from the plain bankPdf bytes (unsure: not run here), or `brew install qpdf` then `qpdf --encrypt 1234 owner 128 -- in.pdf out.pdf`. pdf.js (the app's reader) opens both.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > .stmt-upload-btn > the encrypted PDF (or Open on an inbox row built with the mail recipe); the sheet #statement-password-backdrop opens, with the input #statement-password-input.",
+  "selector": "#statement-password-cancel",
+  "note": "Skipping a file whose viewer was opening just closes the viewer.",
+  "id": "statements.js:4184"
+ },
+ {
+  "verdict": "reachable",
+  "what": "Password sheet: pressing Enter in the password box (keydown)",
+  "needs": "Same.",
+  "build": "A password-protected PDF statement attached to a mail (or uploaded). No encryption tool is installed here (no qpdf/mutool/pypdf/reportlab). Build it with Swift + PDFKit on the Mac: import PDFKit; let d = PDFDocument(url: URL(fileURLWithPath: 'in.pdf'))!; d.write(to: URL(fileURLWithPath: 'out.pdf'), withOptions: [.userPasswordOption: '1234', .ownerPasswordOption: 'owner-1234']) from the plain bankPdf bytes (unsure: not run here), or `brew install qpdf` then `qpdf --encrypt 1234 owner 128 -- in.pdf out.pdf`. pdf.js (the app's reader) opens both.",
+  "reach": "Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > .stmt-upload-btn > the encrypted PDF (or Open on an inbox row built with the mail recipe); the sheet #statement-password-backdrop opens, with the input #statement-password-input.",
+  "selector": "#statement-password-input (page.press('Enter'))",
+  "note": "Keyboard handler: key === 'Enter' closes the sheet with the typed text; other keys do nothing (the input itself is hit by typing).",
+  "id": "statements.js:4185"
+ },
+ {
+  "verdict": "teaching",
+  "what": "Real tutorial for Bank statements / Import: the capture-phase tap on the saved message (#statement-review-status), used to end the walkthrough when the person taps Undo or any button there",
+  "needs": "Not the owner copy (FRIEND_COPY=1), no saved upload yet on that tab (batchesHeld[mode] == 0), tutorial not already taught (localStorage tutorialTaught / tipsSeen empty), no other walkthrough running. It starts when a file is chosen (offer with Start / Exit, up to 3 chances) or after the idle bubble (7 s with no tap on step 1). The listener is only added while the walkthrough runs from the first read until the end; the branch needs the walkthrough still running when a button inside #statement-review-status is tapped.",
+  "build": "FRIEND_COPY=1 (EMPTY=1 also works, with one account added); on the Import tab: upload importCsv(10,'A'), tap 'Start' in the yellow/bubble offer, follow the lit buttons until the save; then tap '#stmt-undo-btn' (the Undo in the saved message) = the 'skipped' branch; in a second run tap '.stmt-goreview-btn' or '.stmt-start-bal' = 'done'. Use real taps; the walkthrough blocks everything outside its cut-out, so tap the lit element or use page.evaluate click on the Undo button.",
+  "reach": "Import screen is the easiest; Bank statements screen: More (.nav-btn[data-screen=more]) > #more-my-data-btn > #data-statements-btn; Import screen: ... > #data-import-btn (tabs #stmt-mode-bank / #stmt-mode-import switch between them). > file > Start.",
+  "selector": "#statement-review-status button (#stmt-undo-btn / .stmt-goreview-btn / .stmt-start-bal)",
+  "note": "Each real tutorial gives the 'taught' mark only when finished or exited, so reset localStorage tutorialTaught between runs.",
+  "id": "statements.js:4499"
+ }
+]

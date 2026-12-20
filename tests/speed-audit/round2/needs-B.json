@@ -1,0 +1,1502 @@
+[
+ {
+  "id": "app.js:3144",
+  "verdict": "reachable",
+  "what": "'Switch to I paid / They paid' link under the repayment form's owed line",
+  "needs": "A friend who owes in the OTHER direction than the repayment tab shows, in the chosen currency; the tab must have been tapped by hand (repaymentDirTouched_) or the app auto-switches",
+  "build": "Demo data: friend 'Demo Owes me' (they owe 85 PEN). In '+' choose Repayment, pick that friend, tap the 'I paid them' tab by hand",
+  "reach": "Home '+' > Transfer/Repayment > friend 'Demo Owes me' > tap 'I paid' tab",
+  "selector": "#repayment-direction-tabs ~ * .owed-switch, .owed-switch",
+  "note": "Auto-switch happens first if the tab was not touched; touch the tab first."
+ },
+ {
+  "id": "app.js:6036",
+  "verdict": "reachable",
+  "what": "Keyboard Enter/Space on a row made a button (Loans rows, Tag rows)",
+  "needs": "Loans balance rows or Tags rows",
+  "build": "Default demo",
+  "reach": "Tab-focus a Loans row, press Enter; or More > Categories & tags > Tags",
+  "selector": "#loans-owed-to-me-list [role=button]",
+  "note": "Playwright keyboard.press."
+ },
+ {
+  "id": "app.js:13729",
+  "verdict": "reachable",
+  "what": "'Try again' button of the red load-failed note on Overview/Budgets/Loans",
+  "needs": "The tab's FIRST load fails (callApi rejects)",
+  "build": "Playwright page.route('**/api**') abort/500 the getPeriodSummary call before first opening Overview, or go offline then open the tab",
+  "reach": "Open Overview tab with the first-load request failing",
+  "selector": "#screen-overview .screen-load-failed .state-error-retry",
+  "note": "Retry re-runs showScreen(name); unroute afterwards."
+ },
+ {
+  "id": "app.js:14804",
+  "verdict": "company-only",
+  "what": "A project row in company overview Funding card",
+  "needs": "Company copy",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Funding",
+  "selector": "#co-funding-list .co-funding-row",
+  "note": ""
+ },
+ {
+  "id": "app.js:14874",
+  "verdict": "company-only",
+  "what": "Month buttons inside the 'Close the year' card of the company overview",
+  "needs": "Company copy with closed months (renderCompanyClose_ .close-year-open)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; close a month via the Close card first",
+  "reach": "Overview > Close card > a month button",
+  "selector": "#co-close-body .close-year-open [data-month]",
+  "note": ""
+ },
+ {
+  "id": "app.js:14905",
+  "verdict": "company-only",
+  "what": "✕ of the 'Send to accountant' package sheet",
+  "needs": "Company copy; package sheet opened from the Close card ('pkg-open' button, 14871)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Close card > #co-pkg-open",
+  "selector": "#pkg-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:14906",
+  "verdict": "company-only",
+  "what": "Email box of the accountant package sheet",
+  "needs": "Company copy; package sheet opened from the Close card ('pkg-open' button, 14871)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Close card > #co-pkg-open",
+  "selector": "#pkg-email",
+  "note": ""
+ },
+ {
+  "id": "app.js:14907",
+  "verdict": "company-only",
+  "what": "Send button of the accountant package sheet",
+  "needs": "Company copy; package sheet opened from the Close card ('pkg-open' button, 14871)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Close card > #co-pkg-open",
+  "selector": "#pkg-send",
+  "note": ""
+ },
+ {
+  "id": "app.js:14931",
+  "verdict": "company-only",
+  "what": "A per-file save button listed after 'Save the files'",
+  "needs": "Company copy, package sheet, tap pkg-files first",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Close card > Open package > Save the files",
+  "selector": "#pkg-file-list .pkg-file-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:14917",
+  "verdict": "company-only",
+  "what": "'Save the files' button of the package sheet",
+  "needs": "Company copy; package sheet opened from the Close card ('pkg-open' button, 14871)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Close card > #co-pkg-open",
+  "selector": "#pkg-files",
+  "note": ""
+ },
+ {
+  "id": "app.js:14949",
+  "verdict": "company-only",
+  "what": "Bank-balance box per account in the month-close sheet",
+  "needs": "Company copy, close sheet opened (co-close-open)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; at least one account",
+  "reach": "Overview > Close card > #co-close-open",
+  "selector": "#close-modal-backdrop input[id^=close-bank-]",
+  "note": ""
+ },
+ {
+  "id": "app.js:14976",
+  "verdict": "company-only",
+  "what": "✕ of the month-close sheet",
+  "needs": "Company copy, close sheet open",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Close card > #co-close-open",
+  "selector": "#close-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:14977",
+  "verdict": "company-only",
+  "what": "Save of the month-close sheet",
+  "needs": "Company copy, close sheet open with bank balances typed",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Close card > open > type balances",
+  "selector": "#close-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:15120",
+  "verdict": "company-only",
+  "what": "'Contribution' choice on a pending partner-money row",
+  "needs": "Company copy with a pending partner entry (co-partners card pending rows)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; income entry from a partner waiting decision",
+  "reach": "Overview > Partners card pending row",
+  "selector": "#co-partners-list .co-pend-contrib",
+  "note": ""
+ },
+ {
+  "id": "app.js:15121",
+  "verdict": "company-only",
+  "what": "'Loan' choice on a pending partner-money row",
+  "needs": "Same as 15120",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Partners card pending row",
+  "selector": "#co-partners-list .co-pend-loan",
+  "note": ""
+ },
+ {
+  "id": "app.js:15245",
+  "verdict": "company-only",
+  "what": "Net amount box of the partner-money sheet",
+  "needs": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a pending income/expense entry in Needs review (/__pending)",
+  "reach": "Home > Needs review item > 'Partner money' button",
+  "selector": "#partner-net",
+  "note": ""
+ },
+ {
+  "id": "app.js:15250",
+  "verdict": "company-only",
+  "what": "Withholding box of the partner-money sheet",
+  "needs": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a pending income/expense entry in Needs review (/__pending)",
+  "reach": "Home > Needs review item > 'Partner money' button",
+  "selector": "#partner-withholding",
+  "note": ""
+ },
+ {
+  "id": "app.js:15255",
+  "verdict": "company-only",
+  "what": "Partner picker of the partner-money sheet ('new partner' option)",
+  "needs": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a pending income/expense entry in Needs review (/__pending)",
+  "reach": "Home > Needs review item > 'Partner money' button",
+  "selector": "#partner-pick",
+  "note": ""
+ },
+ {
+  "id": "app.js:15260",
+  "verdict": "company-only",
+  "what": "✕ of the partner-money sheet",
+  "needs": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a pending income/expense entry in Needs review (/__pending)",
+  "reach": "Home > Needs review item > 'Partner money' button",
+  "selector": "#partner-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:15261",
+  "verdict": "company-only",
+  "what": "Save of the partner-money sheet",
+  "needs": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a pending income/expense entry in Needs review (/__pending)",
+  "reach": "Home > Needs review item > 'Partner money' button",
+  "selector": "#partner-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:15501",
+  "verdict": "company-only",
+  "what": "✕ of the company funding sheet",
+  "needs": "Company copy, funding row tapped",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Funding row",
+  "selector": "#co-funding-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:15502",
+  "verdict": "company-only",
+  "what": "Save of the company funding sheet",
+  "needs": "Company copy, funding row tapped, amount typed",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > Funding row",
+  "selector": "#co-funding-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:15795",
+  "verdict": "reachable",
+  "what": "Chips 'Mixed in / One slice / On their own' under Overview By category",
+  "needs": "Capability annualBudgets and an expense category with annual spending",
+  "build": "Start test server with ANNUAL_DEMO=1",
+  "reach": "Overview tab > Expenses > By category",
+  "selector": "#ov-annual-views [data-view]",
+  "note": ""
+ },
+ {
+  "id": "app.js:16157",
+  "verdict": "reachable",
+  "what": "'Load more' at the end of the flows list opened from an Overview summary tile",
+  "needs": "More than 100 flow items in the period (limit 100)",
+  "build": "Default seed (7000 entries) - pick a month with >100 entries, filter 'All' or 'expense'",
+  "reach": "Overview > tap summary tile (income/expense/net) > scroll to bottom",
+  "selector": "#drilldown-list .flow-more",
+  "note": "Unsure whether the default month has >100; widen period to Year if not."
+ },
+ {
+  "id": "app.js:16206",
+  "verdict": "reachable",
+  "what": "Keyboard Enter/Space on Overview summary tiles",
+  "needs": "Capability for flows (flowsAvailable_)",
+  "build": "none",
+  "reach": "Overview > focus a .ov-sum-tile (Tab) > Enter",
+  "selector": "#screen-overview .ov-sum-tile.tappable",
+  "note": ""
+ },
+ {
+  "id": "app.js:17850",
+  "verdict": "reachable",
+  "what": "'Check now' button in the Bank emails pop-up (welcome/first-steps pop-up)",
+  "needs": "Friend copy (not owner copy) with a bank account (bank_id) and capability bankEmails; Getting started card step 'bankMail' not yet done",
+  "build": "FRIEND_COPY=1 server; add an account with a bank (More > Accounts); localStorage etBankMailIntro unset",
+  "reach": "Home > Getting started card > bank e-mail step (opens #bank-mail-modal-backdrop)",
+  "selector": "#bm-check-btn",
+  "note": "Button hidden unless emailInfo.health exists; check owner copy meta.emailInfo too. Unsure."
+ },
+ {
+  "id": "app.js:18783",
+  "verdict": "teaching",
+  "what": "Dots row of the What's new window",
+  "needs": "A note shown by Home after an update (not first day)",
+  "build": "Start with WHATS_NEW=1 (clears whatsNewSeen)",
+  "reach": "Open Home; the window appears; tap a dot",
+  "selector": "#whats-new-dots .whats-new-dot, el('dots') .whats-new-dot",
+  "note": "Only with >=2 notes."
+ },
+ {
+  "id": "app.js:19409",
+  "verdict": "reachable",
+  "what": "An e-mail in the list when teaching the app a bank (Bank sample sheet)",
+  "needs": "Sender typed that has >=2 e-mails in fake Gmail, bankEmails capability",
+  "build": "POST /__addmail twice {from:'alerts@bank.example',subject,body,daysAgo}",
+  "reach": "More > Bank emails > 'Teach' (bm-teach, friend copy) or a 'Not captured' row > type sender > Find",
+  "selector": "#bs-list .more-list-item",
+  "note": "With a single mail of a given shape it goes straight to preview."
+ },
+ {
+  "id": "app.js:19429",
+  "verdict": "reachable",
+  "what": "Back button on the pick-an-email step of the Bank sample sheet",
+  "needs": "Bank sample sheet at step 2",
+  "build": "As 19409",
+  "reach": "Open sheet > type sender > Find > Back",
+  "selector": "#bs-back-2",
+  "note": ""
+ },
+ {
+  "id": "app.js:19432",
+  "verdict": "reachable",
+  "what": "'I don't have one of these' on step 2 of the Bank sample sheet",
+  "needs": "Guided kind line shown (not opened from a row)",
+  "build": "As 19409",
+  "reach": "Open sheet > Find > tap",
+  "selector": "#bs-skip-kind",
+  "note": ""
+ },
+ {
+  "id": "app.js:19635",
+  "verdict": "welcome",
+  "what": "Currency chip in welcome step 1",
+  "needs": "Welcome flow running",
+  "build": "EMPTY=1 server without SKIP_WELCOME (or owner More > Preview the welcome flow)",
+  "reach": "Welcome step 1 > a currency chip",
+  "selector": "#welcome-questions .welcome-choice",
+  "note": ""
+ },
+ {
+  "id": "app.js:19642",
+  "verdict": "welcome",
+  "what": "'More…' chip for currencies in welcome step 1",
+  "needs": "Welcome step 1",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Welcome step 1 > More…",
+  "selector": "#welcome-questions button.welcome-choice:last-child",
+  "note": ""
+ },
+ {
+  "id": "app.js:19681",
+  "verdict": "welcome",
+  "what": "Language buttons in welcome step 1",
+  "needs": "Welcome step 1",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 1 > language chip",
+  "selector": "[data-welcome-lang]",
+  "note": ""
+ },
+ {
+  "id": "app.js:19689",
+  "verdict": "welcome",
+  "what": "Order buttons in welcome step 1",
+  "needs": "Welcome step 1",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 1 > order chip",
+  "selector": "[data-welcome-order]",
+  "note": ""
+ },
+ {
+  "id": "app.js:19818",
+  "verdict": "welcome",
+  "what": "Capture guard that ignores real taps within WELCOME_STEP_TAP_MS_ after a welcome step opens (the line is its early return for non-button targets)",
+  "needs": "A trusted tap on the welcome overlay, outside the listed buttons, soon after a step change",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Tap on empty welcome area right after step change",
+  "selector": "#welcome-overlay",
+  "note": "Branch only; isTrusted needs a real tap (Playwright mouse.click is trusted)."
+ },
+ {
+  "id": "app.js:19882",
+  "verdict": "company-only",
+  "what": "Sector choice buttons in welcome step 2 of a company copy",
+  "needs": "COMPANY_COPY=1 welcome",
+  "build": "COMPANY_COPY=1 server, no SKIP_WELCOME",
+  "reach": "Welcome step 1 > Next > step 2 company",
+  "selector": "#wc-sectors button",
+  "note": ""
+ },
+ {
+  "id": "app.js:19895",
+  "verdict": "company-only",
+  "what": "A project chip's remove ✕ in the company welcome",
+  "needs": "Company welcome with a project added",
+  "build": "COMPANY_COPY=1; add a project first",
+  "reach": "Welcome step 2 > add project > its chip",
+  "selector": "#wc-projects button, #welcome-company .wc-project-list button",
+  "note": ""
+ },
+ {
+  "id": "app.js:19908",
+  "verdict": "company-only",
+  "what": "Company name box in the company welcome",
+  "needs": "COMPANY_COPY=1 welcome",
+  "build": "COMPANY_COPY=1",
+  "reach": "Step 2 > type name",
+  "selector": "#wc-name",
+  "note": ""
+ },
+ {
+  "id": "app.js:19900",
+  "verdict": "company-only",
+  "what": "'Add' project button in the company welcome",
+  "needs": "COMPANY_COPY=1 welcome, step 2",
+  "build": "COMPANY_COPY=1",
+  "reach": "Step 2 > type project name > add",
+  "selector": "#wc-project-add",
+  "note": ""
+ },
+ {
+  "id": "app.js:19910",
+  "verdict": "company-only",
+  "what": "Enter key in the project name box",
+  "needs": "COMPANY_COPY=1 welcome",
+  "build": "COMPANY_COPY=1",
+  "reach": "Step 2 > project box > Enter",
+  "selector": "#wc-project-input",
+  "note": ""
+ },
+ {
+  "id": "app.js:19911",
+  "verdict": "company-only",
+  "what": "Back button of the company welcome step",
+  "needs": "COMPANY_COPY=1 welcome",
+  "build": "COMPANY_COPY=1",
+  "reach": "Step 2 > Back",
+  "selector": "#wc-back-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:19912",
+  "verdict": "company-only",
+  "what": "Next button of the company welcome step",
+  "needs": "COMPANY_COPY=1 welcome, sector + name typed",
+  "build": "COMPANY_COPY=1",
+  "reach": "Step 2 > Next",
+  "selector": "#wc-next-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:19988",
+  "verdict": "welcome",
+  "what": "Pay-kind chips (Sales / Freelance / Daily) under 'Self-employed'",
+  "needs": "Capability occupation; 'Self-employed' occupation chip selected (in welcome step 2 or My profile > What fits me)",
+  "build": "EMPTY=1 without SKIP_WELCOME, or any copy: More > My profile > What fits me",
+  "reach": "Welcome step 2 > 'These days…' > Self-employed > kind chip",
+  "selector": "#wpay-box .pay-kinds button",
+  "note": ""
+ },
+ {
+  "id": "app.js:20022",
+  "verdict": "welcome",
+  "what": "'Skip this step' in welcome step 2 (What fits me)",
+  "needs": "Welcome step 2, no fits and no occupation picked (button hidden otherwise)",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 1 > Next > step 2 > Skip",
+  "selector": "#wf-skip-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:20115",
+  "verdict": "welcome",
+  "what": "Bank picker after tapping Plin in the welcome accounts step",
+  "needs": "Welcome step 3; Plin chip tapped (plinAsk)",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > 'Plin' chip > select a bank",
+  "selector": "#welcome-accounts .wa-wallet-row ~ select",
+  "note": ""
+ },
+ {
+  "id": "app.js:20188",
+  "verdict": "welcome",
+  "what": "An added account row's name (re-opens its form) in the welcome bank form",
+  "needs": "Welcome step 3, bank opened, one account saved",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > a bank > add account > save > tap row",
+  "selector": "#wa-bank-accounts .wa-account > div:first-child",
+  "note": ""
+ },
+ {
+  "id": "app.js:20190",
+  "verdict": "welcome",
+  "what": "'Remove' link on a saved account row in the welcome",
+  "needs": "As 20188",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > bank > saved account > Remove",
+  "selector": "#wa-bank-accounts .wa-link",
+  "note": ""
+ },
+ {
+  "id": "app.js:20280",
+  "verdict": "dead",
+  "what": "Currency <select> in welcome account form",
+  "needs": "Never visible on the current backend",
+  "build": "accountCurrencyList capability is true (Features.gs:208) so renderWaBank_ sets curSel.hidden=true (line ~20213)",
+  "reach": "-",
+  "selector": "#wa-cur",
+  "note": "Only an older pinned backend shows it. Playwright could dispatch change on the hidden select."
+ },
+ {
+  "id": "app.js:20286",
+  "verdict": "welcome",
+  "what": "Cancel button of the welcome account form",
+  "needs": "Welcome step 3, form open",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > bank > add account > Cancel",
+  "selector": "#wa-cancel-account-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:20327",
+  "verdict": "welcome",
+  "what": "Back button of welcome step 3",
+  "needs": "Welcome step 3",
+  "build": "EMPTY=1 without SKIP_WELCOME",
+  "reach": "Step 3 > Back",
+  "selector": "#wa-back-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:20501",
+  "verdict": "welcome",
+  "what": "'Business: yes/no' buttons in welcome step 2",
+  "needs": "businessOffered() true (wb-block hidden otherwise)",
+  "build": "Owner copy: More > Preview the welcome flow (owner copy has business offered); not on EMPTY friend copy",
+  "reach": "Preview welcome > step 2 > business buttons",
+  "selector": "[data-welcome-business]",
+  "note": ""
+ },
+ {
+  "id": "app.js:20760",
+  "verdict": "teaching",
+  "what": "Pointer-down on the tour bar (press-and-hold scrub) - the branch is its early return",
+  "needs": "Tour cards open (welcome tour or More > How to use the app)",
+  "build": "Open tour via More > How to use the app > The basics, or welcome tour",
+  "reach": "Press on #tour-bar / skip button",
+  "selector": "#tour-skip-btn",
+  "note": "Playwright mouse.down on bar then up; the early-return branch is pointerdown on skip button."
+ },
+ {
+  "id": "app.js:21076",
+  "verdict": "reachable",
+  "what": "'Use code' button on the WhatsApp bot card",
+  "needs": "Non-owner copy, WhatsApp not invited yet (wa-redeem shown)",
+  "build": "FRIEND_COPY=1 server; code = invite code for a number (owner copy's makeWhatsAppInvite or whatsappInviteCode_(number) in WhatsApp.gs - same secret in harness)",
+  "reach": "More > My profile > WhatsApp bot row",
+  "selector": "#wa-redeem-btn",
+  "note": "Unsure about invite-secret in harness."
+ },
+ {
+  "id": "app.js:21134",
+  "verdict": "reachable",
+  "what": "'Open the bot' button on the WhatsApp bot card",
+  "needs": "WhatsApp on and botNumber known (waBot_.botNumber)",
+  "build": "After redeeming with a pasted invitation containing wa.me/<number> link",
+  "reach": "More > My profile > WhatsApp bot",
+  "selector": "#wa-open-bot-btn",
+  "note": "Opens window/link; Playwright should stub window.open."
+ },
+ {
+  "id": "app.js:21581",
+  "verdict": "reachable",
+  "what": "'Teach the app my bank' inside a bank row of the Bank emails pop-up",
+  "needs": "Friend copy; an account of a bank with no e-mail rule",
+  "build": "FRIEND_COPY=1; add account with a bank not in emailInfo.banks",
+  "reach": "Bank emails pop-up > expand bank row",
+  "selector": "#bm-alerts .bm-bank button.add-inline",
+  "note": ""
+ },
+ {
+  "id": "app.js:21613",
+  "verdict": "reachable",
+  "what": "✕ of the Bank emails pop-up",
+  "needs": "Pop-up open (as 17850)",
+  "build": "As 17850",
+  "reach": "Getting started > bank e-mail step > ✕",
+  "selector": "#bank-mail-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:23106",
+  "verdict": "reachable",
+  "what": "'N unread bank e-mails' link at top of Bank emails > By transaction",
+  "needs": "Owner copy default seed has demoUnreadMail; not in quiet period",
+  "build": "Default owner server",
+  "reach": "More > Bank emails > By transaction tab",
+  "selector": "#be-unread-link",
+  "note": ""
+ },
+ {
+  "id": "app.js:23283",
+  "verdict": "reachable",
+  "what": "'Teach the app my bank' button in a bank row of Bank emails > By bank",
+  "needs": "A bank in use with no readable rule (friend copy)",
+  "build": "FRIEND_COPY=1 with an account at an unreadable bank",
+  "reach": "More > Bank emails > By bank > row",
+  "selector": "#be-banks .be-bank button.add-inline",
+  "note": ""
+ },
+ {
+  "id": "app.js:23377",
+  "verdict": "reachable",
+  "what": "'Other' choice of 'Why didn't an email come?'",
+  "needs": "Capability gapReasons and a manual-entry kind (yape_in, yape_out, plin_out, other_manual) in 'check'/'must' group in last 90 days",
+  "build": "Add manual entries of that kind via /__typerow or the app",
+  "reach": "More > Bank emails > By transaction > open group > 'Other'",
+  "selector": "#be-groups .be-why-opt[data-why=other]",
+  "note": "Unsure the default seed has such a kind."
+ },
+ {
+  "id": "app.js:23920",
+  "verdict": "reachable",
+  "what": "Currency tick box in the suggested-currencies card in More > Accounts",
+  "needs": "Owner copy; a debit/credit account with empty currencies; localStorage accountCurSuggestDone/Later unset",
+  "build": "Clear 'currencies' cell of an account via /__typerow or edit; unset localStorage",
+  "reach": "More > Accounts (card at top)",
+  "selector": "#accounts-suggest-card .acur-ticks input",
+  "note": ""
+ },
+ {
+  "id": "app.js:23944",
+  "verdict": "reachable",
+  "what": "'Not now' of the suggested-currencies card",
+  "needs": "As 23920",
+  "build": "As 23920",
+  "reach": "More > Accounts",
+  "selector": "#accounts-suggest-card button.add-inline:last-child",
+  "note": ""
+ },
+ {
+  "id": "app.js:24253",
+  "verdict": "dead",
+  "what": "Early-return branch of the extra last-4 digits handler",
+  "needs": "Event whose target is not .pm-last4-more or pmModalState null",
+  "build": "Box #pm-more-last4 only contains .pm-last4-more inputs, so the early return can not be hit by a real tap",
+  "reach": "-",
+  "selector": "#pm-more-last4",
+  "note": "Reachable only by dispatching input on the container itself."
+ },
+ {
+  "id": "app.js:24269",
+  "verdict": "dead",
+  "what": "Currency <select> in the account window",
+  "needs": "Never visible on the current backend",
+  "build": "accountListOn_() true (capability accountCurrencyList) sets sel.hidden=true (line 24220)",
+  "reach": "-",
+  "selector": "#pm-currency",
+  "note": "Only visible against a backend lacking accountCurrencyList."
+ },
+ {
+  "id": "app.js:25163",
+  "verdict": "company-only",
+  "what": "Units sheet opener openUnits_ (units-add-btn)",
+  "needs": "Company copy project; button permanently hidden (26979 hides it, units are made in the project)",
+  "build": "-",
+  "reach": "Project screen > business-units-add > 'Create' (units-add-create) calls openUnits_",
+  "selector": "#units-add-btn",
+  "note": "The #units-add-btn itself is hidden: dead; openUnits_ reached via units-add-create."
+ },
+ {
+  "id": "app.js:25176",
+  "verdict": "company-only",
+  "what": "✕ of the Add units sheet",
+  "needs": "Company copy, project with units card, sheet opened",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; project",
+  "reach": "Project screen > + units > Create > ✕",
+  "selector": "#units-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:25177",
+  "verdict": "company-only",
+  "what": "Mode radios (floors/list...) of the Add units sheet",
+  "needs": "As 25176",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Add units sheet",
+  "selector": "input[name=units-mode]",
+  "note": ""
+ },
+ {
+  "id": "app.js:25146",
+  "verdict": "company-only",
+  "what": "Number boxes of the Add units sheet (re-count the names)",
+  "needs": "As 25176",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Add units sheet",
+  "selector": "#units-prefix, #units-floors",
+  "note": ""
+ },
+ {
+  "id": "app.js:25185",
+  "verdict": "company-only",
+  "what": "Save of the Add units sheet",
+  "needs": "As 25176, names valid",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Add units sheet > Save",
+  "selector": "#units-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:27078",
+  "verdict": "reachable",
+  "what": "Custom date boxes on the Companies screen period picker",
+  "needs": "Owner copy Business screen (Demo companies); choose 'Custom' in period select, confirm calendar",
+  "build": "Default owner server",
+  "reach": "More > Companies & projects > period select 'Custom' > Done",
+  "selector": "#business-custom-start, #business-custom-end",
+  "note": "Fired by the calendar's Done; Playwright can fill and dispatch change."
+ },
+ {
+  "id": "app.js:27226",
+  "verdict": "reachable",
+  "what": "'Try a company copy' on the Companies screen",
+  "needs": "Owner copy, not already in demo (etCompanyDemo)",
+  "build": "Default owner server; needs Worker + /company-demo-sources.json served by harness",
+  "reach": "More > Companies & projects > bottom card",
+  "selector": "#business-demo-open",
+  "note": "Reloads the page into demo mode."
+ },
+ {
+  "id": "app.js:27240",
+  "verdict": "reachable",
+  "what": "'Back to my real copy' in the company demo card of More",
+  "needs": "localStorage etCompanyDemo='on'",
+  "build": "After 27226, or set localStorage etCompanyDemo=on",
+  "reach": "More tab card",
+  "selector": "#more-demo-exit",
+  "note": ""
+ },
+ {
+  "id": "app.js:27249",
+  "verdict": "reachable",
+  "what": "'Reset demo data' in the company demo card of More",
+  "needs": "localStorage etCompanyDemo='on'",
+  "build": "As 27240",
+  "reach": "More tab card",
+  "selector": "#more-demo-reset",
+  "note": ""
+ },
+ {
+  "id": "app.js:27496",
+  "verdict": "reachable",
+  "what": "'Set up my first company' button",
+  "needs": "Business on and zero companies",
+  "build": "COMPANY_COPY or EMPTY owner-like copy with business_features=yes: e.g. POST /__reset after deleting companies, or EMPTY=1 server with setSetting business_features yes",
+  "reach": "More > Companies & projects",
+  "selector": "#business-first-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:27521",
+  "verdict": "company-only",
+  "what": "A unit row in the project's Units list",
+  "needs": "Company copy project with units",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project screen units card",
+  "selector": "#business-units-list .recurring-row",
+  "note": ""
+ },
+ {
+  "id": "app.js:27530",
+  "verdict": "company-only",
+  "what": "'+' add units in a project",
+  "needs": "Company copy project",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project screen",
+  "selector": "#business-units-add",
+  "note": ""
+ },
+ {
+  "id": "app.js:27543",
+  "verdict": "company-only",
+  "what": "Button of the 'Add units to project' sheet",
+  "needs": "Company copy project, sheet opened with + units",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > + units",
+  "selector": "#units-add-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:27544",
+  "verdict": "company-only",
+  "what": "Button of the 'Add units to project' sheet",
+  "needs": "Company copy project, sheet opened with + units",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > + units",
+  "selector": "#units-add-create",
+  "note": ""
+ },
+ {
+  "id": "app.js:27549",
+  "verdict": "company-only",
+  "what": "Button of the 'Add units to project' sheet",
+  "needs": "Company copy project, sheet opened with + units",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > + units",
+  "selector": "#units-add-all",
+  "note": ""
+ },
+ {
+  "id": "app.js:27550",
+  "verdict": "company-only",
+  "what": "Button of the 'Add units to project' sheet",
+  "needs": "Company copy project, sheet opened with + units",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > + units",
+  "selector": "#units-add-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:27640",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "needs": "Company copy project with a unit, row tapped",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a unit made in the project",
+  "reach": "Project > unit row",
+  "selector": "#unit-share-text",
+  "note": ""
+ },
+ {
+  "id": "app.js:27647",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "needs": "Company copy project with a unit, row tapped",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a unit made in the project",
+  "reach": "Project > unit row",
+  "selector": "#unit-share-csv",
+  "note": ""
+ },
+ {
+  "id": "app.js:27652",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "needs": "Company copy project with a unit, row tapped",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a unit made in the project",
+  "reach": "Project > unit row",
+  "selector": "#unit-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:27653",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "needs": "Company copy project with a unit, row tapped",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a unit made in the project",
+  "reach": "Project > unit row",
+  "selector": "#unit-buyer",
+  "note": ""
+ },
+ {
+  "id": "app.js:27654",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "needs": "Company copy project with a unit, row tapped",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a unit made in the project",
+  "reach": "Project > unit row",
+  "selector": "#unit-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:27676",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "needs": "Company copy project with a unit, row tapped",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a unit made in the project",
+  "reach": "Project > unit row",
+  "selector": "#unit-stage-add",
+  "note": ""
+ },
+ {
+  "id": "app.js:27686",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "needs": "Company copy project with a unit, row tapped",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; a unit made in the project",
+  "reach": "Project > unit row",
+  "selector": "#unit-remove",
+  "note": ""
+ },
+ {
+  "id": "app.js:27702",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "needs": "Company copy overview (co-share-card)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > co-share-card > Share",
+  "selector": "#co-share-btn",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27791",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "needs": "Company copy overview (co-share-card)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > co-share-card > Share",
+  "selector": "#share-close",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27792",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "needs": "Company copy overview (co-share-card)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > co-share-card > Share",
+  "selector": "#share-again",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27797",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "needs": "Company copy overview (co-share-card)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > co-share-card > Share",
+  "selector": "#share-build",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27814",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "needs": "Company copy overview (co-share-card)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > co-share-card > Share",
+  "selector": "#share-pdf",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27825",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "needs": "Company copy overview (co-share-card)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Overview > co-share-card > Share",
+  "selector": "#share-text",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27975",
+  "verdict": "reachable",
+  "what": "A debt row ('Owed on this project') on a project screen",
+  "needs": "Owner copy project with a person debt (loan with project_id)",
+  "build": "rt.api('addLoan',{friend_id,direction:'they_owe_me',amount:40,currency:'PEN',project_id:<Demo House 1 id>,...}) - demo's 'Demo advance' has NO project",
+  "reach": "More > Companies & projects > Demo Studio > Demo House 1",
+  "selector": "#business-detail-body .business-owed-row",
+  "note": ""
+ },
+ {
+  "id": "app.js:28833",
+  "verdict": "reachable",
+  "what": "Remove button of a project-budget row in the project sheet",
+  "needs": "Owner copy (Business pack on)",
+  "build": "Default owner server",
+  "reach": "Project screen > edit > '+ budget' row > remove",
+  "selector": "#project-budgets .business-budget-row button",
+  "note": ""
+ },
+ {
+  "id": "app.js:29183",
+  "verdict": "reachable",
+  "what": "A hidden friend's row (checkbox) in Friends edit mode",
+  "needs": "Friends screen in Edit mode with hidden friends and bulkShowAgain_ capability",
+  "build": "Default demo has 'Demo Already hidden' (settled, hidden)",
+  "reach": "More > Friends > pencil > hidden list row",
+  "selector": "#friends-hidden-list .friends-row, #friends-hidden-list > *",
+  "note": ""
+ },
+ {
+  "id": "app.js:29211",
+  "verdict": "reachable",
+  "what": "Back arrow of Friends screen",
+  "needs": "none",
+  "build": "none",
+  "reach": "More > Friends > Back",
+  "selector": "#friends-back-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:29417",
+  "verdict": "reachable",
+  "what": "'Their debts' button in a friend's edit window",
+  "needs": "Friend with debt totals",
+  "build": "Demo Owes me",
+  "reach": "More > Friends > tap Demo Owes me",
+  "selector": "#person-debts-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:29778",
+  "verdict": "company-only",
+  "what": "A contract row in a project's Contracts list",
+  "needs": "Company copy project with contracts",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project screen > Contracts",
+  "selector": "#business-contracts-list .recurring-row",
+  "note": ""
+ },
+ {
+  "id": "app.js:29827",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "needs": "Company copy project (contracts only fetched when companyCopyOn_, 27883)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > Contracts > + or row",
+  "selector": "#business-contracts-add",
+  "note": ""
+ },
+ {
+  "id": "app.js:29828",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "needs": "Company copy project (contracts only fetched when companyCopyOn_, 27883)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > Contracts > + or row",
+  "selector": "#contract-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:29829",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "needs": "Company copy project (contracts only fetched when companyCopyOn_, 27883)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > Contracts > + or row",
+  "selector": "#contract-supplier",
+  "note": ""
+ },
+ {
+  "id": "app.js:29835",
+  "verdict": "company-only",
+  "what": "Amount boxes (contract amount, advance, retention, valuation) of the contract sheet",
+  "needs": "As contracts",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Contract sheet",
+  "selector": "#contract-amount, #contract-advance, #contract-retention",
+  "note": ""
+ },
+ {
+  "id": "app.js:29837",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "needs": "Company copy project (contracts only fetched when companyCopyOn_, 27883)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > Contracts > + or row",
+  "selector": "#contract-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:29858",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "needs": "Company copy project (contracts only fetched when companyCopyOn_, 27883)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Project > Contracts > + or row",
+  "selector": "#contract-delete",
+  "note": ""
+ },
+ {
+  "id": "app.js:30352",
+  "verdict": "company-only",
+  "what": "✕ of the split-between-projects sheet",
+  "needs": "Company copy, entry form with >=2 projects (30303)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview; 2 projects",
+  "reach": "'+' > expense > project split button",
+  "selector": "#psplit-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:30360",
+  "verdict": "company-only",
+  "what": "Save of the split-between-projects sheet",
+  "needs": "As 30352",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "'+' form > split between projects",
+  "selector": "#psplit-save",
+  "note": ""
+ },
+ {
+  "id": "app.js:30367",
+  "verdict": "company-only",
+  "what": "Remove of the split-between-projects sheet",
+  "needs": "As 30352 with a saved split",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Same",
+  "selector": "#psplit-remove",
+  "note": ""
+ },
+ {
+  "id": "app.js:31651",
+  "verdict": "reachable",
+  "what": "Match-words box after the 'needs words' error on a Programmed item",
+  "needs": "New monthly programmed item with 'Amount changes each month' ticked, match words empty, Save",
+  "build": "Default server",
+  "reach": "More/Home > Programmed items > + > monthly > variable toggle on > Save > then type in words",
+  "selector": "#recurring-match-words",
+  "note": ""
+ },
+ {
+  "id": "app.js:32037",
+  "verdict": "reachable",
+  "what": "Done of 'Your people are now one list' sheet",
+  "needs": "meta.payorMergeAsk non-empty: a payor (income payer) sharing a friend's name",
+  "build": "HEALS_DEMO=1 server and a Payors row named like a friend (e.g. 'Demo Owes me')",
+  "reach": "Wait on Home (~2s no touch)",
+  "selector": "#payor-merge-save",
+  "note": "Normal start-up answers it automatically (server.js:127); HEALS_DEMO leaves it."
+ },
+ {
+  "id": "app.js:32488",
+  "verdict": "reachable",
+  "what": "✕ of the 'Mark as paid…' entry picker",
+  "needs": "A Programmed item with an expected payment",
+  "build": "Default demo Programmed items",
+  "reach": "More > Programmed items > expected item > Mark as paid…",
+  "selector": "#paid-picker-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:32700",
+  "verdict": "reachable",
+  "what": "'Plan income' line in the Projections summary",
+  "needs": "No programmed income but earlier months had income",
+  "build": "Default seed has income entries; remove any programmed income items (unsure demo has none)",
+  "reach": "Projections tab summary",
+  "selector": "#projections-plan-income",
+  "note": "Unsure."
+ },
+ {
+  "id": "app.js:33059",
+  "verdict": "reachable",
+  "what": "Projected-total / manual-figure rows in a category projection drill-down (open override sheet)",
+  "needs": "Projections > a category drill-down with detail loaded; the manual row only when an override exists",
+  "build": "Default server; save an override first for the manual row",
+  "reach": "Projections tab > category > total row",
+  "selector": "#drilldown-projection-total-row, #drilldown-projection-row",
+  "note": ""
+ },
+ {
+  "id": "app.js:33196",
+  "verdict": "reachable",
+  "what": "Tapping the dim area of the Projection method sheet closes it",
+  "needs": "Method sheet open",
+  "build": "Default, 6+ complete months of data",
+  "reach": "Projections > category > method link",
+  "selector": "#pm-modal-backdrop-method",
+  "note": ""
+ },
+ {
+  "id": "app.js:33262",
+  "verdict": "reachable",
+  "what": "'Use this method' button in the method sheet",
+  "needs": "Compare results where best method differs from current",
+  "build": "Default seed (7000 entries)",
+  "reach": "Projections > category > method sheet > run compare",
+  "selector": "#pm-modal-backdrop-method button.add-inline",
+  "note": "Unsure what the default best is."
+ },
+ {
+  "id": "app.js:33511",
+  "verdict": "reachable",
+  "what": "Mode tabs in the projection override sheet",
+  "needs": "Override sheet open",
+  "build": "Default",
+  "reach": "Projections > category > total row",
+  "selector": "#projection-override-mode-tabs .type-tab",
+  "note": ""
+ },
+ {
+  "id": "app.js:33535",
+  "verdict": "reachable",
+  "what": "✕ of the projection override sheet",
+  "needs": "Same",
+  "build": "Default",
+  "reach": "Same",
+  "selector": "#projection-override-modal-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:33546",
+  "verdict": "reachable",
+  "what": "Value box of the override sheet",
+  "needs": "Same",
+  "build": "Default",
+  "reach": "Same",
+  "selector": "#projection-override-value-input",
+  "note": ""
+ },
+ {
+  "id": "app.js:33561",
+  "verdict": "reachable",
+  "what": "Save of the override sheet",
+  "needs": "Same",
+  "build": "Default",
+  "reach": "Same",
+  "selector": "#projection-override-save-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:33591",
+  "verdict": "reachable",
+  "what": "Reset of the override sheet",
+  "needs": "Override exists (reset visible)",
+  "build": "Save an override first",
+  "reach": "Same",
+  "selector": "#projection-override-reset-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:33633",
+  "verdict": "reachable",
+  "what": "'Tap to reload' update banner",
+  "needs": "version.json differs from the loaded version",
+  "build": "Playwright page.route('**/version.json') returning a different version (server freezes it by default; or LIVE_VERSION=1 and edit file)",
+  "reach": "Wait for 5-min poll or trigger visibilitychange",
+  "selector": "#update-banner, banner",
+  "note": ""
+ },
+ {
+  "id": "app.js:35501",
+  "verdict": "dead",
+  "what": "Practice links 'A loan with a friend / A bank loan' on Loans",
+  "needs": "-",
+  "build": "PRACTICES_PAUSED_ = true (app.js:33814) makes offerLoansMoreLine_ hide the box",
+  "reach": "-",
+  "selector": "#loans-more-practice [data-tip]",
+  "note": ""
+ },
+ {
+  "id": "app.js:35508",
+  "verdict": "dead",
+  "what": "✕ of the Loans more-practice line",
+  "needs": "-",
+  "build": "Same: PRACTICES_PAUSED_ true",
+  "reach": "-",
+  "selector": "#loans-more-practice .loans-more-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:38251",
+  "verdict": "reachable",
+  "what": "Friend name link in the Loans 'rows typed in the Sheet do not add up' warning",
+  "needs": "sheetCheck.over non-empty: Settlements rows repaying more than loans",
+  "build": "POST /__typerow {sheet:'Settlements',fields:{friend_id,amount larger than owed,...}}",
+  "reach": "Loans tab top warning",
+  "selector": "#loans-sheetcheck .loans-sheetover-friend",
+  "note": "Unsure of the exact column names; see backend sheetCheck."
+ },
+ {
+  "id": "app.js:38530",
+  "verdict": "company-only",
+  "what": "Year picker of the constancia sheet",
+  "needs": "Company copy, lender/partner person",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "More > Constancias",
+  "selector": "#constancia-year",
+  "note": ""
+ },
+ {
+  "id": "app.js:38531",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "needs": "Company copy with constancias",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "More > Constancias (business-constancias-btn)",
+  "selector": "#constancia-prev",
+  "note": ""
+ },
+ {
+  "id": "app.js:38532",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "needs": "Company copy with constancias",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "More > Constancias (business-constancias-btn)",
+  "selector": "#constancia-next",
+  "note": ""
+ },
+ {
+  "id": "app.js:38533",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "needs": "Company copy with constancias",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "More > Constancias (business-constancias-btn)",
+  "selector": "#constancia-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:38534",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "needs": "Company copy with constancias",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "More > Constancias (business-constancias-btn)",
+  "selector": "#constancia-pdf",
+  "note": ""
+ },
+ {
+  "id": "app.js:38545",
+  "verdict": "company-only",
+  "what": "60-second print fallback timer branch",
+  "needs": "Company copy, constancia PDF pressed",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Constancia > PDF, wait 60 s",
+  "selector": "#constancia-pdf",
+  "note": "Timer branch."
+ },
+ {
+  "id": "app.js:38547",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "needs": "Company copy with constancias",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "More > Constancias (business-constancias-btn)",
+  "selector": "#constancia-text",
+  "note": ""
+ },
+ {
+  "id": "app.js:38556",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "needs": "Company copy with constancias",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "More > Constancias (business-constancias-btn)",
+  "selector": "#constancia-csv",
+  "note": ""
+ },
+ {
+  "id": "app.js:38572",
+  "verdict": "company-only",
+  "what": "Constancias button on Companies screen",
+  "needs": "Company copy (hidden otherwise, 26991)",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "More > Companies & projects",
+  "selector": "#business-constancias-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:38614",
+  "verdict": "company-only",
+  "what": "Constancia button on a lender/partner's loan screen",
+  "needs": "Company copy, person role lender/partner",
+  "build": "COMPANY_COPY=1 test server (Settings company_copy=yes, Business on); Business 2 company overview",
+  "reach": "Loans > person",
+  "selector": "#loan-detail-constancia-btn, constBtn",
+  "note": ""
+ },
+ {
+  "id": "app.js:38672",
+  "verdict": "reachable",
+  "what": "'Debt from before the app' button on a friend's loan screen",
+  "needs": "Friend with no open loans, no project scope, capability openingLoan",
+  "build": "Demo Free A (no records)",
+  "reach": "Loans > settled/new friend > tap",
+  "selector": "#loan-detail-opening-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:38779",
+  "verdict": "reachable",
+  "what": "✕ of the 'which debt to forgive' list",
+  "needs": "A friend with >=2 forgivable loans",
+  "build": "Demo Owes me has several",
+  "reach": "Loans > Demo Owes me > Forgive a debt",
+  "selector": "#forgive-pick-close",
+  "note": ""
+ },
+ {
+  "id": "app.js:38850",
+  "verdict": "reachable",
+  "what": "Tap on a bank loan row in a person's loan screen (opens its schedule)",
+  "needs": "A bank loan (schedule) for a friend/lender",
+  "build": "rt.api bank loan via More > Loans > '🏦 Bank loan' form, or addBankLoan",
+  "reach": "Loans > person > bank loan row",
+  "selector": "#loan-detail-pending .loan-detail-row-main",
+  "note": ""
+ },
+ {
+  "id": "app.js:39110",
+  "verdict": "reachable",
+  "what": "Choice in 'Nothing is owed' question",
+  "needs": "A repayment saved for a friend who owes nothing that way (and nothing the other way)",
+  "build": "Demo Free A",
+  "reach": "'+' > Repayment > friend 'Demo Free A' > amount > Save",
+  "selector": "#nothing-owed-before",
+  "note": ""
+ },
+ {
+  "id": "app.js:39111",
+  "verdict": "reachable",
+  "what": "Choice in 'Nothing is owed' question",
+  "needs": "A repayment saved for a friend who owes nothing that way (and nothing the other way)",
+  "build": "Demo Free A",
+  "reach": "'+' > Repayment > friend 'Demo Free A' > amount > Save",
+  "selector": "#nothing-owed-entry",
+  "note": ""
+ },
+ {
+  "id": "app.js:39112",
+  "verdict": "reachable",
+  "what": "Choice in 'Nothing is owed' question",
+  "needs": "A repayment saved for a friend who owes nothing that way (and nothing the other way)",
+  "build": "Demo Free A",
+  "reach": "'+' > Repayment > friend 'Demo Free A' > amount > Save",
+  "selector": "#nothing-owed-back",
+  "note": ""
+ },
+ {
+  "id": "app.js:39172",
+  "verdict": "reachable",
+  "what": "Cancel choice when deleting/converting a loan that has repayments",
+  "needs": "Loan with repayments recorded",
+  "build": "Demo History settled (loan 120 repaid) - open its loan row, Delete",
+  "reach": "Loans > Demo History settled > loan row > Delete",
+  "selector": "#repay-choice-cancel",
+  "note": ""
+ },
+ {
+  "id": "app.js:40044",
+  "verdict": "reachable",
+  "what": "'Number of next installment' box in the bank loan form",
+  "needs": "Bank loan form in 'already in progress/ today' opening mode",
+  "build": "Default",
+  "reach": "Loans > Bank loan > tick opening > choose 'from today'",
+  "selector": "#bank-next-number",
+  "note": ""
+ },
+ {
+  "id": "app.js:41277",
+  "verdict": "reachable",
+  "what": "'Apply to a loan' button in the loan edit window",
+  "needs": "Editing a loan with unapplied money and remaining>0, returnFriend",
+  "build": "Friend with an overpayment credit: 'Demo Repays more' plus a new loan for them",
+  "reach": "Loans > Demo Repays more > open loan > Apply",
+  "selector": "#loan-apply-btn",
+  "note": "Unsure."
+ },
+ {
+  "id": "app.js:41487",
+  "verdict": "reachable",
+  "what": "Currency chip in the Record repayment sheet",
+  "needs": "Friend owing in 2+ currencies",
+  "build": "addLoan USD 20 for Demo Owes me (has PEN)",
+  "reach": "Loans > Demo Owes me > Record repayment",
+  "selector": "#settlement-currency-chips .currency-chip",
+  "note": ""
+ },
+ {
+  "id": "app.js:42405",
+  "verdict": "reachable",
+  "what": "'Delete this repayment' in the repayment edit sheet",
+  "needs": "Editing an existing repayment",
+  "build": "Demo History settled / Demo Repays more",
+  "reach": "Loans > friend > repayment history row",
+  "selector": "#settlement-delete-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:42427",
+  "verdict": "reachable",
+  "what": "Save of the 'extra paid' (overpayment) block in repayment edit",
+  "needs": "Repayment with overpay section visible",
+  "build": "Demo Repays more (paid 130 of 100)",
+  "reach": "Loans > Demo Repays more > edit repayment",
+  "selector": "#settlement-overpay-save-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:42854",
+  "verdict": "reachable",
+  "what": "'Forgive the small rest' tick boxes in repay sheet / + form / Needs review",
+  "needs": "Payment short <1 of the picked loan(s), capability repayForgiveRest",
+  "build": "addLoan 48.40 PEN to Demo Free A; repay 48.00 (single loan -> one-forgive; several + 'pay only selected' -> forgive)",
+  "reach": "Loans > friend > Record repayment > amount 48",
+  "selector": "#settlement-choose-forgive, #settlement-one-forgive",
+  "note": ""
+ },
+ {
+  "id": "app.js:42855",
+  "verdict": "reachable",
+  "what": "One-loan Forgive-the-small-rest tick box (same windows as 42854)",
+  "needs": "Single open loan, payment short by under 1, capability repayForgiveRest+repayLimit",
+  "build": "addLoan 48.40 PEN to Demo Free A; repay 48.00",
+  "reach": "Loans > friend > Record repayment > amount 48",
+  "selector": "#settlement-one-forgive",
+  "note": ""
+ },
+ {
+  "id": "app.js:43243",
+  "verdict": "reachable",
+  "what": "A card row in the 'known only from statements' box of Balances",
+  "needs": "A card with statement_closed (statement import with closing balance)",
+  "build": "/__typerow into 'Statement Uploads' with closing_json and period_end for a credit card, or import a card statement CSV",
+  "reach": "Overview > Balances card",
+  "selector": "#balances-card .balance-stmt-item",
+  "note": ""
+ },
+ {
+  "id": "app.js:43408",
+  "verdict": "reachable",
+  "what": "'Use statement balance' in the add-balance form",
+  "needs": "As 43243, balance form opened on that card",
+  "build": "Same",
+  "reach": "Tap the stmt card row",
+  "selector": "#balance-from-stmt-btn",
+  "note": ""
+ },
+ {
+  "id": "app.js:43719",
+  "verdict": "reachable",
+  "what": "'Start from a statement' tip button in the add-balance form",
+  "needs": "Account of type debit/credit and Statements entry present",
+  "build": "Default",
+  "reach": "More > Accounts > account > Add balance",
+  "selector": "#balance-stmt-tip-btn",
+  "note": ""
+ }
+]

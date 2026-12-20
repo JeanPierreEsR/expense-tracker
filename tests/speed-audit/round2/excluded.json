@@ -1,0 +1,566 @@
+[
+ {
+  "id": "app.js:15065",
+  "verdict": "company-only",
+  "what": "'This entry's changes' button in the entry edit form",
+  "note": "companyCopyOn_ = capabilities.companyCopy and Business on: Settings company_copy=yes; entry not a waiting one"
+ },
+ {
+  "id": "app.js:15078",
+  "verdict": "company-only",
+  "what": "Close button of the entry change-log window",
+  "note": "Same as 35, after opening it"
+ },
+ {
+  "id": "app.js:15434",
+  "verdict": "company-only",
+  "what": "Withholding box for a partner distribution in the '+' transfer form",
+  "note": "Company copy with capability partnerFromEntry; '+' -> Transfer -> kind 'Distribution to a partner'"
+ },
+ {
+  "id": "app.js:15440",
+  "verdict": "company-only",
+  "what": "Partner select in the transfer form (choosing '__new__' reveals a name box)",
+  "note": "Same as 37"
+ },
+ {
+  "id": "app.js:27614",
+  "verdict": "company-only",
+  "what": "'Return' button on a unit's payment (sale of a unit)",
+  "note": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. a project with a unit (Units.gs) that has a payment"
+ },
+ {
+  "id": "app.js:27615",
+  "verdict": "company-only",
+  "what": "'Save' of the return form on a unit payment",
+  "note": "As 54, after tapping Return"
+ },
+ {
+  "id": "app.js:29520",
+  "verdict": "company-only",
+  "what": "Company/project box on a Needs review card",
+  "note": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. at least one company, a waiting expense/income (use /__pending)"
+ },
+ {
+  "id": "app.js:29947",
+  "verdict": "company-only",
+  "what": "Contract pick box on a project expense",
+  "note": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. capabilities with contracts; project with a saved contract"
+ },
+ {
+  "id": "app.js:29924",
+  "verdict": "company-only",
+  "what": "Radio buttons: what kind of contract payment (advance / valuation / retention return)",
+  "note": "Handler on the radios; the branch is bound in a loop (onContractKindChange_)"
+ },
+ {
+  "id": "app.js:29949",
+  "verdict": "company-only",
+  "what": "Gross amount box of a contract valuation payment",
+  "note": "As 59, kind = valuation"
+ },
+ {
+  "id": "app.js:29950",
+  "verdict": "company-only",
+  "what": "Amortisation (advance returned) box of a valuation",
+  "note": "As 61"
+ },
+ {
+  "id": "app.js:29951",
+  "verdict": "company-only",
+  "what": "Retention held box of a valuation",
+  "note": "As 61"
+ },
+ {
+  "id": "app.js:30136",
+  "verdict": "company-only",
+  "what": "'Detraccion' tick on a company income",
+  "note": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. income type with a company picked, not an income waiting"
+ },
+ {
+  "id": "app.js:30141",
+  "verdict": "company-only",
+  "what": "Detraccion rate box",
+  "note": "As 64, toggle ticked"
+ },
+ {
+  "id": "app.js:30150",
+  "verdict": "company-only",
+  "what": "Detraccion amount in soles (foreign-currency income only)",
+  "note": "As 64 with a non-PEN currency"
+ },
+ {
+  "id": "app.js:30339",
+  "verdict": "company-only",
+  "what": "Amount box of a project in the 'Split between projects' window",
+  "note": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. a saved expense on a company with 2+ open projects"
+ },
+ {
+  "id": "app.js:30313",
+  "verdict": "company-only",
+  "what": "'Split between projects' button in the entry edit form",
+  "note": "Company copy only: Settings company_copy=yes (capabilities.companyCopy) with Business on. as 72"
+ },
+ {
+  "id": "app.js:33824",
+  "verdict": "dead",
+  "what": "'Not now' on a yellow practice-offer card",
+  "note": "Dead on purpose: practices hidden until the owner says. The same class names exist on Home's suggestion card (item 31-33) but those bind separate handlers"
+ },
+ {
+  "id": "app.js:33831",
+  "verdict": "dead",
+  "what": "'Show me' on a yellow practice-offer card",
+  "note": "Dead: PRACTICES_PAUSED_ = true"
+ },
+ {
+  "id": "app.js:14804",
+  "verdict": "company-only",
+  "what": "A project row in company overview Funding card",
+  "note": "Company copy"
+ },
+ {
+  "id": "app.js:14874",
+  "verdict": "company-only",
+  "what": "Month buttons inside the 'Close the year' card of the company overview",
+  "note": "Company copy with closed months (renderCompanyClose_ .close-year-open)"
+ },
+ {
+  "id": "app.js:14905",
+  "verdict": "company-only",
+  "what": "✕ of the 'Send to accountant' package sheet",
+  "note": "Company copy; package sheet opened from the Close card ('pkg-open' button, 14871)"
+ },
+ {
+  "id": "app.js:14906",
+  "verdict": "company-only",
+  "what": "Email box of the accountant package sheet",
+  "note": "Company copy; package sheet opened from the Close card ('pkg-open' button, 14871)"
+ },
+ {
+  "id": "app.js:14907",
+  "verdict": "company-only",
+  "what": "Send button of the accountant package sheet",
+  "note": "Company copy; package sheet opened from the Close card ('pkg-open' button, 14871)"
+ },
+ {
+  "id": "app.js:14931",
+  "verdict": "company-only",
+  "what": "A per-file save button listed after 'Save the files'",
+  "note": "Company copy, package sheet, tap pkg-files first"
+ },
+ {
+  "id": "app.js:14917",
+  "verdict": "company-only",
+  "what": "'Save the files' button of the package sheet",
+  "note": "Company copy; package sheet opened from the Close card ('pkg-open' button, 14871)"
+ },
+ {
+  "id": "app.js:14949",
+  "verdict": "company-only",
+  "what": "Bank-balance box per account in the month-close sheet",
+  "note": "Company copy, close sheet opened (co-close-open)"
+ },
+ {
+  "id": "app.js:14976",
+  "verdict": "company-only",
+  "what": "✕ of the month-close sheet",
+  "note": "Company copy, close sheet open"
+ },
+ {
+  "id": "app.js:14977",
+  "verdict": "company-only",
+  "what": "Save of the month-close sheet",
+  "note": "Company copy, close sheet open with bank balances typed"
+ },
+ {
+  "id": "app.js:15120",
+  "verdict": "company-only",
+  "what": "'Contribution' choice on a pending partner-money row",
+  "note": "Company copy with a pending partner entry (co-partners card pending rows)"
+ },
+ {
+  "id": "app.js:15121",
+  "verdict": "company-only",
+  "what": "'Loan' choice on a pending partner-money row",
+  "note": "Same as 15120"
+ },
+ {
+  "id": "app.js:15245",
+  "verdict": "company-only",
+  "what": "Net amount box of the partner-money sheet",
+  "note": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)"
+ },
+ {
+  "id": "app.js:15250",
+  "verdict": "company-only",
+  "what": "Withholding box of the partner-money sheet",
+  "note": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)"
+ },
+ {
+  "id": "app.js:15255",
+  "verdict": "company-only",
+  "what": "Partner picker of the partner-money sheet ('new partner' option)",
+  "note": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)"
+ },
+ {
+  "id": "app.js:15260",
+  "verdict": "company-only",
+  "what": "✕ of the partner-money sheet",
+  "note": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)"
+ },
+ {
+  "id": "app.js:15261",
+  "verdict": "company-only",
+  "what": "Save of the partner-money sheet",
+  "note": "Company copy; sheet opened via a Needs review partner button (.review-partner-btn / .review-distrib-btn, 11634) or an entry link kind contribution/distribution (9433)"
+ },
+ {
+  "id": "app.js:15501",
+  "verdict": "company-only",
+  "what": "✕ of the company funding sheet",
+  "note": "Company copy, funding row tapped"
+ },
+ {
+  "id": "app.js:15502",
+  "verdict": "company-only",
+  "what": "Save of the company funding sheet",
+  "note": "Company copy, funding row tapped, amount typed"
+ },
+ {
+  "id": "app.js:19882",
+  "verdict": "company-only",
+  "what": "Sector choice buttons in welcome step 2 of a company copy",
+  "note": "COMPANY_COPY=1 welcome"
+ },
+ {
+  "id": "app.js:19895",
+  "verdict": "company-only",
+  "what": "A project chip's remove ✕ in the company welcome",
+  "note": "Company welcome with a project added"
+ },
+ {
+  "id": "app.js:19908",
+  "verdict": "company-only",
+  "what": "Company name box in the company welcome",
+  "note": "COMPANY_COPY=1 welcome"
+ },
+ {
+  "id": "app.js:19900",
+  "verdict": "company-only",
+  "what": "'Add' project button in the company welcome",
+  "note": "COMPANY_COPY=1 welcome, step 2"
+ },
+ {
+  "id": "app.js:19910",
+  "verdict": "company-only",
+  "what": "Enter key in the project name box",
+  "note": "COMPANY_COPY=1 welcome"
+ },
+ {
+  "id": "app.js:19911",
+  "verdict": "company-only",
+  "what": "Back button of the company welcome step",
+  "note": "COMPANY_COPY=1 welcome"
+ },
+ {
+  "id": "app.js:19912",
+  "verdict": "company-only",
+  "what": "Next button of the company welcome step",
+  "note": "COMPANY_COPY=1 welcome, sector + name typed"
+ },
+ {
+  "id": "app.js:20280",
+  "verdict": "dead",
+  "what": "Currency <select> in welcome account form",
+  "note": "Only an older pinned backend shows it. Playwright could dispatch change on the hidden select."
+ },
+ {
+  "id": "app.js:24253",
+  "verdict": "dead",
+  "what": "Early-return branch of the extra last-4 digits handler",
+  "note": "Reachable only by dispatching input on the container itself."
+ },
+ {
+  "id": "app.js:24269",
+  "verdict": "dead",
+  "what": "Currency <select> in the account window",
+  "note": "Only visible against a backend lacking accountCurrencyList."
+ },
+ {
+  "id": "app.js:25163",
+  "verdict": "company-only",
+  "what": "Units sheet opener openUnits_ (units-add-btn)",
+  "note": "The #units-add-btn itself is hidden: dead; openUnits_ reached via units-add-create."
+ },
+ {
+  "id": "app.js:25176",
+  "verdict": "company-only",
+  "what": "✕ of the Add units sheet",
+  "note": "Company copy, project with units card, sheet opened"
+ },
+ {
+  "id": "app.js:25177",
+  "verdict": "company-only",
+  "what": "Mode radios (floors/list...) of the Add units sheet",
+  "note": "As 25176"
+ },
+ {
+  "id": "app.js:25146",
+  "verdict": "company-only",
+  "what": "Number boxes of the Add units sheet (re-count the names)",
+  "note": "As 25176"
+ },
+ {
+  "id": "app.js:25185",
+  "verdict": "company-only",
+  "what": "Save of the Add units sheet",
+  "note": "As 25176, names valid"
+ },
+ {
+  "id": "app.js:27521",
+  "verdict": "company-only",
+  "what": "A unit row in the project's Units list",
+  "note": "Company copy project with units"
+ },
+ {
+  "id": "app.js:27530",
+  "verdict": "company-only",
+  "what": "'+' add units in a project",
+  "note": "Company copy project"
+ },
+ {
+  "id": "app.js:27543",
+  "verdict": "company-only",
+  "what": "Button of the 'Add units to project' sheet",
+  "note": "Company copy project, sheet opened with + units"
+ },
+ {
+  "id": "app.js:27544",
+  "verdict": "company-only",
+  "what": "Button of the 'Add units to project' sheet",
+  "note": "Company copy project, sheet opened with + units"
+ },
+ {
+  "id": "app.js:27549",
+  "verdict": "company-only",
+  "what": "Button of the 'Add units to project' sheet",
+  "note": "Company copy project, sheet opened with + units"
+ },
+ {
+  "id": "app.js:27550",
+  "verdict": "company-only",
+  "what": "Button of the 'Add units to project' sheet",
+  "note": "Company copy project, sheet opened with + units"
+ },
+ {
+  "id": "app.js:27640",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "note": "Company copy project with a unit, row tapped"
+ },
+ {
+  "id": "app.js:27647",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "note": "Company copy project with a unit, row tapped"
+ },
+ {
+  "id": "app.js:27652",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "note": "Company copy project with a unit, row tapped"
+ },
+ {
+  "id": "app.js:27653",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "note": "Company copy project with a unit, row tapped"
+ },
+ {
+  "id": "app.js:27654",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "note": "Company copy project with a unit, row tapped"
+ },
+ {
+  "id": "app.js:27676",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "note": "Company copy project with a unit, row tapped"
+ },
+ {
+  "id": "app.js:27686",
+  "verdict": "company-only",
+  "what": "Control of the unit detail sheet",
+  "note": "Company copy project with a unit, row tapped"
+ },
+ {
+  "id": "app.js:27702",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27791",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27792",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27797",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27814",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:27825",
+  "verdict": "company-only",
+  "what": "Control of the 'Share company figures' sheet",
+  "note": "share-pdf calls window.print: stub it."
+ },
+ {
+  "id": "app.js:29778",
+  "verdict": "company-only",
+  "what": "A contract row in a project's Contracts list",
+  "note": "Company copy project with contracts"
+ },
+ {
+  "id": "app.js:29827",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "note": "Company copy project (contracts only fetched when companyCopyOn_, 27883)"
+ },
+ {
+  "id": "app.js:29828",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "note": "Company copy project (contracts only fetched when companyCopyOn_, 27883)"
+ },
+ {
+  "id": "app.js:29829",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "note": "Company copy project (contracts only fetched when companyCopyOn_, 27883)"
+ },
+ {
+  "id": "app.js:29835",
+  "verdict": "company-only",
+  "what": "Amount boxes (contract amount, advance, retention, valuation) of the contract sheet",
+  "note": "As contracts"
+ },
+ {
+  "id": "app.js:29837",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "note": "Company copy project (contracts only fetched when companyCopyOn_, 27883)"
+ },
+ {
+  "id": "app.js:29858",
+  "verdict": "company-only",
+  "what": "Control of the contract sheet",
+  "note": "Company copy project (contracts only fetched when companyCopyOn_, 27883)"
+ },
+ {
+  "id": "app.js:30352",
+  "verdict": "company-only",
+  "what": "✕ of the split-between-projects sheet",
+  "note": "Company copy, entry form with >=2 projects (30303)"
+ },
+ {
+  "id": "app.js:30360",
+  "verdict": "company-only",
+  "what": "Save of the split-between-projects sheet",
+  "note": "As 30352"
+ },
+ {
+  "id": "app.js:30367",
+  "verdict": "company-only",
+  "what": "Remove of the split-between-projects sheet",
+  "note": "As 30352 with a saved split"
+ },
+ {
+  "id": "app.js:35501",
+  "verdict": "dead",
+  "what": "Practice links 'A loan with a friend / A bank loan' on Loans",
+  "note": "-"
+ },
+ {
+  "id": "app.js:35508",
+  "verdict": "dead",
+  "what": "✕ of the Loans more-practice line",
+  "note": "-"
+ },
+ {
+  "id": "app.js:38530",
+  "verdict": "company-only",
+  "what": "Year picker of the constancia sheet",
+  "note": "Company copy, lender/partner person"
+ },
+ {
+  "id": "app.js:38531",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "note": "Company copy with constancias"
+ },
+ {
+  "id": "app.js:38532",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "note": "Company copy with constancias"
+ },
+ {
+  "id": "app.js:38533",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "note": "Company copy with constancias"
+ },
+ {
+  "id": "app.js:38534",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "note": "Company copy with constancias"
+ },
+ {
+  "id": "app.js:38545",
+  "verdict": "company-only",
+  "what": "60-second print fallback timer branch",
+  "note": "Timer branch."
+ },
+ {
+  "id": "app.js:38547",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "note": "Company copy with constancias"
+ },
+ {
+  "id": "app.js:38556",
+  "verdict": "company-only",
+  "what": "Control of the constancia sheet",
+  "note": "Company copy with constancias"
+ },
+ {
+  "id": "app.js:38572",
+  "verdict": "company-only",
+  "what": "Constancias button on Companies screen",
+  "note": "Company copy (hidden otherwise, 26991)"
+ },
+ {
+  "id": "app.js:38614",
+  "verdict": "company-only",
+  "what": "Constancia button on a lender/partner's loan screen",
+  "note": "Company copy, person role lender/partner"
+ }
+]

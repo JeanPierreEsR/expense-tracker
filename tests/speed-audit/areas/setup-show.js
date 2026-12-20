@@ -1,0 +1,2 @@
+const rows = require("../out/rows-" + process.argv[2] + ".json");
+for (const r of rows) console.log(String(r.label).slice(0, 62).padEnd(62), "rx", String(r.reactionMs).padStart(5), "rdy", String(r.readyMs).padStart(6), "ph", String(r.phoneEstMs).padStart(6), "w", r.waves, "c", r.calls.filter(c=>!c.bg).map((c) => `${c.action}:${c.reads}${c.repeated ? "!" : ""}`).join(","), r.longestTaskMs > 200 ? "LONG" + r.longestTaskMs : "", r.loadingSeen ? "LOAD" : "", r.failed ? "FAIL" : "", r.errors ? "ERR" : "", r.timedOut ? "TIMEOUT" : "");
