@@ -478,7 +478,7 @@ function captureApplePay_(payload, opts) {
   payload = payload || {};
   opts = opts || {};
   var raw = String(payload.amount === undefined || payload.amount === null ? '' : payload.amount).trim().slice(0, 60);
-  var merchant = String(payload.merchant || '').trim().slice(0, 120);
+  var merchant = tidyShopName_(String(payload.merchant || '').trim().slice(0, 120));   // without a payment company in front (CategoryGuess.gs)
   var card = String(payload.card || '').trim().slice(0, 80);
   // Pressing play on the shortcut by hand sends no payment: no amount and no shop. Nothing is saved; the reply says the link works
   // (owner, 2026-11-22: a manual test left a 0 soles entry in Needs review).

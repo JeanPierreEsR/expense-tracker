@@ -2373,7 +2373,7 @@ function buildSearchIndexRows_(entries) {
 // threshold or Yape/Plin limits), so this only warns and the owner decides.
 // Same day only; an entry with no merchant/description never matches.
 function entryTwinWho_(e) {
-  return e.merchant ? String(e.merchant) : searchNormalize_(e.description);
+  return e.merchant ? normalizeMerchant_(e.merchant) : searchNormalize_(e.description);
 }
 
 // What findSameDayTwins_ compares first (same currency, same amount to the cent): entries with another key can never be twins.

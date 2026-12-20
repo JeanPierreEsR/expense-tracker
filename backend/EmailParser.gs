@@ -204,6 +204,9 @@ function cleanText_(text) {
   if (!text) return text;
   return text
     .replace(/<[^>]+>/g, ' ')   // stray HTML tags some senders leave in
+    // A payment company glued to the shop by its "*" ("SQ*PANADERIA LUZ", CategoryGuess.gs): taken off before the "*" goes, or the
+    // two would run together ("SQPANADERIA"). Only the listed names; any other "*" is dropped as before, so other shops keep their key.
+    .replace(PAY_PREFIX_STAR_RE_, '')
     .replace(/\*/g, '')         // markdown-style bold markers
     .replace(/\s+/g, ' ')
     .trim();
@@ -1230,6 +1233,13 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     fields.type = 'transfer';
     fields.merchant = '';
     fields.exchangeLeg = true;
+  }
+
+  // A purchase's shop without the payment company that took the card ("IZI*LA BRASA NORTE" -> "LA BRASA NORTE", CategoryGuess.gs),
+  // for every bank and the rule pack alike (2026-12-20).
+  if (fields.type === 'expense') {
+    if (fields.description) fields.description = tidyShopName_(fields.description);
+    if (fields.merchant) fields.merchant = tidyShopName_(fields.merchant);
   }
 
   // A purchase whose shop is a card company (any bank's e-mail, the rule pack's `cardPayments`): it is the payment of that card, which the card

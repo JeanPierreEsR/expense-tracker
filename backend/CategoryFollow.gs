@@ -61,7 +61,7 @@ function familyTokens_(key) {
 }
 
 function followKey_(e) {
-  var key = e.merchant ? String(e.merchant) : normalizeMerchant_(e.description);
+  var key = e.merchant ? normalizeMerchant_(e.merchant) : normalizeMerchant_(e.description);   // (an older key may still carry a payment company's name)
   return key.length >= 2 ? key : '';
 }
 
