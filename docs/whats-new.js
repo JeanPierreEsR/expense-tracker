@@ -33,7 +33,7 @@
     { id: "pick-account", rank: 7, added: "2026-12-07", go: "account", needs: "entrySaveOne", ok: true },
     // Split several expenses at once (2026-12-10): words and picture approved by the owner on 2026-12-11.
     { id: "bulk-split", rank: 5, added: "2026-12-10", go: "bulk-split", needs: "entriesBulkSplit", ok: true },
-    // An account's interbank code (CCI), 2026-12-19 (release 2.109.0): DRAFT, waiting for the owner's approval.
-    { id: "account-cci", rank: 5, added: "2026-12-19", go: "cci", needs: "accountCci", ok: false }
+    // An account's interbank code (CCI), 2026-12-19 (release 2.109.0): words and picture approved by the owner on 2026-12-20.
+    { id: "account-cci", rank: 5, added: "2026-12-19", go: "cci", needs: "accountCci", ok: true }
   ];
 })(typeof window !== "undefined" ? window : globalThis);
