@@ -206,3 +206,39 @@ test("the timers record their own time, and a failing health step never stops th
   assert.equal(total, 2, "one automation run + one ping run (the ping inside the automation is not counted twice)");
   assert.equal(rt.svc.props.get("TIMER_TIME:automation").includes('"open"'), false, "the run's start note is cleared at its end");
 });
+
+// ---- Where new people stop installing (idea 7) ----
+const PEDRO = "0f8c1c5e-4444-4a2b-9c3d-dddddddddddd";
+const SOFIA = "0f8c1c5e-5555-4a2b-9c3d-eeeeeeeeeeee";
+const steps = (ms, install, label, names) => names.map((n, i) => betaRow(ms + i * 1000, install, label, "setup", n, "", i * 30));
+
+test("the installer part: started, finished, where the others stopped and which box failed", () => {
+  const { rt } = freshApp({ small: true });
+  const t = MONDAY_10 - 10 * DAY;
+  putRows(rt, "Beta Events", [   // in arrival order, as the real tab
+    ...steps(MONDAY_10 - 40 * DAY, OLD, "jp1", ["tapped", "sheet_created"]),   // older than 4 weeks: not in this part
+    ...steps(t, PEDRO, "Pedro", ["tapped", "sheet_created", "app_created", "sent_to_google", "back_from_google", "approved", "ready"]),
+    ...steps(t + HOUR, SOFIA, "Sofia", ["tapped", "sheet_created", "app_created", "sent_to_google", "help_card_shown"]),
+    betaRow(t + 2 * HOUR, SOFIA, "Sofia", "setup", "step_failed", "approve"),
+    betaRow(t + 2 * HOUR + 1, SOFIA, "Sofia", "setup", "step_failed", "approve"),
+    betaRow(t + 2 * HOUR + 2, SOFIA, "Sofia", "setup", "step_failed", "made-up-box"),
+  ]);
+  const text = report(rt);
+  assert.match(text, /Installer, last 4 weeks: 2 started, 1 finished\n- Stopped after “sent to Google”: 1\n- A step failed \(“approve”\): 2\n- A step failed \(“other”\): 1/);
+  assert.doesNotMatch(text, /Installer since the start/, "the all-time part only on a month's first Monday");
+  assert.doesNotMatch(text, /Sofia|Pedro/, "counts only, no names");
+  rt.run("REQUEST_LANG_ = 'es'");
+  const es = report(rt);
+  assert.match(es, /Instalador, últimas 4 semanas: 2 empezaron, 1 terminaron\n- Se quedaron después de “enviado a Google”: 1\n- Falló un paso \(“aprobar”\): 2/);
+  assert.doesNotMatch(es, /health\./);
+});
+
+test("no installer use in 4 weeks: no installer part; the first Monday of a month adds the count since the start", () => {
+  const { rt } = freshApp({ small: true });
+  const FIRST_MONDAY = Date.parse("2027-01-04T15:00:00Z");
+  putRows(rt, "Beta Events", steps(FIRST_MONDAY - 60 * DAY, PEDRO, "Pedro", ["tapped", "sheet_created", "app_created"]));
+  assert.doesNotMatch(report(rt), /Installer/);
+  const text = report(rt, FIRST_MONDAY);
+  assert.doesNotMatch(text, /Installer, last 4 weeks/);
+  assert.match(text, /Installer since the start: 1 started, 0 finished\n- Stopped after “app created”: 1/);
+});
