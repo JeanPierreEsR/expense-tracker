@@ -39,6 +39,7 @@
  "getWhatsAppBot": 0,
  "listAccountMoves": 0,
  "listAnnualCleanup": 1,
+ "listAutomationTimings": 0,
  "listBudgetChoices": 3,
  "listBudgets": 10,
  "listCategoryProjections": 10,

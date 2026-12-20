@@ -152,7 +152,7 @@ function notifyOldPendingCharges_() {
   Object.keys(byAccount).forEach(function (pmId) {
     var list = byAccount[pmId], pm = pms[pmId];
     var text = tr_(list.length === 1 ? 'charges.telegramOne' : 'charges.telegram', { n: list.length, days: CHARGE_REMINDER_DAYS_, account: pm ? pm.nickname : '' });
-    if (!sendTelegramText_(text)) return;   // no bot, or no answer: the next run tries again
+    if (!sendTelegramText_(text)) { HOURLY_STEP_RETRY_ = true; return; }   // no bot, or no answer: the next hourly run tries again (Triggers.gs)
     list.forEach(function (e) { updateRowFields_('Entries', e.id, { charge_told: '1' }); });
     sent++;
   });
