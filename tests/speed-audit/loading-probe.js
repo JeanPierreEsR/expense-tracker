@@ -9,7 +9,7 @@ const R = require("./recorder");
 // What counts as a loading status: words of progress ending in "…", the amber "waiting" bar, and the app's loading looks.
 const PAGE_STATUS = () => {
   if (window.__ls) return;
-  const WORDS = /(Loading|Saving|Updating|Checking|Deleting|Removing|Undoing|Turning it (on|off)|Switching|Signing in|Setting up|Sending|Searching|Reading|Preparing|Reopening|Reloading|Working out|Showing again|Adding|One moment|Starting|Confirming|Discarding|Moving|Joining|Applying|Recording|Calculating|Waiting for (the )?connection)[^…]{0,40}…|waiting for the connection/i;
+  const WORDS = /(Loading|Saving|Updating|Checking|Deleting|Removing|Undoing|Turning it (on|off)|Switching|Signing in|Setting up|Sending|Searching|Reading|Preparing|Reopening|Reloading|Working out|Showing again|Adding|One moment|Starting|Confirming|Discarding|Moving|Joining|Applying|Recording|Calculating|Waiting for (the )?connection|Changing|Restoring|Linking|Looking up|Stopping|Revisando|Buscando)[^…]{0,40}…|waiting for the connection/i;
   const LOOKS = ".stmt-spinner, .stmt-loading, .overview-stale, .ov-loading, .overview-loading, .first-loading, .sheet-loading, .reassign-loading, .entry-loading, .stmt-opening, .is-loading, [aria-busy=true], #save-waiting-banner:not([hidden])";
   const L = (window.__ls = { mark: 0, first: null, gone: null, on: false, what: "", lastChange: 0, lastWhere: "" });
   const vis = (el) => !!el && (!el.checkVisibility || el.checkVisibility());
