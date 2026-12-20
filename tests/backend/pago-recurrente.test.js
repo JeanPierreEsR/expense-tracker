@@ -216,3 +216,45 @@ test("a wide match says 'near'; two different friends' money is never flagged", 
   assert.ok(dora, "the Yape e-mail is waiting");
   assert.deepEqual(dora.twins, [], "Dora's money is not Beto's");
 });
+
+// Owner, 2026-12-20: the bank's notice came minutes BEFORE DiDi's receipt and waited with no category, although every past DiDi trip was
+// confirmed under one. The joined entries carry the receipt's name ("didi"), never the bank's ("pagdidi drive"), so the bank's name had no
+// history; the shop pair's own history is used instead.
+function confirmedPairTrips(rt, card, amounts, catId) {
+  amounts.forEach((amt, i) => {
+    rt.svc.gmail.addEmail({ from: DIDI, subject: "Your DiDi trip", body: didiBody(amt, (i + 1) + ":10am"), daysAgo: (6 + 2 * i) / 24 });
+    rt.svc.gmail.addEmail({ from: SENDER, subject: SUBJECT, body: body("PAG*DIDI DRIVE", "S/. " + amt, card.last_4), daysAgo: (6 + 2 * i) / 24 - 1 / 1440 });
+  });
+  run(rt);
+  amounts.forEach((amt) => {
+    const e = emailEntries(rt, Number(amt))[0];
+    rt.run(`updateRowFields_('Entries', ${JSON.stringify(e.id)}, { status: 'confirmed', category_id: ${JSON.stringify(catId)} })`);
+  });
+}
+
+test("a DiDi notice that arrives BEFORE its receipt gets the category of the past DiDi trips at once", () => {
+  const { rt, data } = setup();
+  const card = interbankCard(rt, data);
+  const cat = data.cats.find((c) => c.type === "expense");
+  confirmedPairTrips(rt, card, ["5.10", "6.20"], cat.id);
+  rt.svc.gmail.addEmail({ from: SENDER, subject: SUBJECT, body: body("PAG*DIDI DRIVE", "S/. 10.70", card.last_4) });
+  assert.equal(run(rt).created, 1);
+  const waiting = emailEntries(rt, 10.7)[0];
+  assert.equal(waiting.status, "pending", "still waits for the person's Confirm");
+  assert.equal(waiting.category_id, cat.id);
+  assert.equal(waiting.merchant, "pagdidi drive");
+});
+
+test("a paired shop with too few or mixed past categories: the notice still waits with no category", () => {
+  const { rt, data } = setup();
+  const card = interbankCard(rt, data);
+  const [a, b] = data.cats.filter((c) => c.type === "expense");
+  confirmedPairTrips(rt, card, ["5.30"], a.id);
+  rt.svc.gmail.addEmail({ from: SENDER, subject: SUBJECT, body: body("PAG*DIDI DRIVE", "S/. 10.80", card.last_4) });
+  run(rt);
+  assert.equal(emailEntries(rt, 10.8)[0].category_id, "", "one past trip is not enough");
+  confirmedPairTrips(rt, card, ["5.40"], b.id);
+  rt.svc.gmail.addEmail({ from: SENDER, subject: SUBJECT, body: body("PAG*DIDI DRIVE", "S/. 10.90", card.last_4) });
+  run(rt);
+  assert.equal(emailEntries(rt, 10.9)[0].category_id, "", "two trips under two categories do not agree");
+});

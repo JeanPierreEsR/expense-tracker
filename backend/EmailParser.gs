@@ -1326,6 +1326,8 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
 
   // A shop's receipt and a bank's e-mail for the same charge are ONE entry (EmailPairs.gs): the second to arrive joins the first, silently.
   var pairRole = emailPairRole_(rule, fields);
+  // The bank's side of a paired shop names it its own way: no history under that name, the shop's own history instead.
+  if (pairRole && pairRole.role === 'bank' && !guess.categoryId) guess = guessFromPairHistory_(pairRole.pair.id, guessCtx) || guess;
   if (pairRole) {
     var pairPartner = findEmailPairPartner_(pairRole, fields, createdAt);
     if (pairPartner) {
