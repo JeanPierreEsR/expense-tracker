@@ -462,7 +462,7 @@ function getTripDetail(payload) {
     if (r.isEstimate) {
       var cat = r.category;
       estimates.push({
-        id: r.item.id, description: r.item.description || '', date: r.date,
+        id: r.item.id, description: r.item.description || '', date: r.date, category_id: r.item.category_id || '',
         category_name: cat ? categoryLabel_(cat) : tr_('label.unknownCategory'), category_icon: cat ? cat.icon : '',
         amount: r.own, currency: r.currency, own_main: amount, overdue: r.date < today
       });

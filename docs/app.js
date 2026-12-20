@@ -26684,7 +26684,57 @@ function renderTripEntries_() {
   if (entriesEditing_ && entriesWhere_ === "trip" && !shown.length) setEntriesEditing_(false, false);
   if (entriesEditing_ && entriesWhere_ === "trip") entriesDropStaleSelection_();
   renderEntriesInto_(document.getElementById("trip-detail-entries"), shown, "trips.noEntries");
+  if (tripDrill_ && currentDrilldown === tripDrill_.drill && !document.getElementById("drilldown-modal-backdrop").hidden) renderTripDrill_();
 }
+
+// ---- A trip's category or day row: the entries behind it (owner, 2026-12-15) ----
+// Opens the shared drill-down sheet with the trip's entries of that category (or that day), taken from the list already on the
+// phone (no server call). The trip counts confirmed expenses only, so the list does too; estimates in the figure are named in a
+// hint (they are listed under Estimates). An entry opens to edit; the trip's refresh after the save redraws this list.
+let tripDrill_ = null;   // { kind: "cat" | "day", key, drill } while one is open
+function tripDrillEntries_() {
+  const { kind, key } = tripDrill_;
+  return applyQueuedEditOverlay_(tripEntriesShown_).filter((e) => e.trip_id === tripDetailId_ && e.type === "expense" &&
+    (!e.status || e.status === "confirmed") && (kind === "cat" ? (e.category_id || "") === key : e.date === key));
+}
+function renderTripDrill_() {
+  const { kind, key } = tripDrill_;
+  const est = ((tripDetailData_ && tripDetailData_.estimates) || []).filter((x) => kind === "cat" ? (x.category_id || "") === key : x.date === key).length;
+  const note = document.getElementById("drilldown-categories");
+  note.textContent = est ? tr("trips.drillEstimates", { n: est }) : "";
+  note.hidden = !est;
+  renderEntriesInto_(document.getElementById("drilldown-list"), tripDrillEntries_(), est ? "trips.drillOnlyEstimates" : undefined);
+}
+function openTripDrill_(kind, key, label) {
+  const drill = { refetch: async () => {} };   // the trip screen refreshes itself after an edit, and that redraws this list
+  tripDrill_ = { kind, key, drill };
+  currentDrilldown = drill;
+  drilldownBudget = null;
+  drilldownProjection = null;
+  drilldownProjectionDetail = null;
+  ["drilldown-period-prev", "drilldown-period-next", "drilldown-menu-btn", "drilldown-menu", "drilldown-categories", "drilldown-chart", "drilldown-projection-row",
+    "drilldown-projection-actual-row", "drilldown-projection-annual-note", "drilldown-projection-total-row", "drilldown-projection-split"].forEach((id) => { const el = document.getElementById(id); if (el) el.hidden = true; });
+  flowsState_ = null;
+  catTagSplit_ = null;
+  document.getElementById("drilldown-chips").hidden = true;
+  document.getElementById("drilldown-title").textContent = label;
+  const subtitle = document.getElementById("drilldown-subtitle");
+  subtitle.textContent = document.getElementById("trip-detail-title").textContent;
+  subtitle.classList.remove("tappable");
+  const backdrop = document.getElementById("drilldown-modal-backdrop");
+  bringModalToFront_(backdrop);
+  if (backdrop.hidden) document.getElementById("drilldown-scroll-area").scrollTop = 0;
+  backdrop.hidden = false;
+  renderTripDrill_();
+}
+document.getElementById("trip-detail-body").addEventListener("click", (e) => {
+  const row = e.target.closest("[data-trip-drill]");
+  if (row) openTripDrill_(row.dataset.tripDrill, row.dataset.key, row.dataset.label);
+});
+document.getElementById("trip-detail-body").addEventListener("keydown", (e) => {
+  const row = e.target.closest("[data-trip-drill]");
+  if (row && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); openTripDrill_(row.dataset.tripDrill, row.dataset.key, row.dataset.label); }
+});
 
 async function refreshTripDetail_() {
   const id = tripDetailId_;
@@ -26709,7 +26759,9 @@ async function refreshTripDetail_() {
   }
 }
 
+let tripDetailData_ = null;   // the trip screen's last getTripDetail answer (its estimates, for a row's list)
 function renderTripDetail_(d) {
+  tripDetailData_ = d;
   const t = d.trip;
   document.getElementById("trip-detail-title").textContent = tripLabel_(t);
   document.getElementById("trip-detail-sub").textContent = `${tr(`trips.kind.${t.kind === "event" ? "event" : "trip"}`)} · ${tripDatesText_(t)}`;
@@ -26736,13 +26788,14 @@ function renderTripDetail_(d) {
 
   const phase = (key, value) => `
     <div class="trip-phase"><div class="trip-phase-label">${escapeHtml(tr(key))}</div><div class="trip-phase-value">${moneyFmt(value)}</div></div>`;   // no currency: the total above names it, and the three tiles fit (owner, 2026-11-14)
+  // Each category and day row opens the entries behind its figure (owner, 2026-12-15).
   const cats = d.byCategory.map((c) => `
-    <div class="recurring-row trip-static-row">
+    <div class="recurring-row trip-drill-row" role="button" tabindex="0" data-trip-drill="cat" data-key="${escapeHtml(c.id || "")}" data-label="${escapeHtml(`${c.icon ? c.icon + " " : ""}${c.name}`)}">
       <div class="recurring-row-name">${c.icon ? escapeHtml(c.icon) + " " : ""}${escapeHtml(c.name)}</div>
       <div class="recurring-row-amount">${cur} ${moneyFmt(c.amount_pen)} <span class="original-amt">${Math.round(c.percent)}%</span></div>
     </div>`).join("");
   const days = d.byDay.map((x) => `
-    <div class="recurring-row trip-static-row">
+    <div class="recurring-row trip-drill-row" role="button" tabindex="0" data-trip-drill="day" data-key="${escapeHtml(x.date)}" data-label="${escapeHtml(listDate_(x.date))}">
       <div class="recurring-row-name">${escapeHtml(listDate_(x.date))}</div>
       <div class="recurring-row-amount">${cur} ${moneyFmt(x.amount_main)}</div>
     </div>`).join("");
