@@ -603,6 +603,7 @@ function routeActionSwitch_(action, payload) {
         eventType: triggers.length ? String(triggers[0].getEventType()) : null
       };
     case 'admin_automationTimings': return getAutomationTimings_();
+    case 'listAutomationTimings': return getAutomationTimings_();   // the Mac helper's read-only copy (tools/timer-steps.py): step names and milliseconds only
     case 'checkEmailsNow': return checkEmailsNow();
     case 'listNotices': return listNotices();
     case 'checkAlertsNow': return checkAlertsNow(payload);

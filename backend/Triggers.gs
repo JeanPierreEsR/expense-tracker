@@ -14,6 +14,7 @@ function runAutomation() {
   // runs either — check via menu item 12/13's wording, or the Apps
   // Script project's Triggers page, to confirm one of the two is active.
   AUTOMATION_RUN_ = { at: new Date().toISOString(), t0: Date.now(), steps: {} };
+  HOURLY_DONE_NOW_ = null;
   timerStart_('automation');   // Google's daily timer time (HealthReport.gs)
   try {
     runAutomationBody_();
@@ -35,21 +36,25 @@ function runAutomationBody_() {
   runAutomationStep_('apple pay waiting', failures, applePaySaveWaitingNow_);   // payments that came while the app was busy (ApplePay.gs)
   // The slower housekeeping (budget alerts, trip budgets, loan reminders, investment categories) takes 15-25 s a run and
   // changes little within 15 minutes, so it runs about once an hour; e-mail, Telegram and the statement inbox stay every run.
+  // Inside the hourly part each step also asks whether anything it depends on changed since it last ran (hourlyStepDue_); and once a
+  // run has used RUN_BUDGET_MS_ the remaining steps wait for the next run instead of starting (idea 10 of the speed logs, 2026-12-20).
   if (heavyStepsDue_()) {
-    runAutomationStep_('budgets', failures, checkBudgets);
-    runAutomationStep_('trip budgets', failures, checkTripBudgets);
-    runAutomationStep_('loan reminders', failures, checkOverdueLoans);
-    runAutomationStep_('pending charges', failures, notifyOldPendingCharges_);
-    runAutomationStep_('investment categories', failures, backfillInvestmentCategories_);
-    runAutomationStep_('bot undo copies', failures, purgeOldBotActionsIfAny_);   // kept 30 days even when the bot goes quiet (BotUndo.gs)
-    runAutomationStep_('sheet tabs', failures, placeNewSheetTabs_);   // a tab the app added goes into its group (SheetTabs.gs)
-    runAutomationStep_('health report', [], healthReportIfDue_);   // Monday's message to the owner (HealthReport.gs); never an alert
-    runAutomationStep_('friend check', [], friendCheckIfDue_);     // morning note when a friend's phone had trouble (HealthReport.gs)
+    hourlyStep_('budgets', 'change', failures, checkBudgets);
+    hourlyStep_('trip budgets', 'change', failures, checkTripBudgets);
+    hourlyStep_('loan reminders', 'change', failures, checkOverdueLoans);
+    hourlyStep_('pending charges', 'daily', failures, notifyOldPendingCharges_);
+    hourlyStep_('investment categories', 'change', failures, backfillInvestmentCategories_);
+    hourlyStep_('bot undo copies', 'daily', failures, purgeOldBotActionsIfAny_);   // kept 30 days even when the bot goes quiet (BotUndo.gs)
+    hourlyStep_('sheet tabs', 'change', failures, placeNewSheetTabs_);   // a tab the app added goes into its group (SheetTabs.gs)
+    hourlyStep_('health report', 'always', [], healthReportIfDue_);   // Monday's message to the owner (HealthReport.gs); never an alert
+    hourlyStep_('friend check', 'always', [], friendCheckIfDue_);     // morning note when a friend's phone had trouble (HealthReport.gs)
   }
   runAutomationStep_('timer time', [], timerTimeWarnIfDue_);   // the owner's warning near Google's daily limit (HealthReport.gs)
-  if (featureOn_('gmail')) runAutomationStep_('statement inbox', failures, function () { scanStatementInbox_(); retryStatementInboxNudges_(); });
-  else runAutomationStep_('statement inbox', failures, retryStatementInboxNudges_);
-  runAutomationStep_('sheet tabs tidy', failures, tidySheetTabsInBackground_);   // the one-time tidy, a minute a run until done (SheetTabs.gs)
+  if (!runOverBudget_('statement inbox')) {
+    if (featureOn_('gmail')) runAutomationStep_('statement inbox', failures, function () { scanStatementInbox_(); retryStatementInboxNudges_(); });
+    else runAutomationStep_('statement inbox', failures, retryStatementInboxNudges_);
+  }
+  if (!runOverBudget_('sheet tabs tidy')) runAutomationStep_('sheet tabs tidy', failures, tidySheetTabsInBackground_);   // the one-time tidy, a minute a run until done (SheetTabs.gs)
 
   if (emailResults && (emailResults.unparsed || emailResults.errors)) {
     failures.push('emails: ' + emailResults.unparsed + ' could not be read'
@@ -58,7 +63,8 @@ function runAutomationBody_() {
   }
   // The answers the phone asks for at its next start, prepared now when this run changed something (new bank e-mails...), so that
   // start is fast (ReadyAnswers.gs). A quiet run leaves the stored ones as they are.
-  if (DATA_CHANGE_SEQ_ !== changesAtStart) runAutomationStep_('ready answers', [], prepareReadyAnswers_);
+  if (DATA_CHANGE_SEQ_ !== changesAtStart && !runOverBudget_('ready answers')) runAutomationStep_('ready answers', [], prepareReadyAnswers_);
+  recordHourlyStepsDone_();   // after everything this run wrote, so its own changes never make a step "due" again
   recordAutomationTimings_();
   if (failures.length) alertAutomationFailures_(failures);
   else PropertiesService.getScriptProperties().setProperty('LAST_AUTOMATION_OK', new Date().toISOString());
@@ -75,6 +81,71 @@ function heavyStepsDue_() {
   var last = Number(props.getProperty(HEAVY_STEPS_LAST_KEY_) || 0);
   if (last && Date.now() - last < HEAVY_STEPS_GAP_MS_) return false;
   props.setProperty(HEAVY_STEPS_LAST_KEY_, String(Date.now()));
+  return true;
+}
+
+// ---- Each hourly step only when it has something to do (idea 10 of the speed logs, owner's plan 2026-12-20) ----
+// The hourly part took 60-361 s a run and Google cut about 5 runs a day at 6 minutes, though most hours nothing had changed. Kinds:
+//   'change'  runs when the Sheet changed since the step last ran (the change counter, DataVersion.gs: its value is written down
+//             with the step and compared, never its time), and once a day in the morning anyway (dates move on: a loan falls overdue);
+//   'daily'   once a day, in the first hourly run from HOURLY_MORNING_HOUR_ on in the person's time zone (old pending charges, old bot
+//             undo copies): what they look for only changes with the date;
+//   'always'  every hourly run (the Monday message and the friend check, which decide for themselves and read almost nothing).
+// A step is written down as done only when it ran without failing (a failure, a busy app or an unsent Telegram message is tried again
+// next hour), and all at the END of the run, so what this run itself wrote never counts as a change. The app's own alert checks after
+// a save or on opening (Notices.gs checkAlertsGuarded_) write budgets, trip budgets and loan reminders down as done too: the timer then
+// repeats none of them.
+var HOURLY_STEPS_DONE_KEY_ = 'HOURLY_STEPS_DONE';
+var HOURLY_MORNING_HOUR_ = 7;
+var HOURLY_DONE_NOW_ = null;   // the steps this run finished, written down by recordHourlyStepsDone_
+var HOURLY_STEP_RETRY_ = false;   // a step sets it when part of its work must be tried again next hour (a Telegram message not sent)
+var RUN_BUDGET_MS_ = 4 * 60 * 1000;   // after 4 minutes a run starts no more optional steps: 2 minutes spare before Google's 6
+
+function hourlyStepsDone_() {
+  try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(HOURLY_STEPS_DONE_KEY_) || '{}'); } catch (e) { return {}; }
+}
+// The change counter as it stands now (DataVersion.gs): a step whose counter differs from the one written down with it has work to do.
+function dataChangeNow_() {
+  return PropertiesService.getScriptProperties().getProperty(DATA_CHANGE_KEY_) || '';
+}
+function hourlyStepDue_(name, kind, nowMs) {
+  if (kind === 'always') return true;
+  var done = hourlyStepsDone_()[name];
+  if (!done) return true;
+  var now = nowMs || Date.now(), tz = personTz_();
+  var today = Utilities.formatDate(new Date(now), tz, 'yyyy-MM-dd');
+  var morning = Number(Utilities.formatDate(new Date(now), tz, 'HH')) >= HOURLY_MORNING_HOUR_;
+  if (done.day !== today && morning) return true;
+  return kind === 'change' && (!done.v || done.v !== dataChangeNow_());
+}
+function hourlyStep_(name, kind, failures, fn) {
+  if (!hourlyStepDue_(name, kind)) { if (AUTOMATION_RUN_) (AUTOMATION_RUN_.quiet = AUTOMATION_RUN_.quiet || []).push(name); return null; }
+  if (runOverBudget_(name)) { PropertiesService.getScriptProperties().deleteProperty(HEAVY_STEPS_LAST_KEY_); return null; }   // next run, not next hour
+  var failedBefore = failures.length, ok = false;
+  HOURLY_STEP_RETRY_ = false;
+  var out = runAutomationStep_(name, failures, function () { var r = fn(); ok = true; return r; });
+  if (ok && failures.length === failedBefore && !HOURLY_STEP_RETRY_) (HOURLY_DONE_NOW_ = HOURLY_DONE_NOW_ || []).push(name);
+  return out;
+}
+// Marks steps done at this moment (the end of a timer run, or the end of the app's alert check).
+function markHourlyStepsDone_(names) {
+  if (!names || !names.length) return;
+  try {
+    var props = PropertiesService.getScriptProperties(), done = hourlyStepsDone_(), now = Date.now(), v = dataChangeNow_();
+    var day = Utilities.formatDate(new Date(now), personTz_(), 'yyyy-MM-dd');
+    names.forEach(function (n) { done[n] = { at: now, day: day, v: v }; });
+    props.setProperty(HOURLY_STEPS_DONE_KEY_, JSON.stringify(done));
+  } catch (err) { console.error('hourly steps done: ' + err); }
+}
+function recordHourlyStepsDone_() {
+  var names = HOURLY_DONE_NOW_;
+  HOURLY_DONE_NOW_ = null;
+  markHourlyStepsDone_(names);
+}
+// True (and noted in the run's timings) when the run has already used its time budget: the step waits for the next run.
+function runOverBudget_(name) {
+  if (!AUTOMATION_RUN_ || Date.now() - AUTOMATION_RUN_.t0 < RUN_BUDGET_MS_) return false;
+  (AUTOMATION_RUN_.deferred = AUTOMATION_RUN_.deferred || []).push(name);
   return true;
 }
 

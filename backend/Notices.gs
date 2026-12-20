@@ -135,12 +135,17 @@ var ALERT_CHECK_TIMER_GAP_MS_ = 50 * 60 * 1000;   // the same rhythm as runAutom
 
 // source: 'app', 'change' (the app, right after a save) or 'timer'. Returns { ran: false, reason: 'recent' } or
 // { ran: true, failed: <how many of the three threw> }; never throws.
+// The timer's names for the three checks below (Triggers.gs runAutomationBody_).
+var ALERT_STEP_NAMES_ = ['budgets', 'trip budgets', 'loan reminders'];
 function checkAlertsGuarded_(source) {
   var props = PropertiesService.getScriptProperties();
   var gap = source === 'timer' ? ALERT_CHECK_TIMER_GAP_MS_ : source === 'change' ? ALERT_CHECK_CHANGE_GAP_MS_ : ALERT_CHECK_APP_GAP_MS_;
   var now = Date.now();
   var last = Number(props.getProperty(ALERT_CHECK_LAST_KEY_) || 0);
   if (last && now >= last && now - last < gap) return { ran: false, reason: 'recent' };
+  // The keep-awake timer's hourly look (Triggers.gs pingWebAppBody_) skips when nothing changed since these checks last ran, and the
+  // morning one was done (Triggers.gs hourlyStepDue_, idea 10 of the speed logs).
+  if (source === 'timer' && !ALERT_STEP_NAMES_.some(function (n) { return hourlyStepDue_(n, 'change', now); })) return { ran: false, reason: 'quiet' };
   props.setProperty(ALERT_CHECK_LAST_KEY_, String(now));
   var failed = 0;
   NOTICE_BATCH_ = { sent: 0, held: [] };
@@ -157,6 +162,8 @@ function checkAlertsGuarded_(source) {
   } finally {
     try { flushNoticeBatch_(); } catch (err) { console.error('alert send: ' + err); }
   }
+  // All three ran: the 15-minute timer need not repeat them until something changes again (Triggers.gs hourlyStepDue_).
+  if (!failed) markHourlyStepsDone_(ALERT_STEP_NAMES_);
   return { ran: true, failed: failed };
 }
 
