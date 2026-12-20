@@ -54,6 +54,20 @@ test("a bank e-mail's purchase arrives without the payment company, and an older
   assert.equal(e.category_id, cat.id, "the category learned under the old key is still guessed");
 });
 
+test("a payment company glued to the shop by its '*' is taken off before the e-mail reader drops the '*'", () => {
+  const { rt } = freshApp({ small: true });
+  bcpEmail(rt, { merchant: "SQ*PANADERIA LUZ", op: "GLUED-1" });
+  bcpEmail(rt, { merchant: "IZI*LA BRASA NORTE", op: "GLUED-2", amount: "14.00" });
+  bcpEmail(rt, { merchant: "RAPPI*PERU", op: "GLUED-3", amount: "16.00" });   // another shop's "*": dropped as before
+  rt.run("processEmails()");
+  const by = (op) => rt.rows("Entries").find((x) => String(x.external_id || "").includes(op));
+  assert.equal(by("GLUED-1").description, "PANADERIA LUZ");
+  assert.equal(by("GLUED-1").merchant, "panaderia luz");
+  assert.equal(by("GLUED-2").description, "LA BRASA NORTE");
+  assert.equal(by("GLUED-3").description, "RAPPIPERU");
+  assert.equal(by("GLUED-3").merchant, "rappiperu", "other shops keep the key they always had");
+});
+
 test("a statement file's purchase is named without the payment company", () => {
   const { rt, data } = freshApp({ entries: 20 });
   const savings = data.pms.find((p) => p.type === "debit");

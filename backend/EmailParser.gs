@@ -204,6 +204,9 @@ function cleanText_(text) {
   if (!text) return text;
   return text
     .replace(/<[^>]+>/g, ' ')   // stray HTML tags some senders leave in
+    // A payment company glued to the shop by its "*" ("SQ*PANADERIA LUZ", CategoryGuess.gs): taken off before the "*" goes, or the
+    // two would run together ("SQPANADERIA"). Only the listed names; any other "*" is dropped as before, so other shops keep their key.
+    .replace(PAY_PREFIX_STAR_RE_, '')
     .replace(/\*/g, '')         // markdown-style bold markers
     .replace(/\s+/g, ' ')
     .trim();
