@@ -278,6 +278,14 @@ function buildHealthReport_(nowMs) {
     });
   }
 
+  // The installer (idea 7): how far new people got, last 4 weeks; on the first Monday of a month, since the start too.
+  var setup = healthInstallerLines_(beta.rows, since28, 'health.setupRecent');
+  if (setup.length) { lines.push(''); lines = lines.concat(setup); }
+  if (Number(Utilities.formatDate(new Date(nowMs), personTz_(), 'dd')) <= 7) {
+    var ever = healthInstallerLines_(reportRowsSince_(BETA_SHEET_, BETA_HEADERS_, '').rows, '', 'health.setupEver');
+    if (ever.length) { lines.push(''); lines = lines.concat(ever); }
+  }
+
   // How full the two tabs are, and how many weeks of room at the last 4 weeks' pace.
   lines.push('');
   [[PERF_REPORTS_SHEET_, perf, PERF_MAX_ROWS_], [BETA_SHEET_, beta, BETA_MAX_ROWS_]].forEach(function (t) {
@@ -288,6 +296,48 @@ function buildHealthReport_(nowMs) {
     lines.push(tr_(key, { tab: t[0], rows: healthInt_(t[1].total), n: room }));
   });
   return lines.join('\n');
+}
+
+// ---- Where new people stop installing (idea 7 of the speed logs, owner 2026-12-20) ----
+// The installer page reports each step it reaches (Beta Events, kind "setup"; BetaEvents.gs BETA_SETUP_NAMES_), once per install, and up
+// to 5 "step_failed" rows naming the box that failed. Per install: started = it tapped the first button, finished = it reached "ready";
+// one that did not finish counts under the furthest step it reached. Side notes (help card, Google setting card) are not steps.
+var SETUP_ORDER_ = ['tapped', 'sheet_created', 'app_created', 'sent_to_google', 'back_from_google', 'approved', 'ready'];
+var SETUP_BOXES_ = { create: 1, approve: 1, extras: 1, update: 1, remove: 1 };
+function healthInstallerLines_(rows, sinceIso, titleKey) {
+  var installs = {}, fails = {}, anyFail = false;
+  rows.forEach(function (r) {
+    if (String(r.kind) !== 'setup' || String(r.at) < sinceIso) return;
+    var name = String(r.name), id = String(r.install_id);
+    if (name === 'step_failed') {
+      var box = SETUP_BOXES_.hasOwnProperty(String(r.detail)) ? String(r.detail) : 'other';
+      fails[box] = (fails[box] || 0) + 1;
+      anyFail = true;
+      return;
+    }
+    var step = SETUP_ORDER_.indexOf(name);
+    if (step < 0) return;
+    var i = installs[id] || (installs[id] = { furthest: -1, tapped: false });
+    if (step > i.furthest) i.furthest = step;
+    if (name === 'tapped') i.tapped = true;
+  });
+  var started = 0, finished = 0, stopped = {};
+  Object.keys(installs).forEach(function (id) {
+    var i = installs[id];
+    if (i.tapped) started++;
+    if (i.furthest === SETUP_ORDER_.length - 1) { finished++; return; }
+    var at = SETUP_ORDER_[i.furthest];
+    stopped[at] = (stopped[at] || 0) + 1;
+  });
+  if (!started && !Object.keys(installs).length && !anyFail) return [];
+  var lines = [tr_(titleKey, { started: started, finished: finished })];
+  SETUP_ORDER_.forEach(function (step) {
+    if (stopped[step]) lines.push(tr_('health.setupStopped', { step: tr_('health.setupStep.' + step), n: stopped[step] }));
+  });
+  Object.keys(fails).sort(function (a, b) { return fails[b] - fails[a] || (a < b ? -1 : 1); }).forEach(function (box) {
+    lines.push(tr_('health.setupFailed', { box: tr_('health.setupBox.' + box), n: fails[box] }));
+  });
+  return lines;
 }
 
 // 35449 -> "35,449" (every number a person reads has thousands separators, CLAUDE.md § 3).
