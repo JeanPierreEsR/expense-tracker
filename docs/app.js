@@ -19276,8 +19276,18 @@ const WHATS_NEW_GO_ = {
     open: () => showScreen("entries"),
     target: "#entries-edit-btn",
     below: true   // above it sits the card's title; under it, the entries the person will tick
+  },
+  // More → Accounts → the first bank account's window: "+ Add interbank code (CCI)", or its box once a code is there (2026-12-19).
+  cci: {
+    screen: true,   // a window of its own (not the + form): wait for it to open
+    ready: () => !!whatsNewBankAccount_(),
+    open: () => { showScreen("more"); showAccountsScreen(); const pm = whatsNewBankAccount_(); if (pm) openPmModal_(pm); },
+    target: () => document.getElementById("pm-cci-open") || document.querySelector("#pm-cci .pm-cci-box")
   }
 };
+function whatsNewBankAccount_() {
+  return ((meta && meta.paymentMethods) || []).find((pm) => pm && pm.type === "debit" && pm.bank_id && !isBasicCashPm_(pm));
+}
 function whatsNewNewEntry_(type) {
   const fab = document.getElementById("fab-new-entry");
   if (fab && !fab.hidden) fab.click();

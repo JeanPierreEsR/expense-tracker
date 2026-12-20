@@ -1023,6 +1023,32 @@
     }
   };
 
+  // An account's interbank code (2026-12-19): a bank account's window; "+ Add interbank code (CCI)" opens its box, a whole code is
+  // pasted (made-up digits) and, as the box is left, only its last 4 stay (app.js renderPmCci_ / cciLast4FromInput_).
+  SCENES["new.account-cci"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "more", h: WN_H });
+      const S = sheetOpen(p, tr("accounts.editTitle"));
+      box(S, tr("accounts.name"), tr("scene.savings"));
+      p.last4 = box(S, tr("accounts.last4"), "4521");
+      p.add = h("div", "add-inline", tr("accounts.cciAdd"), S);   // as the app draws it: words only, starting with "+"
+      p.field = box(S, tr("accounts.cci"), "");
+      p.cci = p.field.querySelector("input");
+      p.hint = h("p", "hint", tr("accounts.cciHint"), p.field);
+      return p;
+    },
+    timeline(p) {
+      return [
+        [0, () => { p.add.hidden = false; p.field.hidden = true; p.cci.value = ""; p.cci.classList.remove("ts-blink"); sheetScrollTo(p, null); }],
+        [1000, () => { p.add.hidden = true; p.field.hidden = false; sheetScrollTo(p, p.last4); }],
+        [1700, () => { p.cci.value = "003-120-001234567890-37"; }],
+        [2900, () => { p.cci.value = "9037"; p.cci.classList.add("ts-blink"); }]
+      ];
+    }
+  };
+
   // The STARTING picture of a scene, with no timers and no motion: used to show every card of the swipeable tour already filled in, so
   // nothing looks empty while a swipe is under way. (The card that is on screen plays its scene with play().)
   function preview(key, stage, ctx) {
