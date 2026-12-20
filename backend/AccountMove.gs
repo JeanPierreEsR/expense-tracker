@@ -431,7 +431,7 @@ function moveAccountHistory(payload) {
     };
     pmOldLast4Items_(p.from).forEach(add);   // a chain of moves: each keeps its own bank and date
     // A join keeps the old numbers as the account's OWN (no bank limit, no 6 months): they are written in step 7b.
-    if (!mergePlan) pmLast4List_(p.from).forEach(function (d) { add({ digits: d, bank: oldBank, date: today }); });
+    if (!mergePlan) pmIdKeys_(p.from).forEach(function (d) { add({ digits: d, bank: oldBank, date: today }); });
     var value = pmOldLast4Value_(items);
     if (value !== String(p.to.old_last_4 || '')) setPmOldLast4_(toId, value);
     // 6. Saves that still carry the old id go to the new account (other phones, waiting saves, a bot's Undo); a chain follows.

@@ -1843,6 +1843,11 @@ function saveEntryAllInner_(payload) {
       }
       catch (linkErr) { out = Object.assign({}, out, { link_failed: true }); }
     }
+    // "From now on, •••• 1234 also identifies <account>", left ticked: the e-mail's digits are added to that account (AccountCci.gs).
+    if (kind === 'confirm' && payload.learn_digits) {
+      try { var learned = learnEntryDigits_(id); if (learned) out = Object.assign({}, out, { learned: learned }); }
+      catch (learnErr) { /* only an extra: the confirm stands */ }
+    }
   } else {
     throw new Error('Unknown kind: ' + kind);
   }
@@ -2904,6 +2909,7 @@ function savePaymentMethod(payload) {
   var last4 = String(payload.last_4 == null ? '' : payload.last_4).trim();
   if (last4 && !/^\d{4}$/.test(last4)) throw new Error(tr_('err.pmLast4'));
   pmCheckMoreLast4_(payload.last_4_more);   // the other currencies' digits, checked before anything is written (AccountNumbers.gs)
+  pmCheckCci_(payload.cci_last_4);   // the interbank codes (a whole pasted CCI or its last 4), checked first too (AccountCci.gs)
   var bankId = String(payload.bank_id || '').trim();
   if (bankId && !getAllRows('Banks').some(function (b) { return String(b.id) === bankId; })) {
     throw new Error(tr_('err.pmBank'));
@@ -2947,6 +2953,8 @@ function savePaymentMethod(payload) {
     pm.last_4 = last4;
     var moreNew = pmSaveMoreLast4_(pm.id, payload, pm, last4);   // the other currencies' digits (AccountNumbers.gs)
     if (moreNew !== null) pm.last_4_more = moreNew;
+    var cciNew = pmSaveCci_(pm.id, payload, Object.assign({}, pm, { currencies: listValue, alias_kind: pm.alias_kind || '' }));   // AccountCci.gs
+    if (cciNew !== null) pm[PM_CCI_COLUMN_] = cciNew;
     return pm;
   }
   var rowIndex = findRowIndexById(sheet, headers, id);
@@ -2990,6 +2998,10 @@ function savePaymentMethod(payload) {
   var out = { id: id, nickname: nickname, type: type, bank_id: bankId, last_4: last4, alias_kind: kind || String(before.alias_kind || ''), currencies: currencies };
   var more = pmSaveMoreLast4_(id, payload, Object.assign({}, before, out), last4);   // the other currencies' digits (AccountNumbers.gs)
   out.last_4_more = more !== null ? more : String(before[PM_MORE_LAST4_COLUMN_] || '');
+  var cci = pmSaveCci_(id, payload, Object.assign({}, before, out));   // the interbank codes (AccountCci.gs)
+  out[PM_CCI_COLUMN_] = cci !== null ? cci : String(before[PM_CCI_COLUMN_] || '');
+  var also = pmSaveAlso_(id, payload, before);   // numbers learned from Needs review: an ✕ on the phone removes one (AccountCci.gs)
+  out[PM_ALSO_COLUMN_] = also !== null ? also : String(before[PM_ALSO_COLUMN_] || '');
   return out;
 }
 

@@ -9874,7 +9874,7 @@ function queueReviewAction_(id, action, fields, extra) {
   const actions = getQueuedReviewActions_().filter((a) => a.id !== id);
   const shown = (reviewEntries_ || []).find((e) => e.id === id);
   dropReviewNotSaved_(id);   // confirmed or discarded again: an earlier "Not saved" note for it is done with
-  actions.push({ id, action, fields: fields || null, what: shown ? reviewWhat_(shown, fields) : null, practice: !!(shown && isPracticeReviewEntry_(shown)), splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, repeat: extra && extra.repeat ? extra.repeat : null,
+  actions.push({ id, action, fields: fields || null, what: shown ? reviewWhat_(shown, fields) : null, practice: !!(shown && isPracticeReviewEntry_(shown)), splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, learn: !!(extra && extra.learn), repeat: extra && extra.repeat ? extra.repeat : null,
     split: extra && extra.split ? extra.split : null,   // split: a project split's percentages (Business 2, piece 6)
     parts: extra && extra.parts ? extra.parts : null,   // split by category: the other parts of the purchase
     copy: saveCopy_() });   // the copy of the app it is for
@@ -9985,7 +9985,7 @@ function reviewBatch_(queue) {
 
 function reviewConfirmPayload_(a) {
   return { id: a.id, fields: a.fields, splits: a.splits || undefined, tag_ids: a.tagIds || undefined, link_recurring_id: a.planId || undefined, repeat: a.repeat || undefined,
-    project_split: a.split || undefined, parts: a.parts || undefined };
+    project_split: a.split || undefined, parts: a.parts || undefined, learn_digits: a.learn || undefined };
 }
 
 // What a Confirm brings back: Home's list and its totals (testers 2.105.0, Valeria: on a slow connection the totals stayed old until
@@ -10011,12 +10011,22 @@ function reviewLanded_(a, res) {
   if (a.action === "confirm") {
     if (res && res.split_failed) appMessage_(tr("psplit.failedOnConfirm", { why: res.split_failed }));
     if (res && res.tag_ask) askProgrammedTags_([res.tag_ask]);
+    if (res && res.learned) reviewDigitsLearned_(res.learned);
   }
   const followed = res && res.follow ? res.follow : null;
   if (!settleReview_(a.id, null, followed).length) {   // nobody waits (left from before): what the caller would have done
     if (followed) onCategoryFollowed_(followed);
     if (a.action === "confirm") refreshHomeGlance_(true);
   }
+}
+
+// "From now on, •••• 1234 also identifies <account>" landed (AccountCci.gs): the phone's copy of the account learns it too, and the other
+// waiting items with those digits that the server gave the account show it.
+function reviewDigitsLearned_(learned) {
+  const pm = ((meta && meta.paymentMethods) || []).find((p) => p.nickname === learned.account);
+  if (pm && !pmAlsoList_(pm).includes(learned.digits)) pm.also_last_4 = pmAlsoList_(pm).concat([learned.digits]).join(",");
+  showToast_(tr(learned.filled ? "review.learnedFilled" : "review.learned", { digits: learned.digits, account: learned.account, n: learned.filled }));
+  if (learned.filled) refreshReviewQueue(undefined, true).catch(() => {});
 }
 
 // An item the server refused (or still busy after its retries): its card comes back in Needs review, and a "Not saved" row names it.
@@ -11409,6 +11419,34 @@ function reviewAfterBulk_(handledIds) {
 }
 // Cards whose "This is my Salary for August" the person unticked: confirm-many leaves them unlinked too (owner's plan, 2026-11-18).
 const reviewPlanOff_ = new Set();
+// "From now on, •••• 1234 also identifies <account>" (backend/AccountCci.gs, owner 2026-12-19): a bank e-mail whose digits matched no
+// account keeps them (`email_digits` = "1234|<bank id>"); once an account is picked on the card, the line offers to ADD them to that
+// account's numbers (never in place of one). Shown only when it is safe (the server checks again): the e-mail's bank or an account with
+// no bank, the account does not answer to them yet, and no other account of that bank does. Cards whose line the person unticked:
+const reviewLearnOff_ = new Set();
+function reviewLearnDigits_(entry) {
+  if (!entry || !pmCciOn_() || isPracticeReviewEntry_(entry)) return null;
+  const [d, bankId] = String(entry.email_digits || "").split("|");
+  return /^\d{4}$/.test(d || "") ? { digits: d, bankId: bankId || "" } : null;
+}
+const pmAnswersTo_ = (pm, d) => pmLast4All_(pm).includes(d) || pmAlsoList_(pm).includes(d);
+function reviewLearnFits_(ed, pmId) {
+  const pms = (meta && meta.paymentMethods) || [];
+  const pm = pms.find((p) => String(p.id) === String(pmId));
+  if (!ed || !pm || pm.type === "investment" || pm.type === "cash" || isPracticeAccountName_(pm.nickname)) return null;
+  const bankOk = (p) => !String(p.bank_id || "") || String(p.bank_id) === ed.bankId;
+  if (!bankOk(pm) || pmAnswersTo_(pm, ed.digits)) return null;
+  return pms.some((p) => String(p.id) !== String(pm.id) && bankOk(p) && pmAnswersTo_(p, ed.digits)) ? null : pm;
+}
+// Shows or hides a card's line for the account now picked.
+function syncReviewLearn_(item, entry) {
+  const line = item && item.querySelector(".review-learn");
+  if (!line) return;
+  const accountEl = item.querySelector(".review-account");
+  const pm = reviewLearnFits_(reviewLearnDigits_(entry), accountEl && accountEl.value);
+  line.hidden = !pm;
+  if (pm) line.querySelector(".review-learn-text").textContent = tr("review.learnDigits", { digits: reviewLearnDigits_(entry).digits, account: pm.nickname });
+}
 // Cards whose "As last month: …" project split the person unticked (Business 2, piece 6).
 const reviewSplitOff_ = new Set();
 document.getElementById("review-list").addEventListener("change", (e) => {
@@ -11416,6 +11454,18 @@ document.getElementById("review-list").addEventListener("change", (e) => {
   if (s) {
     const it = s.closest(".review-item"), sid = it && it.dataset.entryId;
     if (sid) { if (s.checked) reviewSplitOff_.delete(sid); else reviewSplitOff_.add(sid); }
+    return;
+  }
+  const lc = e.target.closest && e.target.closest(".review-learn-check");
+  if (lc) {
+    const it = lc.closest(".review-item"), lid = it && it.dataset.entryId;
+    if (lid) { if (lc.checked) reviewLearnOff_.delete(lid); else reviewLearnOff_.add(lid); }
+    return;
+  }
+  const ra = e.target.closest && e.target.closest(".review-account");
+  if (ra) {
+    const it = ra.closest(".review-item"), entry = it && reviewEntries_.find((x) => String(x.id) === String(it.dataset.entryId));
+    if (entry) syncReviewLearn_(it, entry);
     return;
   }
   const c = e.target.closest && e.target.closest(".review-plan-check");
@@ -11894,7 +11944,8 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           <input class="review-amount" type="text" inputmode="decimal" value="${Math.abs(Number(entry.amount))}" placeholder="${escapeHtml(tr("field.amount"))}"></div>
         ${reviewHasAccountBox_(entry) ? `
         <label class="review-transfer-label">${tr(entry.type === "income" ? "review.receivedAtLabel" : "field.paidFromAccount")}</label>
-        <select class="review-account">${transferAccountOptions_(entry.payment_method_id, tr("review.pickAccount"))}</select>` : ""}
+        <select class="review-account">${transferAccountOptions_(entry.payment_method_id, tr("review.pickAccount"))}</select>
+        ${reviewLearnDigits_(entry) ? `<label class="review-plan-match review-learn" hidden><input type="checkbox" class="review-learn-check"${reviewLearnOff_.has(entry.id) ? "" : " checked"}> <span class="review-learn-text"></span></label>` : ""}` : ""}
         ${entry.type === "expense" && reviewTripFits_(entry) ? `
         <label class="review-transfer-label">${tr("field.trip")}</label>
         <select class="review-trip">${reviewTripOptions_(entry.trip_id || entry.suggested_trip_id || "")}</select>` : ""}
@@ -11952,6 +12003,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       if (sanitized !== e.target.value) e.target.value = sanitized;
     });
 
+    syncReviewLearn_(item, entry);   // "From now on, •••• 1234 also identifies <account>" for the account already on the card
     const confirmBtn = item.querySelector(".review-confirm-btn");
     const discardBtn = item.querySelector(".review-discard-btn");
     // A closed item opens with a tap almost anywhere on it (owner, 2026-11-16; only its own buttons keep their job);
@@ -12132,7 +12184,9 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const splitCheck = item.querySelector(".review-split-check");
       const bizBox = item.querySelector(".review-business");
       const split = splitCheck && splitCheck.checked && entry.split_match && (!bizBox || bizBox.value.startsWith("c:")) ? entry.split_match.parts : null;
-      const extra = Object.assign({}, planCheck && planCheck.checked && entry.plan_match ? { planId: entry.plan_match.recurring_id } : {}, split ? { split } : {});
+      const learnCheck = item.querySelector(".review-learn-check");
+      const learn = !!(learnCheck && learnCheck.checked && !learnCheck.closest(".review-learn").hidden);
+      const extra = Object.assign({}, planCheck && planCheck.checked && entry.plan_match ? { planId: entry.plan_match.recurring_id } : {}, split ? { split } : {}, learn ? { learn: true } : {});
       queueReviewAction_(entry.id, "confirm", fields, Object.keys(extra).length ? extra : null);
       if (navigator.onLine === false) noteSaveWaiting_();   // said at once, and retried by itself when the connection is back
       reviewItemLeaves_(item, list);
@@ -12367,6 +12421,8 @@ function reviewPutBackRowEdits_(item, changed) {
     if (sel === ".review-business") fillReviewUnit_(item);   // the unit box follows the project put back
   });
   if (changed && item.classList.contains("review-collapsed")) { item.classList.remove("review-collapsed"); reviewExpanded_.add(item.dataset.entryId); }
+  const learnEntry = item.querySelector(".review-learn") && reviewEntries_.find((x) => String(x.id) === String(item.dataset.entryId));
+  if (learnEntry) syncReviewLearn_(item, learnEntry);   // "also identifies" follows the account on the card (AccountCci.gs)
 }
 
 // ---- Currency exchange pop-up (backend/CurrencyExchange.gs) ----
@@ -24577,7 +24633,7 @@ function openPmModal_(pm) {
   document.getElementById("pm-bank-digits").hidden = basicCash;   // Cash has no bank and no digits (testers 2.68.2)
   // A wallet tied to a bank account must not be added as a wallet: the bank account behind it is the account (owner's rule, 2026-10-18).
   const walletWarn = () => { document.getElementById("pm-wallet-warning").hidden = typeSel.value !== "wallet"; };
-  typeSel.onchange = () => { if (!pmModalState.id) pmModalState.currencies = null; walletWarn(); renderPmCurrency_(); renderPmWallets_(); renderPmMoreDigits_(); };
+  typeSel.onchange = () => { if (!pmModalState.id) pmModalState.currencies = null; walletWarn(); renderPmCurrency_(); renderPmWallets_(); renderPmMoreDigits_(); renderPmCci_(); };
   walletWarn();
   renderPmCurrency_();
   document.getElementById("pm-nickname").value = pm ? pm.nickname : "";
@@ -24585,6 +24641,14 @@ function openPmModal_(pm) {
   pmModalState.more = {};   // the other currencies' digits, by currency (kept while the currency list changes)
   pmMoreLast4_(pm).forEach((it) => { pmModalState.more[it.currency] = it.digits; });
   renderPmMoreDigits_();
+  pmModalState.cci = {};   // the interbank codes by currency ("" = the account's one code), folded until one exists (AccountCci.gs)
+  const cciSaved = pmCciItems_(pm), cciCurs = pm ? accountCurrencyList_(pm) : [];
+  cciSaved.forEach((it) => { pmModalState.cci[it.currency && cciCurs.length > 1 ? it.currency : ""] = it.digits; if (it.currency) pmModalState.cci[it.currency] = it.digits; });
+  pmModalState.cciOpen = cciSaved.length > 0;
+  pmModalState.also = pmAlsoList_(pm);
+  pmModalState.alsoHad = pmModalState.also.length > 0;
+  renderPmCci_();
+  renderPmAlso_();
   fillPmBankOptions_(pmModalState.lastBank);
   renderPmWallets_();
   document.getElementById("pm-form-error").textContent = "";
@@ -24623,7 +24687,7 @@ function renderPmCurrency_() {
     label.removeAttribute("for");
     if (!pmModalState.currencies) pmModalState.currencies = type === "credit" ? cardDefaultCurrencies_(homeCur()) : [homeCur()];
     const codes = [...new Set([homeCur(), ...getRecentCurrencies(), ...CURRENCIES.map((c) => c.code)])];
-    renderCurrencyChecks_(document.getElementById("pm-cur-checks"), codes, pmModalState.currencies, (list) => { pmModalState.currencies = list; renderPmWallets_(); renderPmMoreDigits_(); });
+    renderCurrencyChecks_(document.getElementById("pm-cur-checks"), codes, pmModalState.currencies, (list) => { pmModalState.currencies = list; renderPmWallets_(); renderPmMoreDigits_(); renderPmCci_(); });
     return;
   }
   sel.innerHTML = "";
@@ -24659,6 +24723,85 @@ document.getElementById("pm-more-last4").addEventListener("input", (e) => {
   const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
   if (digits !== e.target.value) e.target.value = digits;
   pmModalState.more[e.target.dataset.cur] = digits;
+});
+// ---- More numbers that identify an account (backend/AccountCci.gs, owner 2026-12-19) ----
+// The interbank code (CCI) of a bank account, one per currency: the person pastes the whole code (dashes or spaces allowed) or types
+// only its last 4; only the last 4 ever leave the phone. Folded behind "+ Add interbank code (CCI)" until one is typed.
+// What was typed -> its last 4, "" for nothing, null for anything else (the server's cciLast4FromInput_).
+function cciLast4FromInput_(raw) {
+  const d = String(raw == null ? "" : raw).replace(/[\s\-.]/g, "");
+  if (!d) return "";
+  if (!/^\d+$/.test(d)) return null;
+  return d.length === 20 || d.length === 4 ? d.slice(-4) : null;
+}
+function pmCciItems_(pm) {
+  return String((pm && pm.cci_last_4) || "").split(",").map((part) => {
+    const bits = part.trim().split(":");
+    const [cur, d] = bits.length === 1 ? ["", bits[0]] : bits;
+    return { currency: String(cur || "").trim().toUpperCase(), digits: String(d || "").trim() };
+  }).filter((it) => /^\d{4}$/.test(it.digits));
+}
+const pmAlsoList_ = (pm) => String((pm && pm.also_last_4) || "").split(",").map((d) => d.trim()).filter((d) => /^\d{4}$/.test(d));
+const pmCciOn_ = () => !!((meta && meta.capabilities) || {}).accountCci;
+// The currencies that get a CCI box: the account's list (one box per currency), or one plain box ("").
+function pmCciCurrencies_() {
+  if (!pmModalState || !pmCciOn_() || document.getElementById("pm-type").value !== "debit" || document.getElementById("pm-bank-digits").hidden) return [];
+  const list = accountListOn_() && !document.getElementById("pm-cur-box").hidden ? (pmModalState.currencies || []) : [];
+  return list.length > 1 ? list : [list[0] || ""];
+}
+function renderPmCci_() {
+  if (!pmModalState) return;
+  const box = document.getElementById("pm-cci");
+  const curs = pmCciCurrencies_();
+  box.hidden = !curs.length;
+  if (!curs.length) { box.innerHTML = ""; return; }
+  const typed = curs.some((c) => String(pmModalState.cci[c] || "").trim());
+  if (!pmModalState.cciOpen && !typed) {
+    box.innerHTML = `<button type="button" class="add-inline" id="pm-cci-open">${escapeHtml(tr("accounts.cciAdd"))}</button>`;
+    return;
+  }
+  const many = curs.length > 1;
+  box.innerHTML = curs.map((c) => {
+    const id = `pm-cci-${c || "one"}`;
+    return `<label for="${id}">${escapeHtml(many ? tr("accounts.cciCur", { currency: c }) : tr("accounts.cci"))}</label>
+    <input type="text" inputmode="numeric" maxlength="30" id="${id}" data-cur="${c}" class="pm-cci-box" autocomplete="off" placeholder="${escapeHtml(tr("accounts.cciPlaceholder"))}" value="${escapeHtml(pmModalState.cci[c] || "")}">`;
+  }).join("") + `<p class="hint" id="pm-cci-hint">${escapeHtml(tr("accounts.cciHint"))}</p>`;
+}
+document.getElementById("pm-cci").addEventListener("click", (e) => {
+  if (!pmModalState || !e.target.closest("#pm-cci-open")) return;
+  pmModalState.cciOpen = true;
+  renderPmCci_();
+  const first = document.querySelector("#pm-cci .pm-cci-box");
+  if (first) first.focus();
+});
+document.getElementById("pm-cci").addEventListener("input", (e) => {
+  if (!pmModalState || !e.target.classList.contains("pm-cci-box")) return;
+  pmModalState.cci[e.target.dataset.cur] = e.target.value;
+});
+// A whole pasted code becomes its last 4 as soon as the box is left, so the person sees what is kept.
+document.getElementById("pm-cci").addEventListener("focusout", (e) => {
+  if (!pmModalState || !e.target.classList.contains("pm-cci-box")) return;
+  const d = cciLast4FromInput_(e.target.value);
+  const hint = document.getElementById("pm-cci-hint");
+  if (d === null) { if (hint) { hint.textContent = tr("accounts.errCci"); hint.classList.add("error-text"); } return; }
+  if (hint) { hint.textContent = tr("accounts.cciHint"); hint.classList.remove("error-text"); }
+  if (d !== e.target.value) { e.target.value = d; pmModalState.cci[e.target.dataset.cur] = d; }
+});
+// Numbers learned from Needs review ("From now on, •••• 1234 also identifies…"): listed, each with an ✕ to remove it.
+function renderPmAlso_() {
+  if (!pmModalState) return;
+  const box = document.getElementById("pm-also");
+  const list = pmModalState.also || [];
+  box.hidden = !list.length || document.getElementById("pm-bank-digits").hidden;
+  box.innerHTML = list.length ? `<label>${escapeHtml(tr("accounts.alsoTitle"))}</label><div class="pm-also-list">${list.map((d) =>
+    `<span class="pm-also-chip">•••• ${escapeHtml(d)} <button type="button" class="pm-also-x" data-digits="${escapeHtml(d)}" aria-label="${escapeHtml(tr("accounts.alsoRemove", { digits: d }))}">✕</button></span>`).join("")}</div>
+    <p class="hint">${escapeHtml(tr("accounts.alsoHint"))}</p>` : "";
+}
+document.getElementById("pm-also").addEventListener("click", (e) => {
+  const x = e.target.closest(".pm-also-x");
+  if (!pmModalState || !x) return;
+  pmModalState.also = (pmModalState.also || []).filter((d) => d !== x.dataset.digits);
+  renderPmAlso_();
 });
 function pmKindNow_() {
   const type = document.getElementById("pm-type").value;
@@ -24741,6 +24884,11 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   const moreLast4 = moreCurs.map((c) => ({ currency: c, digits: String(pmModalState.more[c] || "").trim() })).filter((it) => it.digits);
   if (moreLast4.some((it) => !/^\d{4}$/.test(it.digits))) { errorEl.textContent = tr("accounts.errLast4"); return; }
   const moreField = ((meta && meta.capabilities) || {}).accountNumbers ? { last_4_more: moreLast4 } : {};
+  // The interbank codes (a whole pasted CCI or its last 4; only the last 4 are sent) and the learned numbers still listed (AccountCci.gs).
+  const cciCurs = pmCciCurrencies_();
+  const cciItems = cciCurs.map((c) => ({ currency: c, digits: cciLast4FromInput_(pmModalState.cci[c]) }));
+  if (cciItems.some((it) => it.digits === null)) { errorEl.textContent = tr("accounts.errCci"); return; }
+  const cciField = pmCciOn_() ? { cci_last_4: cciItems.filter((it) => it.digits), ...(pmModalState.alsoHad ? { also_last_4: pmModalState.also || [] } : {}) } : {};
   const dueTyped = dueBlockValue_("pm");   // the last statement's pay-by date, typed at the end of the form (owner, 2026-11-18)
   if (dueTyped === null) { errorEl.textContent = tr("accounts.dueTooEarly"); return; }
   const dueNow = dueTyped && dueTyped !== document.getElementById("pm-due-input").dataset.saved ? dueTyped : "";   // only a changed one is saved
@@ -24783,7 +24931,8 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
       bank_id: bankId,
       last_4: last4,
       ...curField,
-      ...moreField
+      ...moreField,
+      ...cciField
     });
     const i = meta.paymentMethods.findIndex((p) => p.id === saved.id);
     if (i >= 0) meta.paymentMethods[i] = { ...meta.paymentMethods[i], ...saved };
