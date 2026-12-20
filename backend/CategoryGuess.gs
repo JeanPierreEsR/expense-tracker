@@ -81,12 +81,21 @@ function buildGuessContext_() {
   });
 
   var history = {};
-  getAllRows('Entries').forEach(function (e) {
-    if (e.type !== 'expense' || !e.merchant || !expenseCatIds[e.category_id] || isPracticeReview_(e)) return;
-    if (e.status !== 'confirmed' && e.source !== 'import') return;
-    var h = history[e.merchant] || (history[e.merchant] = { counts: {}, total: 0 });
-    h.counts[e.category_id] = (h.counts[e.category_id] || 0) + 1;
+  // The same, per shop pair (EmailPairs.gs): every confirmed entry that was a shop's receipt, alone or joined with its bank's e-mail.
+  // A bank's e-mail names the shop its own way ("PAG*DIDI DRIVE") while the joined entry takes the receipt's name ("didi"), so the
+  // bank's name never builds a history of its own; this is the one its first minutes of waiting use (owner, 2026-12-20).
+  var pairHistory = {};
+  var add = function (book, key, catId) {
+    var h = book[key] || (book[key] = { counts: {}, total: 0 });
+    h.counts[catId] = (h.counts[catId] || 0) + 1;
     h.total++;
+  };
+  getAllRows('Entries').forEach(function (e) {
+    if (e.type !== 'expense' || !expenseCatIds[e.category_id] || isPracticeReview_(e)) return;
+    if (e.status !== 'confirmed' && e.source !== 'import') return;
+    if (e.merchant) add(history, e.merchant, e.category_id);
+    var pairId = String(e.email_pair || '').split('|')[0];
+    if (pairId) add(pairHistory, pairId, e.category_id);
   });
 
   return {
@@ -95,13 +104,14 @@ function buildGuessContext_() {
     categoriesById: rowsById_(categories),
     transferCatId: transferCat ? transferCat.id : '',
     history: history,
+    pairHistory: pairHistory,
     recurring: getRecurringExpenseRows_(),
     recurringSplitSums: getRecurringExpenseSplitSums_()
   };
 }
 
-function guessFromMerchantHistory_(merchant, ctx) {
-  var h = ctx.history[merchant];
+function guessFromMerchantHistory_(merchant, ctx, book) {
+  var h = (book || ctx.history)[merchant];
   if (!h || h.total < MERCHANT_MIN_ENTRIES) return null;
   var best = null;
   Object.keys(h.counts).forEach(function (catId) {
@@ -269,6 +279,15 @@ function guessCategoryForEmail_(fields, dateStr, ctx) {
   var guess = (merchant && guessFromMerchantHistory_(merchant, ctx)) ||
     guessFromProgrammed_(fields, dateStr, ctx, 'payee');
   return guess || { categoryId: '', reason: '' };
+}
+
+/**
+ * A bank's e-mail for a paired shop's charge (EmailPairs.gs `bank` side) that found no category under its own name: the category the
+ * person gave that shop's entries before (same 2-entries / 80% rule as a merchant). The receipt, when it comes, still decides.
+ */
+function guessFromPairHistory_(pairId, ctx) {
+  if (!pairId || !ctx.pairHistory) return null;
+  return guessFromMerchantHistory_(pairId, ctx, ctx.pairHistory);
 }
 
 // ---- One-time backfill of `merchant` onto existing email-sourced entries ----
