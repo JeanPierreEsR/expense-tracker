@@ -107,7 +107,7 @@
         <button type="submit" class="primary" data-i18n="signin.connect">Connect</button>
       </form>
     </div>
-    <p class="hint error-text" id="setup-error"></p>
+    <p class="hint error-text" role="alert" id="setup-error"></p>
   </div>
 
   <div id="loading-screen" class="status-msg" hidden data-i18n="signin.loading">
@@ -441,7 +441,7 @@
 
               <div id="split-rows"></div>
               <p class="hint" id="split-summary"></p>
-              <p class="hint error-text" id="split-error"></p>
+              <p class="hint error-text" role="alert" id="split-error"></p>
 
               <div class="add-inline" id="split-due-add" data-i18n="split.addDue">+ Add due date</div>
               <div id="split-due-block" hidden>
@@ -571,7 +571,7 @@
           <!-- Save is always in reach (design review 2026-11-12): this bar stays at the bottom of the sheet while it scrolls,
                with the form's message right above the button. -->
           <div class="entry-save-bar">
-            <p class="hint error-text" id="form-error"></p>
+            <p class="hint error-text" role="alert" id="form-error"></p>
             <button type="submit" class="primary" id="submit-btn" data-i18n="entry.save">Save entry</button>
           </div>
           <button type="button" class="cancel-edit-btn" id="cancel-new-entry-btn" hidden data-i18n="entry.cancelNew">Cancel entry</button>
@@ -625,7 +625,7 @@
           <button type="button" class="primary" id="own-name-yes" data-i18n="ownName.yes">Yes, it's me</button>
           <button type="button" id="own-name-no" data-i18n="ownName.no">Not me</button>
         </div>
-        <p class="hint error-text" id="own-name-error"></p>
+        <p class="hint error-text" role="alert" id="own-name-error"></p>
       </div>
 
       <p class="hint review-check-status" id="review-check-status" hidden></p>
@@ -1295,7 +1295,7 @@
         <p class="hint" id="trips-search-none" role="status" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
         <div id="trips-list"></div>
         <p class="hint" id="trips-empty-note" hidden data-i18n="trips.empty">No trips or events yet.</p>
-        <p class="hint error-text" id="trips-error"></p>
+        <p class="hint error-text" role="alert" id="trips-error"></p>
         <div class="friends-editbar" id="trips-editbar" hidden>
           <button type="button" class="add-inline" id="trips-selectall-btn" data-i18n="friends.selectAll">Select all</button>
           <button type="button" class="add-inline" id="trips-done-btn" data-i18n="friends.done">Done</button>
@@ -1313,7 +1313,7 @@
         <h2 class="screen-title" style="margin-top:0;" id="trip-detail-title"></h2>
         <p class="hint" id="trip-detail-sub"></p>
         <div id="trip-detail-body"></div>
-        <p class="hint error-text" id="trip-detail-error"></p>
+        <p class="hint error-text" role="alert" id="trip-detail-error"></p>
       </div>
       <div class="card" id="trip-detail-entries-card" hidden>
         <div class="budgets-header">
@@ -1349,7 +1349,7 @@
         <div id="business-list"></div>
         <p class="hint" id="business-empty-note" hidden data-i18n="business.empty">No company yet. A company can be your own practice or any business you earn from.</p>
         <button type="button" class="primary" id="business-first-btn" hidden data-i18n="business.setupFirst">Set up my first company</button>
-        <p class="hint error-text" id="business-error"></p>
+        <p class="hint error-text" role="alert" id="business-error"></p>
         <!-- The owner's copy only (docs/company-invite.js): an install link that makes the new copy a company copy. -->
         <div id="business-invite" class="business-invite" hidden>
           <h3 id="business-invite-title" data-i18n="coInv.title">Invite a company</h3>
@@ -1387,7 +1387,7 @@
         <p class="hint" id="people-hint" data-i18n="people.hint">Clients, suppliers and partners. What each one owes you (or you owe them) is kept per project and per currency.</p>
         <div id="people-list"></div>
         <p class="hint" id="people-empty-note" hidden data-i18n="people.empty">No one yet. Add a client, a supplier or a partner.</p>
-        <p class="hint error-text" id="people-error"></p>
+        <p class="hint error-text" role="alert" id="people-error"></p>
         <div class="friends-editbar" id="people-editbar" hidden>
           <button type="button" class="add-inline" id="people-selectall-btn" data-i18n="friends.selectAll">Select all</button>
           <button type="button" class="add-inline" id="people-done-btn" data-i18n="friends.done">Done</button>
@@ -1406,7 +1406,7 @@
         <p class="hint" id="igv-sub"></p>
         <select id="igv-year" class="igv-year-select"></select>
         <div id="igv-body"></div>
-        <p class="hint error-text" id="igv-error"></p>
+        <p class="hint error-text" role="alert" id="igv-error"></p>
       </div>
     </div>
 
@@ -1420,7 +1420,7 @@
         <p class="hint" id="statement-sub"></p>
         <select id="statement-period" class="business-period-select"></select>
         <div id="statement-body"></div>
-        <p class="hint error-text" id="statement-error"></p>
+        <p class="hint error-text" role="alert" id="statement-error"></p>
       </div>
     </div>
 
@@ -1434,7 +1434,7 @@
         <p class="hint" id="business-detail-sub"></p>
         <select id="business-detail-period" class="business-period-select"></select>
         <div id="business-detail-body"></div>
-        <p class="hint error-text" id="business-detail-error"></p>
+        <p class="hint error-text" role="alert" id="business-detail-error"></p>
       </div>
       <!-- Business 2, piece 11 (company copies): the project's units, their buyer, price, status and stages. -->
       <div class="card" id="business-units-card" hidden>
@@ -1484,7 +1484,7 @@
           <p class="hint" id="friends-hidden-hint" hidden data-i18n="friends.hiddenHint">These friends are hidden from your lists. Their history stays. Adding the same name again also brings them back.</p>
           <div id="friends-hidden-list"></div>
         </div>
-        <p class="hint error-text" id="friends-error"></p>
+        <p class="hint error-text" role="alert" id="friends-error"></p>
         <div class="friends-editbar" id="friends-editbar" hidden>
           <button type="button" class="add-inline" id="friends-selectall-btn" data-i18n="friends.selectAll">Select all</button>
           <button type="button" class="add-inline" id="friends-done-btn" data-i18n="friends.done">Done</button>
@@ -1559,7 +1559,7 @@
         </div>
         <div id="changelog-list"></div>
         <p class="hint" id="changelog-empty" hidden data-i18n="changelog.empty">Nothing was changed in this month.</p>
-        <p class="hint error-text" id="changelog-error"></p>
+        <p class="hint error-text" role="alert" id="changelog-error"></p>
       </div>
     </div>
 
@@ -1573,7 +1573,7 @@
         <h2 class="screen-title" style="margin-top:0;"><span data-i18n="deleted.title">Recently deleted</span><button type="button" class="info-btn" data-info="deleted" data-i18n-aria-label="info.deleted.name" aria-label="About Recently deleted" aria-expanded="false"></button></h2>
         <div id="deleted-list"></div>
         <p class="hint" id="deleted-empty" hidden data-i18n="deleted.empty">Nothing here. Entries you delete several at a time wait here for 30 days.</p>
-        <p class="hint error-text" id="deleted-error"></p>
+        <p class="hint error-text" role="alert" id="deleted-error"></p>
       </div>
     </div>
 
@@ -1594,7 +1594,7 @@
       <div class="card" id="annualcu-card" hidden>
         <h3 style="margin-top:0;" id="annualcu-title"></h3>
         <p class="hint" data-i18n="annualcu.hint">Being annual is now a tag, not a category. Give each group its real category: it gets the Annual tag, so it still counts as annual.</p>
-        <p class="hint error-text" id="annualcu-error" hidden></p>
+        <p class="hint error-text" role="alert" id="annualcu-error" hidden></p>
         <p class="hint" id="annualcu-summary"></p>
         <button type="button" class="add-inline" id="annualcu-apply-all-btn" hidden></button>
         <div id="annualcu-list"></div>
@@ -1861,7 +1861,7 @@
           <div class="stmt-loading" id="owner-names-status" role="status" aria-live="polite" hidden><span class="stmt-spinner" aria-hidden="true"></span><span data-i18n="ownerNames.saving">Saving…</span></div>
           <label for="owner-names-input" data-i18n="ownerNames.addLabel">Add a name as it appears on your accounts</label>
           <input type="text" id="owner-names-input" autocomplete="off" data-i18n-placeholder="ownerNames.placeholder" placeholder="First and last names">
-          <p class="hint error-text" id="owner-names-error"></p>
+          <p class="hint error-text" role="alert" id="owner-names-error"></p>
           <button type="button" class="primary" id="owner-names-add-btn" data-i18n="common.add">+ Add</button>
           </div>
 
@@ -1884,7 +1884,7 @@
                 </label>
                 <p class="hint" data-i18n="bf.hint">Optional. Adds companies and projects to the app, so you can see the income, the costs and the margin of each one, in each currency. The rest of the app stays exactly as it is.</p>
                 <p class="hint" data-i18n="bf.offNote">If you uncheck it, the business part is hidden but nothing is deleted. Check it again and everything comes back.</p>
-                <p class="hint error-text" id="bf-error"></p>
+                <p class="hint error-text" role="alert" id="bf-error"></p>
               </div>
             </div>
           </div>
@@ -1945,7 +1945,7 @@
                 <p class="hint" id="wa-status"></p>
                 <p class="hint" data-i18n="prof.waCodeHint">Send this code to JP on WhatsApp. Once he has added it, write "hola" to the bot: it will show you how it works.</p>
                 <textarea id="wa-code" class="bill-photo-text" rows="4" readonly spellcheck="false"></textarea>
-                <p class="hint error-text" id="wa-nocode" data-i18n="prof.waNoCode" hidden>The code is not ready yet. Close this screen and open it again in a minute.</p>
+                <p class="hint error-text" role="alert" id="wa-nocode" data-i18n="prof.waNoCode" hidden>The code is not ready yet. Close this screen and open it again in a minute.</p>
                 <button type="button" class="primary" id="wa-copy-btn" data-i18n="prof.waCopy">Copy the code</button>
                 <p class="hint" id="wa-copied" role="status"></p>
                 <button type="button" class="add-inline" id="wa-open-bot-btn" data-i18n="prof.waOpenBot" hidden>Open the bot</button>
@@ -1977,7 +1977,7 @@
               <p class="hint" data-i18n="devices.hint">Every phone or computer that has signed in with your access code. Sign out one you've lost or no longer use — it stops working immediately. A device you stop using is removed after 90 days.</p>
               <p class="hint" id="devices-status" style="font-weight:600;"></p>
               <div id="devices-list"></div>
-              <p class="hint error-text" id="devices-error"></p>
+              <p class="hint error-text" role="alert" id="devices-error"></p>
               <button type="button" class="add-inline" id="devices-signout-others-btn" data-i18n="devices.signOutOthers">Sign out all my other devices</button>
             </div>
           </div>
@@ -2349,7 +2349,7 @@
       <select id="rates-add-currency"></select>
       <label for="rates-add-month" data-i18n="rates.addMonth">Month</label>
       <input type="month" id="rates-add-month">
-      <p class="hint error-text" id="rates-add-error"></p>
+      <p class="hint error-text" role="alert" id="rates-add-error"></p>
       <button type="button" class="primary" id="rates-add-next" data-i18n="rates.addNext">Next: type the rate</button>
     </div>
   </div>
@@ -2588,7 +2588,7 @@
         <div class="phone-row"><select id="loan-remind-phone-cc" data-i18n-aria-label="phone.country" aria-label="Country"></select><input type="tel" id="loan-remind-phone" maxlength="24" autocomplete="off" inputmode="tel"></div>
         <p class="hint" id="loan-remind-phone-hint" data-i18n="remind.phoneHint">With the country code, e.g. +51 987 654 321. Saved for next time. Leave it empty to pick the chat in WhatsApp.</p>
 
-        <p class="hint error-text" id="loan-remind-error"></p>
+        <p class="hint error-text" role="alert" id="loan-remind-error"></p>
         <button type="button" class="primary" id="loan-remind-send" data-i18n="remind.send">Open WhatsApp</button>
         <p class="hint" data-i18n="remind.sendHint">WhatsApp opens with this message. Nothing is sent until you tap Send there.</p>
         <p class="hint" id="loan-remind-stuck" hidden data-i18n="remind.stuck">WhatsApp didn't open? Copy the message and paste it in the chat.</p>
@@ -2608,7 +2608,7 @@
         <textarea id="remind-tpl-text" class="loan-remind-text" rows="10" aria-labelledby="remind-tpl-title"></textarea>
         <p class="hint" data-i18n="remind.tplPutBack">Put a part back where the cursor is:</p>
         <div class="currency-chips" id="remind-tpl-tags"></div>
-        <p class="hint error-text" id="remind-tpl-error"></p>
+        <p class="hint error-text" role="alert" id="remind-tpl-error"></p>
         <button type="button" class="primary" id="remind-tpl-save" data-i18n="remind.tplSave">Save my template</button>
         <button type="button" class="add-inline" id="remind-tpl-default" data-i18n="remind.tplDefault">Go back to the app's template</button>
       </div>
@@ -2629,7 +2629,7 @@
         <label for="co-funding-date" data-i18n="coOv.fundingAsOf">As of</label>
         <input type="date" id="co-funding-date">
         <p class="hint" data-i18n="coOv.fundingClearHint">Leave the amount empty to remove it.</p>
-        <p class="hint error-text" id="co-funding-error"></p>
+        <p class="hint error-text" role="alert" id="co-funding-error"></p>
         <button type="button" class="primary" id="co-funding-save" data-i18n="common.save">Save</button>
       </div>
     </div>
@@ -2676,7 +2676,7 @@
         <label for="close-note" data-i18n="close.note">Note (optional)</label>
         <input type="text" id="close-note" data-i18n-placeholder="close.notePh" placeholder="e.g. the difference is a fee still to record">
         <p class="hint" data-i18n="close.keeps">Closing keeps this month's figures. If anything in it changes later, the app will say so.</p>
-        <p class="hint error-text" id="close-error"></p>
+        <p class="hint error-text" role="alert" id="close-error"></p>
         <button type="button" class="primary" id="close-save" data-i18n="close.save">Close the month</button>
       </div>
     </div>
@@ -2693,7 +2693,7 @@
         <div id="share-pick">
           <p class="hint" data-i18n="share.pickHint">Choose what goes in. Next time it opens with the same choice.</p>
           <div id="share-sections"></div>
-          <p class="hint error-text" id="share-error"></p>
+          <p class="hint error-text" role="alert" id="share-error"></p>
           <button type="button" class="primary" id="share-build" data-i18n="share.build">Prepare the statement</button>
         </div>
         <div id="share-doc" class="constancia-doc" hidden></div>
@@ -2744,7 +2744,7 @@
         <datalist id="unit-status-list"></datalist>
         <label for="unit-note" data-i18n="sales.note">Note</label>
         <input type="text" id="unit-note" data-i18n-placeholder="common.optional" placeholder="Optional">
-        <p class="hint error-text" id="unit-error"></p>
+        <p class="hint error-text" role="alert" id="unit-error"></p>
         <button type="button" class="primary" id="unit-save" data-i18n="common.save">Save</button>
         <h3 data-i18n="sales.stagesTitle">Expected collections by stage</h3>
         <div id="unit-stages"></div>
@@ -2787,7 +2787,7 @@
         <label for="contract-retention" data-i18n="contract.retentionPct">Guarantee fund (%)</label>
         <input type="text" inputmode="decimal" id="contract-retention" placeholder="0">
         <p class="hint" data-i18n="contract.hint">Each payment is an expense of the project: the advance the day it is paid, each valuation for the net paid, the guarantee when it is given back.</p>
-        <p class="hint error-text" id="contract-error"></p>
+        <p class="hint error-text" role="alert" id="contract-error"></p>
         <button type="button" class="primary" id="contract-save" data-i18n="common.save">Save</button>
         <div id="contract-payments-box" hidden>
           <h3 data-i18n="contract.paymentsTitle">Payments</h3>
@@ -2810,7 +2810,7 @@
         <label for="pkg-email" data-i18n="pkg.email">Accountant's email</label>
         <input type="email" id="pkg-email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="contador@ejemplo.com">
         <label class="checkbox-row"><input type="checkbox" id="pkg-cc" checked> <span data-i18n="pkg.ccMe">Send me a copy</span></label>
-        <p class="hint error-text" id="pkg-error"></p>
+        <p class="hint error-text" role="alert" id="pkg-error"></p>
         <button type="button" class="primary" id="pkg-send" data-i18n="pkg.send">Send the package</button>
         <button type="button" class="add-inline" id="pkg-files" data-i18n="pkg.saveFiles">Save the files</button>
         <div id="pkg-file-list"></div>
@@ -2869,7 +2869,7 @@
           <label for="partner-description" data-i18n="field.description">Description</label>
           <input type="text" id="partner-description" maxlength="500">
         </div>
-        <p class="hint error-text" id="partner-error"></p>
+        <p class="hint error-text" role="alert" id="partner-error"></p>
         <button type="button" class="primary" id="partner-save" data-i18n="common.save">Save</button>
       </div>
     </div>
@@ -2973,7 +2973,7 @@
         <button type="button" class="add-inline" id="bank-add-row" data-i18n="bank.addRow">+ Add installment</button>
         <p class="hint" id="bank-totals"></p>
         <p class="hint bank-opening-summary" id="bank-opening-summary" hidden></p>
-        <p class="hint error-text" id="bank-error"></p>
+        <p class="hint error-text" role="alert" id="bank-error"></p>
         <button type="button" class="primary" id="bank-save" data-i18n="bank.save">Save bank loan</button>
         <button type="button" class="cancel-edit-btn" id="bank-cancel" data-i18n="common.cancel">Cancel</button>
       </div>
@@ -3022,7 +3022,7 @@
         <p class="hint" data-i18n="bank.earlyEstimate">The interest is worked out from the rate your schedule implies. If the bank's new schedule differs, use "Edit the schedule" and type its numbers.</p>
         <p class="hint" id="bank-early-preview"></p>
         <p class="hint" id="bank-early-total"></p>
-        <p class="hint error-text" id="bank-early-error"></p>
+        <p class="hint error-text" role="alert" id="bank-early-error"></p>
         <button type="button" class="primary" id="bank-early-save" data-i18n="bank.earlySave">Record early payment</button>
         <button type="button" class="cancel-edit-btn" id="bank-early-cancel" data-i18n="common.cancel">Cancel</button>
       </div>
@@ -3055,7 +3055,7 @@
           <p class="hint" id="bank-record-net"></p>
         </div>
         <p class="hint" id="bank-record-total"></p>
-        <p class="hint error-text" id="bank-record-error"></p>
+        <p class="hint error-text" role="alert" id="bank-record-error"></p>
         <button type="button" class="primary" id="bank-record-save" data-i18n="bank.recordSave">Record installment</button>
         <button type="button" class="cancel-edit-btn" id="bank-record-cancel" data-i18n="common.cancel">Cancel</button>
       </div>
@@ -3095,7 +3095,7 @@
           <p class="hint" data-i18n="reassign.recordEntryHint">x</p>
           <button type="button" class="add-inline" id="reassign-record-btn" data-i18n="reassign.recordEntry">Record in my accounts</button>
         </div>
-        <p class="hint error-text" id="reassign-error"></p>
+        <p class="hint error-text" role="alert" id="reassign-error"></p>
         <button type="button" class="primary" id="reassign-save" data-i18n="common.save">Save</button>
         <button type="button" class="cancel-edit-btn" id="reassign-cancel" data-i18n="common.cancel">Cancel</button>
         <button type="button" class="delete-entry-btn" id="reassign-delete" hidden data-i18n="reassign.delete">Delete this repayment</button>
@@ -3171,7 +3171,7 @@
             <p class="hint" id="bal-due-hint" data-i18n="accounts.dueHint">Not found in the statement file. Optional.</p>
           </div>
         </div>
-        <p class="hint error-text" id="balance-form-error"></p>
+        <p class="hint error-text" role="alert" id="balance-form-error"></p>
         <button type="button" class="primary" id="balance-save-btn" data-i18n="balance.save">Save starting balances</button>
         <button type="button" class="delete-entry-btn" id="balance-clear-btn" hidden data-i18n="balance.stop">Stop tracking this account</button>
 
@@ -3323,7 +3323,7 @@
       <div class="budget-modal-body">
         <label for="loan-friend" data-i18n="common.friend">Friend</label>
         <select id="loan-friend"></select>
-        <p class="hint form-error error-text" id="loan-friend-error" hidden></p>
+        <p class="hint form-error error-text" role="alert" id="loan-friend-error" hidden></p>
 
         <div id="loan-project-field" hidden>
           <label for="loan-project" data-i18n="business.loanProject">Project (optional)</label>
@@ -3368,7 +3368,7 @@
         <label for="loan-description" data-i18n="field.description">Description</label>
         <input type="text" id="loan-description" data-i18n-placeholder="common.optional" placeholder="Optional">
 
-        <p class="hint error-text" id="loan-form-error"></p>
+        <p class="hint error-text" role="alert" id="loan-form-error"></p>
         <button type="button" class="primary" id="loan-save-btn" data-i18n="loanModal.save">Save loan</button>
         <button type="button" class="add-inline" id="loan-apply-btn" hidden data-i18n="apply.button">Apply to a loan</button>
         <button type="button" class="secondary-btn loan-forgive-in-modal" id="loan-forgive-btn" hidden data-i18n="loanDetail.forgiveThis">Forgive part or all of it…</button>
@@ -3517,7 +3517,7 @@
             </label>
           </div>
 
-          <p class="hint error-text" id="settlement-form-error"></p>
+          <p class="hint error-text" role="alert" id="settlement-form-error"></p>
           <button type="button" class="primary" id="settlement-save-btn" data-i18n="settle.save">Save repayment</button>
           <button type="button" class="cancel-edit-btn" id="settlement-cancel-edit-btn" hidden data-i18n="entry.cancelEdit">Cancel edit</button>
           <button type="button" class="delete-entry-btn" id="settlement-delete-btn" hidden data-i18n="settle.delete">Delete this repayment</button>
@@ -3527,7 +3527,7 @@
           <p class="hint" id="settlement-overpay-section-note"></p>
           <label for="settlement-overpay-category" id="settlement-overpay-category-label" data-i18n="field.category">Category</label>
           <select id="settlement-overpay-category"></select>
-          <p class="hint error-text" id="settlement-overpay-error"></p>
+          <p class="hint error-text" role="alert" id="settlement-overpay-error"></p>
           <button type="button" class="primary" id="settlement-overpay-save-btn" data-i18n="common.save">Save</button>
         </div>
       </div>
@@ -3553,7 +3553,7 @@
             <input type="number" id="main-currency-rate" data-amount-kind="rate" inputmode="decimal" step="any" min="0">
           </div>
           <p class="hint" id="main-currency-estimate"></p>
-          <p class="hint error-text" id="main-currency-error"></p>
+          <p class="hint error-text" role="alert" id="main-currency-error"></p>
           <button type="button" class="primary" id="main-currency-apply-btn" data-i18n="mainCur.apply">Switch main currency</button>
           <button type="button" class="add-inline" id="main-currency-cancel-btn" data-i18n="common.cancel">Cancel</button>
         </div>
@@ -3591,7 +3591,7 @@
         <p class="hint" id="welcome-main-label" data-i18n="welcome.curHint">Tap the ones you use. They become quick buttons when you add an entry.</p>
         <div id="welcome-currencies" class="welcome-currencies"></div>
 
-        <p class="hint error-text" id="welcome-error"></p>
+        <p class="hint error-text" role="alert" id="welcome-error"></p>
         <button type="button" class="primary" id="welcome-continue-btn" data-i18n="welcome.next">Next</button>
       </div>
 
@@ -3612,7 +3612,7 @@
           <input type="text" id="wc-project-input" maxlength="60" autocomplete="off" aria-labelledby="wc-projects-title" data-i18n-placeholder="co.projectPh" placeholder="Project name">
           <button type="button" class="primary" id="wc-project-add" data-i18n="common.add">+ Add</button>
         </div>
-        <p class="hint error-text" id="wc-error"></p>
+        <p class="hint error-text" role="alert" id="wc-error"></p>
         <div class="welcome-tour-buttons">
           <button type="button" id="wc-back-btn" data-i18n="tour.back">Back</button>
           <button type="button" class="primary" id="wc-next-btn" data-i18n="welcome.next">Next</button>
@@ -3663,7 +3663,7 @@
             <p class="hint" data-i18n="wa.nameHint">Optional. Type it as your bank prints it. It helps the app tell your own transfers apart from payments to other people. You can add or change it later in More → My names.</p>
             <input type="text" id="wa-name" autocomplete="name" autocapitalize="words" data-i18n-placeholder="wa.namePlaceholder" placeholder="First and last names">
           </div>
-          <p class="hint error-text" id="wa-welcome-error"></p>
+          <p class="hint error-text" role="alert" id="wa-welcome-error"></p>
           <div class="welcome-tour-buttons">
             <button type="button" id="wa-back-btn" data-i18n="tour.back">Back</button>
             <button type="button" class="primary" id="wa-next-btn" data-i18n="welcome.next">Next</button>
@@ -3696,7 +3696,7 @@
             </div>
             <label class="checkbox-row"><input type="checkbox" id="wa-show4"><span data-i18n="wa.showLast4">Show the last 4 digits in the name</span></label>
             <p class="hint" id="wa-preview" style="font-weight:600;"></p>
-            <p class="hint error-text" id="wa-form-error"></p>
+            <p class="hint error-text" role="alert" id="wa-form-error"></p>
             <button type="button" class="primary" id="wa-save-account-btn" data-i18n="wa.saveAccount">Save account</button>
             <button type="button" class="cancel-edit-btn" id="wa-cancel-account-btn" data-i18n="common.cancel">Cancel</button>
           </div>
@@ -3714,7 +3714,7 @@
           <input type="text" id="wp-input" maxlength="40" autocomplete="off" data-i18n-placeholder="wp.placeholder" placeholder="Platform name">
           <button type="button" class="primary" id="wp-add-btn" data-i18n="common.add">+ Add</button>
         </div>
-        <p class="hint error-text" id="wp-error"></p>
+        <p class="hint error-text" role="alert" id="wp-error"></p>
         <div class="welcome-tour-buttons">
           <button type="button" id="wp-back-btn" data-i18n="tour.back">Back</button>
           <button type="button" class="primary" id="wp-next-btn" data-i18n="welcome.next">Next</button>
@@ -3794,7 +3794,7 @@
       </div>
       <div class="budget-modal-body">
         <input type="text" id="name-ask-input" maxlength="60" autocomplete="off" autocapitalize="words">
-        <p class="hint error-text" id="name-ask-error"></p>
+        <p class="hint error-text" role="alert" id="name-ask-error"></p>
         <button type="button" class="primary" id="name-ask-ok" data-i18n="common.add">+ Add</button>
         <button type="button" class="cancel-edit-btn" id="name-ask-cancel" data-i18n="common.cancel">Cancel</button>
       </div>
@@ -3902,7 +3902,7 @@
           <p class="hint"><strong data-i18n="feedback.previewTitle">This is exactly what JP will receive</strong></p>
           <div id="fb-preview" class="hint" style="white-space:pre-wrap"></div>
           <p class="hint" id="fb-also"></p>
-          <p class="hint error-text" id="fb-error" hidden></p>
+          <p class="hint error-text" role="alert" id="fb-error" hidden></p>
           <button type="button" class="primary" id="fb-send" data-i18n="feedback.send">Send to JP</button>
           <button type="button" class="cancel-edit-btn" id="fb-back" data-i18n="feedback.back">Back</button>
         </div>
@@ -3927,7 +3927,7 @@
           <label for="bs-sender" data-i18n="bankSample.senderLabel">Which address does your bank send emails from?</label>
           <input type="email" id="bs-sender" autocomplete="off" autocapitalize="off" spellcheck="false" data-i18n-placeholder="bankSample.senderPlaceholder" placeholder="e.g. alerts@yourbank.com">
           <p class="hint" data-i18n="bankSample.senderHint">Open one of its emails and look at who sent it.</p>
-          <p class="hint error-text" id="bs-msg-1" role="status" style="font-weight:600;"></p>
+          <p class="hint error-text" id="bs-msg-1" role="alert" style="font-weight:600;"></p>
           <button type="button" class="primary" id="bs-find" data-i18n="bankSample.find">Find my emails</button>
           <p class="hint" id="bs-find-hint" data-i18n="bankSample.findHint">The app looks in this Gmail for emails from that address.</p>
           <button type="button" class="cancel-edit-btn" id="bs-paste" data-i18n="bankSample.pasteInstead">My emails are in another inbox</button>
@@ -3935,7 +3935,7 @@
           <p class="hint" data-i18n="bankSample.statementHint">Is it a bank statement the app cannot read? Open More → Statements, choose the PDF, and you will find the button to send it.</p>
         </div>
         <div id="bs-step-2" hidden>
-          <p class="hint error-text" id="bs-msg-2" role="status" style="font-weight:600;"></p>
+          <p class="hint error-text" id="bs-msg-2" role="alert" style="font-weight:600;"></p>
           <p id="bs-kind-line"><strong></strong></p>
           <div id="bs-pick">
             <p class="hint" data-i18n="bankSample.pickTitle">Pick one of your emails below.</p>
@@ -3950,7 +3950,7 @@
           <button type="button" class="cancel-edit-btn" id="bs-back-2"data-i18n="bankSample.back">Back</button>
         </div>
         <div id="bs-step-3" hidden>
-          <p class="hint error-text" id="bs-msg-3" role="status" style="font-weight:600;"></p>
+          <p class="hint error-text" id="bs-msg-3" role="alert" style="font-weight:600;"></p>
           <p class="hint"><strong data-i18n="bankSample.previewTitle">Ready to send to JP</strong></p>
           <label for="bs-name" data-i18n="bankSample.nameLabel">Your first name, so JP can tell you when your bank is ready</label>
           <input type="text" id="bs-name" maxlength="30" autocomplete="off" data-i18n-placeholder="perfShare.namePlaceholder" placeholder="e.g. Ana">
@@ -4082,7 +4082,7 @@
         <p class="hint" style="margin:10px 0 0;font-weight:600;" data-i18n="paid.orPick">Or pick an entry you already logged</p>
         <div id="paid-picker-list"></div>
         <p class="hint" id="paid-picker-empty" hidden data-i18n="paid.empty">No confirmed entries this month yet.</p>
-        <p class="hint error-text" id="paid-picker-error"></p>
+        <p class="hint error-text" role="alert" id="paid-picker-error"></p>
       </div>
     </div>
   </div>
@@ -4129,7 +4129,7 @@
         </div>
         <p class="hint" id="forgive-budget-note" hidden></p>
 
-        <p class="hint error-text" id="forgive-form-error"></p>
+        <p class="hint error-text" role="alert" id="forgive-form-error"></p>
         <button type="button" class="primary" id="forgive-save-btn" data-i18n="forgive.save">Forgive</button>
       </div>
     </div>
@@ -4202,7 +4202,7 @@
           <input type="text" id="review-transfer-description" data-i18n-placeholder="common.optional" placeholder="Optional">
         </div>
 
-        <p class="hint error-text" id="review-transfer-form-error"></p>
+        <p class="hint error-text" role="alert" id="review-transfer-form-error"></p>
         <button type="button" class="primary" id="review-transfer-save-btn" data-i18n="common.save">Save</button>
       </div>
     </div>
@@ -4238,7 +4238,7 @@
           <span data-i18n="budgetModal.annualKind">Everything marked Annual (yearly)</span>
         </label>
         <p class="hint" id="budget-annual-kind-hint" hidden data-i18n="budgetModal.annualKindHint">Counts every expense tagged Annual, and trips or events you send to this budget, whatever their category.</p>
-        <div class="tags-list" id="budget-category-chips"></div>
+        <div class="tags-list" id="budget-category-chips" data-err-group="1"></div>
 
         <label for="budget-amount" data-i18n="field.amount">Amount</label>
         <input type="text" inputmode="decimal" id="budget-amount" placeholder="0.00">
@@ -4272,7 +4272,7 @@
         </div>
 
         <p class="hint" id="budget-ended-note" hidden></p>
-        <p class="hint error-text" id="budget-form-error"></p>
+        <p class="hint error-text" role="alert" id="budget-form-error"></p>
         <button type="button" class="primary" id="budget-save-btn" data-i18n="budgetModal.save">Save budget</button>
         <button type="button" class="delete-entry-btn" id="budget-delete-btn" hidden data-i18n="budgetModal.delete">Delete this budget</button>
         <button type="button" class="delete-entry-btn" id="budget-delete-full-btn" hidden data-i18n="budgetModal.deleteFull">Delete completely</button>
@@ -4318,7 +4318,7 @@
             <label class="settle-choose-row"><input type="radio" name="trip-debtcur" value="own" checked><span data-i18n="trips.debtCurOwn">Each expense's own currency</span></label>
             <label class="settle-choose-row"><input type="radio" name="trip-debtcur" value="some"><span data-i18n="trips.debtCurSome">Only these currencies</span></label>
           </div>
-          <div class="currency-chips currency-row3 currency-row-fill" id="trip-debtcur-chips" hidden></div>
+          <div class="currency-chips currency-row3 currency-row-fill" id="trip-debtcur-chips" data-err-group="1" hidden></div>
           <div id="trip-debtcur-into-field" hidden>
             <label id="trip-debtcur-into-label" data-i18n="trips.debtCurInto">Anything else converts into</label>
             <div class="currency-chips currency-row3 currency-row-fill" id="trip-debtcur-into" role="radiogroup" aria-labelledby="trip-debtcur-into-label"></div>
@@ -4343,7 +4343,7 @@
             <label class="settle-choose-row"><input type="radio" name="trip-inbudgets" value="none"><span data-i18n="trips.inBudgetsNone">Leave out of my budgets</span></label>
             <label class="settle-choose-row"><input type="radio" name="trip-inbudgets" value="only"><span data-i18n="trips.inBudgetsOnly">Count only in…</span></label>
           </div>
-          <div class="tags-list" id="trip-inbudgets-chips" hidden></div>
+          <div class="tags-list" id="trip-inbudgets-chips" data-err-group="1" hidden></div>
           <p class="hint" id="trip-inbudgets-hint"></p>
         </div>
 
@@ -4370,7 +4370,7 @@
           <span class="refund-cur" id="refund-currency"></span>
           <input type="text" inputmode="decimal" id="refund-amount" placeholder="0.00">
         </div>
-        <p class="hint error-text" id="refund-amount-error" hidden></p>
+        <p class="hint error-text" role="alert" id="refund-amount-error" hidden></p>
         <div class="type-tabs budget-period-tabs" id="refund-when-tabs">
           <div class="type-tab active" data-when="received" data-i18n="refund.received">Already received</div>
           <div class="type-tab" data-when="waiting" data-i18n="refund.notYet">Not received yet</div>
@@ -4399,7 +4399,7 @@
           <input type="date" id="refund-expected-by">
         </div>
         <p class="hint" id="refund-outcome"></p>
-        <p class="hint error-text" id="refund-error"></p>
+        <p class="hint error-text" role="alert" id="refund-error"></p>
         <button type="button" class="primary" id="refund-save" data-i18n="common.save">Save</button>
         <button type="button" class="add-inline" id="refund-wont-come" hidden data-i18n="refund.wontCome">It won't come</button>
         </div>
@@ -4460,7 +4460,7 @@
           <p class="hint" data-i18n="detr.companyHint">The share clients deposit in the Banco de la Nación. Each collection can change it.</p>
         </div>
 
-        <p class="hint error-text" id="company-form-error"></p>
+        <p class="hint error-text" role="alert" id="company-form-error"></p>
         <button type="button" class="primary" id="company-save-btn" data-i18n="business.save">Save</button>
         <button type="button" class="delete-entry-btn" id="company-delete-btn" hidden data-i18n="business.deleteCompany">Delete this company</button>
       </div>
@@ -4488,7 +4488,7 @@
         <label for="igv-payment-note"><span data-i18n="xp.note">Note</span> (<span data-i18n="common.optional">Optional</span>)</label>
         <input type="text" id="igv-payment-note" maxlength="200">
 
-        <p class="hint error-text" id="igv-payment-error"></p>
+        <p class="hint error-text" role="alert" id="igv-payment-error"></p>
         <button type="button" class="primary" id="igv-payment-save-btn" data-i18n="business.save">Save</button>
         <button type="button" class="delete-entry-btn" id="igv-payment-delete-btn" hidden data-i18n="igv.paymentDelete">Delete this IGV payment</button>
       </div>
@@ -4523,7 +4523,7 @@
         <input type="text" id="opening-note" maxlength="200">
 
         <p class="hint" id="opening-impact"></p>
-        <p class="hint error-text" id="opening-error"></p>
+        <p class="hint error-text" role="alert" id="opening-error"></p>
         <button type="button" class="primary" id="opening-save-btn" data-i18n="business.save">Save</button>
         <button type="button" class="delete-entry-btn" id="opening-delete-btn" hidden data-i18n="opening.delete">Delete these opening figures</button>
       </div>
@@ -4557,7 +4557,7 @@
         <label for="accountant-note"><span data-i18n="xp.note">Note</span> (<span data-i18n="common.optional">Optional</span>)</label>
         <input type="text" id="accountant-note" maxlength="200">
 
-        <p class="hint error-text" id="accountant-error"></p>
+        <p class="hint error-text" role="alert" id="accountant-error"></p>
         <button type="button" class="primary" id="accountant-save-btn" data-i18n="business.save">Save</button>
         <button type="button" class="delete-entry-btn" id="accountant-delete-btn" hidden data-i18n="accountant.delete">Delete these figures</button>
       </div>
@@ -4589,7 +4589,7 @@
           <p class="hint" data-i18n="people.taxIdHint">Goes into the accountant's package next to their income.</p>
         </div>
 
-        <p class="hint error-text" id="person-form-error"></p>
+        <p class="hint error-text" role="alert" id="person-form-error"></p>
         <button type="button" class="primary" id="person-save-btn" data-i18n="business.save">Save</button>
         <button type="button" class="add-inline" id="person-debts-btn" hidden data-i18n="people.debts">See debts</button>
         <button type="button" class="delete-entry-btn" id="person-delete-btn" hidden data-i18n="people.delete">Delete this person</button>
@@ -4627,7 +4627,7 @@
           <span data-i18n="igv.expectedIncludes">This amount includes IGV</span>
         </label>
 
-        <p class="hint error-text" id="expected-form-error"></p>
+        <p class="hint error-text" role="alert" id="expected-form-error"></p>
         <button type="button" class="primary" id="expected-save-btn" data-i18n="business.save">Save</button>
         <button type="button" class="delete-entry-btn" id="expected-delete-btn" hidden data-i18n="xp.delete">Delete this expected payment</button>
       </div>
@@ -4658,7 +4658,7 @@
         <button type="button" class="add-inline" id="project-add-budget-btn" data-i18n="business.addBudget">+ Add a currency</button>
         <p class="hint" data-i18n="business.budgetsHint">One per currency. Only a guide: it shows how much of it your costs have used.</p>
 
-        <p class="hint error-text" id="project-form-error"></p>
+        <p class="hint error-text" role="alert" id="project-form-error"></p>
         <button type="button" class="primary" id="project-save-btn" data-i18n="business.save">Save</button>
         <button type="button" class="delete-entry-btn" id="project-delete-btn" hidden data-i18n="business.deleteProject">Delete this project</button>
       </div>
@@ -4700,7 +4700,7 @@
           <label for="pmm-years" data-i18n="pmm.seasonFrom">Time-of-year pattern from</label>
           <select id="pmm-years"></select>
         </div>
-        <p class="hint error-text" id="pmm-error"></p>
+        <p class="hint error-text" role="alert" id="pmm-error"></p>
         <button type="button" class="primary" id="pmm-save" data-i18n="common.save">Save</button>
         <button type="button" class="add-inline" id="pmm-apply-all" hidden data-i18n="pmm.applyAll">Use this for every category</button>
 
@@ -4736,7 +4736,7 @@
             <button type="button" class="type-tab active" data-type="expense" data-i18n="type.expense">Expense</button>
             <button type="button" class="type-tab" data-type="income" data-i18n="type.income">Income</button>
           </div>
-          <div id="recurring-category-chips" class="category-grid"></div>
+          <div id="recurring-category-chips" class="category-grid" data-err-group="1"></div>
           <div id="recurring-category-banner" class="category-banner" hidden>
             <span id="recurring-category-icon" class="category-banner-icon"></span>
             <span id="recurring-category-name"></span>
@@ -4789,7 +4789,7 @@
 
             <div id="recurring-split-rows"></div>
             <p class="hint" id="recurring-split-summary"></p>
-            <p class="hint error-text" id="recurring-split-error"></p>
+            <p class="hint error-text" role="alert" id="recurring-split-error"></p>
           </div>
         </div>
 
@@ -4867,7 +4867,7 @@
           </div>
         </div>
 
-        <p class="hint error-text" id="recurring-form-error"></p>
+        <p class="hint error-text" role="alert" id="recurring-form-error"></p>
         <button type="button" class="primary" id="recurring-save-btn" data-i18n="common.save">Save</button>
         <button type="button" class="add-inline" id="recurring-restart-btn" hidden data-i18n="recModal.restart">Start again</button>
         <button type="button" class="delete-entry-btn" id="recurring-delete-btn" hidden data-i18n="recModal.delete">Delete this item</button>
@@ -5071,7 +5071,7 @@
       <label data-i18n="categories.color">Color</label>
       <div class="cat-swatches" id="cat-swatches"></div>
 
-      <p class="hint error-text" id="cat-form-error"></p>
+      <p class="hint error-text" role="alert" id="cat-form-error"></p>
       <button type="button" class="primary" id="cat-save-btn" data-i18n="common.save">Save</button>
       <button type="button" class="cancel-edit-btn" id="cat-cancel-btn" data-i18n="common.cancel">Cancel</button>
       <div id="cat-manage" hidden>
@@ -5100,7 +5100,7 @@
         <div id="psplit-rows"></div>
         <p class="hint" id="psplit-sum"></p>
         <p class="hint" data-i18n="psplit.amountHint">If the amount of the entry changes, the split is removed: split it again.</p>
-        <p class="hint error-text" id="psplit-error"></p>
+        <p class="hint error-text" role="alert" id="psplit-error"></p>
         <button type="button" class="primary" id="psplit-save" data-i18n="psplit.save">Save the split</button>
         <button type="button" class="delete-entry-btn" id="psplit-remove" hidden data-i18n="psplit.remove">Remove the split</button>
       </div>
@@ -5141,7 +5141,7 @@
           <option value="" data-i18n="units.prefixNone">Nothing</option>
         </select>
         <p class="hint" id="units-preview"></p>
-        <p class="hint error-text" id="units-error"></p>
+        <p class="hint error-text" role="alert" id="units-error"></p>
         <button type="button" class="primary" id="units-save" data-i18n="units.save">Create the units</button>
       </div>
     </div>
@@ -5155,7 +5155,7 @@
       <label for="tag-modal-name" data-i18n="categories.name">Name</label>
       <input type="text" id="tag-modal-name" maxlength="40">
       <p class="hint" id="tag-modal-count"></p>
-      <p class="hint error-text" id="tag-modal-error"></p>
+      <p class="hint error-text" role="alert" id="tag-modal-error"></p>
       <button type="button" class="primary" id="tag-modal-save" data-i18n="common.save">Save</button>
       <button type="button" class="delete-entry-btn" id="tag-modal-delete" data-i18n="tagsScreen.delete">Delete tag</button>
     </div>
@@ -5179,7 +5179,7 @@
       <button type="button" class="add-inline" id="rate-via-main-btn" hidden></button>
       <button type="button" class="add-inline" id="rate-invert-btn" data-i18n="rateModal.invert">Enter it the other way around</button>
 
-      <p class="hint error-text" id="rate-form-error"></p>
+      <p class="hint error-text" role="alert" id="rate-form-error"></p>
       <button type="button" class="primary" id="rate-save-btn" data-i18n="rateModal.save">Save rate</button>
       <button type="button" class="cancel-edit-btn" id="rate-cancel-btn" data-i18n="rateModal.skip">Skip for now</button>
     </div>
@@ -5204,7 +5204,7 @@
       </div>
       <p class="hint" id="projection-override-mode-hint"></p>
 
-      <p class="hint error-text" id="projection-override-form-error"></p>
+      <p class="hint error-text" role="alert" id="projection-override-form-error"></p>
       <button type="button" class="primary" id="projection-override-save-btn" data-i18n="common.save">Save</button>
       <button type="button" class="add-inline" id="projection-override-reset-btn" data-i18n="projOverride.reset">Reset to calculated</button>
       <button type="button" class="cancel-edit-btn" id="projection-override-cancel-btn" data-i18n="common.cancel">Cancel</button>
