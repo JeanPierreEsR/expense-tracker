@@ -19283,8 +19283,23 @@ const WHATS_NEW_GO_ = {
     ready: () => !!whatsNewBankAccount_(),
     open: () => { showScreen("more"); showAccountsScreen(); const pm = whatsNewBankAccount_(); if (pm) openPmModal_(pm); },
     target: () => document.getElementById("pm-cci-open") || document.querySelector("#pm-cci .pm-cci-box")
+  },
+  // More → Trips → the trip happening now (else the newest one): its window, at "Debts with the group in" (2026-12-20).
+  "trip-debts": {
+    screen: true,   // a window of its own: wait for it to open
+    ready: () => !!whatsNewTrip_(),
+    open: () => { showScreen("more"); showTripsScreen(); const t = whatsNewTrip_(); if (t) openTripModal_(t); },
+    target: () => (document.getElementById("trip-debtcur-field") || {}).hidden === false ? document.getElementById("trip-debtcur-field") : null,
+    below: true   // above it sit the trip's own currency buttons; under it, only the budget
   }
 };
+// The trip a note shows: the one happening today, else the one that started last (meta.trips, as the Trips screen keeps it).
+function whatsNewTrip_() {
+  const trips = ((meta && meta.trips) || []).filter((t) => t && t.id && t.start_date);
+  const today = todayLocalISO();
+  return trips.find((t) => t.start_date <= today && (t.end_date || t.start_date) >= today)
+    || trips.slice().sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)))[0] || null;
+}
 function whatsNewBankAccount_() {
   return ((meta && meta.paymentMethods) || []).find((pm) => pm && pm.type === "debit" && pm.bank_id && !isBasicCashPm_(pm));
 }
