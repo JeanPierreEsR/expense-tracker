@@ -41,6 +41,8 @@ const NEVER_ONE_ = {
   "pace.avgBare": "same as pace.greyAvg",
   "search.minChars": "a fixed minimum of 2 or more letters",
   "entriesBulk.limit": "a fixed limit (hundreds)",
+  "entriesBulk.splitLimit": "n is the fixed limit (100), k is more than it",
+  "entriesBulk.splitLimitSub": "n is the fixed limit (100), k is more than it",
   "bulk.tooMany": "a fixed limit (hundreds)",
   "err.tooLong": "a fixed limit (2,000 characters)",
   "xlink.tooFar": "a fixed limit (10 days)",

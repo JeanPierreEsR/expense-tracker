@@ -5986,6 +5986,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
 // ("🇺🇸 −USD 10.00"), never "−🇺🇸 USD 10.00" (owner 2026-10-29).
 function formatAmount(amount, currency, prefix) {
   const flag = currency === homeCur() ? "" : findCurrency(currency).flag + " ";
+  if ((prefix === "−" || prefix === "+" || prefix === "-") && Math.round(Math.abs(Number(amount)) * 100) === 0) prefix = "";   // zero has no sign
   return `${flag}${prefix || ""}${escapeHtml(currency)} ${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;   // (a currency can be typed by hand in the Sheet: Rafael, 2026-11-09)
 }
 
@@ -6102,11 +6103,20 @@ function renderEntryAmountPlainHtml_(entry) {
       })()
     : entry;
   const html = renderEntryAmountPlain_(shown);
+  // Zero has no sign (testers 2.109: a fully refunded purchase read "−PEN 0.00").
+  if (Math.abs(entryPrimaryShown_(shown)) < 0.005) return html;
   if (dir === "in") return html.replace('class="primary-amt">', 'class="primary-amt withdrawal-amt">+');
   if (dir === "out") return html.replace('class="primary-amt">', 'class="primary-amt">−');
   return html;
 }
 
+// The number renderEntryAmountPlain_ shows big (the person's share, in the main currency when there is a rate).
+function entryPrimaryShown_(entry) {
+  const hasSplit = entry.own_share != null && Math.abs(Number(entry.own_share) - Number(entry.amount)) > 0.005;
+  if (entry.currency === homeCur()) return Number(hasSplit ? entry.own_share : entry.amount) || 0;
+  if (entry.amount_pen == null) return Number(entry.amount) || 0;
+  return Number(hasSplit && entry.own_share_pen != null ? entry.own_share_pen : entry.amount_pen) || 0;
+}
 function renderEntryAmountPlain_(entry) {
   const hasSplit = entry.own_share != null &&
     Math.abs(Number(entry.own_share) - Number(entry.amount)) > 0.005;
@@ -7157,7 +7167,10 @@ document.getElementById("entries-change-selected-btn").addEventListener("click",
   const body = document.getElementById("entries-bulk-body");
   document.getElementById("entries-bulk-title").textContent = tr("entriesBulk.changeTitle", { n: entriesSelected_.size });
   const tripNow = (meta.trips || []).find((t) => t.id === tripDetailId_);
-  body.innerHTML = choices.map(([icon, key], i) => `<button type="button" class="more-list-item md-row entries-change-choice" data-i="${i}"><span class="md-title">${icon} ${escapeHtml(tr(key, { name: tripNow ? tripNow.name : "" }))}</span><span class="more-list-chevron">›</span></button>`).join("");
+  // Split with friends takes at most 100 expenses (the others take all 300): said on its row, before it is tapped (testers 2.109).
+  const nExp = entriesChecked_().filter((e) => e.type === "expense").length;
+  const sub = (key) => (key === "entriesBulk.menuSplit" && nExp > BULK_SPLIT_MAX_ ? `<span class="hint md-sub">${escapeHtml(tr("entriesBulk.splitLimitSub", { n: BULK_SPLIT_MAX_, k: nExp }))}</span>` : "");
+  body.innerHTML = choices.map(([icon, key], i) => `<button type="button" class="more-list-item md-row entries-change-choice" data-i="${i}"><span><span class="md-title">${icon} ${escapeHtml(tr(key, { name: tripNow ? tripNow.name : "" }))}</span>${sub(key)}</span><span class="more-list-chevron">›</span></button>`).join("");
   body.querySelectorAll(".entries-change-choice").forEach((b) => b.addEventListener("click", () => choices[Number(b.dataset.i)][2]()));
   bringModalToFront_(backdrop);
   backdrop.hidden = false;
@@ -7229,7 +7242,7 @@ function openEntriesSplitSheet_() {
   const checked = entriesChecked_();
   const expenses = checked.filter((e) => e.type === "expense");
   if (!expenses.length) { showAppMessage_(tr("entriesBulk.splitNothingEligible")); return; }
-  if (expenses.length > BULK_SPLIT_MAX_) { showAppMessage_(tr("entriesBulk.limit", { n: BULK_SPLIT_MAX_ })); return; }
+  if (expenses.length > BULK_SPLIT_MAX_) { showAppMessage_(tr("entriesBulk.splitLimit", { n: BULK_SPLIT_MAX_, k: expenses.length })); return; }
   // The trip group is offered when every ticked expense is in the same trip (a trip's screen, or Home ticks from one trip).
   const tripIds = [...new Set(expenses.map((e) => String(e.trip_id || "")))];
   const tripId = tripIds.length === 1 && tripIds[0] && tripIds[0] !== "-none-" ? tripIds[0] : "";
@@ -7250,6 +7263,7 @@ function openEntriesSplitSheet_() {
       ${ways.length > 1 ? `<div class="split-ways" id="entries-bulk-split-ways"></div>` : ""}
       <label><b>${escapeHtml(tr("entriesBulk.splitWith", { n: expenses.length }))}</b></label>
       <div class="tags-list" id="entries-bulk-split-chips"></div>
+      <button type="button" class="add-inline" id="entries-bulk-split-add">${escapeHtml(tr("common.addFriend"))}</button>
       <div class="type-tabs budget-period-tabs" id="entries-bulk-split-modes">
         <button type="button" class="type-tab${st.mode === "equal" ? " active" : ""}" data-mode="equal" aria-pressed="${st.mode === "equal"}">${escapeHtml(tr("split.equal"))}</button>
         <button type="button" class="type-tab${st.mode === "percent" ? " active" : ""}" data-mode="percent" aria-pressed="${st.mode === "percent"}">${escapeHtml(tr("split.percent"))}</button>
@@ -7287,7 +7301,7 @@ function openEntriesSplitSheet_() {
   const drawSummary = () => {
     drawPayers();
     const sum = document.getElementById("entries-bulk-split-summary");
-    if (!st.picked.size) { formError_(errorEl, ""); sum.textContent = tr("split.pickWho"); return; }
+    if (!st.picked.size) { formError_(errorEl, ""); sum.textContent = tr("entriesBulk.splitPickWho"); return; }
     if (st.mode === "equal" && groupAlone()) { formError_(errorEl, ""); sum.textContent = tr("entriesBulk.splitSumGroup", { n: groupCount(), k: groupCount() - 1 }); return; }
     if (st.mode === "equal") { formError_(errorEl, ""); sum.textContent = tr("entriesBulk.splitSumEqual", { n: st.picked.size + 1 }); return; }
     const p = percentNow();
@@ -7328,7 +7342,8 @@ function openEntriesSplitSheet_() {
       box: document.getElementById("entries-bulk-split-chips"), items, selected: st.picked,
       first: group ? [group.id] : [],
       onToggle: (id) => {
-        if (st.picked.has(id)) { st.picked.delete(id); delete st.percents[id]; } else st.picked.add(id);
+        if (st.picked.has(id)) st.picked.delete(id); else st.picked.add(id);
+        st.percents = {};   // who shares changed: back to equal shares (testers 2.109: old numbers left a new person at 0%)
         leaveWay();
         redraw();
       },
@@ -7336,12 +7351,16 @@ function openEntriesSplitSheet_() {
         many: true, items: items.filter((x) => !group || x.id !== group.id),
         selected: [...st.picked].filter((id) => !group || id !== group.id),
         onDone: (ids) => {
-          people.forEach((f) => { if (group && f.id === group.id) return; if (ids.includes(f.id)) st.picked.add(f.id); else { st.picked.delete(f.id); delete st.percents[f.id]; } });
-          leaveWay();
+          const before = [...st.picked].sort().join(",");
+          people.forEach((f) => { if (group && f.id === group.id) return; if (ids.includes(f.id)) st.picked.add(f.id); else st.picked.delete(f.id); });
+          if ([...st.picked].sort().join(",") !== before) { st.percents = {}; leaveWay(); }   // who shares changed: back to equal shares
           redraw();
         },
+        onAdd: addFriendHere,
       }),
     });
+    // The trip's group picked: no new friend here (its other people are counted in the group).
+    document.getElementById("entries-bulk-split-add").hidden = !!(group && st.picked.has(group.id));
     // The trip's group picked: everyone else folds away, as in the "+" form (its other people are counted in the group).
     if (group && st.picked.has(group.id)) {
       chips.forEach(({ item, chip }) => { chip.hidden = !st.picked.has(item.id); });
@@ -7349,6 +7368,20 @@ function openEntriesSplitSheet_() {
       if (more) more.hidden = true;
     }
   };
+  // Adding a friend here, as in the "+" form (testers 2.109: with no friends yet the window was a dead end): shown at once, picked.
+  const addFriendHere = async () => {
+    const name = await askName_(tr("prompt.friendName"));
+    if (!name || !name.trim()) return;
+    const friend = await addFriendShown_(name.trim(), null, { chips: "entries-bulk-split-chips", redraw: () => { if (document.getElementById("entries-bulk-split-chips")) drawChips(); } });
+    if (!friend || !document.getElementById("entries-bulk-split-chips")) return;
+    if (!people.some((f) => f.id === friend.id)) people.push(friend);
+    if (!items.some((x) => x.id === friend.id)) items.push({ id: friend.id, label: friendLabel_(friend) });
+    st.picked.add(friend.id);
+    st.percents = {};
+    leaveWay();
+    redraw();
+  };
+  document.getElementById("entries-bulk-split-add").addEventListener("click", addFriendHere);
   let wayOn = -1;   // the "split now" row the window was started from, if any
   const leaveWay = () => { if (wayOn >= 0) { wayOn = -1; drawWays(); } };   // changed by hand: no row is "the" start any more
   const drawWays = () => {
@@ -7404,6 +7437,9 @@ function openEntriesSplitSheet_() {
       if (p.over) { formError_(errorEl, tr("split.errPercentOver"), boxes); return; }
       if (p.notFull) { formError_(errorEl, tr("split.errPercentNot100"), boxes); return; }
       if (!(p.totalPct > 0)) { formError_(errorEl, tr("split.errNoAmount"), boxes); return; }
+      // Nobody is dropped silently: a person picked at 0% is named (testers 2.109).
+      const zero = friendIds().filter((id) => !(p.pcts[id] > 0)).map((id) => (people.find((f) => f.id === id) || {}).name || "");
+      if (zero.length) { formError_(errorEl, tr("entriesBulk.splitZero", { names: zero.join(", ") }), boxes); return; }
       payload.percents = {};
       friendIds().forEach((id) => { payload.percents[id] = p.pcts[id]; });
     }
@@ -7539,11 +7575,13 @@ function entriesSendSplit_(payload, expenses) {
     if (left.length) showAppMessage_(tr("entriesBulk.resultKeptChange", { items: entriesBulkKeptText_(left.map((k) => Object.assign({}, k, { id: keptLabel(k) })), (x) => x, "entriesBulk.splitWhy.") }));
     else if (!result.changed.length) { showAppMessage_(tr("entriesBulk.tagNoChange")); return; }
     if (!result.changed.length) return;
-    showUndoToast_(tr(payload.mode === "none" ? "entriesBulk.splitDoneNone" : "entriesBulk.splitDone", { n: result.changed.length }), async () => {
-      await callApi("undoSetEntriesSplit", entriesListThen_({ changes: result.changed }));
-      showToast_(tr("entriesBulk.catUndone"));
-      await entriesAfterChange_();
-      refreshTripsList_().catch(() => {});
+    // The Undo is a save like any other (testers 2.109: offline it showed "Couldn't reach the server" and was lost): no connection =
+    // it waits (amber bar) and goes once the connection is back; a real refusal = a "Not saved" row with Try again.
+    const changes = result.changed;
+    showUndoToast_(tr(payload.mode === "none" ? "entriesBulk.splitDoneNone" : "entriesBulk.splitDone", { n: changes.length }), () => {
+      saveBehindScreen_(() => callApi("undoSetEntriesSplit", entriesListThen_({ changes })), async () => {
+        await allRefreshed_(entriesAfterChange_(), refreshTripsList_());
+      }, { busy: "entriesBulk.linking", done: "entriesBulk.catUndone", what: nsWhat_("split", tr("entriesBulk.splitUndoWhat", { n: changes.length })) });
     });
   }, { busy: "entriesBulk.linking", what: nsWhat_("split", tr("entriesBulk.splitWhat", { n: payload.ids.length })) });
 }
@@ -22481,6 +22519,31 @@ function paintUndoToast_() {
   box.hidden = false;
   startUndoTimer_();
 }
+// The Undo message over an open plain message window: one layer above it, sitting just above the window (never over its button).
+let undoToastLifted_ = false;
+function undoToastLift_(backdrop) {
+  const box = document.getElementById("app-undo-toast");
+  const sheet = backdrop.querySelector(".currency-modal");
+  if (!sheet) return;
+  undoToastLifted_ = true;
+  box.style.zIndex = String((Number(backdrop.style.zIndex) || 0) + 1);
+  const place = () => {
+    if (!undoToastLifted_ || backdrop.hidden) return;
+    const room = Math.max(12, Math.round(window.innerHeight - sheet.getBoundingClientRect().top + 8));
+    box.style.setProperty("bottom", Math.min(room, window.innerHeight - 64) + "px", "important");
+  };
+  place();
+  setTimeout(place, 350);   // again once the window has slid into place
+  if (!box.hidden) startUndoTimer_();   // its 10 seconds start again: the person was reading the message
+}
+function undoToastUnlift_() {
+  if (!undoToastLifted_) return;
+  undoToastLifted_ = false;
+  const box = document.getElementById("app-undo-toast");
+  box.style.removeProperty("z-index");
+  box.style.removeProperty("bottom");
+  if (!box.hidden) startUndoTimer_();
+}
 function startUndoTimer_() {
   clearTimeout(appUndoTimer_);
   appUndoTimer_ = setTimeout(dismissUndoToast_, 10000);
@@ -27619,6 +27682,9 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
           return;
         }
         await refreshTripsList_();
+        // Home's rows follow the trip at once: "In my budgets" decides their Annual pill (entryAnnualByTrip_, from meta.trips, just
+        // refreshed), and the budgets / Overview figures behind other tabs (testers 2.109, Marta: the pill came only after a reload).
+        if (tripId) { redrawEntriesSafely_(); if (searchActive) await refreshSearchAfterEdit_(); refreshTabsAhead_(); }
         // A NEW trip opens its own screen with "Find expenses in these dates" already open, so its expenses can be linked right away
         // (owner, 2026-11-14). Not after an edit, never for the Trips practice; a first trip's real tutorial ends first (it shows the new row).
         if (made && made.id && !isPracticeTripName_(made.name)) { openNewTripFinder_(made); return; }
@@ -36958,7 +37024,8 @@ function offerConvGuideAny_() {
     if (!popInView_(row)) return;
     if (!teachAllows_("offer:split")) return;   // unasked: one teaching item per screen visit, in the day's budget (a later visit asks again)
     spendRealChance_("split");
-    popTipShow_({ key: "offer-split", text: tr("rt.split.offer"), offer: startSplitReal_ }, row);
+    // Above the checkbox: right under it are the Equal / % tabs the person is about to use (testers 2.109: the bubble covered them).
+    popTipShow_({ key: "offer-split", text: tr("rt.split.offer"), offer: startSplitReal_, above: true }, row);
   }, 350);
 }
 function startSplitReal_() {
@@ -39845,7 +39912,7 @@ function askConfirmApp_(text, okLabel, opts) {
     const openedAt = Date.now();
     backdrop.dataset.openedAt = String(openedAt);
     const tooSoon = () => Date.now() - openedAt < APP_CONFIRM_SETTLE_MS_;
-    const done = (v) => { if (tooSoon()) return; backdrop.hidden = true; ids.forEach((id) => { document.getElementById(id).onclick = null; }); choicesBox.textContent = ""; appConfirmOpen_.delete(text); resolve(v); };
+    const done = (v) => { if (tooSoon()) return; backdrop.hidden = true; undoToastUnlift_(); ids.forEach((id) => { document.getElementById(id).onclick = null; }); choicesBox.textContent = ""; appConfirmOpen_.delete(text); resolve(v); };
     ok.onclick = () => done(opts.ticks ? [...ticksBox.querySelectorAll("input:checked")].map((b) => Number(b.dataset.i)) : true);
     back.onclick = () => done(false);
     document.getElementById("app-confirm-close").onclick = () => done(opts.closeValue !== undefined ? opts.closeValue : false);   // ✕ can mean "stop" where Back is an answer
@@ -39857,7 +39924,11 @@ function askConfirmApp_(text, okLabel, opts) {
     if (layers.length && Math.max(...layers) >= Number(backdrop.style.zIndex)) backdrop.style.zIndex = Math.max(...layers) + 1;
     // During a practice it goes above the dimmed screen and its blocked taps (spotlight.js is at 100000; a window it lifts, 100001).
     if (typeof Spotlight !== "undefined" && Spotlight.isRunning()) backdrop.style.zIndex = 100002;
+    // A plain message (one "Got it") keeps an Undo on show, just above it (testers 2.109: "Not changed: …" hid "3 expenses split. Undo").
+    const message = !!opts.noCancel && !(opts.choices || []).length && !(opts.ticks || []).length;
+    backdrop.classList.toggle("is-message", message);
     backdrop.hidden = false;
+    if (message) undoToastLift_(backdrop);
   }));
   appConfirmChain_ = shown.catch(() => {});
   return shown;
