@@ -2910,12 +2910,13 @@ function savePaymentMethod(payload) {
   var last4 = String(payload.last_4 == null ? '' : payload.last_4).trim();
   if (last4 && !/^\d{4}$/.test(last4)) throw new Error(tr_('err.pmLast4'));
   pmCheckMoreLast4_(payload.last_4_more);   // the other currencies' digits, checked before anything is written (AccountNumbers.gs)
-  pmCheckCci_(payload.cci_last_4);   // the interbank codes (a whole pasted CCI or its last 4), checked first too (AccountCci.gs)
   var bankId = String(payload.bank_id || '').trim();
   if (bankId && !getAllRows('Banks').some(function (b) { return String(b.id) === bankId; })) {
     throw new Error(tr_('err.pmBank'));
   }
   var id = payload.id ? String(payload.id) : '';
+  // The interbank codes (a whole pasted CCI or its last 4), checked first too (AccountCci.gs).
+  pmCheckCci_(payload.cci_last_4, pmCciCheckCurrencies_(payload, type, id ? getAllRows('Payment Methods').find(function (p) { return String(p.id) === id; }) : null));
   if (!id && type === 'transfer') throw new Error(tr_('err.pmType'));
   if (id && type !== 'cash' && isBasicCashAccount_(id)) throw new Error(tr_('err.pmCashType'));
   var taken = getAllRows('Payment Methods').some(function (pm) {

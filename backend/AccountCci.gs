@@ -67,10 +67,29 @@ function pmByCci_(pms, digits) {
   return hits.length === 1 ? hits[0] : null;
 }
 
-// Checked before savePaymentMethod writes anything: [{ currency, digits }] where digits may be a whole pasted CCI.
-function pmCheckCci_(raw) {
+// Checked before savePaymentMethod writes anything: [{ currency, digits }] where digits may be a whole pasted CCI. For a bank account
+// (`currencies` = its currency list, or null when not known yet) a code is never dropped silently (testers 2.109.2): the same currency
+// twice, a code with no currency on an account in several, or a currency the account does not have refuses the save with the reason.
+function pmCheckCci_(raw, currencies) {
   if (!Array.isArray(raw)) return;
   raw.forEach(function (it) { if (cciLast4FromInput_(it && it.digits) === null) throw new Error(tr_('err.pmCci')); });
+  if (!currencies) return;
+  var seen = {};
+  raw.forEach(function (it) {
+    if (!cciLast4FromInput_(it && it.digits)) return;
+    var cur = String((it && it.currency) || '').trim().toUpperCase();
+    if (cur && currencies.length && currencies.indexOf(cur) === -1) throw new Error(tr_('err.pmCciCurrency', { currency: cur }));
+    if (!cur && currencies.length > 1) throw new Error(tr_('err.pmCciWhichCurrency'));
+    if (!cur && currencies.length === 1) cur = currencies[0];
+    if (seen[cur]) throw new Error(tr_('err.pmCciTwice', { currency: cur || '' }));
+    seen[cur] = true;
+  });
+}
+// The currencies a save gives a bank account (its new list, else the saved one), or null for any other type or when not known.
+function pmCciCheckCurrencies_(payload, type, before) {
+  if (type !== 'debit') return null;
+  if (Array.isArray(payload.currencies)) { var v = accountCurrenciesValue_(payload.currencies); return v === 'none' ? [] : v.split(','); }
+  return before ? applePayAccountCurrencies_(before) : null;
 }
 
 // savePaymentMethod's part. Only a bank account has a CCI (any other type keeps none). Only currencies of the account (or '' for an

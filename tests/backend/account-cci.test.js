@@ -117,3 +117,20 @@ test("not learned when unticked, when another account already answers, or for an
   const kept = rt.api("savePaymentMethod", { id: a.id, nickname: "BCP made-up A", type: "debit", bank_id: bcp, last_4: "5555", currencies: ["PEN"], also_last_4: ["9999"] });
   assert.equal(kept.also_last_4, "", "removed, and 9999 was not added");
 });
+
+test("a CCI row is never dropped silently: the same currency twice, no currency on a two-currency account, or a currency it lacks is refused (testers 2.109.2)", () => {
+  const { rt } = freshApp({ small: true });
+  const before = rt.rows("Payment Methods").length;
+  const base = { nickname: "Made-up two-currency", type: "debit", last_4: "1212", currencies: ["PEN", "USD"] };
+  assert.throws(() => rt.api("savePaymentMethod", { ...base, cci_last_4: [{ currency: "PEN", digits: "7845" }, { currency: "PEN", digits: "1111" }] }), /already has an interbank code/);
+  assert.throws(() => rt.api("savePaymentMethod", { ...base, cci_last_4: [{ currency: "", digits: "7845" }] }), /which currency/);
+  assert.throws(() => rt.api("savePaymentMethod", { ...base, cci_last_4: [{ currency: "EUR", digits: "7845" }] }), /not in EUR/);
+  assert.equal(rt.rows("Payment Methods").length, before, "nothing written");
+  const pm = rt.api("savePaymentMethod", { ...base, cci_last_4: [{ currency: "PEN", digits: "7845" }, { currency: "USD", digits: "" }] });
+  assert.equal(pm.cci_last_4, "PEN:7845", "an empty box is simply no code");
+  // An edit that sends no currency list is checked against the saved one.
+  assert.throws(() => rt.api("savePaymentMethod", { id: pm.id, nickname: base.nickname, type: "debit", last_4: "1212", cci_last_4: [{ currency: "", digits: "9999" }] }), /which currency/);
+  // A card still keeps none, without a refusal.
+  const card = rt.api("savePaymentMethod", { nickname: "Made-up card two", type: "credit", last_4: "3434", cci_last_4: [{ currency: "PEN", digits: "0001" }, { currency: "PEN", digits: "0002" }] });
+  assert.equal(String(card.cci_last_4 || ""), "");
+});

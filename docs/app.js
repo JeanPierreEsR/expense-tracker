@@ -1047,7 +1047,17 @@ function accountLastUsed_() {
   accountLastUsedCache_ = { src: searchIndex, n: rows.length, map };
   return map;
 }
+// The phone's copy of the entries arrived (or changed): account boxes filled before it were sorted by name ("by name until it loads"),
+// and a form that does not fill its box again on opening kept that order (testers 2.109.2: Tidy's loan form, opened from a fresh start,
+// listed Backup debit first). Every account box not in sight takes the recent order; one on screen is left as the person sees it.
+function reshortAccountLists_() {
+  document.querySelectorAll("select").forEach((sel) => {
+    if (sel === document.activeElement || !sel._acctShort || !sel.closest("[hidden]")) return;
+    accountShortList_(sel);
+  });
+}
 function accountShortList_(sel) {
+  if (sel) sel._acctShort = true;
   // The Banco de la Nación account (detracciones) always comes after the others (" " sorts above "", below any date).
   personShortList_(sel, { lastUsed: (id) => isDetractionAccount_(id) ? "" : accountLastUsed_()[id] || " ", title: () => tr("friendPick.account"), noneKey: "friendPick.noneThing" });
 }
@@ -6890,6 +6900,7 @@ function syncSearchIndex_(opts) {
       }
       searchIndexLoadedAt = Date.now();
       searchIndexError = "";
+      reshortAccountLists_();
       searchCachePut_({ v: SEARCH_CACHE_VERSION, rows: searchIndex, sync: searchSync });
     })
     .catch((err) => {
@@ -8171,6 +8182,7 @@ function setupEntrySearch_() {
       searchIndex = saved.rows;
       searchSync = saved.sync;
       searchIndexLoadedAt = Date.now();
+      reshortAccountLists_();
       renderSearchResults_();
     }
   });
@@ -11533,27 +11545,14 @@ async function confirmReviewBulk_(chosen) {
   }) : [];
   const linkNames = toLink.map((e) => e.plan_match.description || tr("plan.thePlanned"));
   const linkText = toLink.length ? "\n\n" + tr(ready.length === 1 ? "reviewBulk.willLinkThis" : "reviewBulk.willLink", { n: toLink.length, names: linkNames.length > 3 ? linkNames.slice(0, 3).join(", ") + " " + tr("entriesBulk.andMore", { n: linkNames.length - 3 }) : linkNames.join(", ") }) : "";
-  const askN = ready.length + markedOk.length;
-  if (!await askConfirmApp_(tr("reviewBulk.confirmAsk", { n: askN, list: reviewListText_(ready.concat(markedOk)), left }) + linkText, tr("reviewBulk.confirmN", { n: askN }), { plain: true })) return;
-  // The marked repayments with a real choice of loans: oldest first for all of them, or they stay for later. ✕ stops the whole confirm.
-  let repayGo = markedOk.filter((e) => !e.repay_intent.matters);
-  const repayAsk = markedOk.filter((e) => e.repay_intent.matters);
-  if (repayAsk.length) {
-    // In the order they are recorded: oldest first (testers 2.68.2: listed newest first).
-    const list = repayAsk.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))
-      .map((e) => `${e.repay_intent.friend_name} ${formatAmount(e.amount, e.currency)}`).join(", ");
-    const answer = await askConfirmApp_(tr("reviewBulk.repayAsk", { n: repayAsk.length, list }), tr("repayAsk.oldest"), { plain: true, cancel: tr("reviewBulk.repayLeave"), closeValue: null });
-    if (answer === null) return;
-    if (answer) repayGo = repayGo.concat(repayAsk);
-  }
-  if (!ready.length && !repayGo.length) return;   // only repayments, all left for later
-  // Trips are asked, never put in silently (owner, 2026-11-18; Valeria: a trip's total jumped with nothing said). One question per trip the
-  // app suggests, before anything is saved: "Add them" / "Leave them out"; the ✕ stops the whole confirm. A trip the item already carries stays.
+  // Trips are asked, never put in silently (owner, 2026-11-18; Valeria: a trip's total jumped with nothing said), and in the SAME window as
+  // the confirm (owner, testers 2.109.2: a second question after "Confirm" was easy to tap without reading): a tick per trip the app
+  // suggests, "Also add to <trip> the 23 from its dates", ticked as the old question's main answer was. A trip the item already carries stays.
   const tripOf = new Map();
   const tripsSet = new Set();   // the trips this confirm adds (its Undo takes them off again)
   const byTrip = new Map();
-  // Days two or more trips cover (owner, 2026-11-18): never a guess, but asked, one question per set of trips: "Which trip?" with a
-  // button per trip and "Neither".
+  // Days two or more trips cover (owner, 2026-11-18): never a guess, but asked after the confirm, one question per set of trips: "Which
+  // trip?" with a button per trip and "Neither".
   const byOverlap = new Map();
   ready.forEach((e) => {
     if (e.type !== "expense") return;
@@ -11571,25 +11570,25 @@ async function confirmReviewBulk_(chosen) {
     if (!byTrip.has(e.suggested_trip_id)) byTrip.set(e.suggested_trip_id, []);
     byTrip.get(e.suggested_trip_id).push(e);
   });
-  // Two or more trips: ONE question, a tick per trip with how many go to it, one button (Lucía, testers 2.105.0: a question per trip).
   const tripAsks = [...byTrip].map(([tripId, list]) => ({ trip: (meta.trips || []).find((t) => t.id === tripId), list })).filter((x) => x.trip)
     .sort((a, b) => String(a.trip.start_date).localeCompare(String(b.trip.start_date)));   // by date, oldest first
-  if (tripAsks.length > 1) {
-    const n = tripAsks.reduce((sum, x) => sum + x.list.length, 0);
-    const answer = await askConfirmApp_(tr("reviewBulk.tripsAsk", { n }), tr("reviewBulk.tripsAdd"), { plain: true, cancel: tr("reviewBulk.tripsLeave"), closeValue: null,
-      ticks: tripAsks.map((x) => ({ label: tr("reviewBulk.tripsRow", { trip: tripLabel_(x.trip), n: x.list.length }) })) });
+  const askN = ready.length + markedOk.length;
+  const answer = await askConfirmApp_(tr("reviewBulk.confirmAsk", { n: askN, list: reviewListText_(ready.concat(markedOk)), left }) + linkText, tr("reviewBulk.confirmN", { n: askN }),
+    { plain: true, ...(tripAsks.length ? { ticks: tripAsks.map((x) => ({ label: tr("reviewBulk.tripTick", { n: x.list.length, trip: tripLabel_(x.trip) }) })) } : {}) });
+  if (!answer) return;
+  (Array.isArray(answer) ? answer : []).forEach((i) => tripAsks[i].list.forEach((e) => { tripOf.set(e.id, tripAsks[i].trip.id); tripsSet.add(e.id); }));
+  // The marked repayments with a real choice of loans: oldest first for all of them, or they stay for later. ✕ stops the whole confirm.
+  let repayGo = markedOk.filter((e) => !e.repay_intent.matters);
+  const repayAsk = markedOk.filter((e) => e.repay_intent.matters);
+  if (repayAsk.length) {
+    // In the order they are recorded: oldest first (testers 2.68.2: listed newest first).
+    const list = repayAsk.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      .map((e) => `${e.repay_intent.friend_name} ${formatAmount(e.amount, e.currency)}`).join(", ");
+    const answer = await askConfirmApp_(tr("reviewBulk.repayAsk", { n: repayAsk.length, list }), tr("repayAsk.oldest"), { plain: true, cancel: tr("reviewBulk.repayLeave"), closeValue: null });
     if (answer === null) return;
-    (answer || []).forEach((i) => tripAsks[i].list.forEach((e) => { tripOf.set(e.id, tripAsks[i].trip.id); tripsSet.add(e.id); }));
-    byTrip.clear();
+    if (answer) repayGo = repayGo.concat(repayAsk);
   }
-  for (const [tripId, list] of byTrip) {
-    const trip = (meta.trips || []).find((t) => t.id === tripId);
-    if (!trip) continue;
-    const answer = await askConfirmApp_(tr("reviewBulk.tripAsk", { n: list.length, trip: tripLabel_(trip), list: reviewListText_(list) }),
-      tr("reviewBulk.tripAdd"), { plain: true, cancel: tr("reviewBulk.tripLeave"), closeValue: null });
-    if (answer === null) return;
-    if (answer) list.forEach((e) => { tripOf.set(e.id, tripId); tripsSet.add(e.id); });
-  }
+  if (!ready.length && !repayGo.length) return;   // only repayments, all left for later
   for (const { trips, list } of byOverlap.values()) {
     const names = trips.map((t) => t.name);
     const joined = names.slice(0, -1).join(", ") + tr("common.and") + names[names.length - 1];
@@ -19282,7 +19281,8 @@ const WHATS_NEW_GO_ = {
     screen: true,   // a window of its own (not the + form): wait for it to open
     ready: () => !!whatsNewBankAccount_(),
     open: () => { showScreen("more"); showAccountsScreen(); const pm = whatsNewBankAccount_(); if (pm) openPmModal_(pm); },
-    target: () => document.getElementById("pm-cci-open") || document.querySelector("#pm-cci .pm-cci-box")
+    target: () => document.getElementById("pm-cci-open") || document.querySelector("#pm-cci .pm-cci-box"),
+    below: true   // above it sit the last 4 digits and their hint, which explain it (testers 2.109.2: that hint used to sit under it, covered)
   },
   // More → Trips → the trip happening now (else the newest one): its window, at "Debts with the group in" (2026-12-20).
   "trip-debts": {
@@ -22923,7 +22923,7 @@ function renderTidy_() {
     const sug = g.suggestion;
     return `<div class="tidy-group" data-key="${escapeHtml(g.key)}">
       <div class="tidy-group-top">
-        <span class="tidy-group-name">${escapeHtml(g.label)}</span>
+        <span class="tidy-group-name">${escapeHtml(tidyGroupTitle_(g))}</span>
         <span class="tidy-group-total">${escapeHtml(signedMoney_(-g.totalMain, data.main))}</span>
       </div>
       <div class="hint tidy-group-meta">${escapeHtml(tr("tidy.count", { n: g.count }))} · ${escapeHtml(dates)}
@@ -23110,6 +23110,12 @@ async function loadAnnualCleanup_() {
   [...cuState_.keys()].forEach((k) => { if (!present.has(k) && cuState_.get(k).status === "done") cuState_.delete(k); });
   renderAnnualCleanup_();
 }
+// A Tidy group's title: its name, or, for lines of different names grouped together ("SHOP TEST 1" … "SHOP TEST 20"), what they share and
+// how many names (testers 2.109.2: titled with one of them, the group read as one purchase). Backend listTidyGroups' `names` / `shared`.
+function tidyGroupTitle_(g) {
+  if (!(g.names > 1)) return g.label;
+  return tr(g.shared ? "tidy.manyNames" : "tidy.manyNamesNoShared", { shared: g.shared, label: g.label, n: g.names });
+}
 function cuCategoryName_(id) { const c = (meta.categories || []).find((x) => x.id === id); return c ? c.name : ""; }
 function cuRowHtml_(g) {
   const d = annualCu_;
@@ -23117,7 +23123,7 @@ function cuRowHtml_(g) {
   const total = `<span class="tidy-group-total">${escapeHtml(signedMoney_(-g.totalMain, d.main))}</span>`;
   if (st.status === "done") {
     return `<div class="tidy-group annualcu-done" data-key="${escapeHtml(g.key)}">
-      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(g.label)}</span>${total}</div>
+      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(tidyGroupTitle_(g))}</span>${total}</div>
       <div class="tidy-group-row"><span class="annualcu-status ok">${escapeHtml(tr("annualcu.rowDone", { category: cuCategoryName_(st.categoryId) }))}</span>
         <button type="button" class="add-inline annualcu-undo">${escapeHtml(tr("tidy.undo"))}</button></div>
     </div>`;
@@ -23129,7 +23135,7 @@ function cuRowHtml_(g) {
   const status = busy ? `<p class="annualcu-status">${escapeHtml(tr(st.status === "saving" ? "annualcu.rowSaving" : "annualcu.rowWaiting", { category: cuCategoryName_(st.categoryId) }))}</p>`
     : st.status === "failed" ? `<p class="annualcu-status error-text">${escapeHtml(tr("common.notSaved", { error: st.error }))}</p>` : "";
   return `<div class="tidy-group${busy ? " annualcu-busy" : ""}" data-key="${escapeHtml(g.key)}">
-      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(g.label)}</span>${total}</div>
+      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(tidyGroupTitle_(g))}</span>${total}</div>
       <div class="hint tidy-group-meta">${escapeHtml(tr("tidy.count", { n: g.count }))} · ${escapeHtml(dates)}</div>
       <div class="tidy-group-row">
         <select class="tidy-select" aria-label="${escapeHtml(tr("tidy.pick"))}"${busy ? " disabled" : ""}>${tidyCategoryOptions_(pick, d.categoryIds || [d.categoryId])}</select>
@@ -24748,6 +24754,18 @@ document.getElementById("pm-more-last4").addEventListener("input", (e) => {
   const digits = e.target.value.replace(/\D/g, "").slice(0, 4);
   if (digits !== e.target.value) e.target.value = digits;
   pmModalState.more[e.target.dataset.cur] = digits;
+});
+// A whole card or account number pasted into a "Last 4 digits" box keeps its LAST 4 (testers 2.109.2: the box's 4-character limit kept
+// the first 4). Only digits with spaces, dashes or dots count as a number; anything else pastes as usual.
+document.getElementById("pm-bank-digits").addEventListener("paste", (e) => {
+  const box = e.target;
+  if (!box || (box.id !== "pm-last4" && !box.classList.contains("pm-last4-more"))) return;
+  const text = String((e.clipboardData && e.clipboardData.getData("text")) || "").trim();
+  const digits = text.replace(/[\s\-.]/g, "");
+  if (!/^\d{5,}$/.test(digits)) return;
+  e.preventDefault();
+  box.value = digits.slice(-4);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
 });
 // ---- More numbers that identify an account (backend/AccountCci.gs, owner 2026-12-19) ----
 // The interbank code (CCI) of a bank account, one per currency: the person pastes the whole code (dashes or spaces allowed) or types
@@ -26877,7 +26895,9 @@ function renderTripGroup_(d) {
   }).join("");
   const paidLine = g.paidOutKnown && g.paidOut > 0.004
     ? `<div class="recurring-row trip-static-row"><div class="recurring-row-name">${escapeHtml(tr("trips.groupPaidOut"))}</div><div class="recurring-row-amount">${cur} ${moneyFmt(g.paidOut)}</div></div>
-       <div class="recurring-row trip-static-row"><div class="recurring-row-name">${escapeHtml(tr("trips.groupShare"))}</div><div class="recurring-row-amount">${cur} ${moneyFmt(d.totalMain)}</div></div>`
+       <div class="recurring-row trip-static-row"><div class="recurring-row-name">${escapeHtml(tr("trips.groupShare"))}</div><div class="recurring-row-amount">${cur} ${moneyFmt(d.totalMain)}${
+         // Part of it is only estimated (one-time Programmed items linked to the trip; testers 2.109.2: the gap read as a debt).
+         d.estimatedMain > 0.004 ? `<span class="original-amt">${escapeHtml(tr("trips.groupShareEstimated", { cur, est: moneyFmt(d.estimatedMain) }))}</span>` : ""}</div></div>`
     : "";
   const quiet = !g.rows.length && !paidLine;   // nothing shared with a group yet: one small link instead of the whole block
   box.innerHTML = `${quiet ? `<button type="button" class="add-inline" id="trip-group-open">${escapeHtml(tr("trips.groupAsk"))}</button>` : ""}
