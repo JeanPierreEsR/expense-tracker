@@ -3774,6 +3774,8 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .friends-editbar button { white-space: normal; flex: 0 1 auto; min-width: auto; line-height: 1.15; overflow-wrap: normal; }
 .friends-editbar button.add-inline { text-align: left; padding-left: 4px; padding-right: 4px; }
 .friends-editbar button.primary { text-align: center; padding-top: 6px; padding-bottom: 6px; }
+/* Home's "Done" is one short word: at least a 44 px touch area, its text centred in it (testers 2.109: it was 37 px wide). */
+.friends-editbar #entries-done-btn { min-width: 44px; text-align: center; }
 /* room under the last friend so the fixed bar never covers it */
 #screen-friends.friends-editing .card { padding-bottom: 90px; }
 .friends-hidden-box { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 4px; }
@@ -4130,7 +4132,7 @@ body.fab-room .app-toast { bottom: calc(150px + env(safe-area-inset-bottom, 0px)
 body:has(#app-confirm-backdrop:not([hidden])) #app-toast { visibility: hidden; }
 /* …and so does the one with Undo (testers 2.89.1: "Saved … Undo" covered "Which part of the purchase was refunded?" when Refund…
    was tapped right after a save); its Undo is back when the question closes. */
-body:has(#app-confirm-backdrop:not([hidden])) #app-undo-toast { visibility: hidden; }
+body:has(#app-confirm-backdrop:not([hidden]):not(.is-message)) #app-undo-toast { visibility: hidden; }   /* a plain message keeps it, above (undoToastLift_) */
 body:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
 body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px + env(safe-area-inset-bottom, 0px)); }
 /* While a window (sheet) is open, messages sit at the very bottom of the screen, never over the window's title (O7, Nico: a late
@@ -4223,6 +4225,9 @@ body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-i
    started" text while the page scrolled under it): the right end of these rows stops before the "+" column (58px + its 16px
    margin + 8px gap, less what the card's own margins already leave, 46px). */
 body.fab-room #screen-entries .review-quick, body.fab-room #screen-entries .first-step-body { padding-right: 36px; }
+/* The headers' right-hand button ("Getting started" → Hide, Alerts → Dismiss all) ends before the "+" column too, 8px clear of it
+   (testers 2.109, 375x667: the "+" sat on Hide at rest). The button sits at the card's inner edge, so 58 + 16 + 8 − 32. */
+body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 
 /* Error lines under forms and lists (they carried their red inline; design review batch 2). */
 .error-text, .hint.error-text { color: var(--danger); }
