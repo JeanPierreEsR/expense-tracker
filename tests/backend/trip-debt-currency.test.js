@@ -162,3 +162,39 @@ test("a debt in its own currency is never rewritten by a refresh", () => {
   rt.run(`refreshAllTripGroupDebts_();`);
   assert.equal(Number(loanOf("e1").amount), 55);
 });
+
+test("two debts waiting for the same rate are ONE waiting line, counted twice (Elena, testers 2.109)", () => {
+  const { front, detail } = setup("PEN");
+  front("e1", 1000, "MNT", 400);
+  front("e2", 2000, "MNT", 800);
+  const d = detail();
+  assert.equal(d.group.waiting.length, 1, JSON.stringify(d.group.waiting));
+  assert.deepEqual(JSON.parse(JSON.stringify(d.group.waiting[0])), { currency: "MNT", month: "2026-12", count: 2 });
+  const need = d.missingRates.find((n) => n.currency === "MNT");
+  assert.equal(need.count, 4, "two expenses + two group debts still count as four");
+});
+
+test("a debt currency typed by hand (\"usd pen\") is read tidied, and the trip saves again (testers 2.109)", () => {
+  const { rt, trip, setDebt, detail } = setup();
+  const sheet = rt.svc.ss.getSheetByName("Trips");
+  const col = sheet.rows[0].indexOf("debt_currency");
+  const r = sheet.rows.findIndex((row) => row[0] === trip.id);
+  sheet.rows[r][col] = "usd pen";
+  rt.run("noteDataChange_()");
+  assert.equal(detail().group.debtCurrencies.join(","), "USD,PEN");
+  const listed = rt.api("listTrips", {}).find((t) => t.id === trip.id);
+  assert.equal(listed.debt_currency, "USD,PEN", "the phone gets the tidied list");
+  setDebt("usd pen");   // what an older phone sent back: accepted and stored tidied
+  assert.equal(rt.rows("Trips").find((t) => t.id === trip.id).debt_currency, "USD,PEN");
+  setDebt(" eur;  usd,EUR ");
+  assert.equal(rt.rows("Trips").find((t) => t.id === trip.id).debt_currency, "EUR,USD");
+});
+
+test("an unknown debt currency is refused by name, in both languages (testers 2.109)", () => {
+  const { rt, trip, setDebt } = setup();
+  assert.throws(() => setDebt("PEN,XYZ"), /"XYZ" is not a currency the app knows/);
+  assert.throws(() => setDebt("PE"), /"PE" is not a currency/);
+  assert.equal(rt.rows("Trips").find((t) => t.id === trip.id).debt_currency || "", "", "nothing saved");
+  rt.api("setLanguage", { lang: "es" });
+  assert.throws(() => setDebt("XYZ"), /«XYZ» no es una moneda/);
+});

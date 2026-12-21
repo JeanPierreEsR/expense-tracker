@@ -12285,6 +12285,9 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           description: rowDescription !== (entry.description || "") ? rowDescription : (fresh.description || ""),
           amount: amountEdited ? amt : fresh.amount,
           loan_hint: entry.loan_hint,   // the "looks like a loan again" friend, for the loan / repayment pop-up
+          // What the list says the entry belongs to (a repayment's extra: "Convert to loan" starts on that friend and its whole amount).
+          // getEntry answers the bare row, so it was lost here (tester Lucho, 2.109: the window opened empty).
+          link: fresh.link || entry.link,
           plan_match: entry.plan_match,   // "This is my Salary for August": the full form keeps that link (and offers no Repeat)
           source: entry.source || fresh.source
         });
@@ -27188,7 +27191,8 @@ let tripDebtPicked_ = [];   // picked currencies, the one others convert into fi
 function setTripDebtCurrency_(trip) {
   const field = document.getElementById("trip-debtcur-field");
   field.hidden = !(meta && meta.capabilities && meta.capabilities.tripDebtCurrency);
-  tripDebtPicked_ = String((trip && trip.debt_currency) || "").toUpperCase().split(",").map((c) => c.trim()).filter(Boolean);
+  // Split on commas or spaces, each code once (a value typed by hand in the Sheet as "usd pen" was one chip "USD PEN"; testers 2.109).
+  tripDebtPicked_ = [...new Set(String((trip && trip.debt_currency) || "").toUpperCase().split(/[\s,;]+/).filter(Boolean))];
   document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => { r.checked = r.value === (tripDebtPicked_.length ? "some" : "own"); });
   syncTripDebtCurrency_();
 }

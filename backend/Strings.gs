@@ -394,6 +394,7 @@ var BACKEND_STRINGS_ = {
   "budget.annualKindLower": { en: "everything marked Annual", es: "todo lo marcado como Anual" },
   "budget.annualKindYearly": { en: "A budget for everything marked Annual can only be yearly.", es: "Un presupuesto para todo lo marcado como Anual solo puede ser anual." },
   "trip.errInBudgets": { en: "Pick at least one budget, or choose another option under “In my budgets”.", es: "Elige al menos un presupuesto, o escoge otra opción en “En mis presupuestos”." },
+  "trip.errDebtCurrency": { en: "\"{code}\" is not a currency the app knows. Pick the group's currencies from the list.", es: "«{code}» no es una moneda que la app conozca. Elige las monedas del grupo en la lista." },
   "trip.errBudget": { en: "The budget must be a number greater than 0 (or leave it blank).", es: "El presupuesto debe ser un número mayor que 0 (o déjalo en blanco)." },
 
   // ---- loan ----
