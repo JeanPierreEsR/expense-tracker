@@ -27343,7 +27343,7 @@ function syncTripDebtCurrency_() {
       chip.setAttribute("aria-checked", on ? "true" : "false");
       chip.innerHTML = `<span>${findCurrency(code).flag}</span><span>${code}</span>`;
       chip.addEventListener("click", () => {
-        tripDebtPicked_ = on ? tripDebtPicked_.filter((c) => c !== code) : tripDebtPicked_.concat([code]);
+        tripDebtPicked_ = on ? tripDebtPicked_.filter((c) => c !== code) : tripDebtAdd_(tripDebtPicked_, [code]);
         syncTripDebtCurrency_();
       });
       chips.appendChild(chip);
@@ -27353,8 +27353,8 @@ function syncTripDebtCurrency_() {
     more.className = "currency-chip more";
     more.textContent = tr("common.more");
     more.addEventListener("click", () => openCurrencyScreen_({ many: true, selected: tripDebtPicked_, onDone: (codes) => {
-      // Keep the order already chosen (the first is what others convert into); new ones go last.
-      tripDebtPicked_ = tripDebtPicked_.filter((c) => codes.includes(c)).concat(codes.filter((c) => !tripDebtPicked_.includes(c)));
+      // Keep the order already chosen (the first is what others convert into); new ones go last, but the trip's own currency first.
+      tripDebtPicked_ = tripDebtAdd_(tripDebtPicked_.filter((c) => codes.includes(c)), codes.filter((c) => !tripDebtPicked_.includes(c)));
       syncTripDebtCurrency_();
     } }));
     chips.appendChild(more);
@@ -27375,6 +27375,14 @@ function syncTripDebtCurrency_() {
   });
   const hint = document.getElementById("trip-debtcur-hint");
   hint.textContent = !some ? tr("trips.debtCurOwnHint") : tripDebtPicked_.length ? tr("trips.debtCurSomeHint", { cur: tripDebtPicked_[0] }) : tr("trips.debtCurPick");
+}
+// Adding debt currencies: the trip's own currency, when added, becomes the first (what anything else converts into), whatever
+// the order of the taps (testers 2.110, Mark: on a USD trip, tapping PEN then USD made PEN the default). The "converts into"
+// buttons still pick another one by hand.
+function tripDebtAdd_(picked, added) {
+  const own = document.getElementById("trip-currency").value || homeCur();
+  const list = picked.concat(added.filter((c) => !picked.includes(c)));
+  return added.includes(own) ? [own].concat(list.filter((c) => c !== own)) : list;
 }
 document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => r.addEventListener("change", () => {
   // "Only these currencies" with nothing picked yet starts on the trip's own currency.
