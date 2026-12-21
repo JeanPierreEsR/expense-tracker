@@ -1580,7 +1580,7 @@ function seedParsingRulesDoc() {
 
   var headers = sheet.getRange(1, 1, 1, sheet.getLastColumn()).getValues()[0];
   var values = rows.map(function (row) {
-    return headers.map(function (h) { return row[h] !== undefined ? row[h] : ''; });
+    return headers.map(function (h) { return row[h] !== undefined ? safeCellValue_('Parsing Rules', h, row[h]) : ''; });
   });
   if (values.length) sheet.getRange(2, 1, values.length, headers.length).setValues(values);
 }

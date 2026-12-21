@@ -72,12 +72,13 @@ test("a waiting save made for another copy is never sent: it becomes a Not saved
 
 test("saves waiting for the connection: an amber bar that stays until they are sent, and their rows say so", () => {
   const src = fn("waitingSaves_");
-  const make = (edits, money, review, screen, online, reviewNet) => new Function("navigator", "getQueuedEdits_", "getMoneyQueue_", "getQueuedReviewActions_", "screenJobsWaiting_", "reviewWaitingNet_",
-    `${src}; return waitingSaves_();`)({ onLine: online }, () => edits, () => money, () => review, screen, reviewNet);
+  const make = (edits, money, review, screen, online, reviewNet, adds) => new Function("navigator", "getQueuedEdits_", "getMoneyQueue_", "getQueuedReviewActions_", "screenJobsWaiting_", "reviewWaitingNet_", "addsWaitingNet_",
+    `${src}; return waitingSaves_();`)({ onLine: online }, () => edits, () => money, () => review, screen, reviewNet, adds || []);
   assert.deepEqual(make([{ status: "saving", waitingNet: true }, { status: "saving" }, { status: "failed", waitingNet: true }], [], [], [], true, false),
     { n: 1, entriesOnly: true, keepOpen: false });
   assert.deepEqual(make([{ status: "saving" }], [{ status: "saving" }], [{ id: 1 }], [], false, false), { n: 3, entriesOnly: false, keepOpen: false }, "offline: everything on its way waits");
   assert.deepEqual(make([], [], [{ id: 1 }, { id: 2 }], [{}], true, true), { n: 3, entriesOnly: false, keepOpen: true });
+  assert.deepEqual(make([], [], [], [], true, false, [{ name: "Ana" }]), { n: 1, entriesOnly: false, keepOpen: true }, "a friend added offline counts");
   assert.match(html, /id="save-waiting-banner"[^>]*role="status"[^>]*hidden/);
   assert.match(fn("renderSaveFailedBanner_"), /renderSaveWaitingBanner_\(\);/);
   assert.ok(!/saveWaitingSaid_/.test(app), "the one-toast flag is gone");
@@ -111,4 +112,32 @@ test("a shared or split save shows Saving… on its account's balance row withou
   assert.deepEqual(pms({ type: "transfer", payment_method_id: "a", to_payment_method_id: "b" }), ["a", "b"]);
   assert.deepEqual(pms({ type: "income", payment_method_id: "s" }), [], "a card known only from its statements has no live row");
   assert.match(fn("estimateBalance_"), /const pms = effects\.length \? \[\] : balanceTouchedPms_\(fields\);/);
+});
+
+// Testers 2.110 (Nico): a friend added with no connection stayed "Adding…", then vanished and was never made; the amber bar came
+// ~5 s after an offline save; the bulk split's Split did nothing while a friend was still being added.
+test("an add with no connection waits (amber bar), goes again with the same request id, and is dropped at sign-out", () => {
+  const add = fn("addShown_");
+  assert.match(add, /saveMayWait_\(err\)/);
+  assert.match(add, /addsWaitingNet_\.push\(job\)/);
+  assert.match(add, /saveRetryCtx_ = retry;/, "one request id for every try (addFriend is a ONCE action)");
+  assert.match(fn("retryWaitingSaves_"), /addsWaitingNet_\.splice\(0\)\.forEach\(\(job\) => \{[^}]*job\.go\(\)/);
+  assert.match(fn("clearWaitingSaves_"), /addsWaitingNet_\.slice\(\)\.forEach\(\(job\) => job\.drop\(\)\)/);
+  assert.match(fn("pendingSaveCount_"), /addsWaitingNet_\.length/);
+  // a form's Save never goes without what is still being added: every caller stops when addsDone_ says no
+  assert.ok(!/\n\s*await addsDone_\(\);/.test(app), "a Save that ignores addsDone_'s answer");
+  const done = /\nasync function addsDone_\([\s\S]*?\n\}\n/.exec(app)[0];
+  assert.match(done, /add\.waitSave/);
+  assert.match(done, /return !states\.includes\("failed"\);/);
+});
+
+test("the bulk split's Split waits for a friend still being added, and goes with them", () => {
+  const h = /getElementById\("entries-bulk-split-apply"\)\.addEventListener\("click", async[\s\S]*?entriesSendSplit_\(payload, expenses\);/.exec(app);
+  assert.ok(h, "Split handler");
+  assert.match(h[0], /await addsDone_\("entries-bulk-split-chips"/);
+  assert.match(h[0], /if \(!go\) \{ drawSummary\(\); return; \}/);
+});
+
+test("a save sent while the phone says it is offline waits at once (no five quick resends first)", () => {
+  assert.match(/\nasync function callApiOnce_\([\s\S]*?\n\}\n/.exec(app)[0], /const offline = navigator\.onLine === false && isSaveAction_\(action\);\s*if \(!offline && attempt </);
 });

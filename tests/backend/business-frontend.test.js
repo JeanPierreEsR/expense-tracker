@@ -156,7 +156,7 @@ test("loans, repayments and bank loan payments start on Pick the account…, nev
   assert.match(app, /if \(accounts\.length\) addAccountPickLine_\(sel, ACCOUNT_PICK_\);/);
   assert.match(app, /if \(accounts\.length\) addAccountPickLine_\(select, ACCOUNT_PICK_\);/);
   assert.match(app, /if \(accounts\.length\) addAccountPickLine_\(select, ""\);/);
-  assert.match(app, /if \(pmPicked === ACCOUNT_PICK_ && !opening\) throw new Error/);
+  assert.match(app, /if \(pmPicked === ACCOUNT_PICK_ && !opening\) throw (new Error|boxError_)/);
   assert.match(app, /newLoan\.payment_method_id === ACCOUNT_PICK_\) \{ errEl\.textContent = tr\("error\.pickPaymentMethod"\); return; \}/);
   assert.match(app, /bankFormAccount_\("bank-early-account", earlyErr\)/);
   assert.match(app, /bankFormAccount_\("bank-record-account"/);

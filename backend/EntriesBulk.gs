@@ -272,7 +272,7 @@ function appendObjectsBatch_(sheetName, objs) {
   objs.forEach(function (o) { pmForwardObject_(sheetName, o); });   // a deleted account's id → the account that took its history (AccountMove.gs)
   var sheet = getSheet(sheetName);
   var headers = getHeaders(sheet);
-  var rows = objs.map(function (o) { return headers.map(function (h) { return o[h] !== undefined ? (sheetName === 'Entries' ? sheetSafeText_(o[h]) : o[h]) : ''; }); });
+  var rows = objs.map(function (o) { return headers.map(function (h) { return o[h] !== undefined ? safeCellValue_(sheetName, h, o[h]) : ''; }); });
   sheet.getRange(sheet.getLastRow() + 1, 1, rows.length, headers.length).setValues(rows);
   if (ROWS_MEMO_) delete ROWS_MEMO_[sheetName];
   if (sheetName === 'Entries') bumpVersion_('ENTRIES_VERSION');

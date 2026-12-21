@@ -150,9 +150,11 @@ function unreadableSheetRows_() {
 // That also means a whole column read and written back must pass through here again. A plain number sent as text ("-5") stays a number.
 // Only for the Entries tab, whose free text is not in a plain-text column: a plain-text column (a phone on another tab) could keep the
 // apostrophe as part of the value.
+// Spaces, tabs or line breaks before the sign count too (Rafael, 2.110): a Sheet keeps " =1+1" as text, but a file exported from it
+// may not be opened the same way; the apostrophe costs nothing and the value reads back unchanged.
 function sheetSafeText_(v) {
   if (typeof v !== 'string' || !v) return v;
-  var c = v.charAt(0);
+  var c = v.replace(/^[ \t\r\n]+/, '').charAt(0);
   if (c !== '=' && c !== '+' && c !== '-' && c !== '@') return v;
   if (v.trim().length > 1 && !isNaN(Number(v))) return v;
   return "'" + v;
@@ -170,11 +172,21 @@ var SHEET_SAFE_COLUMNS_ = { Friends: ['name', 'notes'], Loans: ['description'], 
   'Business Openings': ['note'], 'Accountant Figures': ['note'],
   // Bank e-mails the app could not read (ManualGaps.gs): the sender and subject come from outside (testers 2.109). Its `id` is a
   // plain-text column, so it is stored as is and rows are still found by it.
-  'Unread Emails': ['sender', 'subject'] };
+  'Unread Emails': ['sender', 'subject'],
+  // Rafael, 2.110: text from statements, e-mails and file names (a statement line's shop, a file named "=evil.csv", a PDF's name,
+  // the bank's label, a gap's note). None is a plain-text column; rows are found by their ids, never by these columns.
+  'Statement Lines': ['description'], 'Import Batches': ['filename'], 'Statement Inbox': ['attachment_name', 'bank_label'],
+  'Statement Uploads': ['account_label', 'file_name'], Notices: ['text'], 'Statement Gaps': ['account_label', 'note'],
+  'Statement Senders': ['label'], 'Parsing Rules': ['sender', 'pattern'], 'Category Keywords': ['keyword'] };
 function safeCellValue_(sheetName, column, value) {
   value = pmForwardCell_(sheetName, column, value);   // a deleted account's id → the account that took its history (AccountMove.gs)
   if (sheetName === 'Entries') return sheetSafeText_(value);
   return (SHEET_SAFE_COLUMNS_[sheetName] || []).indexOf(column) >= 0 ? sheetSafeText_(value) : value;
+}
+
+// Whether a column's text goes through the guard (a whole column written back, Migrations.gs rewriteColumn_).
+function sheetSafeColumn_(sheetName, column) {
+  return sheetName === 'Entries' || (SHEET_SAFE_COLUMNS_[sheetName] || []).indexOf(column) >= 0;
 }
 
 function sheetSafeRows_(rows) {
