@@ -135,7 +135,7 @@ function telegramBotUsername_() {
 
 function getTelegramBot() {
   if (!telegramOffered_()) return { offered: false };
-  if (getTelegramToken_()) {
+  if (getTelegramToken_() || canMakeWhatsAppInvites_()) {
     // The owner's copy: linked from the Sheet menu as before; the card shows whether it is linked, and the invitations.
     return { offered: true, owner: true, on: telegramLinked_(), linked: telegramLinked_() };
   }
@@ -154,7 +154,7 @@ function getTelegramBot() {
 
 function turnOnTelegramBot() {
   if (!telegramOffered_()) throw codedError_('feature_off', tr_('telegramBot.off'));
-  if (getTelegramToken_()) return getTelegramBot();   // the owner's copy is linked from the Sheet menu
+  if (getTelegramToken_() || canMakeWhatsAppInvites_()) return getTelegramBot();   // the owner's copy is linked from the Sheet menu
   var props = PropertiesService.getScriptProperties();
   if (tgProp_(TG_KEY_PROP_).length < 24) props.setProperty(TG_KEY_PROP_, generateAccessCode_());
   if (tgProp_('TG_LINK_ID').length < 8) props.setProperty('TG_LINK_ID', Utilities.getUuid().replace(/-/g, '').substring(0, 16));

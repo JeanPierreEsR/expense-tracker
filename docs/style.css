@@ -4460,7 +4460,7 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 .drilldown-projection-label .info-pair > .info-btn { margin-left: 6px; }
 /* My profile → WhatsApp bot: the setup code wraps, so the whole code is visible before copying it (2026-11-16). */
-#wa-code { white-space: pre-wrap; word-break: break-all; }
+#wa-code, #tg-code { white-space: pre-wrap; word-break: break-all; }
 /* Needs review: "This is my Salary for August" (2026-11-17), ticked when the match is clear; Confirm answers it. */
 .review-plan-match { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: 0.875rem; }
 /* Its tick box is a real tick box (owner, 2026-11-21: the global box style drew it as a wide empty text box). */
@@ -4484,7 +4484,7 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 .due-block input[type="date"] { width: 100%; }
 /* WhatsApp invitation code (owner, 2026-11-19): big and spaced so it reads out easily */
 .wa-invite-code { font-size: 1.25rem; font-weight: 700; letter-spacing: 0.08em; margin: 4px 0 8px; user-select: all; }
-#wa-invite { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+#wa-invite, #tg-invite { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 
 /* A company copy's Overview (Business 2, piece 4): what it does not need is hidden; its two cards reuse the owed-row look. */
 #screen-overview.company-ov #overview-scope-row,

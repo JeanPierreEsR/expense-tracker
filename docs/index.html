@@ -1968,6 +1968,56 @@
             </div>
           </div>
 
+          <div id="my-profile-tg-card" hidden>
+            <button type="button" class="more-list-item md-row fits-toggle" id="tg-toggle" aria-expanded="false" aria-controls="tg-body">
+              <span><span class="md-title" data-i18n="prof.tgHead">Telegram bot</span><span class="hint md-sub" id="tg-count"></span></span>
+              <span class="more-list-chevron" id="tg-chevron">›</span>
+            </button>
+            <div id="tg-body" hidden>
+              <div id="tg-redeem" hidden>
+                <p class="hint" data-i18n="prof.tgRedeemHint">Add and confirm your transactions by writing to the app's Telegram bot. It works by invitation: type the code JP sent you and your phone number.</p>
+                <label for="tg-redeem-code" data-i18n="prof.waRedeemCodeLabel">Invitation code</label>
+                <input type="text" id="tg-redeem-code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="TG-XXXX-XXXX">
+                <label for="tg-redeem-number" data-i18n="prof.tgNumberLabel">Your phone number, with its country code</label>
+                <input type="tel" id="tg-redeem-number" inputmode="numeric" autocomplete="tel" data-i18n-placeholder="prof.waNumberPh" placeholder="51987654321">
+                <p class="hint error-text" id="tg-redeem-error" role="alert"></p>
+                <button type="button" class="primary" id="tg-redeem-btn" data-i18n="prof.waRedeemUse">Use the code</button>
+              </div>
+              <div id="tg-off" hidden>
+                <p class="hint" data-i18n="prof.tgHint">Add and confirm your transactions by writing to the app's Telegram bot. What you write goes only to your own app.</p>
+                <p class="hint error-text" id="tg-error" role="alert"></p>
+                <button type="button" class="primary" id="tg-on-btn" data-i18n="prof.waOn">Turn on</button>
+              </div>
+              <div id="tg-on" hidden>
+                <p class="hint" id="tg-status"></p>
+                <div id="tg-setup">
+                  <p class="hint" data-i18n="prof.tgCodeHint">Send this code to JP. Once he has added it, tap Open Telegram and then Start.</p>
+                  <textarea id="tg-code" class="bill-photo-text" rows="4" readonly spellcheck="false"></textarea>
+                  <p class="hint error-text" role="alert" id="tg-nocode" data-i18n="prof.waNoCode" hidden>The code is not ready yet. Close this screen and open it again in a minute.</p>
+                  <button type="button" class="primary" id="tg-copy-btn" data-i18n="prof.waCopy">Copy the code</button>
+                  <p class="hint" id="tg-copied" role="status"></p>
+                </div>
+                <button type="button" class="add-inline" id="tg-open-bot-btn" data-i18n="prof.tgOpenBot" hidden>Open Telegram</button>
+                <button type="button" class="secondary-btn" id="tg-off-btn" data-i18n="prof.waOff">Turn off</button>
+              </div>
+              <p class="hint" id="tg-owner" hidden></p>
+              <div id="tg-invite" hidden>
+                <p class="md-title" data-i18n="prof.waInviteHead">Invite a friend</p>
+                <p class="hint" data-i18n="prof.tgInviteHint">Type your friend's phone number to get their invitation code. They type it in their app, in More → My profile → Telegram bot.</p>
+                <label for="tg-invite-number" data-i18n="prof.tgInviteNumberLabel">Your friend's phone number, with its country code</label>
+                <input type="tel" id="tg-invite-number" inputmode="numeric" autocomplete="off" data-i18n-placeholder="prof.waNumberPh" placeholder="51987654321">
+                <p class="hint error-text" id="tg-invite-error" role="alert"></p>
+                <button type="button" class="primary" id="tg-invite-btn" data-i18n="prof.waInviteMake">Make the code</button>
+                <div id="tg-invite-result" hidden>
+                  <p class="hint" id="tg-invite-for"></p>
+                  <p class="wa-invite-code" id="tg-invite-code"></p>
+                  <button type="button" class="add-inline" id="tg-invite-copy-btn" data-i18n="prof.waInviteCopy">Copy the invitation</button>
+                  <p class="hint" id="tg-invite-copied" role="status"></p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div id="my-profile-devices-card">
             <button type="button" class="more-list-item md-row fits-toggle" id="devices-toggle" aria-expanded="false" aria-controls="devices-body">
               <span><span class="md-title" data-i18n="devices.title">Where I'm signed in</span><span class="hint md-sub" id="devices-count"></span></span>
@@ -2033,7 +2083,7 @@
 
         <div id="privacy-tg" hidden>
           <p class="hint"><strong data-i18n="privacy.tgTitle">The Telegram bot (you linked it)</strong></p>
-          <p class="hint"><span data-i18n="privacy.tg">What you send to your Telegram bot passes through Telegram.</span><span id="privacy-tg-relay" hidden> <span data-i18n="privacy.tgRelay">It also passes through a relay on Cloudflare.</span></span></p>
+          <p class="hint"><span data-i18n="privacy.tg">What you send to your Telegram bot passes through Telegram.</span><span id="privacy-tg-relay" hidden> <span data-i18n="privacy.tgRelay">It also passes through a relay on Cloudflare.</span></span><span id="privacy-tg-friend" hidden> <span data-i18n="privacy.tgFriend">The bot is JP's: a relay JP runs on Cloudflare passes your messages to your app.</span></span></p>
         </div>
 
         <div id="privacy-wa" hidden>

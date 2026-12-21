@@ -21601,17 +21601,21 @@ async function showMyProfileScreen() {
   // code entry ("By invitation from JP") until a right code turns it into the usual card.
   document.getElementById("my-profile-wa-card").hidden = !(caps.whatsappBot || caps.whatsappInvite);
   waOpenRow_(false);
+  document.getElementById("my-profile-tg-card").hidden = !(caps.telegramBot || caps.telegramInvite);   // the same rule, for Telegram
+  tgOpenRow_(false);
   tabsOpenRow_(false);
   drawTabsCard_();
   fitsOcc_ = occupationFromSettings_(String((meta && meta.settings && meta.settings.profile) || "").split(","));
   try {
-    const [names, state, , wa] = await Promise.all([
+    const [names, state, , wa, tg] = await Promise.all([
       callApi("getOwnerNames", {}),
       caps.profileState && caps.profile ? callApi("getProfileState", {}) : Promise.resolve(null),
       loadDevices_().catch(() => null),   // a failure here only leaves the row without its count; opening it tries again
-      caps.whatsappBot || caps.whatsappInvite ? callApi("getWhatsAppBot", {}) : Promise.resolve(null)
+      caps.whatsappBot || caps.whatsappInvite ? callApi("getWhatsAppBot", {}) : Promise.resolve(null),
+      caps.telegramBot || caps.telegramInvite ? callApi("getTelegramBot", {}) : Promise.resolve(null)
     ]);
     drawWhatsAppBot_(wa);
+    drawTelegramBot_(tg);
     renderOwnerNames_(names);
     // A saved pick shows as clicked only while its category still exists (hidden or deleted ones are not clicked any more).
     if (state && Array.isArray(state.active)) {
@@ -21651,19 +21655,26 @@ function refreshPrivacyWa_() {
   // The bot is mentioned only to people who used it (owner, 2026-11-21: a mention implies more notices), and still after they turn
   // it off, since JP's relay keeps their number until JP removes it. An older backend only says whether it is on now.
   const waUsed = caps.whatsappBotUsed !== undefined ? !!caps.whatsappBotUsed : !!caps.whatsappBotOn;
+  // JP's shared Telegram bot (plan "Telegram bot for friends", 2026-12-21): the same rule as WhatsApp's, ever turned on.
+  const tgUsed = !!caps.telegramBotUsed;
   const el = document.getElementById("privacy-wa");
   if (el) el.hidden = !waUsed;
-  [["privacy-send", "privacy.send", "privacy.sendWa"], ["erase-kept-by-jp", "erase.keptByJp", "erase.keptByJpWa"]].forEach(([id, plain, wa]) => {
+  const pick = (plain, wa, tgKey, both) => (waUsed && tgUsed ? both : waUsed ? wa : tgUsed ? tgKey : plain);
+  [["privacy-send", "privacy.send", "privacy.sendWa", "privacy.sendTg", "privacy.sendBots"],
+   ["erase-kept-by-jp", "erase.keptByJp", "erase.keptByJpWa", "erase.keptByJpTg", "erase.keptByJpBots"]].forEach(([id, plain, wa, tgKey, both]) => {
     const p = document.getElementById(id);
     if (!p) return;
-    p.setAttribute("data-i18n", waUsed ? wa : plain);   // a language switch redraws it with the same choice
-    p.textContent = tr(waUsed ? wa : plain);
+    const key = pick(plain, wa, tgKey, both);
+    p.setAttribute("data-i18n", key);   // a language switch redraws it with the same choice
+    p.textContent = tr(key);
   });
-  // Telegram (and its Cloudflare relay) only for someone whose bot is linked (owner, 2026-11-18).
+  // Telegram (and its Cloudflare relay) only for someone whose bot is linked (owner, 2026-11-18), or who used JP's shared bot.
   const tg = document.getElementById("privacy-tg");
-  if (tg) tg.hidden = !caps.telegramLinked;
+  if (tg) tg.hidden = !(caps.telegramLinked || tgUsed);
   const relay = document.getElementById("privacy-tg-relay");
-  if (relay) relay.hidden = !caps.telegramRelay;
+  if (relay) relay.hidden = !caps.telegramRelay || tgUsed;
+  const friend = document.getElementById("privacy-tg-friend");
+  if (friend) friend.hidden = !tgUsed;
 }
 let waBot_ = null;   // the server's last answer (getWhatsAppBot): the setup tutorial and "Open the bot" read it
 function drawWhatsAppBot_(s) {
@@ -21699,11 +21710,15 @@ document.getElementById("wa-on-btn").addEventListener("click", async () => {
   const err = document.getElementById("wa-error");
   const number = document.getElementById("wa-number").value.replace(/\D/g, "");
   if (number.length < 8 || number.length > 15) { err.textContent = tr("prof.waBadNumber"); return; }
-  if (!(await askConfirmApp_(tr("prof.waConfirm"), tr("confirmBtn.waOn"), { plain: true }))) return;
+  const tgOn = !!(tgBot_ && tgBot_.on && !tgBot_.owner);   // one review bot at a time (TelegramFriends.gs)
+  if (!(await askConfirmApp_(tr("prof.waConfirm") + (tgOn ? " " + tr("prof.waConfirmTgOff") : ""), tr("confirmBtn.waOn"), { plain: true }))) return;
   const btn = document.getElementById("wa-on-btn");
   btn.disabled = true;
   err.textContent = "";
-  try { drawWhatsAppBot_(await callApi("turnOnWhatsAppBot", { number })); }
+  try {
+    drawWhatsAppBot_(await callApi("turnOnWhatsAppBot", { number }));
+    if (tgOn) drawTelegramBot_(await callApi("getTelegramBot", {}).catch(() => tgBot_));
+  }
   catch (e) { err.textContent = e.message; }
   finally { btn.disabled = false; }
 });
@@ -21782,6 +21797,174 @@ document.getElementById("wa-open-bot-btn").addEventListener("click", () => {
   if (!homeScreen) { window.open(url, "_blank", "noopener"); return; }
   location.href = url;
 });
+
+// ---- My profile → Telegram bot (owner's plan "Telegram bot for friends", approved 2026-12-21; backend/TelegramFriends.gs) ----
+// Everyone uses JP's one bot; the relay sends each person's messages to their own copy. By invitation, like the WhatsApp bot. On
+// the owner's copy (linked from the Sheet menu) the card only says whether it is linked, and makes invitations. A friend turns it
+// on, copies the code for JP ("TG1 <link id> <address> <key>"), and once JP has added it taps Open Telegram, then Start: the bot
+// links the chat and starts its tour. One review bot at a time: turning one on turns the other off (the app asks first).
+function tgOpenRow_(open) {
+  document.getElementById("tg-body").hidden = !open;
+  document.getElementById("tg-toggle").setAttribute("aria-expanded", open ? "true" : "false");
+  document.getElementById("tg-chevron").textContent = open ? "⌄" : "›";
+}
+document.getElementById("tg-toggle").addEventListener("click", () => {
+  const opening = document.getElementById("tg-body").hidden;
+  tgOpenRow_(opening);
+  // The setup tutorial starts when the person opens the row, never when the screen loads (as the WhatsApp one).
+  if (opening) setTimeout(() => { if (tgRealWanted_()) startTgReal_(); }, 300);
+});
+let tgBot_ = null;   // the server's last answer (getTelegramBot)
+function drawTelegramBot_(s) {
+  tgBot_ = s || null;
+  const caps = (meta && meta.capabilities) || {};
+  const invited = !(s && s.offered === false);
+  const owner = !!(s && s.owner);
+  const on = !!(s && s.on);
+  document.getElementById("tg-redeem").hidden = invited;
+  document.getElementById("tg-redeem-error").textContent = "";
+  document.getElementById("tg-invite").hidden = !(invited && caps.telegramInviteMake);
+  if (!invited) {
+    document.getElementById("tg-count").textContent = tr("prof.waByInvite");
+    ["tg-off", "tg-on", "tg-owner"].forEach((id) => { document.getElementById(id).hidden = true; });
+    return;
+  }
+  const ownerLine = document.getElementById("tg-owner");
+  ownerLine.hidden = !owner;
+  if (owner) {
+    document.getElementById("tg-count").textContent = s ? tr(s.linked ? "prof.tgLinked" : "prof.waIsOff") : "";
+    ownerLine.textContent = tr(s.linked ? "prof.tgOwnerLinked" : "prof.tgOwnerNot");
+    document.getElementById("tg-off").hidden = true;
+    document.getElementById("tg-on").hidden = true;
+    return;
+  }
+  document.getElementById("tg-count").textContent = s ? tr(!on ? "prof.waIsOff" : s.linked ? "prof.tgLinked" : "prof.waIsOn") : "";
+  document.getElementById("tg-off").hidden = on;
+  document.getElementById("tg-on").hidden = !on;
+  document.getElementById("tg-error").textContent = "";
+  document.getElementById("tg-copied").textContent = "";
+  if (on) {
+    document.getElementById("tg-status").textContent = tr(s.linked ? "prof.tgOnLinked" : "prof.tgOnWaiting");
+    document.getElementById("tg-code").value = s.code || "";
+  }
+  // Once the chat is linked the code has done its job: only Open Telegram and Turn off stay.
+  document.getElementById("tg-setup").hidden = !on || !!(s && s.linked);
+  document.getElementById("tg-nocode").hidden = !on || !!(s && s.code);
+  document.getElementById("tg-copy-btn").hidden = on && !(s && s.code);
+  document.getElementById("tg-open-bot-btn").hidden = !(on && s && s.link);
+  if (s && meta && meta.capabilities) {
+    if (on) meta.capabilities.telegramBotUsed = true;
+    meta.capabilities.telegramLinked = !!(on && s.linked);
+  }
+  refreshPrivacyWa_();
+}
+document.getElementById("tg-on-btn").addEventListener("click", async () => {
+  const err = document.getElementById("tg-error");
+  const waOn = !!(waBot_ && waBot_.on);
+  if (!(await askConfirmApp_(tr("prof.tgConfirm") + (waOn ? " " + tr("prof.tgConfirmWaOff") : ""), tr("confirmBtn.waOn"), { plain: true }))) return;
+  const btn = document.getElementById("tg-on-btn");
+  btn.disabled = true;
+  err.textContent = "";
+  try {
+    drawTelegramBot_(await callApi("turnOnTelegramBot", {}));
+    if (waOn) drawWhatsAppBot_(await callApi("getWhatsAppBot", {}).catch(() => waBot_));
+  }
+  catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+});
+document.getElementById("tg-off-btn").addEventListener("click", async () => {
+  if (!(await askConfirmApp_(tr("prof.tgOffConfirm"), tr("confirmBtn.waOff")))) return;
+  const btn = document.getElementById("tg-off-btn");
+  btn.disabled = true;
+  try { drawTelegramBot_(await callApi("turnOffTelegramBot", {})); }
+  catch (e) { document.getElementById("tg-copied").textContent = e.message; }
+  finally { btn.disabled = false; }
+});
+// The friend's side: the code JP sent + their phone number (the whole invitation pasted works too). It waits on purpose.
+document.getElementById("tg-redeem-btn").addEventListener("click", async () => {
+  const err = document.getElementById("tg-redeem-error");
+  const typed = document.getElementById("tg-redeem-code").value.trim();
+  const found = typed.match(/TG-?[0-9A-Z]{4}-?[0-9A-Z]{4}/i);
+  const code = found ? found[0] : typed;
+  const number = document.getElementById("tg-redeem-number").value.replace(/\D/g, "");
+  if (!code) { err.textContent = tr("prof.waRedeemNoCode"); return; }
+  if (number.length < 8 || number.length > 15) { err.textContent = tr("prof.waBadNumber"); return; }
+  const btn = document.getElementById("tg-redeem-btn");
+  btn.disabled = true;
+  err.textContent = "";
+  try {
+    const r = await callApi("useTelegramInvite", { code, number });
+    if (meta && meta.capabilities) meta.capabilities.telegramBot = true;
+    document.getElementById("tg-redeem-code").value = "";
+    drawTelegramBot_(r.bot);
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+});
+// Invite a friend (the owner's copy only, capability telegramInviteMake).
+let tgInvite_ = null;
+document.getElementById("tg-invite-btn").addEventListener("click", async () => {
+  const err = document.getElementById("tg-invite-error");
+  const number = document.getElementById("tg-invite-number").value.replace(/\D/g, "");
+  document.getElementById("tg-invite-copied").textContent = "";
+  if (number.length < 8 || number.length > 15) { err.textContent = tr("prof.waBadNumber"); document.getElementById("tg-invite-result").hidden = true; return; }
+  const btn = document.getElementById("tg-invite-btn");
+  btn.disabled = true;
+  err.textContent = "";
+  try {
+    tgInvite_ = await callApi("makeTelegramInvite", { number });
+    document.getElementById("tg-invite-for").textContent = tr("prof.waInviteFor", { number: "+" + tgInvite_.number });
+    document.getElementById("tg-invite-code").textContent = tgInvite_.code;
+    document.getElementById("tg-invite-result").hidden = false;
+  } catch (e) { err.textContent = e.message; }
+  finally { btn.disabled = false; }
+});
+document.getElementById("tg-invite-copy-btn").addEventListener("click", async () => {
+  const msg = document.getElementById("tg-invite-copied");
+  if (!tgInvite_) return;
+  const text = tr("prof.tgInviteMessage", { code: tgInvite_.code, number: tgInvite_.number });
+  try { await navigator.clipboard.writeText(text); msg.textContent = tr("prof.tgInviteCopied"); }
+  catch (e) { msg.textContent = tr("prof.waCopyByHand"); }
+});
+document.getElementById("tg-copy-btn").addEventListener("click", async () => {
+  const box = document.getElementById("tg-code"), msg = document.getElementById("tg-copied");
+  try { await navigator.clipboard.writeText(box.value); msg.textContent = tr("prof.tgCopied"); }
+  catch (e) { box.focus(); box.select(); msg.textContent = tr("prof.waCopyByHand"); }
+});
+// Opens the bot in Telegram with the Start link (t.me/<bot>?start=<link id>); Start links the chat to this copy.
+document.getElementById("tg-open-bot-btn").addEventListener("click", () => {
+  if (!tgBot_ || !/^https:\/\/t\.me\/[A-Za-z0-9_]+\?start=[A-Za-z0-9_-]+$/.test(tgBot_.link || "")) return;
+  if (!isHomeScreenApp_()) { window.open(tgBot_.link, "_blank", "noopener"); return; }
+  location.href = tgBot_.link;
+});
+
+// Real tutorial: turning the Telegram bot on, the same shape as the WhatsApp one below (invitation, Turn on, Copy, Open Telegram).
+function tgRealWanted_() {
+  return !!tgBot_ && !tgBot_.owner && !tgBot_.on && !isTaught_("tgbot") && realChanceLeft_("tgbot", true) && realScreenFree_() &&
+    !document.getElementById("tg-body").hidden && !document.getElementById("screen-my-profile").hidden;
+}
+function startTgReal_() {
+  let started = false;
+  const shown = (id) => { const el = document.getElementById(id); return !!el && !el.hidden && !!el.getClientRects().length; };
+  const digitsOk = (id) => { const n = document.getElementById(id).value.replace(/\D/g, ""); return n.length >= 8 && n.length <= 15; };
+  const redeemErr = () => document.getElementById("tg-redeem-error").textContent.trim();
+  const steps = [
+    { key: "intro", text: () => tr("rt.tg.intro"), button: () => tr("spot.g.start"), after: () => { started = true; markTaught_("tgbot", "real"); } },
+    { key: "code", target: "#tg-redeem-code", blurTap: true, text: () => tr("rt.tg.code"), visit: "#tg-redeem-code",
+      ok: () => !!document.getElementById("tg-redeem-code").value.trim(), holdsUntil: "use", before: async () => shown("tg-redeem") },
+    { key: "number", target: "#tg-redeem-number", blurTap: true, text: (fix) => tr(fix ? "rt.wa.numberFix" : "rt.tg.number"), visit: "#tg-redeem-number",
+      ok: () => digitsOk("tg-redeem-number"), holdsUntil: "use", before: async () => shown("tg-redeem") },
+    { key: "use", target: () => (redeemErr() ? document.getElementById("tg-redeem") : document.getElementById("tg-redeem-btn")),
+      text: () => tr(redeemErr() ? "rt.wa.useFix" : "rt.wa.use"), until: () => shown("tg-off"), before: async () => shown("tg-redeem") },
+    { key: "on", target: "#tg-on-btn", text: () => tr("rt.wa.on"), until: () => shown("tg-on"), wait: 15000 },
+    { key: "copy", target: "#tg-copy-btn", text: () => tr("rt.tg.copy"), until: () => !!document.getElementById("tg-copied").textContent.trim(),
+      before: async () => !!(tgBot_ && tgBot_.code) },
+    { keep: true, text: () => tr("rt.wa.noCode"), button: () => tr("spot.g.done"), before: async () => !(tgBot_ && tgBot_.code) },
+    { keep: true, look: true, target: () => (tgBot_ && tgBot_.link ? document.getElementById("tg-open-bot-btn") : document.getElementById("tg-code")),
+      text: () => tr(tgBot_ && tgBot_.link ? "rt.tg.sendOpen" : "rt.tg.send"), button: () => tr("spot.g.done"), before: async () => !!(tgBot_ && tgBot_.code) }
+  ];
+  Spotlight.run(realSteps_(steps), { labels: realLabels_(), busy: () => perfInflight_ > 0,
+    onFinish: async (how) => { if (!started) spendRealChance_("tgbot"); if (how === "lost") setTimeout(() => showAppMessage_(tr("spot.g.lost")), 0); } });
+}
 
 // ---- Real tutorial: turning the WhatsApp bot on (owner's plan "Bot tutorial - WhatsApp and Telegram", 2026-11-20) ----
 // Starts when the person opens the "WhatsApp bot" row of My profile while the bot is off (a closed row has no size: never from the
