@@ -166,6 +166,9 @@ function doPostInner_(e) {
       var payload = body.payload || {};
       var thenReads = payload._then;   // reads the app wants back with this save (see runThenReads_)
       if (thenReads) delete payload._then;
+      // The Mac helper's key opens only HELPER_ACTIONS_ (Auth.gs); its tools never send _then, and reads riding along with one of its
+      // actions would open every get…/list… (entries, sessions, the Apple Pay key, the bot code) to that key (testers 2.109).
+      if (body.sessionToken === undefined && body.helperKey !== undefined) thenReads = null;
       checkMoneyPayload_(body.action, payload);   // amounts, currencies, dates, accounts, lengths (testers 2.68.2)
       try {
         response = { ok: true, data: routeActionOnce_(body.action, payload) };

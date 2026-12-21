@@ -185,6 +185,22 @@ test("the Mac helper's key works for its four photo actions and the app-version 
   assert.equal(post(rt, { helperKey: "wrong", action: "listPhotoJobs", payload: {} }).ok, false);
 });
 
+test("the helper key never brings back _then reads (only its own actions); a session still does", () => {
+  const { rt } = freshApp({ entries: 100 });
+  rt.svc.props.set("HELPER_KEY", "h".repeat(32));
+  const reads = [["listEntries", { limit: 1 }], ["listSessions", {}], ["getMeta", {}], ["getApplePaySetup", {}], ["getWhatsAppBotState", {}]];
+  const res = post(rt, { helperKey: "h".repeat(32), action: "listPhotoJobs", payload: { _then: reads } });
+  assert.equal(res.ok, true);
+  assert.equal(res.then, undefined, "no reads ride along with a helper-key request");
+  assert.ok(!JSON.stringify(res).includes("sessionToken"));
+  assert.equal(post(rt, { helperKey: "h".repeat(32), action: "getMany", payload: { reads } }).ok, false, "getMany is not a helper action");
+  const { sessionToken } = signIn(rt);
+  const mine = post(rt, { sessionToken, action: "getMeta", payload: { _then: [["listEntries", { limit: 1 }]] } });
+  assert.equal(mine.ok, true);
+  assert.equal(mine.then.length, 1);
+  assert.equal(mine.then[0].ok, true);
+});
+
 test("the helper key is not accepted as an access code, and vice versa", () => {
   const { rt } = freshApp({ entries: 100 });
   rt.svc.props.set("HELPER_KEY", "h".repeat(32));
