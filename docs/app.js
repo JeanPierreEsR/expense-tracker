@@ -71,9 +71,35 @@ new MutationObserver((changes) => changes.forEach((c) => {
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
   box.tabIndex = -1;
+  nameSheet_(box);
   if (c.oldValue !== null) sheetBackToTop_(b);   // (it was closed: this is an opening)
   if (!b.contains(document.activeElement)) { modalOpeners_.set(b, document.activeElement); box.focus({ preventScroll: true }); }
 })).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+
+// VoiceOver reads a window's name as it opens (testers 2.96, Paola: every sheet was a nameless "dialog"). A sheet with no name of its
+// own takes its title: the first piece of text in its header row (not a button), or else its first heading. Ids made here start "sheet-title-".
+let sheetTitleSeq_ = 0;
+function nameSheet_(box) {
+  if (box.hasAttribute("aria-label") || (box.getAttribute("aria-labelledby") && !box.dataset.autoName)) return;
+  const head = box.querySelector(".currency-modal-header");
+  // (an empty title is fine: some sheets write it just after opening, and the name is read from it live). A title that shares its box
+  // with a button (an ⓘ, a Back arrow) is looked for inside that box.
+  const titleIn = (parent) => {
+    for (const el of parent.children) {
+      if (el.tagName === "BUTTON" || el.tagName === "INPUT" || el.tagName.toLowerCase() === "svg" || el.hidden) continue;
+      if (!el.querySelector("button, input")) { if (el.textContent.trim() || el.id) return el; continue; }
+      const inner = titleIn(el);
+      if (inner) return inner;
+    }
+    return null;
+  };
+  let title = head ? titleIn(head) : null;
+  if (!title) title = box.querySelector("h1, h2, h3, h4");
+  if (!title) return;
+  if (!title.id) title.id = "sheet-title-" + (++sheetTitleSeq_);
+  box.setAttribute("aria-labelledby", title.id);
+  box.dataset.autoName = "1";
+}
 
 // Every sheet opens at its top (owner, 2026-11-14: "Add a trip" reopened where the last one was left scrolled). What a sheet was left
 // scrolled to is remembered as it scrolls; at the next opening exactly those places go back to 0, so a sheet that scrolls itself to a
@@ -550,6 +576,7 @@ function renderCurrencyChips(target) {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "currency-chip" + (code === current ? " active" : "");
+    chip.setAttribute("aria-pressed", String(code === current));   // VoiceOver says which one is chosen (testers 2.96)
     chip.innerHTML = `<span>${cur.flag}</span><span>${cur.code}</span>`;
     chip.addEventListener("click", () => selectCurrency(code, target, true));
     container.appendChild(chip);
@@ -736,12 +763,15 @@ const listSearchHit_ = (key, ...texts) => { const q = listSearchQ_(key); return 
 function listSearchSync_(key, count, shown) {
   const q = listSearchQ_(key);
   document.getElementById(key + "-search-box").hidden = count <= FRIEND_QUICK_ && !q;
-  document.getElementById(key + "-search-none").hidden = !q || shown > 0;
+  // Its words are put in only as it appears, so VoiceOver (role="status") reads them then (testers 2.96).
+  const none = document.getElementById(key + "-search-none"), hide = !q || shown > 0;
+  if (hide) { none.hidden = true; none.textContent = ""; } else if (none.hidden) { none.hidden = false; none.textContent = tr("listSearch.none"); }
 }
 function listSearchReset_(key) {
   listSearchEl_(key).value = "";
   document.getElementById(key + "-search-clear").hidden = true;
-  document.getElementById(key + "-search-none").hidden = true;
+  const none = document.getElementById(key + "-search-none");
+  none.hidden = true; none.textContent = "";
 }
 function wireListSearch_(key, redraw) {
   const input = listSearchEl_(key), clear = document.getElementById(key + "-search-clear");
@@ -1047,7 +1077,17 @@ function accountLastUsed_() {
   accountLastUsedCache_ = { src: searchIndex, n: rows.length, map };
   return map;
 }
+// The phone's copy of the entries arrived (or changed): account boxes filled before it were sorted by name ("by name until it loads"),
+// and a form that does not fill its box again on opening kept that order (testers 2.109.2: Tidy's loan form, opened from a fresh start,
+// listed Backup debit first). Every account box not in sight takes the recent order; one on screen is left as the person sees it.
+function reshortAccountLists_() {
+  document.querySelectorAll("select").forEach((sel) => {
+    if (sel === document.activeElement || !sel._acctShort || !sel.closest("[hidden]")) return;
+    accountShortList_(sel);
+  });
+}
 function accountShortList_(sel) {
+  if (sel) sel._acctShort = true;
   // The Banco de la Nación account (detracciones) always comes after the others (" " sorts above "", below any date).
   personShortList_(sel, { lastUsed: (id) => isDetractionAccount_(id) ? "" : accountLastUsed_()[id] || " ", title: () => tr("friendPick.account"), noneKey: "friendPick.noneThing" });
 }
@@ -5946,6 +5986,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
 // ("🇺🇸 −USD 10.00"), never "−🇺🇸 USD 10.00" (owner 2026-10-29).
 function formatAmount(amount, currency, prefix) {
   const flag = currency === homeCur() ? "" : findCurrency(currency).flag + " ";
+  if ((prefix === "−" || prefix === "+" || prefix === "-") && Math.round(Math.abs(Number(amount)) * 100) === 0) prefix = "";   // zero has no sign
   return `${flag}${prefix || ""}${escapeHtml(currency)} ${Number(amount).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;   // (a currency can be typed by hand in the Sheet: Rafael, 2026-11-09)
 }
 
@@ -6062,11 +6103,20 @@ function renderEntryAmountPlainHtml_(entry) {
       })()
     : entry;
   const html = renderEntryAmountPlain_(shown);
+  // Zero has no sign (testers 2.109: a fully refunded purchase read "−PEN 0.00").
+  if (Math.abs(entryPrimaryShown_(shown)) < 0.005) return html;
   if (dir === "in") return html.replace('class="primary-amt">', 'class="primary-amt withdrawal-amt">+');
   if (dir === "out") return html.replace('class="primary-amt">', 'class="primary-amt">−');
   return html;
 }
 
+// The number renderEntryAmountPlain_ shows big (the person's share, in the main currency when there is a rate).
+function entryPrimaryShown_(entry) {
+  const hasSplit = entry.own_share != null && Math.abs(Number(entry.own_share) - Number(entry.amount)) > 0.005;
+  if (entry.currency === homeCur()) return Number(hasSplit ? entry.own_share : entry.amount) || 0;
+  if (entry.amount_pen == null) return Number(entry.amount) || 0;
+  return Number(hasSplit && entry.own_share_pen != null ? entry.own_share_pen : entry.amount_pen) || 0;
+}
 function renderEntryAmountPlain_(entry) {
   const hasSplit = entry.own_share != null &&
     Math.abs(Number(entry.own_share) - Number(entry.amount)) > 0.005;
@@ -6890,6 +6940,7 @@ function syncSearchIndex_(opts) {
       }
       searchIndexLoadedAt = Date.now();
       searchIndexError = "";
+      reshortAccountLists_();
       searchCachePut_({ v: SEARCH_CACHE_VERSION, rows: searchIndex, sync: searchSync });
     })
     .catch((err) => {
@@ -7080,12 +7131,14 @@ function openEntriesCategorySheet_() {
       const left = result.kept.filter((k) => k.reason !== "same");
       if (left.length) showAppMessage_(tr("entriesBulk.resultKeptChange", { items: entriesBulkKeptText_(left, (id) => { const e = known.get(id); return e ? entriesBulkLabel_(e) : id; }) }));
       if (!result.changed.length) return;
-      showUndoToast_(tr("entriesBulk.catDone", { n: result.changed.length, category: targetNames }), async () => {
-        await callApi("undoSetEntriesCategory", entriesListThen_({ changes: result.changed, annualIds: result.annualIds }));
-        showToast_(tr("entriesBulk.catUndone"));
-        try { await refreshEntryList(); } catch (e) { /* the list shows its own error */ }
-        if (searchActive) await refreshSearchAfterEdit_();
-        afterNewEntrySaved_();
+      // Every bulk Undo is a save behind the screen (offline it waits with the amber bar and goes once; owner 2026-12-21).
+      const changes = result.changed, annualIds = result.annualIds;
+      showUndoToast_(tr("entriesBulk.catDone", { n: changes.length, category: targetNames }), () => {
+        saveBehindScreen_(() => callApi("undoSetEntriesCategory", entriesListThen_({ changes, annualIds })), async () => {
+          try { await refreshEntryList(); } catch (e) { /* the list shows its own error */ }
+          if (searchActive) await refreshSearchAfterEdit_();
+          afterNewEntrySaved_();
+        }, { busy: "entriesBulk.changing", done: "entriesBulk.catUndone", what: nsWhat_("category", tr("entriesBulk.undoWhat", { n: changes.length })) });
       });
     }, { busy: "entriesBulk.changing" });
   });
@@ -7116,7 +7169,10 @@ document.getElementById("entries-change-selected-btn").addEventListener("click",
   const body = document.getElementById("entries-bulk-body");
   document.getElementById("entries-bulk-title").textContent = tr("entriesBulk.changeTitle", { n: entriesSelected_.size });
   const tripNow = (meta.trips || []).find((t) => t.id === tripDetailId_);
-  body.innerHTML = choices.map(([icon, key], i) => `<button type="button" class="more-list-item md-row entries-change-choice" data-i="${i}"><span class="md-title">${icon} ${escapeHtml(tr(key, { name: tripNow ? tripNow.name : "" }))}</span><span class="more-list-chevron">›</span></button>`).join("");
+  // Split with friends takes at most 100 expenses (the others take all 300): said on its row, before it is tapped (testers 2.109).
+  const nExp = entriesChecked_().filter((e) => e.type === "expense").length;
+  const sub = (key) => (key === "entriesBulk.menuSplit" && nExp > BULK_SPLIT_MAX_ ? `<span class="hint md-sub">${escapeHtml(tr("entriesBulk.splitLimitSub", { n: BULK_SPLIT_MAX_, k: nExp }))}</span>` : "");
+  body.innerHTML = choices.map(([icon, key], i) => `<button type="button" class="more-list-item md-row entries-change-choice" data-i="${i}"><span><span class="md-title">${icon} ${escapeHtml(tr(key, { name: tripNow ? tripNow.name : "" }))}</span>${sub(key)}</span><span class="more-list-chevron">›</span></button>`).join("");
   body.querySelectorAll(".entries-change-choice").forEach((b) => b.addEventListener("click", () => choices[Number(b.dataset.i)][2]()));
   bringModalToFront_(backdrop);
   backdrop.hidden = false;
@@ -7170,11 +7226,11 @@ function entriesSetTrip_(sendIds, tripId) {
       await entriesAfterChange_();
       refreshTripsList_().catch(() => {});   // the trip totals follow
       if (!result || !result.changed.length) return;
-      showUndoToast_(tripId ? tr("entriesBulk.tripDone", { n: result.changed.length, trip: tripName }) : tr("entriesBulk.tripRemoved", { n: result.changed.length }), async () => {
-        await callApi("undoSetEntriesTrip", entriesListThen_({ changes: result.changed }));
-        showToast_(tr("entriesBulk.catUndone"));
-        await entriesAfterChange_();
-        refreshTripsList_().catch(() => {});
+      const changes = result.changed;
+      showUndoToast_(tripId ? tr("entriesBulk.tripDone", { n: changes.length, trip: tripName }) : tr("entriesBulk.tripRemoved", { n: changes.length }), () => {
+        saveBehindScreen_(() => callApi("undoSetEntriesTrip", entriesListThen_({ changes })), async () => {
+          await allRefreshed_(entriesAfterChange_(), refreshTripsList_());
+        }, { busy: "entriesBulk.linking", done: "entriesBulk.catUndone", what: nsWhat_("trip", tr("entriesBulk.undoWhat", { n: changes.length })) });
       });
     }, { busy: "entriesBulk.linking" });
 }
@@ -7188,7 +7244,7 @@ function openEntriesSplitSheet_() {
   const checked = entriesChecked_();
   const expenses = checked.filter((e) => e.type === "expense");
   if (!expenses.length) { showAppMessage_(tr("entriesBulk.splitNothingEligible")); return; }
-  if (expenses.length > BULK_SPLIT_MAX_) { showAppMessage_(tr("entriesBulk.limit", { n: BULK_SPLIT_MAX_ })); return; }
+  if (expenses.length > BULK_SPLIT_MAX_) { showAppMessage_(tr("entriesBulk.splitLimit", { n: BULK_SPLIT_MAX_, k: expenses.length })); return; }
   // The trip group is offered when every ticked expense is in the same trip (a trip's screen, or Home ticks from one trip).
   const tripIds = [...new Set(expenses.map((e) => String(e.trip_id || "")))];
   const tripId = tripIds.length === 1 && tripIds[0] && tripIds[0] !== "-none-" ? tripIds[0] : "";
@@ -7209,9 +7265,10 @@ function openEntriesSplitSheet_() {
       ${ways.length > 1 ? `<div class="split-ways" id="entries-bulk-split-ways"></div>` : ""}
       <label><b>${escapeHtml(tr("entriesBulk.splitWith", { n: expenses.length }))}</b></label>
       <div class="tags-list" id="entries-bulk-split-chips"></div>
+      <button type="button" class="add-inline" id="entries-bulk-split-add">${escapeHtml(tr("common.addFriend"))}</button>
       <div class="type-tabs budget-period-tabs" id="entries-bulk-split-modes">
-        <button type="button" class="type-tab${st.mode === "equal" ? " active" : ""}" data-mode="equal">${escapeHtml(tr("split.equal"))}</button>
-        <button type="button" class="type-tab${st.mode === "percent" ? " active" : ""}" data-mode="percent">${escapeHtml(tr("split.percent"))}</button>
+        <button type="button" class="type-tab${st.mode === "equal" ? " active" : ""}" data-mode="equal" aria-pressed="${st.mode === "equal"}">${escapeHtml(tr("split.equal"))}</button>
+        <button type="button" class="type-tab${st.mode === "percent" ? " active" : ""}" data-mode="percent" aria-pressed="${st.mode === "percent"}">${escapeHtml(tr("split.percent"))}</button>
       </div>
       <div id="entries-bulk-split-group" hidden>
         <label for="entries-bulk-split-count">${escapeHtml(tr("split.groupCount"))}</label>
@@ -7226,7 +7283,7 @@ function openEntriesSplitSheet_() {
       <p class="hint" id="entries-bulk-split-payers" hidden></p>
     </div>
     ${leftOut > 0 ? `<p class="hint">${escapeHtml(tr("entriesBulk.splitLeftOut", { n: leftOut }))}</p>` : ""}
-    <p class="hint" id="entries-bulk-split-error" style="color:var(--danger);"></p>
+    <p class="hint" id="entries-bulk-split-error" role="alert" style="color:var(--danger);"></p>
     <button type="button" class="primary" id="entries-bulk-split-apply">${escapeHtml(tr("entriesBulk.splitGo"))}</button>
     <button type="button" class="add-inline" id="entries-bulk-unsplit-apply">${escapeHtml(tr("entriesBulk.splitNone"))}</button>
     <p class="hint">${escapeHtml(tr("entriesBulk.splitHint"))}</p>`;
@@ -7245,14 +7302,14 @@ function openEntriesSplitSheet_() {
   };
   const drawSummary = () => {
     drawPayers();
-    errorEl.textContent = "";
     const sum = document.getElementById("entries-bulk-split-summary");
-    if (!st.picked.size) { sum.textContent = tr("split.pickWho"); return; }
-    if (st.mode === "equal" && groupAlone()) { sum.textContent = tr("entriesBulk.splitSumGroup", { n: groupCount(), k: groupCount() - 1 }); return; }
-    if (st.mode === "equal") { sum.textContent = tr("entriesBulk.splitSumEqual", { n: st.picked.size + 1 }); return; }
+    if (!st.picked.size) { formError_(errorEl, ""); sum.textContent = tr("entriesBulk.splitPickWho"); return; }
+    if (st.mode === "equal" && groupAlone()) { formError_(errorEl, ""); sum.textContent = tr("entriesBulk.splitSumGroup", { n: groupCount(), k: groupCount() - 1 }); return; }
+    if (st.mode === "equal") { formError_(errorEl, ""); sum.textContent = tr("entriesBulk.splitSumEqual", { n: st.picked.size + 1 }); return; }
     const p = percentNow();
     showPercentPlaceholders_(rowEls, p);
-    if (p.over || p.notFull) { sum.textContent = ""; errorEl.textContent = tr(p.over ? "split.errPercentOver" : "split.errPercentNot100"); return; }
+    if (p.over || p.notFull) { sum.textContent = ""; formError_(errorEl, tr(p.over ? "split.errPercentOver" : "split.errPercentNot100")); return; }
+    formError_(errorEl, "");
     sum.textContent = tr("entriesBulk.splitSumPercent", { own: String(Math.round(p.pcts.me * 100) / 100), pct: String(p.totalPct) });
   };
   const drawRows = () => {
@@ -7287,7 +7344,8 @@ function openEntriesSplitSheet_() {
       box: document.getElementById("entries-bulk-split-chips"), items, selected: st.picked,
       first: group ? [group.id] : [],
       onToggle: (id) => {
-        if (st.picked.has(id)) { st.picked.delete(id); delete st.percents[id]; } else st.picked.add(id);
+        if (st.picked.has(id)) st.picked.delete(id); else st.picked.add(id);
+        st.percents = {};   // who shares changed: back to equal shares (testers 2.109: old numbers left a new person at 0%)
         leaveWay();
         redraw();
       },
@@ -7295,12 +7353,16 @@ function openEntriesSplitSheet_() {
         many: true, items: items.filter((x) => !group || x.id !== group.id),
         selected: [...st.picked].filter((id) => !group || id !== group.id),
         onDone: (ids) => {
-          people.forEach((f) => { if (group && f.id === group.id) return; if (ids.includes(f.id)) st.picked.add(f.id); else { st.picked.delete(f.id); delete st.percents[f.id]; } });
-          leaveWay();
+          const before = [...st.picked].sort().join(",");
+          people.forEach((f) => { if (group && f.id === group.id) return; if (ids.includes(f.id)) st.picked.add(f.id); else st.picked.delete(f.id); });
+          if ([...st.picked].sort().join(",") !== before) { st.percents = {}; leaveWay(); }   // who shares changed: back to equal shares
           redraw();
         },
+        onAdd: addFriendHere,
       }),
     });
+    // The trip's group picked: no new friend here (its other people are counted in the group).
+    document.getElementById("entries-bulk-split-add").hidden = !!(group && st.picked.has(group.id));
     // The trip's group picked: everyone else folds away, as in the "+" form (its other people are counted in the group).
     if (group && st.picked.has(group.id)) {
       chips.forEach(({ item, chip }) => { chip.hidden = !st.picked.has(item.id); });
@@ -7308,6 +7370,20 @@ function openEntriesSplitSheet_() {
       if (more) more.hidden = true;
     }
   };
+  // Adding a friend here, as in the "+" form (testers 2.109: with no friends yet the window was a dead end): shown at once, picked.
+  const addFriendHere = async () => {
+    const name = await askName_(tr("prompt.friendName"));
+    if (!name || !name.trim()) return;
+    const friend = await addFriendShown_(name.trim(), null, { chips: "entries-bulk-split-chips", redraw: () => { if (document.getElementById("entries-bulk-split-chips")) drawChips(); } });
+    if (!friend || !document.getElementById("entries-bulk-split-chips")) return;
+    if (!people.some((f) => f.id === friend.id)) people.push(friend);
+    if (!items.some((x) => x.id === friend.id)) items.push({ id: friend.id, label: friendLabel_(friend) });
+    st.picked.add(friend.id);
+    st.percents = {};
+    leaveWay();
+    redraw();
+  };
+  document.getElementById("entries-bulk-split-add").addEventListener("click", addFriendHere);
   let wayOn = -1;   // the "split now" row the window was started from, if any
   const leaveWay = () => { if (wayOn >= 0) { wayOn = -1; drawWays(); } };   // changed by hand: no row is "the" start any more
   const drawWays = () => {
@@ -7339,7 +7415,7 @@ function openEntriesSplitSheet_() {
       Object.assign(st.percents, w.start.percents || {});
       if (w.start.groupCount) { st.groupCount = w.start.groupCount; countBox.value = String(w.start.groupCount); }
     }
-    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === st.mode));
+    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => { t.classList.toggle("active", t.dataset.mode === st.mode); t.setAttribute("aria-pressed", String(t.dataset.mode === st.mode)); });
     drawWays();
     redraw();
   });
@@ -7347,7 +7423,7 @@ function openEntriesSplitSheet_() {
   drawWays();
   document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((tab) => tab.addEventListener("click", () => {
     st.mode = tab.dataset.mode;
-    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => t.classList.toggle("active", t === tab));
+    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => { t.classList.toggle("active", t === tab); t.setAttribute("aria-pressed", String(t === tab)); });
     leaveWay();
     redraw();
   }));
@@ -7355,13 +7431,17 @@ function openEntriesSplitSheet_() {
   document.getElementById("entries-bulk-split-minus").addEventListener("click", () => { countBox.value = String(Math.max(2, groupCount() - 1)); drawSummary(); });
   document.getElementById("entries-bulk-split-plus").addEventListener("click", () => { countBox.value = String(Math.min(99, groupCount() + 1)); drawSummary(); });
   document.getElementById("entries-bulk-split-apply").addEventListener("click", () => {
-    if (!st.picked.size) { errorEl.textContent = tr("entriesBulk.splitPickFriend"); return; }
+    if (!st.picked.size) { formError_(errorEl, tr("entriesBulk.splitPickFriend")); return; }
     const payload = { ids: expenses.map((e) => e.id), mode: st.mode, friends: friendIds() };
     if (st.mode === "percent") {
       const p = percentNow();
-      if (p.over) { errorEl.textContent = tr("split.errPercentOver"); return; }
-      if (p.notFull) { errorEl.textContent = tr("split.errPercentNot100"); return; }
-      if (!(p.totalPct > 0)) { errorEl.textContent = tr("split.errNoAmount"); return; }
+      const boxes = Object.values(rowEls);   // the % boxes say they are refused (aria-invalid) until one is changed
+      if (p.over) { formError_(errorEl, tr("split.errPercentOver"), boxes); return; }
+      if (p.notFull) { formError_(errorEl, tr("split.errPercentNot100"), boxes); return; }
+      if (!(p.totalPct > 0)) { formError_(errorEl, tr("split.errNoAmount"), boxes); return; }
+      // Nobody is dropped silently: a person picked at 0% is named (testers 2.109).
+      const zero = friendIds().filter((id) => !(p.pcts[id] > 0)).map((id) => (people.find((f) => f.id === id) || {}).name || "");
+      if (zero.length) { formError_(errorEl, tr("entriesBulk.splitZero", { names: zero.join(", ") }), boxes); return; }
       payload.percents = {};
       friendIds().forEach((id) => { payload.percents[id] = p.pcts[id]; });
     }
@@ -7497,11 +7577,13 @@ function entriesSendSplit_(payload, expenses) {
     if (left.length) showAppMessage_(tr("entriesBulk.resultKeptChange", { items: entriesBulkKeptText_(left.map((k) => Object.assign({}, k, { id: keptLabel(k) })), (x) => x, "entriesBulk.splitWhy.") }));
     else if (!result.changed.length) { showAppMessage_(tr("entriesBulk.tagNoChange")); return; }
     if (!result.changed.length) return;
-    showUndoToast_(tr(payload.mode === "none" ? "entriesBulk.splitDoneNone" : "entriesBulk.splitDone", { n: result.changed.length }), async () => {
-      await callApi("undoSetEntriesSplit", entriesListThen_({ changes: result.changed }));
-      showToast_(tr("entriesBulk.catUndone"));
-      await entriesAfterChange_();
-      refreshTripsList_().catch(() => {});
+    // The Undo is a save like any other (testers 2.109: offline it showed "Couldn't reach the server" and was lost): no connection =
+    // it waits (amber bar) and goes once the connection is back; a real refusal = a "Not saved" row with Try again.
+    const changes = result.changed;
+    showUndoToast_(tr(payload.mode === "none" ? "entriesBulk.splitDoneNone" : "entriesBulk.splitDone", { n: changes.length }), () => {
+      saveBehindScreen_(() => callApi("undoSetEntriesSplit", entriesListThen_({ changes })), async () => {
+        await allRefreshed_(entriesAfterChange_(), refreshTripsList_());
+      }, { busy: "entriesBulk.linking", done: "entriesBulk.catUndone", what: nsWhat_("split", tr("entriesBulk.splitUndoWhat", { n: changes.length })) });
     });
   }, { busy: "entriesBulk.linking", what: nsWhat_("split", tr("entriesBulk.splitWhat", { n: payload.ids.length })) });
 }
@@ -7539,10 +7621,10 @@ function openEntriesTagSheet_(opts) {
       await after();
       if (!result) return;
       if (!result.changed.length) { showAppMessage_(tr("entriesBulk.tagNoChange")); return; }
-      showUndoToast_(tr(mode === "add" ? "entriesBulk.tagDoneAdd" : "entriesBulk.tagDoneRemove", { n: result.changed.length, tag: tagName }), async () => {
-        await send("undoSetEntriesTag", { ids: result.changed, tag_id: tagId, mode });
-        showToast_(tr("entriesBulk.catUndone"));
-        await after();
+      const changed = result.changed;
+      showUndoToast_(tr(mode === "add" ? "entriesBulk.tagDoneAdd" : "entriesBulk.tagDoneRemove", { n: changed.length, tag: tagName }), () => {
+        saveBehindScreen_(() => send("undoSetEntriesTag", { ids: changed, tag_id: tagId, mode }), () => after(),
+          { busy: "entriesBulk.linking", done: "entriesBulk.catUndone", what: nsWhat_("tag", tr("entriesBulk.undoWhat", { n: changed.length })) });
       });
     }, { busy: "entriesBulk.linking" });
   };
@@ -8171,6 +8253,7 @@ function setupEntrySearch_() {
       searchIndex = saved.rows;
       searchSync = saved.sync;
       searchIndexLoadedAt = Date.now();
+      reshortAccountLists_();
       renderSearchResults_();
     }
   });
@@ -11533,27 +11616,14 @@ async function confirmReviewBulk_(chosen) {
   }) : [];
   const linkNames = toLink.map((e) => e.plan_match.description || tr("plan.thePlanned"));
   const linkText = toLink.length ? "\n\n" + tr(ready.length === 1 ? "reviewBulk.willLinkThis" : "reviewBulk.willLink", { n: toLink.length, names: linkNames.length > 3 ? linkNames.slice(0, 3).join(", ") + " " + tr("entriesBulk.andMore", { n: linkNames.length - 3 }) : linkNames.join(", ") }) : "";
-  const askN = ready.length + markedOk.length;
-  if (!await askConfirmApp_(tr("reviewBulk.confirmAsk", { n: askN, list: reviewListText_(ready.concat(markedOk)), left }) + linkText, tr("reviewBulk.confirmN", { n: askN }), { plain: true })) return;
-  // The marked repayments with a real choice of loans: oldest first for all of them, or they stay for later. ✕ stops the whole confirm.
-  let repayGo = markedOk.filter((e) => !e.repay_intent.matters);
-  const repayAsk = markedOk.filter((e) => e.repay_intent.matters);
-  if (repayAsk.length) {
-    // In the order they are recorded: oldest first (testers 2.68.2: listed newest first).
-    const list = repayAsk.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))
-      .map((e) => `${e.repay_intent.friend_name} ${formatAmount(e.amount, e.currency)}`).join(", ");
-    const answer = await askConfirmApp_(tr("reviewBulk.repayAsk", { n: repayAsk.length, list }), tr("repayAsk.oldest"), { plain: true, cancel: tr("reviewBulk.repayLeave"), closeValue: null });
-    if (answer === null) return;
-    if (answer) repayGo = repayGo.concat(repayAsk);
-  }
-  if (!ready.length && !repayGo.length) return;   // only repayments, all left for later
-  // Trips are asked, never put in silently (owner, 2026-11-18; Valeria: a trip's total jumped with nothing said). One question per trip the
-  // app suggests, before anything is saved: "Add them" / "Leave them out"; the ✕ stops the whole confirm. A trip the item already carries stays.
+  // Trips are asked, never put in silently (owner, 2026-11-18; Valeria: a trip's total jumped with nothing said), and in the SAME window as
+  // the confirm (owner, testers 2.109.2: a second question after "Confirm" was easy to tap without reading): a tick per trip the app
+  // suggests, "Also add to <trip> the 23 from its dates", ticked as the old question's main answer was. A trip the item already carries stays.
   const tripOf = new Map();
   const tripsSet = new Set();   // the trips this confirm adds (its Undo takes them off again)
   const byTrip = new Map();
-  // Days two or more trips cover (owner, 2026-11-18): never a guess, but asked, one question per set of trips: "Which trip?" with a
-  // button per trip and "Neither".
+  // Days two or more trips cover (owner, 2026-11-18): never a guess, but asked after the confirm, one question per set of trips: "Which
+  // trip?" with a button per trip and "Neither".
   const byOverlap = new Map();
   ready.forEach((e) => {
     if (e.type !== "expense") return;
@@ -11571,25 +11641,25 @@ async function confirmReviewBulk_(chosen) {
     if (!byTrip.has(e.suggested_trip_id)) byTrip.set(e.suggested_trip_id, []);
     byTrip.get(e.suggested_trip_id).push(e);
   });
-  // Two or more trips: ONE question, a tick per trip with how many go to it, one button (Lucía, testers 2.105.0: a question per trip).
   const tripAsks = [...byTrip].map(([tripId, list]) => ({ trip: (meta.trips || []).find((t) => t.id === tripId), list })).filter((x) => x.trip)
     .sort((a, b) => String(a.trip.start_date).localeCompare(String(b.trip.start_date)));   // by date, oldest first
-  if (tripAsks.length > 1) {
-    const n = tripAsks.reduce((sum, x) => sum + x.list.length, 0);
-    const answer = await askConfirmApp_(tr("reviewBulk.tripsAsk", { n }), tr("reviewBulk.tripsAdd"), { plain: true, cancel: tr("reviewBulk.tripsLeave"), closeValue: null,
-      ticks: tripAsks.map((x) => ({ label: tr("reviewBulk.tripsRow", { trip: tripLabel_(x.trip), n: x.list.length }) })) });
+  const askN = ready.length + markedOk.length;
+  const answer = await askConfirmApp_(tr("reviewBulk.confirmAsk", { n: askN, list: reviewListText_(ready.concat(markedOk)), left }) + linkText, tr("reviewBulk.confirmN", { n: askN }),
+    { plain: true, ...(tripAsks.length ? { ticks: tripAsks.map((x) => ({ label: tr("reviewBulk.tripTick", { n: x.list.length, trip: tripLabel_(x.trip) }) })) } : {}) });
+  if (!answer) return;
+  (Array.isArray(answer) ? answer : []).forEach((i) => tripAsks[i].list.forEach((e) => { tripOf.set(e.id, tripAsks[i].trip.id); tripsSet.add(e.id); }));
+  // The marked repayments with a real choice of loans: oldest first for all of them, or they stay for later. ✕ stops the whole confirm.
+  let repayGo = markedOk.filter((e) => !e.repay_intent.matters);
+  const repayAsk = markedOk.filter((e) => e.repay_intent.matters);
+  if (repayAsk.length) {
+    // In the order they are recorded: oldest first (testers 2.68.2: listed newest first).
+    const list = repayAsk.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)))
+      .map((e) => `${e.repay_intent.friend_name} ${formatAmount(e.amount, e.currency)}`).join(", ");
+    const answer = await askConfirmApp_(tr("reviewBulk.repayAsk", { n: repayAsk.length, list }), tr("repayAsk.oldest"), { plain: true, cancel: tr("reviewBulk.repayLeave"), closeValue: null });
     if (answer === null) return;
-    (answer || []).forEach((i) => tripAsks[i].list.forEach((e) => { tripOf.set(e.id, tripAsks[i].trip.id); tripsSet.add(e.id); }));
-    byTrip.clear();
+    if (answer) repayGo = repayGo.concat(repayAsk);
   }
-  for (const [tripId, list] of byTrip) {
-    const trip = (meta.trips || []).find((t) => t.id === tripId);
-    if (!trip) continue;
-    const answer = await askConfirmApp_(tr("reviewBulk.tripAsk", { n: list.length, trip: tripLabel_(trip), list: reviewListText_(list) }),
-      tr("reviewBulk.tripAdd"), { plain: true, cancel: tr("reviewBulk.tripLeave"), closeValue: null });
-    if (answer === null) return;
-    if (answer) list.forEach((e) => { tripOf.set(e.id, tripId); tripsSet.add(e.id); });
-  }
+  if (!ready.length && !repayGo.length) return;   // only repayments, all left for later
   for (const { trips, list } of byOverlap.values()) {
     const names = trips.map((t) => t.name);
     const joined = names.slice(0, -1).join(", ") + tr("common.and") + names[names.length - 1];
@@ -12285,6 +12355,9 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           description: rowDescription !== (entry.description || "") ? rowDescription : (fresh.description || ""),
           amount: amountEdited ? amt : fresh.amount,
           loan_hint: entry.loan_hint,   // the "looks like a loan again" friend, for the loan / repayment pop-up
+          // What the list says the entry belongs to (a repayment's extra: "Convert to loan" starts on that friend and its whole amount).
+          // getEntry answers the bare row, so it was lost here (tester Lucho, 2.109: the window opened empty).
+          link: fresh.link || entry.link,
           plan_match: entry.plan_match,   // "This is my Salary for August": the full form keeps that link (and offers no Repeat)
           source: entry.source || fresh.source
         });
@@ -19282,9 +19355,25 @@ const WHATS_NEW_GO_ = {
     screen: true,   // a window of its own (not the + form): wait for it to open
     ready: () => !!whatsNewBankAccount_(),
     open: () => { showScreen("more"); showAccountsScreen(); const pm = whatsNewBankAccount_(); if (pm) openPmModal_(pm); },
-    target: () => document.getElementById("pm-cci-open") || document.querySelector("#pm-cci .pm-cci-box")
+    target: () => document.getElementById("pm-cci-open") || document.querySelector("#pm-cci .pm-cci-box"),
+    below: true   // above it sit the last 4 digits and their hint, which explain it (testers 2.109.2: that hint used to sit under it, covered)
+  },
+  // More → Trips → the trip happening now (else the newest one): its window, at "Debts with the group in" (2026-12-20).
+  "trip-debts": {
+    screen: true,   // a window of its own: wait for it to open
+    ready: () => !!whatsNewTrip_(),
+    open: () => { showScreen("more"); showTripsScreen(); const t = whatsNewTrip_(); if (t) openTripModal_(t); },
+    target: () => (document.getElementById("trip-debtcur-field") || {}).hidden === false ? document.getElementById("trip-debtcur-field") : null,
+    below: true   // above it sit the trip's own currency buttons; under it, only the budget
   }
 };
+// The trip a note shows: the one happening today, else the one that started last (meta.trips, as the Trips screen keeps it).
+function whatsNewTrip_() {
+  const trips = ((meta && meta.trips) || []).filter((t) => t && t.id && t.start_date);
+  const today = todayLocalISO();
+  return trips.find((t) => t.start_date <= today && (t.end_date || t.start_date) >= today)
+    || trips.slice().sort((a, b) => String(b.start_date).localeCompare(String(a.start_date)))[0] || null;
+}
 function whatsNewBankAccount_() {
   return ((meta && meta.paymentMethods) || []).find((pm) => pm && pm.type === "debit" && pm.bank_id && !isBasicCashPm_(pm));
 }
@@ -22432,6 +22521,31 @@ function paintUndoToast_() {
   box.hidden = false;
   startUndoTimer_();
 }
+// The Undo message over an open plain message window: one layer above it, sitting just above the window (never over its button).
+let undoToastLifted_ = false;
+function undoToastLift_(backdrop) {
+  const box = document.getElementById("app-undo-toast");
+  const sheet = backdrop.querySelector(".currency-modal");
+  if (!sheet) return;
+  undoToastLifted_ = true;
+  box.style.zIndex = String((Number(backdrop.style.zIndex) || 0) + 1);
+  const place = () => {
+    if (!undoToastLifted_ || backdrop.hidden) return;
+    const room = Math.max(12, Math.round(window.innerHeight - sheet.getBoundingClientRect().top + 8));
+    box.style.setProperty("bottom", Math.min(room, window.innerHeight - 64) + "px", "important");
+  };
+  place();
+  setTimeout(place, 350);   // again once the window has slid into place
+  if (!box.hidden) startUndoTimer_();   // its 10 seconds start again: the person was reading the message
+}
+function undoToastUnlift_() {
+  if (!undoToastLifted_) return;
+  undoToastLifted_ = false;
+  const box = document.getElementById("app-undo-toast");
+  box.style.removeProperty("z-index");
+  box.style.removeProperty("bottom");
+  if (!box.hidden) startUndoTimer_();
+}
 function startUndoTimer_() {
   clearTimeout(appUndoTimer_);
   appUndoTimer_ = setTimeout(dismissUndoToast_, 10000);
@@ -22908,7 +23022,7 @@ function renderTidy_() {
     const sug = g.suggestion;
     return `<div class="tidy-group" data-key="${escapeHtml(g.key)}">
       <div class="tidy-group-top">
-        <span class="tidy-group-name">${escapeHtml(g.label)}</span>
+        <span class="tidy-group-name">${escapeHtml(tidyGroupTitle_(g))}</span>
         <span class="tidy-group-total">${escapeHtml(signedMoney_(-g.totalMain, data.main))}</span>
       </div>
       <div class="hint tidy-group-meta">${escapeHtml(tr("tidy.count", { n: g.count }))} · ${escapeHtml(dates)}
@@ -23095,6 +23209,12 @@ async function loadAnnualCleanup_() {
   [...cuState_.keys()].forEach((k) => { if (!present.has(k) && cuState_.get(k).status === "done") cuState_.delete(k); });
   renderAnnualCleanup_();
 }
+// A Tidy group's title: its name, or, for lines of different names grouped together ("SHOP TEST 1" … "SHOP TEST 20"), what they share and
+// how many names (testers 2.109.2: titled with one of them, the group read as one purchase). Backend listTidyGroups' `names` / `shared`.
+function tidyGroupTitle_(g) {
+  if (!(g.names > 1)) return g.label;
+  return tr(g.shared ? "tidy.manyNames" : "tidy.manyNamesNoShared", { shared: g.shared, label: g.label, n: g.names });
+}
 function cuCategoryName_(id) { const c = (meta.categories || []).find((x) => x.id === id); return c ? c.name : ""; }
 function cuRowHtml_(g) {
   const d = annualCu_;
@@ -23102,7 +23222,7 @@ function cuRowHtml_(g) {
   const total = `<span class="tidy-group-total">${escapeHtml(signedMoney_(-g.totalMain, d.main))}</span>`;
   if (st.status === "done") {
     return `<div class="tidy-group annualcu-done" data-key="${escapeHtml(g.key)}">
-      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(g.label)}</span>${total}</div>
+      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(tidyGroupTitle_(g))}</span>${total}</div>
       <div class="tidy-group-row"><span class="annualcu-status ok">${escapeHtml(tr("annualcu.rowDone", { category: cuCategoryName_(st.categoryId) }))}</span>
         <button type="button" class="add-inline annualcu-undo">${escapeHtml(tr("tidy.undo"))}</button></div>
     </div>`;
@@ -23114,7 +23234,7 @@ function cuRowHtml_(g) {
   const status = busy ? `<p class="annualcu-status">${escapeHtml(tr(st.status === "saving" ? "annualcu.rowSaving" : "annualcu.rowWaiting", { category: cuCategoryName_(st.categoryId) }))}</p>`
     : st.status === "failed" ? `<p class="annualcu-status error-text">${escapeHtml(tr("common.notSaved", { error: st.error }))}</p>` : "";
   return `<div class="tidy-group${busy ? " annualcu-busy" : ""}" data-key="${escapeHtml(g.key)}">
-      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(g.label)}</span>${total}</div>
+      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(tidyGroupTitle_(g))}</span>${total}</div>
       <div class="hint tidy-group-meta">${escapeHtml(tr("tidy.count", { n: g.count }))} · ${escapeHtml(dates)}</div>
       <div class="tidy-group-row">
         <select class="tidy-select" aria-label="${escapeHtml(tr("tidy.pick"))}"${busy ? " disabled" : ""}>${tidyCategoryOptions_(pick, d.categoryIds || [d.categoryId])}</select>
@@ -24661,7 +24781,7 @@ function openPmModal_(pm) {
   renderPmAlso_();
   fillPmBankOptions_(pmModalState.lastBank);
   renderPmWallets_();
-  document.getElementById("pm-form-error").textContent = "";
+  formError_(document.getElementById("pm-form-error"), "");
   // Delete only exists for an account that is already saved, and never for the built-in Cash. One Delete decides by itself
   // (unused = deleted, with history = hidden); the other button only shows to bring a hidden account back (or on an older backend).
   document.getElementById("pm-manage").hidden = !pm || basicCash;
@@ -24734,6 +24854,18 @@ document.getElementById("pm-more-last4").addEventListener("input", (e) => {
   if (digits !== e.target.value) e.target.value = digits;
   pmModalState.more[e.target.dataset.cur] = digits;
 });
+// A whole card or account number pasted into a "Last 4 digits" box keeps its LAST 4 (testers 2.109.2: the box's 4-character limit kept
+// the first 4). Only digits with spaces, dashes or dots count as a number; anything else pastes as usual.
+document.getElementById("pm-bank-digits").addEventListener("paste", (e) => {
+  const box = e.target;
+  if (!box || (box.id !== "pm-last4" && !box.classList.contains("pm-last4-more"))) return;
+  const text = String((e.clipboardData && e.clipboardData.getData("text")) || "").trim();
+  const digits = text.replace(/[\s\-.]/g, "");
+  if (!/^\d{5,}$/.test(digits)) return;
+  e.preventDefault();
+  box.value = digits.slice(-4);
+  box.dispatchEvent(new Event("input", { bubbles: true }));
+});
 // ---- More numbers that identify an account (backend/AccountCci.gs, owner 2026-12-19) ----
 // The interbank code (CCI) of a bank account, one per currency: the person pastes the whole code (dashes or spaces allowed) or types
 // only its last 4; only the last 4 ever leave the phone. Folded behind "+ Add interbank code (CCI)" until one is typed.
@@ -24774,8 +24906,8 @@ function renderPmCci_() {
   box.innerHTML = curs.map((c) => {
     const id = `pm-cci-${c || "one"}`;
     return `<label for="${id}">${escapeHtml(many ? tr("accounts.cciCur", { currency: c }) : tr("accounts.cci"))}</label>
-    <input type="text" inputmode="numeric" maxlength="30" id="${id}" data-cur="${c}" class="pm-cci-box" autocomplete="off" placeholder="${escapeHtml(tr("accounts.cciPlaceholder"))}" value="${escapeHtml(pmModalState.cci[c] || "")}">`;
-  }).join("") + `<p class="hint" id="pm-cci-hint">${escapeHtml(tr("accounts.cciHint"))}</p>`;
+    <input type="text" inputmode="numeric" maxlength="30" id="${id}" data-cur="${c}" class="pm-cci-box" autocomplete="off" aria-describedby="pm-cci-hint" placeholder="${escapeHtml(tr("accounts.cciPlaceholder"))}" value="${escapeHtml(pmModalState.cci[c] || "")}">`;
+  }).join("") + `<p class="hint" id="pm-cci-hint" aria-live="assertive">${escapeHtml(tr("accounts.cciHint"))}</p>`;
 }
 document.getElementById("pm-cci").addEventListener("click", (e) => {
   if (!pmModalState || !e.target.closest("#pm-cci-open")) return;
@@ -24793,8 +24925,9 @@ document.getElementById("pm-cci").addEventListener("focusout", (e) => {
   if (!pmModalState || !e.target.classList.contains("pm-cci-box")) return;
   const d = cciLast4FromInput_(e.target.value);
   const hint = document.getElementById("pm-cci-hint");
-  if (d === null) { if (hint) { hint.textContent = tr("accounts.errCci"); hint.classList.add("error-text"); } return; }
+  if (d === null) { if (hint) { hint.textContent = tr("accounts.errCci"); hint.classList.add("error-text"); } e.target.setAttribute("aria-invalid", "true"); return; }
   if (hint) { hint.textContent = tr("accounts.cciHint"); hint.classList.remove("error-text"); }
+  e.target.removeAttribute("aria-invalid");
   if (d !== e.target.value) { e.target.value = d; pmModalState.cci[e.target.dataset.cur] = d; }
 });
 // Numbers learned from Needs review ("From now on, •••• 1234 also identifies…"): listed, each with an ✕ to remove it.
@@ -24884,11 +25017,11 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   await addsDone_();   // a bank still being added gets its real id first
   if (!pmModalState) return;
   const errorEl = document.getElementById("pm-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const nickname = document.getElementById("pm-nickname").value.trim();
   const last4 = document.getElementById("pm-last4").value.trim();
-  if (!nickname) { errorEl.textContent = tr("accounts.errName"); return; }
-  if (last4 && !/^\d{4}$/.test(last4)) { errorEl.textContent = tr("accounts.errLast4"); return; }
+  if (!nickname) { formError_(errorEl, tr("accounts.errName"), document.getElementById("pm-nickname")); return; }
+  if (last4 && !/^\d{4}$/.test(last4)) { formError_(errorEl, tr("accounts.errLast4"), document.getElementById("pm-last4")); return; }
   // The other currencies' numbers (sent only where the backend keeps them; [] clears them, e.g. an account back to one currency).
   const moreCurs = pmMoreDigitsCurrencies_();
   const moreLast4 = moreCurs.map((c) => ({ currency: c, digits: String(pmModalState.more[c] || "").trim() })).filter((it) => it.digits);
@@ -24897,16 +25030,16 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   // The interbank codes (a whole pasted CCI or its last 4; only the last 4 are sent) and the learned numbers still listed (AccountCci.gs).
   const cciCurs = pmCciCurrencies_();
   const cciItems = cciCurs.map((c) => ({ currency: c, digits: cciLast4FromInput_(pmModalState.cci[c]) }));
-  if (cciItems.some((it) => it.digits === null)) { errorEl.textContent = tr("accounts.errCci"); return; }
+  if (cciItems.some((it) => it.digits === null)) { formError_(errorEl, tr("accounts.errCci"), cciItems.map((it, i) => (it.digits === null ? document.getElementById(`pm-cci-${cciCurs[i] || "one"}`) : null)).filter(Boolean)); return; }
   const cciField = pmCciOn_() ? { cci_last_4: cciItems.filter((it) => it.digits), ...(pmModalState.alsoHad ? { also_last_4: pmModalState.also || [] } : {}) } : {};
   const dueTyped = dueBlockValue_("pm");   // the last statement's pay-by date, typed at the end of the form (owner, 2026-11-18)
-  if (dueTyped === null) { errorEl.textContent = tr("accounts.dueTooEarly"); return; }
+  if (dueTyped === null) { formError_(errorEl, tr("accounts.dueTooEarly"), document.getElementById("pm-due-input")); return; }
   const dueNow = dueTyped && dueTyped !== document.getElementById("pm-due-input").dataset.saved ? dueTyped : "";   // only a changed one is saved
   // Plin and Yape are wallets that ride on a bank account (owner, 2026-10-23): Plin is never an account, Yape alone asks first.
   const plain = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   const before = pmModalState.id && meta.paymentMethods.find((p) => p.id === pmModalState.id);
   const renamed = !before || plain(before.nickname) !== plain(nickname);
-  if (renamed && plain(nickname) === "plin") { errorEl.textContent = tr("wallets.plinNotAccount"); return; }
+  if (renamed && plain(nickname) === "plin") { formError_(errorEl, tr("wallets.plinNotAccount"), document.getElementById("pm-nickname")); return; }
   // A BCP debit account CALLED Yape is the usual way to say it (owner, 2026-11-26): no question, and its free Yape boxes are ticked.
   const yapeOnBcp = plain(nickname) === "yape" && document.getElementById("pm-type").value === "debit" && isBcp_(pmBankName_());
   if (renamed && plain(nickname) === "yape" && !yapeOnBcp && !await askConfirmApp_(tr("wallets.yapeAlone"), tr("confirmBtn.yes"), { plain: true })) return;
@@ -26562,6 +26695,11 @@ function renderTripsList_(trips) {
     }
     const row = document.createElement("div");
     row.className = "recurring-row" + (tripsEditing_ ? " friends-check-row" : "");
+    // A button for VoiceOver and keyboards (testers 2.96, like the trip screen's rows); in Edit mode a checkbox.
+    row.setAttribute("role", tripsEditing_ ? "checkbox" : "button");
+    if (tripsEditing_) row.setAttribute("aria-checked", String(tripsSelected_.has(t.id)));
+    row.tabIndex = 0;
+    row.addEventListener("keydown", (ev) => { if (ev.target === row && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); row.click(); } });
     delKey_(row, "trip:" + t.id);
     const sub = [tr(`trips.kind.${t.kind === "event" ? "event" : "trip"}`), tripDatesText_(t), tr("trips.entryCount", { n: t.entryCount || 0 }),
       t.estimateCount ? tr("trips.estimateCount", { n: t.estimateCount }) : ""].filter(Boolean).join(" · ");
@@ -26583,6 +26721,7 @@ function renderTripsList_(trips) {
       if (!tripsEditing_) { showTripDetail_(t.id); return; }   // Edit mode: a tap ticks instead of opening
       if (tripsSelected_.has(t.id)) tripsSelected_.delete(t.id); else tripsSelected_.add(t.id);
       row.querySelector(".friends-check").checked = tripsSelected_.has(t.id);
+      row.setAttribute("aria-checked", String(tripsSelected_.has(t.id)));
       syncTripsEditBar_();
     });
     list.appendChild(row);
@@ -26862,7 +27001,9 @@ function renderTripGroup_(d) {
   }).join("");
   const paidLine = g.paidOutKnown && g.paidOut > 0.004
     ? `<div class="recurring-row trip-static-row"><div class="recurring-row-name">${escapeHtml(tr("trips.groupPaidOut"))}</div><div class="recurring-row-amount">${cur} ${moneyFmt(g.paidOut)}</div></div>
-       <div class="recurring-row trip-static-row"><div class="recurring-row-name">${escapeHtml(tr("trips.groupShare"))}</div><div class="recurring-row-amount">${cur} ${moneyFmt(d.totalMain)}</div></div>`
+       <div class="recurring-row trip-static-row"><div class="recurring-row-name">${escapeHtml(tr("trips.groupShare"))}</div><div class="recurring-row-amount">${cur} ${moneyFmt(d.totalMain)}${
+         // Part of it is only estimated (one-time Programmed items linked to the trip; testers 2.109.2: the gap read as a debt).
+         d.estimatedMain > 0.004 ? `<span class="original-amt">${escapeHtml(tr("trips.groupShareEstimated", { cur, est: moneyFmt(d.estimatedMain) }))}</span>` : ""}</div></div>`
     : "";
   const quiet = !g.rows.length && !paidLine;   // nothing shared with a group yet: one small link instead of the whole block
   box.innerHTML = `${quiet ? `<button type="button" class="add-inline" id="trip-group-open">${escapeHtml(tr("trips.groupAsk"))}</button>` : ""}
@@ -27079,7 +27220,7 @@ function openTripModal_(trip) {
   tripKind_ = trip && trip.kind === "event" ? "event" : "trip";
   document.querySelectorAll("#trip-kind-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.kind === tripKind_));
   document.getElementById("trip-modal-title").textContent = tr(trip ? "trips.editTitle" : "trips.addTitle");
-  document.getElementById("trip-form-error").textContent = "";
+  formError_(document.getElementById("trip-form-error"), "");
   document.getElementById("trip-name").value = trip ? trip.name : "";
   document.getElementById("trip-emoji").value = trip ? (trip.emoji || "") : "";
   document.getElementById("trip-start").value = trip ? trip.start_date : todayLocalISO();
@@ -27173,7 +27314,8 @@ let tripDebtPicked_ = [];   // picked currencies, the one others convert into fi
 function setTripDebtCurrency_(trip) {
   const field = document.getElementById("trip-debtcur-field");
   field.hidden = !(meta && meta.capabilities && meta.capabilities.tripDebtCurrency);
-  tripDebtPicked_ = String((trip && trip.debt_currency) || "").toUpperCase().split(",").map((c) => c.trim()).filter(Boolean);
+  // Split on commas or spaces, each code once (a value typed by hand in the Sheet as "usd pen" was one chip "USD PEN"; testers 2.109).
+  tripDebtPicked_ = [...new Set(String((trip && trip.debt_currency) || "").toUpperCase().split(/[\s,;]+/).filter(Boolean))];
   document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => { r.checked = r.value === (tripDebtPicked_.length ? "some" : "own"); });
   syncTripDebtCurrency_();
 }
@@ -27469,9 +27611,9 @@ document.getElementById("trip-budget").addEventListener("input", (e) => {
 
 document.getElementById("trip-save-btn").addEventListener("click", async () => {
   const errorEl = document.getElementById("trip-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const saveBtn = document.getElementById("trip-save-btn");
-  if (!document.getElementById("trip-name").value.trim()) { errorEl.textContent = tr("accounts.errName"); return; }
+  if (!document.getElementById("trip-name").value.trim()) { formError_(errorEl, tr("accounts.errName"), document.getElementById("trip-name")); return; }
   if (!document.getElementById("trip-inbudgets-field").hidden && tripInBudgetsMode_() === "only" && !tripInBudgetIds_.size) {
     errorEl.textContent = tr(tripBudgetChoices_ && !tripBudgetChoices_.length ? "trips.inBudgetsNoBudgets" : "trips.inBudgetsPick");
     return;
@@ -27542,6 +27684,9 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
           return;
         }
         await refreshTripsList_();
+        // Home's rows follow the trip at once: "In my budgets" decides their Annual pill (entryAnnualByTrip_, from meta.trips, just
+        // refreshed), and the budgets / Overview figures behind other tabs (testers 2.109, Marta: the pill came only after a reload).
+        if (tripId) { redrawEntriesSafely_(); if (searchActive) await refreshSearchAfterEdit_(); refreshTabsAhead_(); }
         // A NEW trip opens its own screen with "Find expenses in these dates" already open, so its expenses can be linked right away
         // (owner, 2026-11-14). Not after an edit, never for the Trips practice; a first trip's real tutorial ends first (it shows the new row).
         if (made && made.id && !isPracticeTripName_(made.name)) { openNewTripFinder_(made); return; }
@@ -36881,7 +37026,8 @@ function offerConvGuideAny_() {
     if (!popInView_(row)) return;
     if (!teachAllows_("offer:split")) return;   // unasked: one teaching item per screen visit, in the day's budget (a later visit asks again)
     spendRealChance_("split");
-    popTipShow_({ key: "offer-split", text: tr("rt.split.offer"), offer: startSplitReal_ }, row);
+    // Above the checkbox: right under it are the Equal / % tabs the person is about to use (testers 2.109: the bubble covered them).
+    popTipShow_({ key: "offer-split", text: tr("rt.split.offer"), offer: startSplitReal_, above: true }, row);
   }, 350);
 }
 function startSplitReal_() {
@@ -39663,9 +39809,46 @@ function showFieldError_(el, text, under) {
     anchor.after(msg);
   }
   msg.textContent = text;
+  if (!msg.id) msg.id = "field-error-" + (++fieldErrorSeq_);
+  markInvalid_(el, msg);
   el.scrollIntoView({ block: "center", behavior: "smooth" });
-  const clear = () => { el.classList.remove("field-invalid"); if (msg.isConnected) msg.remove(); el.removeEventListener("change", clear); };
+  const clear = () => { el.classList.remove("field-invalid"); unmarkInvalid_(el, msg.id); if (msg.isConnected) msg.remove(); el.removeEventListener("change", clear); };
   el.addEventListener("change", clear);
+}
+// Screen reader side of a refused box (testers 2.96, Paola): the box says it is wrong (aria-invalid) and reads the error line with
+// itself (aria-describedby), until the person changes it or the error line is cleared (formError_). One way for every form:
+// formError_(line, text, box) writes the form's red line (a role="alert" line, so it is announced) and marks the box; formError_(line, "")
+// clears both. A line that gets the same text again is left alone (no second announcement while typing).
+let fieldErrorSeq_ = 0;
+const invalidBoxes_ = new WeakMap();   // error line → boxes it marked
+function markInvalid_(box, errorEl) {
+  if (!box || !errorEl) return;
+  box.setAttribute("aria-invalid", "true");
+  if (errorEl.id) {
+    const ids = (box.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    if (!ids.includes(errorEl.id)) box.setAttribute("aria-describedby", ids.concat(errorEl.id).join(" "));
+  }
+  if (!invalidBoxes_.has(errorEl)) invalidBoxes_.set(errorEl, new Set());
+  invalidBoxes_.get(errorEl).add(box);
+  box.dataset.invalidBy = errorEl.id || "";
+  if (box.dataset.invalidWatch) return;
+  box.dataset.invalidWatch = "1";
+  const fixed = () => { if (box.getAttribute("aria-invalid") === "true") unmarkInvalid_(box, box.dataset.invalidBy); };
+  box.addEventListener("input", fixed);
+  box.addEventListener("change", fixed);
+}
+function unmarkInvalid_(box, errorId) {
+  box.removeAttribute("aria-invalid");
+  const ids = (box.getAttribute("aria-describedby") || "").split(/\s+/).filter((x) => x && x !== errorId);
+  if (ids.length) box.setAttribute("aria-describedby", ids.join(" ")); else box.removeAttribute("aria-describedby");
+}
+function formError_(errorEl, text, box) {
+  if (!errorEl) return;
+  if (!errorEl.hasAttribute("role") && !errorEl.hasAttribute("aria-live")) errorEl.setAttribute("role", "alert");
+  const marked = invalidBoxes_.get(errorEl);
+  if (marked) { marked.forEach((b) => unmarkInvalid_(b, errorEl.id)); marked.clear(); }
+  if (errorEl.textContent !== (text || "")) errorEl.textContent = text || "";
+  if (text && box) [].concat(box).forEach((b) => markInvalid_(b, errorEl));
 }
 
 // A message with one button, in the app's own window (never the phone's alert).
@@ -39731,7 +39914,7 @@ function askConfirmApp_(text, okLabel, opts) {
     const openedAt = Date.now();
     backdrop.dataset.openedAt = String(openedAt);
     const tooSoon = () => Date.now() - openedAt < APP_CONFIRM_SETTLE_MS_;
-    const done = (v) => { if (tooSoon()) return; backdrop.hidden = true; ids.forEach((id) => { document.getElementById(id).onclick = null; }); choicesBox.textContent = ""; appConfirmOpen_.delete(text); resolve(v); };
+    const done = (v) => { if (tooSoon()) return; backdrop.hidden = true; undoToastUnlift_(); ids.forEach((id) => { document.getElementById(id).onclick = null; }); choicesBox.textContent = ""; appConfirmOpen_.delete(text); resolve(v); };
     ok.onclick = () => done(opts.ticks ? [...ticksBox.querySelectorAll("input:checked")].map((b) => Number(b.dataset.i)) : true);
     back.onclick = () => done(false);
     document.getElementById("app-confirm-close").onclick = () => done(opts.closeValue !== undefined ? opts.closeValue : false);   // ✕ can mean "stop" where Back is an answer
@@ -39743,7 +39926,11 @@ function askConfirmApp_(text, okLabel, opts) {
     if (layers.length && Math.max(...layers) >= Number(backdrop.style.zIndex)) backdrop.style.zIndex = Math.max(...layers) + 1;
     // During a practice it goes above the dimmed screen and its blocked taps (spotlight.js is at 100000; a window it lifts, 100001).
     if (typeof Spotlight !== "undefined" && Spotlight.isRunning()) backdrop.style.zIndex = 100002;
+    // A plain message (one "Got it") keeps an Undo on show, just above it (testers 2.109: "Not changed: …" hid "3 expenses split. Undo").
+    const message = !!opts.noCancel && !(opts.choices || []).length && !(opts.ticks || []).length;
+    backdrop.classList.toggle("is-message", message);
     backdrop.hidden = false;
+    if (message) undoToastLift_(backdrop);
   }));
   appConfirmChain_ = shown.catch(() => {});
   return shown;

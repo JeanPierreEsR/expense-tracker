@@ -52,6 +52,8 @@ function getTripRows_() {
   var rows = getAllRowsCached_('Trips');
   // "In my budgets" typed by hand as NONE / None means none (Ingrid, 2026-11-15: it counted as usual).
   rows.forEach(function (t) { if (String(t.in_budgets || '').trim().toLowerCase() === TRIP_BUDGETS_NONE_) t.in_budgets = TRIP_BUDGETS_NONE_; });
+  // Debt currencies typed by hand ("usd pen") reach every screen tidied: "USD,PEN" (testers 2.109).
+  rows.forEach(function (t) { if (t.debt_currency) t.debt_currency = tripDebtCurrencies_(t).join(','); });
   return rows;
 }
 
@@ -114,12 +116,13 @@ function cleanTripInput_(p) {
   // The currencies the group's debts are kept in, comma-separated, the first one = what any other converts into ('' = each
   // expense's own); left out when not sent, like in_budgets.
   if (p.debt_currency !== undefined && p.debt_currency !== null) {
-    var debtCurs = [];
-    String(p.debt_currency).split(',').forEach(function (c) {
-      c = c.trim().toUpperCase();
-      if (!c) return;
-      if (!/^[A-Z]{3}$/.test(c)) throw new Error(tr_('err.currencyCode'));
-      if (debtCurs.indexOf(c) === -1) debtCurs.push(c);
+    // Commas or spaces, any case, each once ("usd pen" typed by hand in the Sheet came back as one code and blocked every later
+    // save); a code the app does not know is refused by name (it was kept and silently never converted; testers 2.109).
+    var debtCurs = tripDebtCurrencyList_(p.debt_currency);
+    var home = homeCurrency_();
+    debtCurs.forEach(function (c) {
+      if (!/^[A-Z]{3}$/.test(c)) throw new Error(tr_('trip.errDebtCurrency', { code: c }));
+      if (c !== home && !isKnownCurrencyCode_(c)) throw new Error(tr_('trip.errDebtCurrency', { code: c }));
     });
     out.debt_currency = debtCurs.join(',');
   }
@@ -504,7 +507,7 @@ function getTripDetail(payload) {
   var group = tripGroupBalance_(trip, cur);
   (group.waiting || []).forEach(function (need) {
     var n = needs[need.currency] || (needs[need.currency] = { currency: need.currency, month: need.month, count: 0 });
-    n.count++;
+    n.count += need.count || 1;
     if (need.month < n.month) n.month = need.month;
   });
 
@@ -894,7 +897,10 @@ function tripGroupBalance_(trip, cur) {
     if (debtCur && debtCurs.indexOf(l.currency) === -1 && l.origin === 'entry' && !(settled[l.id] > 0)) {
       var month = String(l.date || '').substring(0, 7);
       var missing = rateToMain_(rates, l.currency, month) == null ? l.currency : (rateToMain_(rates, debtCur, month) == null ? debtCur : '');
-      if (missing) out.waiting.push({ currency: missing, month: month });
+      // One line per currency and month, with how many debts wait for it (two debts of one month were listed twice; Elena, 2.109).
+      var same = missing && out.waiting.filter(function (w) { return w.currency === missing && w.month === month; })[0];
+      if (same) same.count++;
+      else if (missing) out.waiting.push({ currency: missing, month: month, count: 1 });
     }
     var c = byCur[l.currency] || (byCur[l.currency] = { currency: l.currency, fronted: 0, borrowed: 0, pending: 0 });
     var remaining = Number(l.amount) - (settled[l.id] || 0);
@@ -911,8 +917,16 @@ function tripGroupBalance_(trip, cur) {
 // The currencies a trip's group debts are kept in (owner, 2026-12-09, "like Splitwise"): [] = each expense's own currency (as
 // before); else an expense in one of them keeps it and any other converts into the FIRST one.
 function tripDebtCurrencies_(t) {
-  return String((t && t.debt_currency) || '').toUpperCase().split(',')
-    .map(function (c) { return c.trim(); }).filter(function (c) { return /^[A-Z]{3}$/.test(c); });
+  return tripDebtCurrencyList_(t && t.debt_currency).filter(function (c) { return /^[A-Z]{3}$/.test(c); });
+}
+
+// Pure: the codes of a debt-currency value, split on commas or spaces, upper-cased, each once, in order ("usd pen" → USD, PEN).
+function tripDebtCurrencyList_(raw) {
+  var out = [];
+  String(raw === undefined || raw === null ? '' : raw).toUpperCase().split(/[\s,;]+/).forEach(function (c) {
+    if (c && out.indexOf(c) === -1) out.push(c);
+  });
+  return out;
 }
 
 // `amount` in `from` around `month`, in `to`, rounded to the cent; null when a rate is not on file.

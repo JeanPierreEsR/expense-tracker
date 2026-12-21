@@ -1049,6 +1049,57 @@
     }
   };
 
+  // A trip group's debts in chosen currencies (2026-12-09, "like Splitwise"): the trip's window at "Debts with the group in";
+  // "Only these currencies" is picked, USD (the trip's currency, already on) and the main currency are tapped, and "Anything else
+  // converts into" appears with USD first, as the app draws it (app.js syncTripDebtCurrency_). The hint follows what is picked.
+  SCENES["new.trip-debts"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "more", h: WN_H });
+      const S = sheetOpen(p, tr("trips.editTitle"));
+      box(S, tr("trips.name"), tr("scene.tripName"));
+      const label = h("label", null, tr("trips.debtCur"), S);
+      p.radios = [tr("trips.debtCurOwn"), tr("trips.debtCurSome")].map((t, i) => {
+        const row = h("label", "settle-choose-row", null, S);
+        const r = h("input", null, null, row); r.type = "radio"; r.tabIndex = -1; r.checked = i === 0;
+        h("span", null, t, row);
+        return r;
+      });
+      const codes = ["USD", ctx.home, "EUR"].filter((c, i, a) => c && a.indexOf(c) === i).slice(0, 3);
+      p.chipRow = h("div", "currency-chips currency-row3 currency-row-fill", null, S);
+      p.chips = codes.map((c) => h("div", "currency-chip", c, p.chipRow)).concat([h("div", "currency-chip more", tr("common.more"), p.chipRow)]);
+      p.intoField = h("div", null, null, S);
+      h("label", null, tr("trips.debtCurInto"), p.intoField);
+      const intoRow = h("div", "currency-chips currency-row3 currency-row-fill", null, p.intoField);
+      p.into = codes.slice(0, 2).map((c, i) => h("div", "currency-chip" + (i === 0 ? " active" : ""), c, intoRow));
+      p.hint = h("p", "hint", "", S);
+      p.label = label;
+      return p;
+    },
+    timeline(p, ctx) {
+      const tr = ctx.tr;
+      const two = p.into.length > 1;
+      return [
+        [0, () => {
+          p.radios[0].checked = true; p.radios[1].checked = false;
+          p.chipRow.hidden = true; p.intoField.hidden = true;
+          p.chips.forEach((c) => c.classList.remove("active", "ts-blink"));
+          p.hint.textContent = tr("trips.debtCurOwnHint");
+          sheetScrollTo(p, null);
+        }],
+        [900, () => {
+          p.radios[0].checked = false; p.radios[1].checked = true;
+          p.chipRow.hidden = false; p.chips[0].classList.add("active");
+          p.hint.textContent = tr("trips.debtCurSomeHint", { cur: "USD" });
+          sheetScrollTo(p, p.label);
+        }],
+        [2000, () => { if (two) { p.chips[1].classList.add("active", "ts-blink"); p.intoField.hidden = false; sheetScrollTo(p, p.chipRow); } }],
+        [2900, () => { if (two) p.into[0].classList.add("ts-blink"); }]
+      ];
+    }
+  };
+
   // The STARTING picture of a scene, with no timers and no motion: used to show every card of the swipeable tour already filled in, so
   // nothing looks empty while a swipe is under way. (The card that is on screen plays its scene with play().)
   function preview(key, stage, ctx) {

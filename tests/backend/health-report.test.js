@@ -81,7 +81,7 @@ test("the weekly message: phones, failures without no-connection, Needs review p
   assert.match(text, /- BCP: 2 handled \(discarded: 1\), most changed: account/);
   assert.match(text, /- Interbank: 1 handled \(discarded: 0\), most changed: description/);
   assert.match(text, /- Bank with no account in the app: 1 handled \(discarded: 0\)\n/);
-  assert.match(text, /"Perf Reports" tab: 7 rows \(room for years at this pace\)/);
+  assert.match(text, /“Perf Reports” tab: 7 rows \(room for years at this pace\)/);
   assert.match(text, /not measured yet/);
 });
 
@@ -133,7 +133,7 @@ test("the weekly message shows the timer days measured", () => {
   assert.match(text, /Google timer time: 75 min a day on average \(2 days measured; a free account gets 90\)/);
   assert.match(text, /Worst day: 2026-12-19, 100 min\n/);
   assert.match(text, /Runs cut off at 6 minutes \(or stuck\): none in the week/);
-  assert.match(text, /Slowest step lately: "budgets", 90 s a run/);
+  assert.match(text, /Slowest step lately: “budgets”, 90 s a run/);
 });
 
 const telegramTexts = (rt) => rt.svc.fetchLog.filter((f) => /sendMessage/.test(f.url)).map((f) => JSON.parse(f.options.payload).text);

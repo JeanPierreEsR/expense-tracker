@@ -167,7 +167,10 @@ var SHEET_SAFE_COLUMNS_ = { Friends: ['name', 'notes'], Loans: ['description'], 
   Tags: ['name'], Trips: ['name', 'emoji'], Banks: ['name'], Payors: ['name', 'notes'], Budgets: ['name'], 'Recurring Expenses': ['description'], Settings: ['value'],
   // Business pack tabs (2026-11-21, found when step 4's CSV test met the formula-aware fake: a project named "=Casa, Lima" was stored as a formula).
   Companies: ['name', 'emoji', 'tax_id'], Projects: ['name', 'emoji'], 'Expected Payments': ['invoice_no', 'note'], 'IGV Payments': ['note'],
-  'Business Openings': ['note'], 'Accountant Figures': ['note'] };
+  'Business Openings': ['note'], 'Accountant Figures': ['note'],
+  // Bank e-mails the app could not read (ManualGaps.gs): the sender and subject come from outside (testers 2.109). Its `id` is a
+  // plain-text column, so it is stored as is and rows are still found by it.
+  'Unread Emails': ['sender', 'subject'] };
 function safeCellValue_(sheetName, column, value) {
   value = pmForwardCell_(sheetName, column, value);   // a deleted account's id → the account that took its history (AccountMove.gs)
   if (sheetName === 'Entries') return sheetSafeText_(value);
