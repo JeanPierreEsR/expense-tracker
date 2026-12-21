@@ -34694,6 +34694,11 @@ document.getElementById("projection-override-reset-btn").addEventListener("click
   saveBehindScreen_(() => callApi("deleteProjectionOverride", { categoryId, periodKey }), async () => { refreshProjectionAfterOverrideChange_(); });
 });
 
+// The version this page was built as: the ?v= the deploy writes on every file.
+function pageVersion_() {
+  const el = document.querySelector('script[src^="app.js?v="]');
+  return el ? el.getAttribute("src").split("?v=")[1] : "";
+}
 function updateLandsOnKeptPair_(data) {
   let have = "";
   try { have = (localStorage.getItem("etBackendRef") || "").slice(0, 7); } catch (e) { return false; }
@@ -34701,7 +34706,8 @@ function updateLandsOnKeptPair_(data) {
 }
 (function setupUpdateCheck() {
   const banner = document.getElementById("update-banner");
-  let knownVersion = null;
+  // The version of THIS page, not the first one the site names: a page opened from the phone's kept copy (docs/sw.js) may already be old.
+  let knownVersion = pageVersion_() || null;
 
   async function checkForUpdate() {
     try {
@@ -46675,4 +46681,20 @@ function dressDateInputsIn_(root) {
 dressDateInputsIn_(document.body);
 new MutationObserver((list) => list.forEach((m) => m.addedNodes.forEach(dressDateInputsIn_))).observe(document.body, { childList: true, subtree: true });
 
-init();
+// ---- Opens without internet (owner, 2026-12-21) ----
+// A small helper (docs/sw.js, one for the whole site) keeps a full copy of the app's files on the phone and opens it when there is no
+// internet. It is asked a few seconds after the start, so it never competes with it; the first copy needs one opening online.
+// A test copy (localhost) only does it with localStorage etOfflineCopy = "on".
+async function keepOfflineCopy_() {
+  try {
+    if (!("serviceWorker" in navigator) || !pageVersion_()) return;
+    if (/^(localhost|127\.0\.0\.1)$/.test(location.hostname) && localStorage.getItem("etOfflineCopy") !== "on") return;
+    await navigator.serviceWorker.register(siteUrl_("sw.js"), { updateViaCache: "none" });
+    const reg = await navigator.serviceWorker.ready;
+    reg.active.postMessage({ type: "keep", version: pageVersion_() });
+    const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+    if (standalone && navigator.storage && navigator.storage.persist) await navigator.storage.persist();   // asks the phone not to clear it
+  } catch (e) { /* offline, or not allowed here: the next opening tries again */ }
+}
+
+init().finally(() => setTimeout(keepOfflineCopy_, 4000));

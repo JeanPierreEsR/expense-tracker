@@ -20,7 +20,7 @@
 # Steps (stops at the first problem):
 #   1. guards: main folder only, on main, no loose changes, nothing unpublished, one ship at a time
 #   2. checks the chosen release can run from stable/ and passes the backend tests (both e-mail readers)
-#   3. copies its screens into docs/stable/ (not setup/, setup-test/, vendor/) and marks them "stable"; if the backend pin moves, the screens
+#   3. copies its screens into docs/stable/ (not setup/, setup-test/, vendor/, nor sw.js, one for the whole site) and marks them "stable"; if the backend pin moves, the screens
 #      friends had until now are first kept as docs/stable-<pin>/ ("paired screens": a friend whose backend is not updated yet keeps the screens tested with it)
 #   4. sets docs/setup/pin.json to the last commit that changed backend/ at that release, and copies that release's e-mail rule pack
 #      (docs/rules/email-rules.json) to docs/setup/rules.json — the only way a friend's phone gets a rule you have not approved
@@ -293,7 +293,7 @@ $WN_MSG"
   fi
   rm -rf "$W/docs/stable-$(echo "$PIN" | cut -c1-7)"   # the copy for the pin being promoted is stable/ itself
   rm -rf "$W/docs/stable"; mkdir -p "$W/docs/stable"
-  rsync -a --exclude='/setup/' --exclude='/setup-test/' --exclude='/vendor/' --exclude='/rules/' --exclude='/stable/' --exclude='/stable-*/' "$SRC/docs/" "$W/docs/stable/"
+  rsync -a --exclude='/setup/' --exclude='/setup-test/' --exclude='/vendor/' --exclude='/rules/' --exclude='/stable/' --exclude='/stable-*/' --exclude='/sw.js' "$SRC/docs/" "$W/docs/stable/"
   sed -i '' -E 's/(<meta name="app-channel" content=")[^"]*"/\1stable"/' "$W/docs/stable/index.html"
   grep -q '<meta name="app-channel" content="stable">' "$W/docs/stable/index.html" || die "Could not mark stable/index.html as the stable copy — nothing was published."
   [ -f "$W/docs/stable/version.json" ] && [ -f "$W/docs/stable/app.js" ] || die "The copy in stable/ is incomplete — nothing was published."
