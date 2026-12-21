@@ -91,11 +91,17 @@ function getCapabilities_() {
     // Bank e-mails forwarded to this Gmail are read (ForwardedEmail.gs, 2026-11-22): More → Bank emails says so and keeps the person's other addresses.
     forwardedEmails: true,
     keepAwake: featureOn_('keepawake'),
-    telegram: !!getTelegramToken_(),
+    telegram: telegramCanSend_(),
+    // More → My profile → Telegram bot (TelegramFriends.gs): offered on the owner's copy and by invitation; used = ever turned on
+    // on a friend's copy (the privacy texts then mention it, as WhatsApp's).
+    telegramBot: telegramOffered_(),
+    telegramBotUsed: telegramBotUsed_(),
+    telegramInvite: true,                            // this backend takes Telegram invitation codes (useTelegramInvite)
+    telegramInviteMake: canMakeWhatsAppInvites_(),   // the owner's copy makes them (makeTelegramInvite)
     // A chat is actually linked (the token alone sends nothing): the app mentions Telegram in alert hints only then.
     telegramLinked: telegramLinked_(),
     // Its messages go through a Cloudflare relay (Telegram.gs): the privacy card says so only then (owner, 2026-11-18).
-    telegramRelay: telegramLinked_() && !!PropertiesService.getScriptProperties().getProperty('TELEGRAM_RELAY_URL'),
+    telegramRelay: telegramLinked_() && (telegramViaRelay_() || !!PropertiesService.getScriptProperties().getProperty('TELEGRAM_RELAY_URL')),
     // setExtraOn: More → Feedback & privacy → Extra features turns an extra back on in the app; an older backend sends the person to the setup page
     extrasOn: true,
     // This backend keeps in-app alerts (Notices.gs); an older one lacks it and the app then never asks for them.

@@ -36,6 +36,7 @@
  "getStatementFormat": 0,
  "getStatementMonthMatrix": 2,
  "getTagCounts": 2,
+ "getTelegramBot": 0,
  "getWhatsAppBot": 0,
  "listAccountMoves": 0,
  "listAnnualCleanup": 1,

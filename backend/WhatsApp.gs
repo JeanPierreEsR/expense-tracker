@@ -71,6 +71,12 @@ function turnOnWhatsAppBot(payload) {
   if (String(props.getProperty(WHATSAPP_SECRET_PROP_) || '').length < 24) props.setProperty(WHATSAPP_SECRET_PROP_, generateAccessCode_());
   props.setProperty('WA_OWNER_NUMBER', number);
   props.setProperty('WHATSAPP_BOT', 'on');
+  // One review bot at a time: a friend's Telegram bot (TelegramFriends.gs), if it was on, is turned off; nothing deleted.
+  if (props.getProperty('TELEGRAM_FRIEND_BOT') === 'on') {
+    props.setProperty('TELEGRAM_FRIEND_BOT', 'off');
+    props.deleteProperty('TELEGRAM_CHAT_ID');
+    props.deleteProperty('TG_SEND_TICKET');
+  }
   if (props.getProperty('REVIEW_BOT') !== 'whatsapp') {
     var tz = SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone();
     props.setProperty('WA_SWITCH_AT', Utilities.formatDate(new Date(), tz, "yyyy-MM-dd'T'HH:mm:ss"));
@@ -94,12 +100,15 @@ function turnOffWhatsAppBot() {
 // the number in Meta and the route in Cloudflare.
 var WA_INVITE_LETTERS_ = '23456789ABCDEFGHJKMNPQRSTUVWXYZ';   // no 0/O, 1/I/L: easy to read out and type
 
-function whatsappInviteCode_(number) {
+function whatsappInviteCode_(number) { return botInviteCode_('expense-tracker-whatsapp-invite-v1:', 'WA-', number); }
+
+// The shared recipe (the Telegram bot's invitations use it too, with their own salt and prefix: TelegramFriends.gs).
+function botInviteCode_(salt, prefix, number) {
   var digits = String(number || '').replace(/\D/g, '');
-  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, 'expense-tracker-whatsapp-invite-v1:' + digits);
+  var bytes = Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, salt + digits);
   var out = '';
   for (var i = 0; i < 8; i++) out += WA_INVITE_LETTERS_.charAt(((bytes[i] % 256) + 256) % 256 % WA_INVITE_LETTERS_.length);
-  return 'WA-' + out.slice(0, 4) + '-' + out.slice(4);
+  return prefix + out.slice(0, 4) + '-' + out.slice(4);
 }
 
 function whatsappInviteNumber_(payload) {

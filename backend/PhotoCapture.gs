@@ -348,6 +348,7 @@ function parsePhotoOne_(text) {
 function downloadTelegramFile_(fileId) {
   var info = telegramApi_('getFile', { file_id: fileId });
   if (!info.ok || !info.result || !info.result.file_path) return null;
+  if (telegramViaRelay_()) return telegramRelayFile_(info.result.file_path);   // a friend's copy holds no token (TelegramFriends.gs)
   var res = UrlFetchApp.fetch(
     'https://api.telegram.org/file/bot' + getTelegramToken_() + '/' + info.result.file_path,
     { muteHttpExceptions: true }

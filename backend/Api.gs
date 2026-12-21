@@ -117,6 +117,12 @@ function doPostInner_(e) {
       // added by the Cloudflare relay after it verified Telegram's own header —
       // are handled. Not configured yet = accepted as before.
       if (!isTelegramRelayAuthorized_(body)) {
+        // A friend's bot turned off (TelegramFriends.gs): the relay's key is right, so the person is told it is off (the relay
+        // sends this reply), like WhatsApp's; not a failed access attempt.
+        if (!getTelegramToken_() && telegramFriendKeyOk_(body)) {
+          return ContentService.createTextOutput(JSON.stringify({ ok: true, data: { reply: tr_('telegramBot.botOff') } }))
+            .setMimeType(ContentService.MimeType.JSON);
+        }
         recordFailedAccessAttempt_('telegram webhook');
         return ContentService.createTextOutput(JSON.stringify({ ok: false }))
           .setMimeType(ContentService.MimeType.JSON);
@@ -125,6 +131,7 @@ function doPostInner_(e) {
       // to respond (Apps Script cold start, a slow Sheet write), Telegram
       // can retry the same update, which would otherwise run
       // handleTelegramUpdate_ (and its Confirm/Discard reply) twice.
+      telegramNoteTicket_(body);   // a friend's copy: the relay's ticket for answering this chat (TelegramFriends.gs)
       if (!isDuplicateTelegramUpdate_(body.update_id)) {
         try {
           try { handleTelegramUpdate_(body); } finally { noteDataChange_(); }
@@ -135,7 +142,8 @@ function doPostInner_(e) {
           Logger.log('Telegram webhook error: ' + err.message);
         }
       }
-      return ContentService.createTextOutput(JSON.stringify({ ok: true }))
+      // linked: this update linked a friend's chat; the relay then remembers the chat for this copy.
+      return ContentService.createTextOutput(JSON.stringify(TG_LINKED_NOW_ ? { ok: true, data: { linked: true } } : { ok: true }))
         .setMimeType(ContentService.MimeType.JSON);
     }
 
@@ -412,6 +420,11 @@ function routeActionSwitch_(action, payload) {
     case 'turnOffWhatsAppBot': return turnOffWhatsAppBot();
     case 'makeWhatsAppInvite': return makeWhatsAppInvite(payload);   // the owner's "Invite a friend" (WhatsApp.gs)
     case 'useWhatsAppInvite': return useWhatsAppInvite(payload);     // a friend's "I have an invitation code"
+    case 'getTelegramBot': return getTelegramBot();   // More → My profile → Telegram bot (TelegramFriends.gs)
+    case 'turnOnTelegramBot': return turnOnTelegramBot();
+    case 'turnOffTelegramBot': return turnOffTelegramBot();
+    case 'makeTelegramInvite': return makeTelegramInvite(payload);
+    case 'useTelegramInvite': return useTelegramInvite(payload);
     case 'makeApplePayKey': return makeApplePayKey(payload);
     case 'revokeSession': return revokeSession(payload);
     case 'revokeOtherSessions': return revokeOtherSessions();

@@ -58,7 +58,7 @@ function ensureNoticesSheet_() {
 
 // A bot token alone is not a linked chat: both are needed to send anything.
 function telegramLinked_() {
-  return !!(getTelegramToken_() && getOwnerTelegramChatId_());
+  return !!(telegramCanSend_() && getOwnerTelegramChatId_());
 }
 
 // Returns true when the notice is stored (new, or an open one updated).
