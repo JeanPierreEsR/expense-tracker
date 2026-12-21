@@ -489,7 +489,7 @@ test("the real update check: no banner while the phone's backend is a kept pair,
     localStorage: { getItem: (k) => store[k] ?? null },
     document: { getElementById: () => banner, addEventListener: (ev, fn) => { if (ev === "visibilitychange") onVisible = fn; }, visibilityState: "visible" },
     fetch: async () => ({ json: async () => served }),
-    setInterval: (fn) => { tick = fn; }, tr: (k) => k, renderSaveFailedBanner_: () => {}, saveEntryDraftNow_: () => {}, location: {},
+    setInterval: (fn) => { tick = fn; }, pageVersion_: () => "v1", tr: (k) => k, renderSaveFailedBanner_: () => {}, saveEntryDraftNow_: () => {}, location: {},
   };
   new Function(...Object.keys(env), helper + "\n" + block)(...Object.values(env));
   const settle = () => new Promise((r) => setTimeout(r, 5));
@@ -515,7 +515,7 @@ test("the live copy (no pin in its version file) keeps its banner exactly as bef
     localStorage: { getItem: (k) => (k === "etBackendRef" ? "aaaaaaa1234" : null) },
     document: { getElementById: () => banner, addEventListener() {}, visibilityState: "visible" },
     fetch: async () => ({ json: async () => served }),
-    setInterval: (fn) => { tick = fn; }, tr: (k) => k, renderSaveFailedBanner_: () => {}, saveEntryDraftNow_: () => {}, location: {},
+    setInterval: (fn) => { tick = fn; }, pageVersion_: () => "v1", tr: (k) => k, renderSaveFailedBanner_: () => {}, saveEntryDraftNow_: () => {}, location: {},
   };
   new Function(...Object.keys(env), helper + "\n" + block)(...Object.values(env));
   await new Promise((r) => setTimeout(r, 5));

@@ -53,6 +53,13 @@ button) in the script.
 
 **`POP_MONTH_OLD=1` (2026-11-09):** opening `/login` also makes this browser count as having used the app for 40 days, and gets every pop-up tip again with no 3-visit wait and no daily limit for that day, so all of them can be walked at once on a test copy (open `/login` again the next day). Since 2026-11-11 it also restarts every bubble series, offers the idle bubbles again (7 seconds since 2026-11-12), and makes the Projections method reminder due (as if 6 complete months had been reached 20 days ago). Since 2026-11-12 it also passes the basics gate (8 active days, 40 entries), makes the receipt-photo and bring-back moments due, and sets Overview and Projections to their 2nd visit, so the month-bars and own-amount bubbles come on the next one. **`BUBBLE_EXTRAS=1` (2026-11-12):** the demo data the later bubbles need: the Business pack on (receipt photos), "Travel card" charging only in USD and "Shop card" in PEN and USD (the charged-amount box and the listed-price link), a PEN starting balance on "Daily debit" (Interbank: its balance window has starting balances and payments in process) and the rates moved to the dollar (the dollar line). Use `EMPTY=1` for the bubbles that need a copy with no loans yet. **Heals at start (2026-11-30):** the server runs the one-time fixes (heals) when it starts and answers "Your people are now one list" with "Same person" and "Tag these programmed items Annual?" with "Leave them", so a fresh copy opens clean; `HEALS_DEMO=1` leaves them for the first open, to try the heals. **`WHATS_NEW=1` (2026-11-30):** opening `/login` forgets which "What's new" notes this browser has seen (and, on a browser new to the copy, counts it as past its first day), so the window shows again on Home. **`SKIP_WELCOME=1` (2026-11-11):** opening `/login` marks the welcome screens as done, so a friend-style copy opens straight on Home.
 
+## Opens without internet (2026-12-21)
+
+`node tests/harness/offline-check.js` opens the real app in a browser through a pretend internet that can be cut, go silent, serve a newer
+version, a friends' copy or the off switch, and checks that the kept copy (`docs/sw.js`) does its job in English and Spanish. Same
+Playwright as the screen-fit check; `SHOTS=<folder>` saves screenshots. Run it before any change to `docs/sw.js`; `ship.sh` runs only the
+quick `tests/backend/offline-copy.test.js`.
+
 ## Journeys: months of use in an afternoon (2026-11-17)
 
 A made-up person starts from zero on their own test copy and lives through 6-12 months while the app's clock moves forward, so the
