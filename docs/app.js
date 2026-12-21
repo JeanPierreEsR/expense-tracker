@@ -3870,50 +3870,55 @@ function renderSplitSummary() {
   try { renderBillLine_(); } catch (err) { /* at start-up, before the bill code below has run */ }
   const summaryEl = document.getElementById("split-summary");
   const errorEl = document.getElementById("split-error");
-  errorEl.textContent = "";
+  // Written once at the end (formError_ leaves the same text alone): this runs on every keystroke, and an alert line cleared and
+  // refilled each time would be read out again and again.
+  let errText = "";
+  try {
+    const amount = parseFloat(document.getElementById("amount").value) || 0;
+    const currency = (document.getElementById("currency").value || homeCur()).toUpperCase();
+    const friendIds = Array.from(splitFriendIds);
 
-  const amount = parseFloat(document.getElementById("amount").value) || 0;
-  const currency = (document.getElementById("currency").value || homeCur()).toUpperCase();
-  const friendIds = Array.from(splitFriendIds);
-
-  syncSplitGroupSize_();
-  if (friendIds.length === 0) {
-    summaryEl.textContent = tr("split.pickWho");
-    return;
-  }
-
-  if (splitMode === "equal" && splitGroupOnly_()) {
-    const g = groupEqualShares_(amount, splitGroupCount_());
-    summaryEl.textContent = tr("split.summaryGroup", { cur: currency, each: moneyFmt(g.each), group: moneyFmt(g.group) });
-  } else if (splitMode === "equal") {
-    const { shareEach, ownerShare } = computeEqualShares(amount, friendIds);
-    summaryEl.textContent = tr("split.summaryEqual", { cur: currency, each: moneyFmt(shareEach), own: moneyFmt(ownerShare) });
-  } else if (splitMode === "percent") {
-    const p = computePercentShares(amount, friendIds, splitPercents);
-    showPercentPlaceholders_(splitInputEls, p);
-    if (p.over || p.notFull) {
-      summaryEl.textContent = "";
-      errorEl.textContent = tr(p.over ? "split.errPercentOver" : "split.errPercentNot100");
-    } else {
-      const friendsTotal = friendIds.reduce((sum, id) => sum + p.amounts[id], 0);
-      summaryEl.textContent = tr("split.summaryPercent", { cur: currency, pct: String(Math.round(p.totalPct * 100) / 100), friends: moneyFmt(friendsTotal), own: moneyFmt(p.ownerShare) });
+    syncSplitGroupSize_();
+    if (friendIds.length === 0) {
+      summaryEl.textContent = tr("split.pickWho");
+      return;
     }
-  } else {
-    const shares = computeCustomShares();
-    // Empty boxes show what they'd get, as their placeholder.
-    Object.keys(splitInputEls).forEach((k) => {
-      splitInputEls[k].placeholder = shares.openKeys.includes(k) && !shares.over ? moneyFmt(shares.amounts[k]) : "0.00";
-    });
-    if (shares.over) {
-      summaryEl.textContent = "";
-      errorEl.textContent = tr("split.errorOver");
-    } else if (shares.unassigned) {
-      summaryEl.textContent = "";
-      errorEl.textContent = tr("split.errorEveryoneFilled", { cur: currency, sum: moneyFmt(amount - shares.unassigned / 100), total: moneyFmt(amount) });
+
+    if (splitMode === "equal" && splitGroupOnly_()) {
+      const g = groupEqualShares_(amount, splitGroupCount_());
+      summaryEl.textContent = tr("split.summaryGroup", { cur: currency, each: moneyFmt(g.each), group: moneyFmt(g.group) });
+    } else if (splitMode === "equal") {
+      const { shareEach, ownerShare } = computeEqualShares(amount, friendIds);
+      summaryEl.textContent = tr("split.summaryEqual", { cur: currency, each: moneyFmt(shareEach), own: moneyFmt(ownerShare) });
+    } else if (splitMode === "percent") {
+      const p = computePercentShares(amount, friendIds, splitPercents);
+      showPercentPlaceholders_(splitInputEls, p);
+      if (p.over || p.notFull) {
+        summaryEl.textContent = "";
+        errText = tr(p.over ? "split.errPercentOver" : "split.errPercentNot100");
+      } else {
+        const friendsTotal = friendIds.reduce((sum, id) => sum + p.amounts[id], 0);
+        summaryEl.textContent = tr("split.summaryPercent", { cur: currency, pct: String(Math.round(p.totalPct * 100) / 100), friends: moneyFmt(friendsTotal), own: moneyFmt(p.ownerShare) });
+      }
     } else {
-      const friendsTotal = friendIds.reduce((sum, id) => sum + (shares.amounts[id] || 0), 0);
-      summaryEl.textContent = tr("split.summaryCustom", { cur: currency, friends: moneyFmt(friendsTotal), total: moneyFmt(amount), own: moneyFmt(shares.amounts.me) });
+      const shares = computeCustomShares();
+      // Empty boxes show what they'd get, as their placeholder.
+      Object.keys(splitInputEls).forEach((k) => {
+        splitInputEls[k].placeholder = shares.openKeys.includes(k) && !shares.over ? moneyFmt(shares.amounts[k]) : "0.00";
+      });
+      if (shares.over) {
+        summaryEl.textContent = "";
+        errText = tr("split.errorOver");
+      } else if (shares.unassigned) {
+        summaryEl.textContent = "";
+        errText = tr("split.errorEveryoneFilled", { cur: currency, sum: moneyFmt(amount - shares.unassigned / 100), total: moneyFmt(amount) });
+      } else {
+        const friendsTotal = friendIds.reduce((sum, id) => sum + (shares.amounts[id] || 0), 0);
+        summaryEl.textContent = tr("split.summaryCustom", { cur: currency, friends: moneyFmt(friendsTotal), total: moneyFmt(amount), own: moneyFmt(shares.amounts.me) });
+      }
     }
+  } finally {
+    formError_(errorEl, errText);
   }
 }
 
@@ -5088,7 +5093,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
   if (partnerEntryKind_()) { savePartnerFromEntryForm_(); return; }   // a partner's money from the "+": its own save (below)
   const submitBtn = document.getElementById("submit-btn");
   const errorEl = document.getElementById("form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   lastFormNotice_ = "";
   submitBtn.disabled = true;
   // Captured before anything below runs — the editingEntryId/
@@ -5137,32 +5142,32 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     // One side of a currency exchange: kept as an exchange it keeps only its own account; made "my own transfer" it needs both.
     const legKind = selectedType === "transfer" && editingExchangeLeg_ ? transferKind_() : "";
     if (legKind === "xleg") { if (editingExchangeLeg_ === "in") paymentMethodId = ""; else toPaymentMethodId = ""; }
-    if (legKind === "unexchange" && (!paymentMethodId || !toPaymentMethodId)) throw new Error(tr("xleg.pickBoth"));
+    if (legKind === "unexchange" && (!paymentMethodId || !toPaymentMethodId)) throw boxError_(tr("xleg.pickBoth"), !paymentMethodId && "payment_method", !toPaymentMethodId && "to_payment_method");
     if (selectedType === "transfer" && toPaymentMethodId && toPaymentMethodId === paymentMethodId) {
-      throw new Error(tr("error.sameAccount"));
+      throw boxError_(tr("error.sameAccount"), "payment_method", "to_payment_method");
     }
     if (selectedType === "investment" && !toPaymentMethodId && !editingEntryId) {
-      throw new Error(tr("error.pickPlatform"));
+      throw boxError_(tr("error.pickPlatform"), "to_payment_method");
     }
     const isWithdrawal = selectedType === "investment" && investmentDirection === "withdrawal";
 
-    if (!date) throw new Error(tr("error.dateRequired"));
-    if (!amount || amount <= 0) throw new Error(tr("error.validAmount"));
+    if (!date) throw boxError_(tr("error.dateRequired"), "date");
+    if (!amount || amount <= 0) throw boxError_(tr("error.validAmount"), "amount");
     const contractError = contractPayError_(amount);   // a construction contract's valuation must add up (Contracts.gs)
     if (contractError) throw new Error(contractError);
     const detrOut = detractionFieldToSend_();   // a detracción in another currency needs the soles deposited (Detractions.gs)
     if (detrOut.detraction_amount !== undefined && detrOut.detraction_amount !== "" && detrCur_() !== "PEN" && !detrOut.detraction_pen) throw new Error(tr("detr.needPen"));
     // A purchase can't go below what already came back (the server refuses too; checked here so the window stays open, owner 2026-11-26).
     const backAlready = editingRefundEntry_ && editingRefundEntry_.id === editingEntryId && !editingRefundEntry_.refund_of && selectedType === "expense" ? Number(editingRefundEntry_.refunded || 0) : 0;
-    if (backAlready > 0.004 && amount < backAlready - 0.004) throw new Error(tr("refund.belowRefundedPhone", { amount: formatAmount(backAlready, editingRefundEntry_.currency) }));
+    if (backAlready > 0.004 && amount < backAlready - 0.004) throw boxError_(tr("refund.belowRefundedPhone", { amount: formatAmount(backAlready, editingRefundEntry_.currency) }), "amount");
     const isInvestmentEntry = selectedType === "investment";
     // The select (not a tile) is showing for income/expense = the category was left open on purpose.
     const categoryMayBeBlank = ICON_PICKER_TYPES.includes(selectedType) && !document.getElementById("category-select-field").hidden;
-    if (!isRepayment && !isInvestmentEntry && !categoryId && !categoryMayBeBlank) throw new Error(tr("error.pickCategory"));
+    if (!isRepayment && !isInvestmentEntry && !categoryId && !categoryMayBeBlank) throw boxError_(tr("error.pickCategory"), !document.getElementById("category-select-field").hidden && "category");
     // Investments send no category at all — the server files them under its default.
     const categoryField = isInvestmentEntry ? {} : { category_id: categoryId };
     if (selectedType === "transfer" && !isRepayment && !paymentMethodId && !toPaymentMethodId) {
-      throw new Error(tr("error.pickAccount"));
+      throw boxError_(tr("error.pickAccount"), "payment_method", "to_payment_method");
     }
     // From and To both start on "Pick the account…" (owner, 2026-12-04; To since testers 2.94.2, Rosa): a side left there would
     // quietly read "outside my accounts", so on a new transfer it is asked. "Outside my accounts" picked on purpose is not asked.
@@ -5964,9 +5969,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     }
   } catch (err) {
     if (popupHiddenEarly && !writesDone) document.getElementById("edit-entry-modal-backdrop").hidden = false;
-    errorEl.textContent = writesDone
-      ? tr("entry.savedNotRefreshed", { error: err.message })
-      : err.message;
+    formError_(errorEl, writesDone ? tr("entry.savedNotRefreshed", { error: err.message }) : err.message, writesDone ? null : err.boxes);
     // A refused save may be about a folded field (an account, a split): show them.
     if (errorEl.textContent && moreDetailsFolded_()) setMoreDetailsOpen_(true);
     // The message sits next to Save: bring it into view so it is never off-screen (design review 2026-11-12).
@@ -7440,8 +7443,10 @@ function openEntriesSplitSheet_() {
       if (p.notFull) { formError_(errorEl, tr("split.errPercentNot100"), boxes); return; }
       if (!(p.totalPct > 0)) { formError_(errorEl, tr("split.errNoAmount"), boxes); return; }
       // Nobody is dropped silently: a person picked at 0% is named (testers 2.109).
-      const zero = friendIds().filter((id) => !(p.pcts[id] > 0)).map((id) => (people.find((f) => f.id === id) || {}).name || "");
-      if (zero.length) { formError_(errorEl, tr("entriesBulk.splitZero", { names: zero.join(", ") }), boxes); return; }
+      // Only the boxes of the people at 0% are marked (testers 2.110: every box said it was refused).
+      const zeroIds = friendIds().filter((id) => !(p.pcts[id] > 0));
+      const zero = zeroIds.map((id) => (people.find((f) => f.id === id) || {}).name || "");
+      if (zero.length) { formError_(errorEl, tr("entriesBulk.splitZero", { names: zero.join(", ") }), zeroIds.map((id) => rowEls[id]).filter(Boolean)); return; }
       payload.percents = {};
       friendIds().forEach((id) => { payload.percents[id] = p.pcts[id]; });
     }
@@ -8815,7 +8820,7 @@ document.getElementById("refund-list-btn").addEventListener("click", async () =>
   back.hidden = false;
   let rows;
   try { rows = await callApi("listEntries", { refundOf: p.id }); }
-  catch (err) { list.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
+  catch (err) { list.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(err.message)}</p>`; return; }
   if (back.hidden) return;
   list.innerHTML = "";
   (rows || []).forEach((r) => {
@@ -8902,7 +8907,7 @@ document.getElementById("refund-of-btn").addEventListener("click", async () => {
     }
     rows = refundPickCache_.rows;
   }
-  catch (err) { list.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
+  catch (err) { list.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(err.message)}</p>`; return; }
   if (back.hidden) return;
   refundPickRows_ = (rows || []).filter((e) => e.currency === cur && !e.refund_of && Number(e.amount) > 0 && Number(e.amount) - Number(e.refunded || 0) > 0.004);
   renderRefundPick_();
@@ -9106,7 +9111,7 @@ function updateRefundSheet_() {
   const tooMuch = amount > c.max + 0.004;
   const amtErr = document.getElementById("refund-amount-error");
   amtErr.hidden = !tooMuch;
-  amtErr.textContent = tooMuch ? tr("refund.tooMuchPhone", { max: formatAmount(c.max, cur) }) : "";
+  formError_(amtErr, tooMuch ? tr("refund.tooMuchPhone", { max: formatAmount(c.max, cur) }) : "", document.getElementById("refund-amount"));   // same text: not read again
   // Back to an account kept in another currency: the refund is still recorded in the purchase's currency.
   const toPm = ((meta && meta.paymentMethods) || []).find((pm) => pm.id === document.getElementById("refund-to").value);
   const toCurs = accountCurrencyList_(toPm);
@@ -12668,7 +12673,7 @@ async function openExchangeLink_(id, side) {
   backdrop.hidden = false;
   let list;
   try { list = await callApi("listExchangeLinkCandidates", { id }); }
-  catch (err) { body.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
+  catch (err) { body.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(err.message)}</p>`; return; }
   if (backdrop.hidden) return;
   const pmName = (pid) => { const pm = meta.paymentMethods.find((p) => p.id === pid); return pm ? pm.nickname : ""; };
   body.innerHTML = `<p class="hint">${escapeHtml(tr(side === "in" ? "xlink.hintIn" : "xlink.hintOut"))}</p>`;
@@ -13788,7 +13793,7 @@ async function openExchangeSuggest_() {
   backdrop.hidden = false;
   let pairs;
   try { pairs = await callApi("listExchangeLinkSuggestions", {}); }
-  catch (err) { body.innerHTML = `<p class="hint error-text">${escapeHtml(err.message)}</p>`; return; }
+  catch (err) { body.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(err.message)}</p>`; return; }
   if (backdrop.hidden) return;
   const pmName = (pid) => { const pm = meta.paymentMethods.find((p) => p.id === pid); return pm ? pm.nickname : ""; };
   const sideLine = (label, s) => `<div class="hint" style="margin:0 0 2px;font-weight:600;">${escapeHtml(tr(label))} · ${escapeHtml(listDate_(s.date))}</div>
@@ -15379,7 +15384,7 @@ document.getElementById("pkg-files").addEventListener("click", async () => {
   box.innerHTML = `<p class="hint">${escapeHtml(tr("common.loading"))}</p>`;
   let res;
   try { res = await callApi("getAccountantPackage", { month: state.month }); }
-  catch (e) { box.innerHTML = `<p class="hint error-text">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; return; }
+  catch (e) { box.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; return; }
   box.innerHTML = "";
   res.files.forEach((f) => {
     const b = document.createElement("button");
@@ -15531,7 +15536,7 @@ document.getElementById("entry-history-btn").addEventListener("click", async () 
   try {
     const res = await callApi("listChangeLog", { entry_id: id });
     list.innerHTML = res.lines.length ? renderChangeLogLines_(res.lines) : `<p class="hint">${escapeHtml(tr("changelog.entryEmpty"))}</p>`;
-  } catch (e) { list.innerHTML = `<p class="hint error-text">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; }
+  } catch (e) { list.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; }
 });
 document.getElementById("entry-log-close").addEventListener("click", () => { document.getElementById("entry-log-backdrop").hidden = true; });
 
@@ -17629,7 +17634,7 @@ document.getElementById("budget-amount").addEventListener("input", (e) => {
 
 document.getElementById("budget-save-btn").addEventListener("click", async () => {
   const errorEl = document.getElementById("budget-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const saveBtn = document.getElementById("budget-save-btn");
   saveBtn.disabled = true;
 
@@ -17640,9 +17645,9 @@ document.getElementById("budget-save-btn").addEventListener("click", async () =>
     const thresholds = document.getElementById("budget-thresholds").value.trim() || defaultBudgetThresholdsDisplay_();
 
     if (selectedBudgetCategoryIds.size === 0 && !budgetAnnualKind_) {
-      throw new Error(tr("budget.pickCategory"));
+      throw boxError_(tr("budget.pickCategory"), "budget-category-chips");
     }
-    if (!amount || amount <= 0) throw new Error(tr("error.validAmount"));
+    if (!amount || amount <= 0) throw boxError_(tr("error.validAmount"), "budget-amount");
 
     // Stores the compact "ALL" form whenever the selection happens to
     // cover every category that exists right now — whether the owner got
@@ -17732,7 +17737,7 @@ document.getElementById("budget-save-btn").addEventListener("click", async () =>
       async () => { refreshBudgetsInBackground_(); },
       startsLater ? Object.assign({ done: () => startsLater }, budgetFail) : budgetFail);
   } catch (err) {
-    errorEl.textContent = err.message;
+    formError_(errorEl, err.message, err.boxes);
   } finally {
     saveBtn.disabled = false;
   }
@@ -19811,11 +19816,14 @@ document.getElementById("bank-ready-ok").addEventListener("click", () => { docum
 const bsEl_ = (id) => document.getElementById(id);
 // Every step shows its message at the TOP of that step (step 1: right under the address box). A line at the very bottom of the
 // sheet is below the screen on a phone (a long list of e-mails pushes it out of sight), so a warning there looked like "nothing happens".
-function bsMsg_(text) {
-  [1, 2, 3].forEach((i) => { bsEl_("bs-msg-" + i).textContent = ""; });
+// The line is an alert (a refusal is read out at once); `busy` ("Finding…", "Sending…") makes it a polite status for that message.
+// `field`: the box the refusal is about (aria-invalid until changed).
+function bsMsg_(text, busy, field) {
+  [1, 2, 3].forEach((i) => { formError_(bsEl_("bs-msg-" + i), ""); });
   const step = [1, 2, 3, 4].find((i) => !bsEl_("bs-step-" + i).hidden) || 1;
   const box = bsEl_("bs-msg-" + Math.min(step, 3));
-  box.textContent = text || "";
+  box.setAttribute("role", busy ? "status" : "alert");
+  formError_(box, text || "", text && !busy ? field : null);
   if (text && step > 1) box.scrollIntoView({ block: "nearest" });
 }
 // A reason the server gave in words ("e-mail reading is off…") is shown as it is; anything else gets the generic sentence.
@@ -19871,7 +19879,7 @@ function openBankSampleModal_(opts) {
 }
 function bsSenderOrWarn_() {
   const sender = BankSample.parseSender(bsEl_("bs-sender").value);
-  if (!sender) { bsMsg_(tr("bankSample.badSender")); return ""; }
+  if (!sender) { bsMsg_(tr("bankSample.badSender"), false, bsEl_("bs-sender")); return ""; }
   bs_.sender = sender;
   // Asked in order; all ticked: start again from the first. A kind the person tapped in the checklist is kept.
   if (bs_.shape) bsSetKind_("");   // from a row of "Not captured automatically": no guided kind, the row already says which e-mail
@@ -19889,7 +19897,7 @@ bsEl_("bs-find").addEventListener("click", async () => {
   if (!sender) return;
   const shape = bs_.shape;   // set only when opened from a row: then the list holds just that wording
   if (shape) bsStep_(2);
-  bsMsg_(tr("bankSample.finding"));
+  bsMsg_(tr("bankSample.finding"), true);
   try {
     const list = await callApi("listSampleEmails", shape ? { sender, shape } : { sender });
     const box = bsEl_("bs-list");
@@ -19900,7 +19908,7 @@ bsEl_("bs-find").addEventListener("click", async () => {
       return;
     }
     const pick = async (m) => {
-      bsMsg_(tr("bankSample.finding"));
+      bsMsg_(tr("bankSample.finding"), true);
       try {
         const got = await callApi("getSampleEmail", shape ? { id: m.id, sender, shape } : { id: m.id, sender });
         Object.assign(bs_, { raw: got.body || "", subject: got.subject || m.subject || "", how: "picked" });
@@ -19929,7 +19937,7 @@ bsEl_("bs-paste").addEventListener("click", () => {
 });
 bsEl_("bs-paste-go").addEventListener("click", () => {
   const raw = bsEl_("bs-paste-text").value;
-  if (!raw.trim()) { bsMsg_(tr("bankSample.pasteEmpty")); return; }
+  if (!raw.trim()) { bsMsg_(tr("bankSample.pasteEmpty"), false, bsEl_("bs-paste-text")); return; }
   Object.assign(bs_, { raw, subject: "", how: "pasted" });
   bsShowPreview_();
 });
@@ -19942,7 +19950,7 @@ bsEl_("bs-send").addEventListener("click", async () => {
   if (bs_.sending) return;
   bs_.sending = true;
   bsEl_("bs-send").disabled = true;
-  bsMsg_(tr("bankSample.sending"));
+  bsMsg_(tr("bankSample.sending"), true);
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), 25000);
   try {
@@ -23232,7 +23240,7 @@ function cuRowHtml_(g) {
   const busy = st.status === "queued" || st.status === "saving";
   const pick = cuPicked_.has(g.key) ? cuPicked_.get(g.key) : (g.suggestion ? g.suggestion.categoryId : "");
   const status = busy ? `<p class="annualcu-status">${escapeHtml(tr(st.status === "saving" ? "annualcu.rowSaving" : "annualcu.rowWaiting", { category: cuCategoryName_(st.categoryId) }))}</p>`
-    : st.status === "failed" ? `<p class="annualcu-status error-text">${escapeHtml(tr("common.notSaved", { error: st.error }))}</p>` : "";
+    : st.status === "failed" ? `<p class="annualcu-status error-text" role="alert">${escapeHtml(tr("common.notSaved", { error: st.error }))}</p>` : "";
   return `<div class="tidy-group${busy ? " annualcu-busy" : ""}" data-key="${escapeHtml(g.key)}">
       <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(tidyGroupTitle_(g))}</span>${total}</div>
       <div class="hint tidy-group-meta">${escapeHtml(tr("tidy.count", { n: g.count }))} · ${escapeHtml(dates)}</div>
@@ -25025,7 +25033,7 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   // The other currencies' numbers (sent only where the backend keeps them; [] clears them, e.g. an account back to one currency).
   const moreCurs = pmMoreDigitsCurrencies_();
   const moreLast4 = moreCurs.map((c) => ({ currency: c, digits: String(pmModalState.more[c] || "").trim() })).filter((it) => it.digits);
-  if (moreLast4.some((it) => !/^\d{4}$/.test(it.digits))) { errorEl.textContent = tr("accounts.errLast4"); return; }
+  if (moreLast4.some((it) => !/^\d{4}$/.test(it.digits))) { formError_(errorEl, tr("accounts.errLast4"), moreLast4.filter((it) => !/^\d{4}$/.test(it.digits)).map((it) => document.getElementById("pm-last4-" + it.currency))); return; }
   const moreField = ((meta && meta.capabilities) || {}).accountNumbers ? { last_4_more: moreLast4 } : {};
   // The interbank codes (a whole pasted CCI or its last 4; only the last 4 are sent) and the learned numbers still listed (AccountCci.gs).
   const cciCurs = pmCciCurrencies_();
@@ -25298,7 +25306,7 @@ document.getElementById("move-to").addEventListener("change", async (e) => {
     btn.hidden = false;
   } catch (err) {
     if (req !== moveReq_) return;
-    box.innerHTML = `<p class="hint error-text">${escapeHtml(err.message || String(err))}</p>`;
+    box.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(err.message || String(err))}</p>`;
   }
 });
 document.getElementById("move-summary").addEventListener("click", (e) => {
@@ -25469,7 +25477,7 @@ async function splitCurChanged_() {
     btn.hidden = false;
   } catch (err) {
     if (req !== splitReq_) return;
-    box.innerHTML = `<p class="hint error-text">${escapeHtml(err.message || String(err))}</p>`;
+    box.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(err.message || String(err))}</p>`;
   }
 }
 document.getElementById("pmsplit-cur").addEventListener("change", splitCurChanged_);
@@ -26315,9 +26323,9 @@ document.getElementById("cat-emoji").addEventListener("input", () => catModalSta
 document.getElementById("cat-save-btn").addEventListener("click", async () => {
   if (!catModalState) return;
   const errorEl = document.getElementById("cat-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const btn = document.getElementById("cat-save-btn");
-  if (!document.getElementById("cat-name").value.trim()) { errorEl.textContent = tr("accounts.errName"); return; }
+  if (!document.getElementById("cat-name").value.trim()) { formError_(errorEl, tr("accounts.errName"), document.getElementById("cat-name")); return; }
   btn.disabled = true;
   try {
     const payload = {
@@ -27615,10 +27623,10 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
   const saveBtn = document.getElementById("trip-save-btn");
   if (!document.getElementById("trip-name").value.trim()) { formError_(errorEl, tr("accounts.errName"), document.getElementById("trip-name")); return; }
   if (!document.getElementById("trip-inbudgets-field").hidden && tripInBudgetsMode_() === "only" && !tripInBudgetIds_.size) {
-    errorEl.textContent = tr(tripBudgetChoices_ && !tripBudgetChoices_.length ? "trips.inBudgetsNoBudgets" : "trips.inBudgetsPick");
+    formError_(errorEl, tr(tripBudgetChoices_ && !tripBudgetChoices_.length ? "trips.inBudgetsNoBudgets" : "trips.inBudgetsPick"), document.getElementById("trip-inbudgets-chips"));
     return;
   }
-  if (!document.getElementById("trip-debtcur-field").hidden && tripDebtSome_() && !tripDebtPicked_.length) { errorEl.textContent = tr("trips.debtCurPick"); return; }
+  if (!document.getElementById("trip-debtcur-field").hidden && tripDebtSome_() && !tripDebtPicked_.length) { formError_(errorEl, tr("trips.debtCurPick"), document.getElementById("trip-debtcur-chips")); return; }
   saveBtn.disabled = true;
   try {
     const budget = document.getElementById("trip-budget").value.trim();
@@ -28589,7 +28597,7 @@ document.getElementById("share-build").addEventListener("click", async () => {
     ask.data = res;
     doc.innerHTML = shareDocHtml_(res);
     document.getElementById("share-actions").hidden = false;
-  } catch (e) { doc.innerHTML = `<p class="hint error-text">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; document.getElementById("share-pick").hidden = false; }
+  } catch (e) { doc.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; document.getElementById("share-pick").hidden = false; }
 });
 document.getElementById("share-pdf").addEventListener("click", () => {
   if (!shareDoc_ || !shareDoc_.data) return;
@@ -30173,17 +30181,17 @@ document.getElementById("person-modal-backdrop").addEventListener("click", (e) =
 });
 document.getElementById("person-save-btn").addEventListener("click", () => {
   const errorEl = document.getElementById("person-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const name = document.getElementById("person-name").value.trim();
   const role = document.getElementById("person-role").value;
-  if (!name) { errorEl.textContent = tr("accounts.errName"); return; }
+  if (!name) { formError_(errorEl, tr("accounts.errName"), document.getElementById("person-name")); return; }
   const withPhone = personModalFriends_ && friendPhoneEditable_();
   const phone = withPhone ? readPhoneField_("person-phone") : undefined;
-  if (phone && !LoanReminder.phoneOk(phone)) { errorEl.textContent = tr("remind.errPhone"); return; }
+  if (phone && !LoanReminder.phoneOk(phone)) { formError_(errorEl, tr("remind.errPhone"), document.getElementById("person-phone")); return; }
   // Closes at once and saves behind the screen; the list is refreshed once the person is on the server.
   const taxBoxOn = !document.getElementById("person-taxid-box").hidden;
   const taxId = taxBoxOn ? document.getElementById("person-taxid").value.replace(/[\s.-]/g, "") : undefined;
-  if (taxId && !/^\d{8}$|^\d{11}$/.test(taxId)) { errorEl.textContent = tr("people.badTaxId"); return; }
+  if (taxId && !/^\d{8}$|^\d{11}$/.test(taxId)) { formError_(errorEl, tr("people.badTaxId"), document.getElementById("person-taxid")); return; }
   const editing = editingPerson_;
   const fromFriends = personModalFriends_;
   closePersonModal_();
@@ -31714,37 +31722,40 @@ function renderRecurringSplitRows() {
 function renderRecurringSplitSummary() {
   const summaryEl = document.getElementById("recurring-split-summary");
   const errorEl = document.getElementById("recurring-split-error");
-  errorEl.textContent = "";
+  let errText = "";   // written once at the end, as in renderSplitSummary (no re-announcement on every keystroke)
+  try {
+    const amount = parseFloat(document.getElementById("recurring-amount").value) || 0;
+    const currency = (document.getElementById("recurring-currency").value || homeCur()).toUpperCase();
+    const friendIds = Array.from(recurringSplitFriendIds);
 
-  const amount = parseFloat(document.getElementById("recurring-amount").value) || 0;
-  const currency = (document.getElementById("recurring-currency").value || homeCur()).toUpperCase();
-  const friendIds = Array.from(recurringSplitFriendIds);
-
-  if (friendIds.length === 0) {
-    summaryEl.textContent = tr("split.pickWho");
-    return;
-  }
-
-  if (recurringSplitMode === "equal") {
-    const { shareEach, ownerShare } = computeEqualShares(amount, friendIds);
-    summaryEl.textContent = tr("split.summaryEqual", { cur: currency, each: moneyFmt(shareEach), own: moneyFmt(ownerShare) });
-  } else if (recurringSplitMode === "percent") {
-    const p = computePercentShares(amount, friendIds, recurringSplitPercents);
-    const boxes = {};
-    document.querySelectorAll("#recurring-split-rows input[data-key]").forEach((el) => { boxes[el.getAttribute("data-key")] = el; });
-    showPercentPlaceholders_(boxes, p);
-    if (p.over || p.notFull) {
-      summaryEl.textContent = "";
-      errorEl.textContent = tr(p.over ? "split.errPercentOver" : "split.errPercentNot100");
-    } else {
-      const friendsTotal = friendIds.reduce((sum, id) => sum + p.amounts[id], 0);
-      summaryEl.textContent = tr("split.summaryPercent", { cur: currency, pct: String(Math.round(p.totalPct * 100) / 100), friends: moneyFmt(friendsTotal), own: moneyFmt(p.ownerShare) });
+    if (friendIds.length === 0) {
+      summaryEl.textContent = tr("split.pickWho");
+      return;
     }
-  } else {
-    const assigned = friendIds.reduce((sum, id) => sum + (parseFloat(recurringCustomSplitAmounts[id]) || 0), 0);
-    const remaining = amount - assigned;
-    summaryEl.textContent = tr("recSplit.summaryCustom", { cur: currency, assigned: moneyFmt(assigned), total: moneyFmt(amount), left: moneyFmt(Math.max(remaining, 0)) });
-    if (remaining < -0.004) errorEl.textContent = tr("split.errorOver");
+
+    if (recurringSplitMode === "equal") {
+      const { shareEach, ownerShare } = computeEqualShares(amount, friendIds);
+      summaryEl.textContent = tr("split.summaryEqual", { cur: currency, each: moneyFmt(shareEach), own: moneyFmt(ownerShare) });
+    } else if (recurringSplitMode === "percent") {
+      const p = computePercentShares(amount, friendIds, recurringSplitPercents);
+      const boxes = {};
+      document.querySelectorAll("#recurring-split-rows input[data-key]").forEach((el) => { boxes[el.getAttribute("data-key")] = el; });
+      showPercentPlaceholders_(boxes, p);
+      if (p.over || p.notFull) {
+        summaryEl.textContent = "";
+        errText = tr(p.over ? "split.errPercentOver" : "split.errPercentNot100");
+      } else {
+        const friendsTotal = friendIds.reduce((sum, id) => sum + p.amounts[id], 0);
+        summaryEl.textContent = tr("split.summaryPercent", { cur: currency, pct: String(Math.round(p.totalPct * 100) / 100), friends: moneyFmt(friendsTotal), own: moneyFmt(p.ownerShare) });
+      }
+    } else {
+      const assigned = friendIds.reduce((sum, id) => sum + (parseFloat(recurringCustomSplitAmounts[id]) || 0), 0);
+      const remaining = amount - assigned;
+      summaryEl.textContent = tr("recSplit.summaryCustom", { cur: currency, assigned: moneyFmt(assigned), total: moneyFmt(amount), left: moneyFmt(Math.max(remaining, 0)) });
+      if (remaining < -0.004) errText = tr("split.errorOver");
+    }
+  } finally {
+    formError_(errorEl, errText);
   }
 }
 
@@ -32395,7 +32406,7 @@ document.getElementById("recurring-amount").addEventListener("input", (e) => {
 document.getElementById("recurring-save-btn").addEventListener("click", async () => {
   await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("recurring-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const saveBtn = document.getElementById("recurring-save-btn");
   saveBtn.disabled = true;
 
@@ -32410,9 +32421,9 @@ document.getElementById("recurring-save-btn").addEventListener("click", async ()
       : startDate;
     const active = document.getElementById("recurring-active-checkbox").checked;
 
-    if (!selectedRecurringCategoryId) throw new Error(tr("error.pickCategory"));
-    if (!amount || amount <= 0) throw new Error(tr("error.validAmount"));
-    if (!occurrenceDate) throw new Error(tr("recModal.pickDate"));
+    if (!selectedRecurringCategoryId) throw boxError_(tr("error.pickCategory"), "recurring-category-chips");
+    if (!amount || amount <= 0) throw boxError_(tr("error.validAmount"), "recurring-amount");
+    if (!occurrenceDate) throw boxError_(tr("recModal.pickDate"), recurringFrequency === "once" ? "recurring-occurrence-date" : "recurring-start-date");
 
     // Validated up front, same as the entry form — a bad split blocks the
     // save entirely rather than saving the item and silently dropping a
@@ -32524,7 +32535,7 @@ document.getElementById("recurring-save-btn").addEventListener("click", async ()
       if (!document.getElementById("screen-trip-detail").hidden) refreshTripDetail_();
     })();
   } catch (err) {
-    errorEl.textContent = err.message;
+    formError_(errorEl, err.message, err.boxes);
   } finally {
     saveBtn.disabled = false;
   }
@@ -39249,7 +39260,7 @@ async function loadConstancia_() {
   let list;
   try {
     list = ctx.mode === "all" ? await callApi("getYearStatements", { year }) : [await callApi("getYearStatement", { friend_id: ctx.friendId, year })];
-  } catch (e) { doc.innerHTML = `<p class="hint error-text">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; return; }
+  } catch (e) { doc.innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(tr("business.loadFailed", { error: e.message }))}</p>`; return; }
   if (constCtx_ !== ctx || ctx.year !== year) return;   // the person moved on meanwhile
   ctx.list = list;
   ctx.index = Math.min(ctx.index, Math.max(0, list.length - 1));
@@ -39842,13 +39853,28 @@ function unmarkInvalid_(box, errorId) {
   const ids = (box.getAttribute("aria-describedby") || "").split(/\s+/).filter((x) => x && x !== errorId);
   if (ids.length) box.setAttribute("aria-describedby", ids.join(" ")); else box.removeAttribute("aria-describedby");
 }
+// An error for a form's red line that names the box(es) it is about (ids or elements), so the catch can mark them (formError_).
+function boxError_(text, ...boxes) {
+  const err = new Error(text);
+  err.boxes = boxes.map((b) => (typeof b === "string" ? document.getElementById(b) : b)).filter(Boolean);
+  return err;
+}
 function formError_(errorEl, text, box) {
   if (!errorEl) return;
   if (!errorEl.hasAttribute("role") && !errorEl.hasAttribute("aria-live")) errorEl.setAttribute("role", "alert");
   const marked = invalidBoxes_.get(errorEl);
   if (marked) { marked.forEach((b) => unmarkInvalid_(b, errorEl.id)); marked.clear(); }
   if (errorEl.textContent !== (text || "")) errorEl.textContent = text || "";
-  if (text && box) [].concat(box).forEach((b) => markInvalid_(b, errorEl));
+  if (text && box) [].concat(box).forEach((b) => (b && b.dataset && b.dataset.errGroup ? describeGroup_(b, errorEl) : markInvalid_(b, errorEl)));
+}
+// A row of chips (no box to mark): the row only points at the error line (aria-describedby) until the line is cleared or changed.
+// Give the row data-err-group="1" and pass it to formError_ / boxError_ like a box.
+function describeGroup_(group, errorEl) {
+  if (!group || !errorEl || !errorEl.id) return;
+  const ids = (group.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+  if (!ids.includes(errorEl.id)) group.setAttribute("aria-describedby", ids.concat(errorEl.id).join(" "));
+  if (!invalidBoxes_.has(errorEl)) invalidBoxes_.set(errorEl, new Set());
+  invalidBoxes_.get(errorEl).add(group);
 }
 
 // A message with one button, in the app's own window (never the phone's alert).
@@ -42213,7 +42239,7 @@ document.getElementById("loan-modal-backdrop").addEventListener("click", (e) => 
 document.getElementById("loan-save-btn").addEventListener("click", async () => {
   await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("loan-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const saveBtn = document.getElementById("loan-save-btn");
 
   try {
@@ -42227,21 +42253,22 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
 
     if (!friendId || friendId === "__add__") {   // said right under the box, in view (it appeared off screen at the bottom)
       const friendError = document.getElementById("loan-friend-error");
-      friendError.textContent = tr("error.pickFriend");
+      formError_(friendError, "");   // read out again on a second tap
+      formError_(friendError, tr("error.pickFriend"), document.getElementById("loan-friend"));
       friendError.hidden = false;
       friendError.scrollIntoView({ block: "center" });
       return;
     }
-    if (!amount || amount <= 0) throw new Error(tr("error.validAmount"));
-    if (!date) throw new Error(tr("error.dateRequired"));
+    if (!amount || amount <= 0) throw boxError_(tr("error.validAmount"), "loan-amount");
+    if (!date) throw boxError_(tr("error.dateRequired"), "loan-date");
     const opening = document.getElementById("loan-opening").checked;
     // (No account is now a choice the person picks by name, "Outside my accounts": no second question.)
-    if (pmPicked === ACCOUNT_PICK_ && !opening) throw new Error(tr("error.pickPaymentMethod"));
+    if (pmPicked === ACCOUNT_PICK_ && !opening) throw boxError_(tr("error.pickPaymentMethod"), "loan-payment-method");
     const paymentMethodId = pmPicked === ACCOUNT_PICK_ ? "" : pmPicked;
 
     // Opened from Home's repayment ("It pays a debt from before the app"): the debt goes back to that save, not to the server.
     if (loanModalForRepay_) {
-      if (date > loanModalForRepay_.maxDate) throw new Error(tr("owed.dateAfter"));
+      if (date > loanModalForRepay_.maxDate) throw boxError_(tr("owed.dateAfter"), "loan-date");
       const r = loanModalForRepay_;
       loanModalForRepay_ = null;
       closeLoanModal();
@@ -42272,7 +42299,7 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
         const settled = Number(existing.amount) - existing.remaining;
         if (settled > 0.004) {
           if (friendId !== existing.friend_id || loanDirection !== existing.direction || currency !== existing.currency) throw new Error(tr("loanModal.errLocked"));
-          if (amount < settled - 0.004) throw new Error(tr("loanModal.errBelowSettled", { settled: moneyFmt(settled) }));
+          if (amount < settled - 0.004) throw boxError_(tr("loanModal.errBelowSettled", { settled: moneyFmt(settled) }), "loan-amount");
         }
       }
       const friend = meta.friends.find((f) => f.id === friendId);
@@ -42293,7 +42320,7 @@ document.getElementById("loan-save-btn").addEventListener("click", async () => {
     closeLoanModal();
     await refreshAfterLoanModalChange_();
   } catch (err) {
-    errorEl.textContent = err.message;
+    formError_(errorEl, err.message, err.boxes);
   } finally {
     saveBtn.disabled = false;
   }
@@ -44536,6 +44563,11 @@ document.getElementById("balance-add-row-btn").addEventListener("click", () => {
 });
 
 // A row Save refused: outlined in red and brought into view, so the reason is not only at the bottom of the sheet (Mark, 2026-11-11).
+// A box inside the i-th starting-balance row (the error line marks it: formError_).
+function balanceRowBox_(i, sel) {
+  const row = document.querySelectorAll("#balance-rows .balance-form-row")[i];
+  return row ? row.querySelector(sel) : null;
+}
 function balanceMarkBadRow_(i) {
   const el = document.querySelectorAll("#balance-rows .balance-form-row")[i];
   if (!el) return;
@@ -44696,15 +44728,15 @@ document.getElementById("balance-check-input").addEventListener("input", (e) => 
 
 document.getElementById("balance-save-btn").addEventListener("click", async () => {
   const errorEl = document.getElementById("balance-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const saveBtn = document.getElementById("balance-save-btn");
   try {
     const pmId = balanceModalPmId || document.getElementById("balance-account-picker").value;
-    if (!pmId) throw new Error(tr("balance.pickAccount"));
+    if (!pmId) throw boxError_(tr("balance.pickAccount"), "balance-account-picker");
     // The last statement's pay-by date is saved by this same button (owner, 2026-11-18). Only that changed: it alone is saved, and the
     // starting balances are left as they are (a card known only from statements may have none to save).
     const dueNow = dueBlockValue_("bal");
-    if (dueNow === null) throw new Error(tr("accounts.dueTooEarly"));
+    if (dueNow === null) throw boxError_(tr("accounts.dueTooEarly"), "bal-due-input");
     const dueChanged = !!dueNow && dueNow !== document.getElementById("bal-due-input").dataset.saved;
     balanceDuePending_ = dueChanged ? { pmId, due: dueNow } : null;
     if (dueChanged && balanceRowsUntouched_()) {
@@ -44719,8 +44751,8 @@ document.getElementById("balance-save-btn").addEventListener("click", async () =
     const balances = balanceFormRows.map((row, ri) => {
       const text = String(row.amount).trim().replace(/,/g, "").replace(/[−–]/g, "-");
       const parsed = parseFloat(text);
-      if (!text || isNaN(parsed)) { balanceMarkBadRow_(ri); throw new Error(tr("balance.enterStarting", { cur: row.currency })); }
-      if (!row.date) throw new Error(tr("balance.pickFromDate", { cur: row.currency }));
+      if (!text || isNaN(parsed)) { balanceMarkBadRow_(ri); throw boxError_(tr("balance.enterStarting", { cur: row.currency }), balanceRowBox_(ri, ".balance-row-amount-input")); }
+      if (!row.date) throw boxError_(tr("balance.pickFromDate", { cur: row.currency }), balanceRowBox_(ri, ".balance-row-date"));
       if (seen.has(row.currency)) throw new Error(tr("balance.listedTwice", { cur: row.currency }));
       seen.add(row.currency);
       // Typed minus or the checkbox both mean negative; never double-negate.
@@ -44755,7 +44787,7 @@ document.getElementById("balance-save-btn").addEventListener("click", async () =
     markBalanceSaving_(pmId);
     saveBehindScreen_(practiceATrackBalance_(pmId, () => callApi("setPaymentMethodOpeningBalance", { id: pmId, balances }).then((r) => saveBalanceDue_(due, r))), balanceSavedAfter_(pmId), balanceFail_(pmId));
   } catch (err) {
-    errorEl.textContent = err.message;
+    formError_(errorEl, err.message, err.boxes);
   } finally {
     saveBtn.disabled = false;
   }
