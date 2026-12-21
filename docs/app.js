@@ -71,9 +71,35 @@ new MutationObserver((changes) => changes.forEach((c) => {
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-modal", "true");
   box.tabIndex = -1;
+  nameSheet_(box);
   if (c.oldValue !== null) sheetBackToTop_(b);   // (it was closed: this is an opening)
   if (!b.contains(document.activeElement)) { modalOpeners_.set(b, document.activeElement); box.focus({ preventScroll: true }); }
 })).observe(document.documentElement, { subtree: true, attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+
+// VoiceOver reads a window's name as it opens (testers 2.96, Paola: every sheet was a nameless "dialog"). A sheet with no name of its
+// own takes its title: the first piece of text in its header row (not a button), or else its first heading. Ids made here start "sheet-title-".
+let sheetTitleSeq_ = 0;
+function nameSheet_(box) {
+  if (box.hasAttribute("aria-label") || (box.getAttribute("aria-labelledby") && !box.dataset.autoName)) return;
+  const head = box.querySelector(".currency-modal-header");
+  // (an empty title is fine: some sheets write it just after opening, and the name is read from it live). A title that shares its box
+  // with a button (an ⓘ, a Back arrow) is looked for inside that box.
+  const titleIn = (parent) => {
+    for (const el of parent.children) {
+      if (el.tagName === "BUTTON" || el.tagName === "INPUT" || el.tagName.toLowerCase() === "svg" || el.hidden) continue;
+      if (!el.querySelector("button, input")) { if (el.textContent.trim() || el.id) return el; continue; }
+      const inner = titleIn(el);
+      if (inner) return inner;
+    }
+    return null;
+  };
+  let title = head ? titleIn(head) : null;
+  if (!title) title = box.querySelector("h1, h2, h3, h4");
+  if (!title) return;
+  if (!title.id) title.id = "sheet-title-" + (++sheetTitleSeq_);
+  box.setAttribute("aria-labelledby", title.id);
+  box.dataset.autoName = "1";
+}
 
 // Every sheet opens at its top (owner, 2026-11-14: "Add a trip" reopened where the last one was left scrolled). What a sheet was left
 // scrolled to is remembered as it scrolls; at the next opening exactly those places go back to 0, so a sheet that scrolls itself to a
@@ -550,6 +576,7 @@ function renderCurrencyChips(target) {
     const chip = document.createElement("button");
     chip.type = "button";
     chip.className = "currency-chip" + (code === current ? " active" : "");
+    chip.setAttribute("aria-pressed", String(code === current));   // VoiceOver says which one is chosen (testers 2.96)
     chip.innerHTML = `<span>${cur.flag}</span><span>${cur.code}</span>`;
     chip.addEventListener("click", () => selectCurrency(code, target, true));
     container.appendChild(chip);
@@ -736,12 +763,15 @@ const listSearchHit_ = (key, ...texts) => { const q = listSearchQ_(key); return 
 function listSearchSync_(key, count, shown) {
   const q = listSearchQ_(key);
   document.getElementById(key + "-search-box").hidden = count <= FRIEND_QUICK_ && !q;
-  document.getElementById(key + "-search-none").hidden = !q || shown > 0;
+  // Its words are put in only as it appears, so VoiceOver (role="status") reads them then (testers 2.96).
+  const none = document.getElementById(key + "-search-none"), hide = !q || shown > 0;
+  if (hide) { none.hidden = true; none.textContent = ""; } else if (none.hidden) { none.hidden = false; none.textContent = tr("listSearch.none"); }
 }
 function listSearchReset_(key) {
   listSearchEl_(key).value = "";
   document.getElementById(key + "-search-clear").hidden = true;
-  document.getElementById(key + "-search-none").hidden = true;
+  const none = document.getElementById(key + "-search-none");
+  none.hidden = true; none.textContent = "";
 }
 function wireListSearch_(key, redraw) {
   const input = listSearchEl_(key), clear = document.getElementById(key + "-search-clear");
@@ -7210,8 +7240,8 @@ function openEntriesSplitSheet_() {
       <label><b>${escapeHtml(tr("entriesBulk.splitWith", { n: expenses.length }))}</b></label>
       <div class="tags-list" id="entries-bulk-split-chips"></div>
       <div class="type-tabs budget-period-tabs" id="entries-bulk-split-modes">
-        <button type="button" class="type-tab${st.mode === "equal" ? " active" : ""}" data-mode="equal">${escapeHtml(tr("split.equal"))}</button>
-        <button type="button" class="type-tab${st.mode === "percent" ? " active" : ""}" data-mode="percent">${escapeHtml(tr("split.percent"))}</button>
+        <button type="button" class="type-tab${st.mode === "equal" ? " active" : ""}" data-mode="equal" aria-pressed="${st.mode === "equal"}">${escapeHtml(tr("split.equal"))}</button>
+        <button type="button" class="type-tab${st.mode === "percent" ? " active" : ""}" data-mode="percent" aria-pressed="${st.mode === "percent"}">${escapeHtml(tr("split.percent"))}</button>
       </div>
       <div id="entries-bulk-split-group" hidden>
         <label for="entries-bulk-split-count">${escapeHtml(tr("split.groupCount"))}</label>
@@ -7226,7 +7256,7 @@ function openEntriesSplitSheet_() {
       <p class="hint" id="entries-bulk-split-payers" hidden></p>
     </div>
     ${leftOut > 0 ? `<p class="hint">${escapeHtml(tr("entriesBulk.splitLeftOut", { n: leftOut }))}</p>` : ""}
-    <p class="hint" id="entries-bulk-split-error" style="color:var(--danger);"></p>
+    <p class="hint" id="entries-bulk-split-error" role="alert" style="color:var(--danger);"></p>
     <button type="button" class="primary" id="entries-bulk-split-apply">${escapeHtml(tr("entriesBulk.splitGo"))}</button>
     <button type="button" class="add-inline" id="entries-bulk-unsplit-apply">${escapeHtml(tr("entriesBulk.splitNone"))}</button>
     <p class="hint">${escapeHtml(tr("entriesBulk.splitHint"))}</p>`;
@@ -7245,14 +7275,14 @@ function openEntriesSplitSheet_() {
   };
   const drawSummary = () => {
     drawPayers();
-    errorEl.textContent = "";
     const sum = document.getElementById("entries-bulk-split-summary");
-    if (!st.picked.size) { sum.textContent = tr("split.pickWho"); return; }
-    if (st.mode === "equal" && groupAlone()) { sum.textContent = tr("entriesBulk.splitSumGroup", { n: groupCount(), k: groupCount() - 1 }); return; }
-    if (st.mode === "equal") { sum.textContent = tr("entriesBulk.splitSumEqual", { n: st.picked.size + 1 }); return; }
+    if (!st.picked.size) { formError_(errorEl, ""); sum.textContent = tr("split.pickWho"); return; }
+    if (st.mode === "equal" && groupAlone()) { formError_(errorEl, ""); sum.textContent = tr("entriesBulk.splitSumGroup", { n: groupCount(), k: groupCount() - 1 }); return; }
+    if (st.mode === "equal") { formError_(errorEl, ""); sum.textContent = tr("entriesBulk.splitSumEqual", { n: st.picked.size + 1 }); return; }
     const p = percentNow();
     showPercentPlaceholders_(rowEls, p);
-    if (p.over || p.notFull) { sum.textContent = ""; errorEl.textContent = tr(p.over ? "split.errPercentOver" : "split.errPercentNot100"); return; }
+    if (p.over || p.notFull) { sum.textContent = ""; formError_(errorEl, tr(p.over ? "split.errPercentOver" : "split.errPercentNot100")); return; }
+    formError_(errorEl, "");
     sum.textContent = tr("entriesBulk.splitSumPercent", { own: String(Math.round(p.pcts.me * 100) / 100), pct: String(p.totalPct) });
   };
   const drawRows = () => {
@@ -7339,7 +7369,7 @@ function openEntriesSplitSheet_() {
       Object.assign(st.percents, w.start.percents || {});
       if (w.start.groupCount) { st.groupCount = w.start.groupCount; countBox.value = String(w.start.groupCount); }
     }
-    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === st.mode));
+    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => { t.classList.toggle("active", t.dataset.mode === st.mode); t.setAttribute("aria-pressed", String(t.dataset.mode === st.mode)); });
     drawWays();
     redraw();
   });
@@ -7347,7 +7377,7 @@ function openEntriesSplitSheet_() {
   drawWays();
   document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((tab) => tab.addEventListener("click", () => {
     st.mode = tab.dataset.mode;
-    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => t.classList.toggle("active", t === tab));
+    document.querySelectorAll("#entries-bulk-split-modes .type-tab").forEach((t) => { t.classList.toggle("active", t === tab); t.setAttribute("aria-pressed", String(t === tab)); });
     leaveWay();
     redraw();
   }));
@@ -7355,13 +7385,14 @@ function openEntriesSplitSheet_() {
   document.getElementById("entries-bulk-split-minus").addEventListener("click", () => { countBox.value = String(Math.max(2, groupCount() - 1)); drawSummary(); });
   document.getElementById("entries-bulk-split-plus").addEventListener("click", () => { countBox.value = String(Math.min(99, groupCount() + 1)); drawSummary(); });
   document.getElementById("entries-bulk-split-apply").addEventListener("click", () => {
-    if (!st.picked.size) { errorEl.textContent = tr("entriesBulk.splitPickFriend"); return; }
+    if (!st.picked.size) { formError_(errorEl, tr("entriesBulk.splitPickFriend")); return; }
     const payload = { ids: expenses.map((e) => e.id), mode: st.mode, friends: friendIds() };
     if (st.mode === "percent") {
       const p = percentNow();
-      if (p.over) { errorEl.textContent = tr("split.errPercentOver"); return; }
-      if (p.notFull) { errorEl.textContent = tr("split.errPercentNot100"); return; }
-      if (!(p.totalPct > 0)) { errorEl.textContent = tr("split.errNoAmount"); return; }
+      const boxes = Object.values(rowEls);   // the % boxes say they are refused (aria-invalid) until one is changed
+      if (p.over) { formError_(errorEl, tr("split.errPercentOver"), boxes); return; }
+      if (p.notFull) { formError_(errorEl, tr("split.errPercentNot100"), boxes); return; }
+      if (!(p.totalPct > 0)) { formError_(errorEl, tr("split.errNoAmount"), boxes); return; }
       payload.percents = {};
       friendIds().forEach((id) => { payload.percents[id] = p.pcts[id]; });
     }
@@ -24679,7 +24710,7 @@ function openPmModal_(pm) {
   renderPmAlso_();
   fillPmBankOptions_(pmModalState.lastBank);
   renderPmWallets_();
-  document.getElementById("pm-form-error").textContent = "";
+  formError_(document.getElementById("pm-form-error"), "");
   // Delete only exists for an account that is already saved, and never for the built-in Cash. One Delete decides by itself
   // (unused = deleted, with history = hidden); the other button only shows to bring a hidden account back (or on an older backend).
   document.getElementById("pm-manage").hidden = !pm || basicCash;
@@ -24792,8 +24823,8 @@ function renderPmCci_() {
   box.innerHTML = curs.map((c) => {
     const id = `pm-cci-${c || "one"}`;
     return `<label for="${id}">${escapeHtml(many ? tr("accounts.cciCur", { currency: c }) : tr("accounts.cci"))}</label>
-    <input type="text" inputmode="numeric" maxlength="30" id="${id}" data-cur="${c}" class="pm-cci-box" autocomplete="off" placeholder="${escapeHtml(tr("accounts.cciPlaceholder"))}" value="${escapeHtml(pmModalState.cci[c] || "")}">`;
-  }).join("") + `<p class="hint" id="pm-cci-hint">${escapeHtml(tr("accounts.cciHint"))}</p>`;
+    <input type="text" inputmode="numeric" maxlength="30" id="${id}" data-cur="${c}" class="pm-cci-box" autocomplete="off" aria-describedby="pm-cci-hint" placeholder="${escapeHtml(tr("accounts.cciPlaceholder"))}" value="${escapeHtml(pmModalState.cci[c] || "")}">`;
+  }).join("") + `<p class="hint" id="pm-cci-hint" aria-live="assertive">${escapeHtml(tr("accounts.cciHint"))}</p>`;
 }
 document.getElementById("pm-cci").addEventListener("click", (e) => {
   if (!pmModalState || !e.target.closest("#pm-cci-open")) return;
@@ -24811,8 +24842,9 @@ document.getElementById("pm-cci").addEventListener("focusout", (e) => {
   if (!pmModalState || !e.target.classList.contains("pm-cci-box")) return;
   const d = cciLast4FromInput_(e.target.value);
   const hint = document.getElementById("pm-cci-hint");
-  if (d === null) { if (hint) { hint.textContent = tr("accounts.errCci"); hint.classList.add("error-text"); } return; }
+  if (d === null) { if (hint) { hint.textContent = tr("accounts.errCci"); hint.classList.add("error-text"); } e.target.setAttribute("aria-invalid", "true"); return; }
   if (hint) { hint.textContent = tr("accounts.cciHint"); hint.classList.remove("error-text"); }
+  e.target.removeAttribute("aria-invalid");
   if (d !== e.target.value) { e.target.value = d; pmModalState.cci[e.target.dataset.cur] = d; }
 });
 // Numbers learned from Needs review ("From now on, •••• 1234 also identifies…"): listed, each with an ✕ to remove it.
@@ -24902,11 +24934,11 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   await addsDone_();   // a bank still being added gets its real id first
   if (!pmModalState) return;
   const errorEl = document.getElementById("pm-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const nickname = document.getElementById("pm-nickname").value.trim();
   const last4 = document.getElementById("pm-last4").value.trim();
-  if (!nickname) { errorEl.textContent = tr("accounts.errName"); return; }
-  if (last4 && !/^\d{4}$/.test(last4)) { errorEl.textContent = tr("accounts.errLast4"); return; }
+  if (!nickname) { formError_(errorEl, tr("accounts.errName"), document.getElementById("pm-nickname")); return; }
+  if (last4 && !/^\d{4}$/.test(last4)) { formError_(errorEl, tr("accounts.errLast4"), document.getElementById("pm-last4")); return; }
   // The other currencies' numbers (sent only where the backend keeps them; [] clears them, e.g. an account back to one currency).
   const moreCurs = pmMoreDigitsCurrencies_();
   const moreLast4 = moreCurs.map((c) => ({ currency: c, digits: String(pmModalState.more[c] || "").trim() })).filter((it) => it.digits);
@@ -24915,16 +24947,16 @@ document.getElementById("pm-save-btn").addEventListener("click", async () => {
   // The interbank codes (a whole pasted CCI or its last 4; only the last 4 are sent) and the learned numbers still listed (AccountCci.gs).
   const cciCurs = pmCciCurrencies_();
   const cciItems = cciCurs.map((c) => ({ currency: c, digits: cciLast4FromInput_(pmModalState.cci[c]) }));
-  if (cciItems.some((it) => it.digits === null)) { errorEl.textContent = tr("accounts.errCci"); return; }
+  if (cciItems.some((it) => it.digits === null)) { formError_(errorEl, tr("accounts.errCci"), cciItems.map((it, i) => (it.digits === null ? document.getElementById(`pm-cci-${cciCurs[i] || "one"}`) : null)).filter(Boolean)); return; }
   const cciField = pmCciOn_() ? { cci_last_4: cciItems.filter((it) => it.digits), ...(pmModalState.alsoHad ? { also_last_4: pmModalState.also || [] } : {}) } : {};
   const dueTyped = dueBlockValue_("pm");   // the last statement's pay-by date, typed at the end of the form (owner, 2026-11-18)
-  if (dueTyped === null) { errorEl.textContent = tr("accounts.dueTooEarly"); return; }
+  if (dueTyped === null) { formError_(errorEl, tr("accounts.dueTooEarly"), document.getElementById("pm-due-input")); return; }
   const dueNow = dueTyped && dueTyped !== document.getElementById("pm-due-input").dataset.saved ? dueTyped : "";   // only a changed one is saved
   // Plin and Yape are wallets that ride on a bank account (owner, 2026-10-23): Plin is never an account, Yape alone asks first.
   const plain = (t) => t.normalize("NFD").replace(/[\u0300-\u036f]/g, "").trim().toLowerCase();
   const before = pmModalState.id && meta.paymentMethods.find((p) => p.id === pmModalState.id);
   const renamed = !before || plain(before.nickname) !== plain(nickname);
-  if (renamed && plain(nickname) === "plin") { errorEl.textContent = tr("wallets.plinNotAccount"); return; }
+  if (renamed && plain(nickname) === "plin") { formError_(errorEl, tr("wallets.plinNotAccount"), document.getElementById("pm-nickname")); return; }
   // A BCP debit account CALLED Yape is the usual way to say it (owner, 2026-11-26): no question, and its free Yape boxes are ticked.
   const yapeOnBcp = plain(nickname) === "yape" && document.getElementById("pm-type").value === "debit" && isBcp_(pmBankName_());
   if (renamed && plain(nickname) === "yape" && !yapeOnBcp && !await askConfirmApp_(tr("wallets.yapeAlone"), tr("confirmBtn.yes"), { plain: true })) return;
@@ -26580,6 +26612,11 @@ function renderTripsList_(trips) {
     }
     const row = document.createElement("div");
     row.className = "recurring-row" + (tripsEditing_ ? " friends-check-row" : "");
+    // A button for VoiceOver and keyboards (testers 2.96, like the trip screen's rows); in Edit mode a checkbox.
+    row.setAttribute("role", tripsEditing_ ? "checkbox" : "button");
+    if (tripsEditing_) row.setAttribute("aria-checked", String(tripsSelected_.has(t.id)));
+    row.tabIndex = 0;
+    row.addEventListener("keydown", (ev) => { if (ev.target === row && (ev.key === "Enter" || ev.key === " ")) { ev.preventDefault(); row.click(); } });
     delKey_(row, "trip:" + t.id);
     const sub = [tr(`trips.kind.${t.kind === "event" ? "event" : "trip"}`), tripDatesText_(t), tr("trips.entryCount", { n: t.entryCount || 0 }),
       t.estimateCount ? tr("trips.estimateCount", { n: t.estimateCount }) : ""].filter(Boolean).join(" · ");
@@ -26601,6 +26638,7 @@ function renderTripsList_(trips) {
       if (!tripsEditing_) { showTripDetail_(t.id); return; }   // Edit mode: a tap ticks instead of opening
       if (tripsSelected_.has(t.id)) tripsSelected_.delete(t.id); else tripsSelected_.add(t.id);
       row.querySelector(".friends-check").checked = tripsSelected_.has(t.id);
+      row.setAttribute("aria-checked", String(tripsSelected_.has(t.id)));
       syncTripsEditBar_();
     });
     list.appendChild(row);
@@ -27097,7 +27135,7 @@ function openTripModal_(trip) {
   tripKind_ = trip && trip.kind === "event" ? "event" : "trip";
   document.querySelectorAll("#trip-kind-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.kind === tripKind_));
   document.getElementById("trip-modal-title").textContent = tr(trip ? "trips.editTitle" : "trips.addTitle");
-  document.getElementById("trip-form-error").textContent = "";
+  formError_(document.getElementById("trip-form-error"), "");
   document.getElementById("trip-name").value = trip ? trip.name : "";
   document.getElementById("trip-emoji").value = trip ? (trip.emoji || "") : "";
   document.getElementById("trip-start").value = trip ? trip.start_date : todayLocalISO();
@@ -27488,9 +27526,9 @@ document.getElementById("trip-budget").addEventListener("input", (e) => {
 
 document.getElementById("trip-save-btn").addEventListener("click", async () => {
   const errorEl = document.getElementById("trip-form-error");
-  errorEl.textContent = "";
+  formError_(errorEl, "");
   const saveBtn = document.getElementById("trip-save-btn");
-  if (!document.getElementById("trip-name").value.trim()) { errorEl.textContent = tr("accounts.errName"); return; }
+  if (!document.getElementById("trip-name").value.trim()) { formError_(errorEl, tr("accounts.errName"), document.getElementById("trip-name")); return; }
   if (!document.getElementById("trip-inbudgets-field").hidden && tripInBudgetsMode_() === "only" && !tripInBudgetIds_.size) {
     errorEl.textContent = tr(tripBudgetChoices_ && !tripBudgetChoices_.length ? "trips.inBudgetsNoBudgets" : "trips.inBudgetsPick");
     return;
@@ -39682,9 +39720,46 @@ function showFieldError_(el, text, under) {
     anchor.after(msg);
   }
   msg.textContent = text;
+  if (!msg.id) msg.id = "field-error-" + (++fieldErrorSeq_);
+  markInvalid_(el, msg);
   el.scrollIntoView({ block: "center", behavior: "smooth" });
-  const clear = () => { el.classList.remove("field-invalid"); if (msg.isConnected) msg.remove(); el.removeEventListener("change", clear); };
+  const clear = () => { el.classList.remove("field-invalid"); unmarkInvalid_(el, msg.id); if (msg.isConnected) msg.remove(); el.removeEventListener("change", clear); };
   el.addEventListener("change", clear);
+}
+// Screen reader side of a refused box (testers 2.96, Paola): the box says it is wrong (aria-invalid) and reads the error line with
+// itself (aria-describedby), until the person changes it or the error line is cleared (formError_). One way for every form:
+// formError_(line, text, box) writes the form's red line (a role="alert" line, so it is announced) and marks the box; formError_(line, "")
+// clears both. A line that gets the same text again is left alone (no second announcement while typing).
+let fieldErrorSeq_ = 0;
+const invalidBoxes_ = new WeakMap();   // error line → boxes it marked
+function markInvalid_(box, errorEl) {
+  if (!box || !errorEl) return;
+  box.setAttribute("aria-invalid", "true");
+  if (errorEl.id) {
+    const ids = (box.getAttribute("aria-describedby") || "").split(/\s+/).filter(Boolean);
+    if (!ids.includes(errorEl.id)) box.setAttribute("aria-describedby", ids.concat(errorEl.id).join(" "));
+  }
+  if (!invalidBoxes_.has(errorEl)) invalidBoxes_.set(errorEl, new Set());
+  invalidBoxes_.get(errorEl).add(box);
+  box.dataset.invalidBy = errorEl.id || "";
+  if (box.dataset.invalidWatch) return;
+  box.dataset.invalidWatch = "1";
+  const fixed = () => { if (box.getAttribute("aria-invalid") === "true") unmarkInvalid_(box, box.dataset.invalidBy); };
+  box.addEventListener("input", fixed);
+  box.addEventListener("change", fixed);
+}
+function unmarkInvalid_(box, errorId) {
+  box.removeAttribute("aria-invalid");
+  const ids = (box.getAttribute("aria-describedby") || "").split(/\s+/).filter((x) => x && x !== errorId);
+  if (ids.length) box.setAttribute("aria-describedby", ids.join(" ")); else box.removeAttribute("aria-describedby");
+}
+function formError_(errorEl, text, box) {
+  if (!errorEl) return;
+  if (!errorEl.hasAttribute("role") && !errorEl.hasAttribute("aria-live")) errorEl.setAttribute("role", "alert");
+  const marked = invalidBoxes_.get(errorEl);
+  if (marked) { marked.forEach((b) => unmarkInvalid_(b, errorEl.id)); marked.clear(); }
+  if (errorEl.textContent !== (text || "")) errorEl.textContent = text || "";
+  if (text && box) [].concat(box).forEach((b) => markInvalid_(b, errorEl));
 }
 
 // A message with one button, in the app's own window (never the phone's alert).
