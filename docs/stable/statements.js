@@ -2262,7 +2262,7 @@
     const nLines = forPlan.reduce((n, st) => n + ((st && st.lines) || []).length, 0);
     out.innerHTML = loadingHtml(nLines >= 200 ? tr("hist.planningN", { n: nLines }) : tr("hist.planning")) + `<p class="hint">${escapeHtml(tr("hist.keepOpen"))}</p>`;
     try {
-      historyPlan = await callApi("planStatementHistory", { statements: forPlan, startBank: true, flips: true, notCharged: true });
+      historyPlan = await callApi("planStatementHistory", { statements: forPlan, startBank: true, flips: true, notCharged: true, filed: screenMode !== "import" });
       // Lines whose file category the person already sent to a place in the app (Loans, another account…) are not offered again as income.
       // Another app's export: every line already went through its category ("Goes into"), so these two lists would ask it again (owner, 2026-11-21).
       const fromApp = (x) => !!(usable[x.stmt] && usable[x.stmt].result && usable[x.stmt].result.source === "app");
@@ -2286,6 +2286,7 @@
       // A line that looks like an entry already in the app goes to Needs review by default (the person decides there whether it is
       // a duplicate); tapping the button again leaves it out instead.
       (historyPlan.summary.aside || []).forEach((a, i) => { if (a.reason === "possible" && a.optInReview) historyPlan.chosen.set(i, "review"); });
+      fewToReview_(historyPlan);
       historyPlan.bal = new Set();         // balance checks (index into historyPlan.checks) the person wants set from the statement
       historyPlan.startFix = new Set();    // balance checks whose starting-balance correction the person accepted (owner's plan, step 3)
       historyPlan.checks = balanceChecks(historyPlan.balance_checks || []);
@@ -2567,6 +2568,24 @@
     }
     return a;
   }
+  // A few lines with no category go to Needs review, many go to Tidy my history (owner, 2026-12-14: two Plins to people waited
+  // unseen in Tidy, where they could not even become a loan). Decided once, when the preview is built, from the lines counted by
+  // default that the server says will NOT get a category by themselves (`filed`; an older backend sends none: nothing changes).
+  // Bank statements only: another app's export brings its own categories and is a big history. Money paid to people and income
+  // become a real choice in their groups ("Send to Needs review", the person can switch it back); other purchases are sent in
+  // historyActions. The practice's made-up statement keeps the old way.
+  const FEW_TO_REVIEW_ = 20;
+  function fewToReview_(p) {
+    p.fewReview = null;
+    if (screenMode === "import" || !Array.isArray(p.filed) || practiceIOwns_(usable.map((u) => u.group || u.file))) return;
+    const filed = new Set(p.filed);
+    const blank = (p.actions || []).filter((a) => (a.type === "add_history_expense" || a.type === "add_history_income") && !filed.has(lineKey(a)));
+    if (!blank.length || blank.length > FEW_TO_REVIEW_) return;
+    p.fewReview = new Set(blank.map(lineKey));
+    (p.summary.peopleOut || []).forEach((o, j) => { if (p.fewReview.has(lineKey(o)) && o.optInReview) p.outMode.set(j, "review"); });
+    (p.summary.incomeLines || []).forEach((o, k) => { if (p.fewReview.has(lineKey(o)) && o.optInReview) p.incMode.set(k, "review"); });
+  }
+
   function historyActions(withBalances = true) {
     const p = historyPlan, aside = p.summary.aside || [];
     const linked = linkedKeys();
@@ -2628,14 +2647,15 @@
       if (chargeKeys[lineKey(a)]) return false;                 // a transfer pair carries out/in instead of stmt/line
       const k = lineKey(a);
       return !linked[k] && !(a.type === "wait" && taken[k]) && !(a.type === "add_history_expense" && takenOut[k]) && !(a.type === "add_history_income" && takenInc[k]);
-    }).map(destAction);
+    }).map(destAction).map((a) => (p.fewReview && a.type === "add_history_expense" && p.fewReview.has(lineKey(a)) ? { type: "add_history_pending", stmt: a.stmt, line: a.line } : a));
     const optIns = [];
     // The action each choice stands for on a line that is counted by default (a payment you made to a person, or income).
     const choiceAction = (line, mode) => (mode === "transfer" ? line.optInTransfer : mode === "investment" ? line.optInInvestment : mode === "review" ? line.optInReview : line.optInLeave);
     p.outMode.forEach((mode, j) => { const action = choiceAction(outs[j], mode); if (action && !linked[lineKey(action)]) optIns.push(action); });
     p.incMode.forEach((mode, k) => { const action = choiceAction(incs[k], mode); if (action && !linked[lineKey(action)]) optIns.push(action); });
     p.chosen.forEach((mode, i) => {
-      let action = mode === "transfer" ? aside[i].optInTransfer : mode === "investment" ? aside[i].optInInvestment : mode === "review" ? aside[i].optInReview : aside[i].optIn;
+      let action = mode === "transfer" ? aside[i].optInTransfer : mode === "investment" ? aside[i].optInInvestment : mode === "review" ? aside[i].optInReview
+        : mode === "refund" ? aside[i].optInRefund : aside[i].optIn;
       if (action && mode === "investment") action = { ...action, platformId: platformOf(i) };
       if (action && !linked[lineKey(action)]) optIns.push(action);
     });
@@ -2730,11 +2750,13 @@
       const pick = ncOf_(k), moving = pick === "move" || pick.startsWith("move:");
       const whyTxt = [n.reason && n.reason !== "twice" ? tr("hist.nc.why." + n.reason) : "", n.twinDate ? tr("hist.nc.why.twiceOf", { date: fmtDate(n.twinDate, true) }) : ""].filter(Boolean).join(" ");
       const why = whyTxt ? `<p class="stmt-note warn" style="margin:6px 0 0">${escapeHtml(whyTxt)}</p>` : "";
+      // A purchase refunded in full to this account, whose other side falls outside this statement's dates (owner, 2026-12-15).
+      const pair = n.refundPair ? `<p class="stmt-note warn" style="margin:6px 0 0">${escapeHtml(tr("hist.nc.pair." + n.refundPair.kind, { date: fmtDate(n.refundPair.date, true) }))}</p>` : "";
       // Who owes how much less once it goes (testers 2.75.0, Lucho): named when the server sent the shares.
       const sharesTxt = (n.shares || []).map((x) => `${x.name} ${fmtMoney(n.currency, x.amount)}`).join(", ");
       const shared = n.shared ? `<p class="hint">${escapeHtml(sharesTxt ? tr("hist.nc.sharedWho", { list: sharesTxt }) : tr("hist.nc.shared"))}</p>` : "";
       const picker = moving ? `<select class="stmt-nc-account" data-ncpm="${k}" style="margin-top:6px">${ncAccountOptions_(n, pick.startsWith("move:") ? pick.slice(5) : "")}</select>` : "";
-      const body = `${why}<div class="stmt-choices" style="padding-left:0">${modeButton(`data-nc="${k}" data-pick="remove"`, pick === "remove", tr("hist.nc.remove"))}${modeButton(`data-nc="${k}" data-pick="move"`, pick.startsWith("move:"), tr("hist.nc.move"))}${modeButton(`data-nc="${k}" data-pick="keep"`, pick === "keep", tr("hist.nc.keep"))}</div>${picker}${pick === "remove" ? shared : ""}`;
+      const body = `${why}${pair}<div class="stmt-choices" style="padding-left:0">${modeButton(`data-nc="${k}" data-pick="remove"`, pick === "remove", tr("hist.nc.remove"))}${modeButton(`data-nc="${k}" data-pick="move"`, pick.startsWith("move:"), tr("hist.nc.move"))}${modeButton(`data-nc="${k}" data-pick="keep"`, pick === "keep", tr("hist.nc.keep"))}</div>${picker}${pick === "remove" ? shared : ""}`;
       return { n, html: lineRow({ date: n.date, description: n.description || tr("type." + n.type), amount: n.effect, currency: n.currency }, `${oneAccount ? "" : escapeHtml(n.account)}${body}`) };
     });
     // Strongest first (the server's order: a bank e-mail or Apple Pay, a possible double), then oldest first.
@@ -2981,6 +3003,7 @@
       const buttonsFor = (m, mi) => (m.optIn ? modeButton(`data-aside="${mi}" data-mode="cash"`, chosen.get(mi) === "cash", cashLabel) : "")
         + modeButton(`data-aside="${mi}" data-mode="transfer"`, chosen.get(mi) === "transfer", tr("hist.aside.addTransfer"))
         + (m.optInInvestment ? modeButton(`data-aside="${mi}" data-mode="investment"`, chosen.get(mi) === "investment", invLabel) : "")
+        + (m.optInRefund ? modeButton(`data-aside="${mi}" data-mode="refund"`, chosen.get(mi) === "refund", tr("hist.aside.addRefund")) : "")
         + (m.optInReview ? modeButton(`data-aside="${mi}" data-mode="review"`, chosen.get(mi) === "review", tr("hist.people.review")) : "");
       if (a.group) {
         if (rendered[a.group]) return "";
@@ -3258,8 +3281,9 @@
   }
   // A starting balance for each account the import made (Elena, testers 2026-11-21: Balances stayed "No balances yet" and nothing
   // said why). Optional; the button opens the account's own balance window (app.js openBalanceModal).
+  // An account whose balance this save set from the statement ("Start tracking with this balance") is not asked again (owner, 2026-12-15).
   function startBalHtml() {
-    const list = addedAccounts.filter((a) => a.id);
+    const list = addedAccounts.filter((a) => a.id && !a.balanceSet);
     if (!list.length || typeof openStartBalanceFor_ !== "function") return "";
     return `<p class="hint" style="margin:10px 0 4px">${escapeHtml(tr("acct.startBalHint", { n: list.length }))}</p>
       ${list.map((a) => `<div class="stmt-kv"><span>${escapeHtml(a.nickname)}</span><button type="button" class="add-inline stmt-start-bal" data-id="${escapeHtml(a.id)}">${escapeHtml(tr("acct.startBal"))}</button></div>`).join("")}`;
@@ -3379,7 +3403,7 @@
     const proposedKeys = new Set(proposals.map((p) => p.key));
     const stillUnknown = (summary.unknownAccounts || []).filter((k) => !proposedKeys.has(k));
     const notes = [];
-    if (c.reviewTotal) notes.push(tr("hist.sum.pendingTotal", { n: c.reviewTotal }));
+    if (c.reviewTotal) notes.push(tr("hist.sum.pendingTotal", { n: c.reviewTotal }) + (historyPlan.fewReview ? " " + tr("hist.sum.fewReview") : ""));
     if (left.waiting) notes.push(tr("hist.left.waiting", { n: left.waiting }));
     if (left.possible) notes.push(tr("hist.left.possible", { n: left.possible }));
     if (left.noAccount && stillUnknown.length) notes.push(tr("hist.left.noAccount", { n: left.noAccount, keys: stillUnknown.join(", ") }));
@@ -3464,9 +3488,16 @@
     const dueProblem = applyDueTyped_();   // a pay-by date typed on or before the close: said here, nothing saved
     if (dueProblem) { status.innerHTML = `<p class="stmt-verdict warn">${escapeHtml(dueProblem)}</p>`; return; }
     if (!practiceNoConfirm_(practiceIOwns_(usable.map((u) => u.group || u.file))) && !await askConfirmApp_(askFull + "\n\n" + tr("stmt.confirmUndoable"), tr("confirmBtn.addToHistory"), { plain: true })) return;   // (the practice's own file asks nothing while the walkthrough runs)
+    // One id per preview for the real save (owner, 2026-12-11): a second tap after an answer that never came is the SAME save, so the
+    // server hands back the first one's result instead of running it again; and the phone can ask what became of it (checkStatementSave).
+    const saveId = historyPlan.saveId || (historyPlan.saveId = newRequestId_());
     btn.insertAdjacentHTML("afterend", loadingHtml(tr("hist.saving")));   // right where the person tapped, not in a box further down
     btn.hidden = true;
     status.innerHTML = "";
+    if (historyPlan.lostSave) {   // the last tap's answer never came: find out first, never save blind
+      const st = await lostSaveState_(saveId);
+      if (st !== "none") { followLostSave_(saveId, st); return; }
+    }
     const payload = (dryRun) => ({
       dryRun,
       filename: `History ${usable.map((u) => u.file).join(", ")}`.slice(0, 200),
@@ -3483,10 +3514,13 @@
       planLinks: planLinks
     });
     const planLinks = planLinksChosen_();   // read before the preview is cleared
+    let sent = false;
     try {
-      await callApi("applyStatementDecisions", payload(true));   // validates first, writes nothing
+      // One call (owner, 2026-12-15: a separate check first cost ~20 s). The server works everything out before it writes anything, and a
+      // save that fails halfway is undone in full (StatementJournal.gs), so a refusal still means nothing was saved.
       stmtSavingMark_(true);   // the app closed before the answer? the next visit says so (testers 2.75.0, Nico)
-      const res = await callApi("applyStatementDecisions", payload(false));
+      sent = true;
+      const res = await callApi("applyStatementDecisions", Object.assign(payload(false), { _requestId: saveId }));
       stmtSavingMark_(false);
       lastBatchId = res.batchId;
       practiceINote_("saved", res.batchId);
@@ -3517,32 +3551,106 @@
         addedAccounts = addedAccounts.concat(res.accountsCreated);
         if (typeof loadMeta === "function") loadMeta().catch(() => {});
       }
+      (res.balancesSet || []).forEach((b) => addedAccounts.forEach((a) => { if (b.id ? a.id === b.id : a.nickname === b.account) a.balanceSet = true; }));   // an older backend names the account only
       status.innerHTML = `<div class="stmt-result"><p class="stmt-verdict good">${escapeHtml(made ? (made - (res.created.pending || 0) > 0 ? tr("hist.saved", { n: made - (res.created.pending || 0) }) + (res.created.pending ? " " + tr("hist.savedWaiting", { n: res.created.pending }) : "") : tr("hist.savedAllWaiting", { n: made })) : tr("stmt.saved"))}</p>
         ${addedAccountsHtml()}${outcome}${rateNeedsHtml(res.rateNeeds)}
         <div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice stmt-added-btn" data-batch="${escapeHtml(res.batchId)}">${escapeHtml(tr("added.button"))}</button>${uncategorized > 0 ? `<button type="button" class="stmt-choice stmt-tidy-btn" data-n="${res.uncategorized != null ? uncategorized : ""}">${escapeHtml(tr("tidy.fromStatements"))}</button>` : ""}</div>
         <button type="button" class="cancel-edit-btn" id="stmt-undo-btn">${escapeHtml(tr("stmt.undoUpload"))}</button></div>`;
-      historyPlan = null;
-      addedAccounts = [];
-      linkedAccounts = [];
-      $("statement-history").innerHTML = "";
-      // The files just saved leave the Upload step: a next upload counts only its own files (journeys run, 2026-11-17: Lucía read
-      // "2 of 2 ready" with one file left, Julia "4 of 4" with an already-added file still listed).
-      $("statement-results").innerHTML = "";
-      usable = [];
-      coverage = null;
-      refreshStatementCoverage();
-      refreshStatementGaps();
-      refreshStatementBatches();
-      refreshStatementInbox();
-      refreshOtherScreens();
-      savedThisRun = true;
-      showStep(4);
+      clearAfterSave_();
     } catch (err) {
+      // No answer (no connection, or the server still busy with it): the save may have gone through. Never "Nothing was saved" then:
+      // ask the server what became of it (owner, 2026-12-11).
+      if (sent && (err.code === "unreachable" || err.code === "busy")) { historyPlan.lostSave = true; followLostSave_(saveId, "checking"); return; }
       stmtSavingMark_(false);   // a refusal is shown here, so nothing is left unsaid
-      // The failure stays on the Preview step, where the Add button is.
-      $("statement-plan-status").innerHTML = `<p class="stmt-verdict bad">${escapeHtml(tr("stmt.nothingSaved"))}</p><p class="hint">${escapeHtml(err.message)}</p>`;
+      // The failure stays on the Preview step, RIGHT UNDER the Add button the person tapped (owner, 2026-12-11: it was written at
+      // the top of the preview, far above a long plan, so the save looked like it silently came back).
+      const failHtml = `<p class="stmt-verdict bad">${escapeHtml(tr("stmt.nothingSaved"))}</p><p class="hint">${escapeHtml(err.message)}</p>`;
+      $("statement-plan-status").innerHTML = "";
       renderHistoryPlan();   // brings the Add button back and drops the loading line
+      const again = $("statement-history-save");
+      if (again) {
+        again.insertAdjacentHTML("afterend", `<div class="stmt-save-failed" role="alert">${failHtml}</div>`);
+        const box = again.nextElementSibling;
+        try { box.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* older phone: it is still right there */ }
+      } else {
+        $("statement-plan-status").innerHTML = failHtml;
+      }
     }
+  }
+
+  // After a save landed: the preview and the files read are done with (also after a late answer, followLostSave_).
+  function clearAfterSave_() {
+    historyPlan = null;
+    addedAccounts = [];
+    linkedAccounts = [];
+    $("statement-history").innerHTML = "";
+    // The files just saved leave the Upload step: a next upload counts only its own files (journeys run, 2026-11-17: Lucía read
+    // "2 of 2 ready" with one file left, Julia "4 of 4" with an already-added file still listed).
+    $("statement-results").innerHTML = "";
+    usable = [];
+    coverage = null;
+    refreshStatementCoverage();
+    refreshStatementGaps();
+    refreshStatementBatches();
+    refreshStatementInbox();
+    refreshOtherScreens();
+    savedThisRun = true;
+    showStep(4);
+  }
+
+  // What became of a save whose answer never came: "done", "writing", "none" (nothing of it is in the history), "undone" (it had started and
+  // was undone, StatementJournal.gs) or "unknown" (the server could not be asked).
+  async function lostSaveState_(saveId) {
+    try {
+      const st = await callApi("checkStatementSave", { requestId: saveId });
+      if (st.state === "done") { lostSaveBatch_ = st.batchId; return "done"; }
+      return st.state === "writing" ? "writing" : st.undone ? "undone" : "none";
+    } catch (err) {
+      return "unknown";
+    }
+  }
+  let lostSaveBatch_ = null;
+
+  // Says, right under the Add button, what became of the save, asking the server every 15 s while it is still writing (Google stops any run
+  // at 6 minutes, and the server then undoes it: 10 minutes is enough to always get an answer while the connection holds).
+  async function followLostSave_(saveId, first) {
+    if (historyPlan) renderHistoryPlan();
+    const btn = $("statement-history-save");
+    if (!btn) return;
+    btn.hidden = true;
+    btn.insertAdjacentHTML("afterend", `<div id="stmt-lost-save" role="status"></div>`);
+    const box = $("stmt-lost-save");
+    const say = (html) => { if (box.isConnected) box.innerHTML = html; };
+    const started = Date.now();
+    let st = first;
+    for (;;) {
+      if (st === "checking" || st === "writing" || st === "unknown") {
+        say(loadingHtml(tr(st === "writing" ? "hist.lost.writing" : "hist.lost.checking")));
+        if (Date.now() - started > 10 * 60 * 1000) break;
+        await sleep(st === "checking" ? 3000 : 15000);
+        if (!box.isConnected || !historyPlan || historyPlan.saveId !== saveId) return;   // the person moved on (read again, left)
+        st = await lostSaveState_(saveId);
+        continue;
+      }
+      stmtSavingMark_(false);
+      if (st === "done") {
+        historyPlan.lostSave = false;
+        lastBatchId = lostSaveBatch_;
+        $("statement-review-status").innerHTML = `<div class="stmt-result"><p class="stmt-verdict good">${escapeHtml(tr("hist.lost.saved"))}</p>
+          <div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice stmt-added-btn" data-batch="${escapeHtml(lastBatchId)}">${escapeHtml(tr("added.button"))}</button></div>
+          <button type="button" class="cancel-edit-btn" id="stmt-undo-btn">${escapeHtml(tr("stmt.undoUpload"))}</button></div>`;
+        clearAfterSave_();
+        return;
+      }
+      historyPlan.lostSave = false;   // "none" / "undone": nothing of it is in the history, a new tap saves normally (same id)
+      say(`<p class="stmt-verdict bad" role="alert">${escapeHtml(tr(st === "undone" ? "hist.lost.undone" : "hist.lost.none"))}</p>`);
+      btn.hidden = false;
+      box.scrollIntoView({ block: "center", behavior: "smooth" });
+      return;
+    }
+    // No answer for 10 minutes: said plainly; the next tap asks first (lostSave stays), so nothing can be saved twice.
+    say(`<p class="stmt-note warn" role="alert">${escapeHtml(tr("hist.lost.unknown"))}</p>`);
+    btn.hidden = false;
   }
 
   function lineRow(l, sub) {
@@ -3594,11 +3702,16 @@
 
   async function loadAdded() {
     const body = $("statement-added-body");
-    const [entries, details] = await Promise.all([
-      callApi("listEntries", { importBatchId: addedBatch }),
+    const [listed, details] = await Promise.all([
+      callApi("listEntries", { importBatchId: addedBatch, withChanged: true }),
       callApi("getStatementBatchDetails", { batchId: addedBatch })
     ]);
     if (addedBatch === null) return;   // closed while loading
+    // The list also holds the entries it changed (owner, 2026-12-15); an older server sends only the ones it created.
+    const entries = listed.filter((e) => e.import_batch_id === addedBatch);
+    const changes = (details.changes || []).filter((c) => !entries.some((e) => e.id === c.id));
+    const changedEntries = listed.filter((e) => e.import_batch_id !== addedBatch && changes.some((c) => c.id === e.id));
+    const removed = changes.filter((c) => c.removed);
     // An upload can have created a category this phone has not loaded yet (Refunds, Bank fees): load them before naming groups.
     if (entries.some((e) => e.category_id && typeof findCategory === "function" && !findCategory(e.category_id))) { try { await loadMeta(); } catch (err) { /* groups fall back to plain income/spending */ } }
     const groups = {};
@@ -3609,9 +3722,10 @@
       return Object.keys(by).sort().map((cur) => fmtMoney(cur, Math.round(by[cur] * 100) / 100)).join(" + ");
     };
     const stmts = details.statements.map((s) => `<div class="stmt-row-sub">${escapeHtml(tr("added.statementLine", { label: s.label, from: fmtDate(s.period_start, true), to: fmtDate(s.period_end, true), n: s.lines_total }))}</div>`).join("");
+    const nChanged = changedEntries.length + removed.length;
     const summary = entries.length
       ? `<p class="stmt-verdict good">${escapeHtml(tr("added.total", { n: entries.length }))}</p>`
-      : `<p class="stmt-verdict warn">${escapeHtml(tr("added.none"))}</p>`;
+      : `<p class="stmt-verdict warn">${escapeHtml(tr(nChanged ? "added.noneButChanged" : "added.none"))}</p>`;
     body.innerHTML = `${summary}${details.statements.length ? `<details class="stmt-group"><summary>${escapeHtml(tr("added.statements", { n: details.statements.length }))}</summary>${stmts}</details>` : ""}<div id="added-groups"></div>`;
     const box = body.querySelector("#added-groups");
     ADDED_ORDER.filter((k) => groups[k]).forEach((k) => {
@@ -3629,12 +3743,52 @@
         renderEntriesInto_(det.querySelector(".added-list"), groups[k]);   // the app's own entry rows: tap one to open it
       }
     });
+    if (nChanged) {
+      // Entries it changed: the app's own rows (tap one to open it), each with what changed under it; a removed one is only described.
+      const det = document.createElement("details");
+      det.className = "stmt-group";
+      det.open = true;
+      det.innerHTML = `<summary>${escapeHtml(tr("added.group.changed"))} <span class="stmt-count">${nChanged}</span></summary><p class="hint">${escapeHtml(tr("added.changedHint"))}</p><div class="added-list"></div><div class="added-removed"></div>`;
+      box.appendChild(det);
+      const list = det.querySelector(".added-list");
+      if (changedEntries.length) renderEntriesInto_(list, changedEntries);
+      changedEntries.forEach((e) => {
+        const row = list.querySelector(`[data-entry-id="${CSS.escape(e.id)}"] .entry-left`);
+        const what = addedChangeLines_(changes.find((c) => c.id === e.id), e);
+        if (row && what.length) row.insertAdjacentHTML("beforeend", what.map((w) => `<div class="entry-meta stmt-changed-what">${escapeHtml(w)}</div>`).join(""));
+      });
+      det.querySelector(".added-removed").innerHTML = removed.map((c) => lineRow({ date: c.removed.date, description: c.removed.description, amount: -Math.abs(c.removed.amount), currency: c.removed.currency }, escapeHtml(tr("added.chg.removed")))).join("");
+    }
     const extra = [];
     if (details.waiting.length) {
       extra.push(`<details class="stmt-group"><summary>${escapeHtml(tr("added.waiting", { n: details.waiting.length }))}</summary><p class="hint">${escapeHtml(tr("added.waitingHint"))}</p>${details.waiting.map((w) => lineRow({ date: w.date, description: w.description, amount: w.amount, currency: w.currency }, escapeHtml(w.account))).join("")}</details>`);
     }
-    if (details.changedEntries) extra.push(`<p class="hint">${escapeHtml(tr("added.changed", { n: details.changedEntries }))}</p>`);
+    if (details.changedEntries && !details.changes) extra.push(`<p class="hint">${escapeHtml(tr("added.changed", { n: details.changedEntries }))}</p>`);   // an older server
     body.insertAdjacentHTML("beforeend", extra.join(""));
+  }
+
+  // One line per thing an upload changed in an entry, in plain words ("Account: none → Diners").
+  function addedChangeLines_(c, e) {
+    if (!c) return [];
+    const none = tr("added.chg.none");
+    const of = (f) => c.what.find((w) => w.field === f);
+    const out = [];
+    const amt = of("amount"), cur = of("currency");
+    if (amt) {
+      const was = cur ? cur.old : e.currency, now = cur ? cur.new : e.currency;
+      out.push(tr("added.chg.amount", { old: fmtMoney(was, Math.abs(Number(amt.old))), new: fmtMoney(now, Math.abs(Number(amt.new))) }));
+    } else if (cur) out.push(tr("added.chg.currency", { old: cur.old || none, new: cur.new || none }));
+    c.what.forEach((w) => {
+      if (w.field === "payment_method_id" || w.field === "to_payment_method_id") {
+        const k = w.field === "payment_method_id" ? "account" : "toAccount";
+        out.push(tr("added.chg." + k, { old: w.old || none, new: w.new || none }));
+      } else if (w.field === "type") out.push(tr("added.chg.type", { old: w.old ? tr("type." + w.old) : none, new: w.new ? tr("type." + w.new) : none }));
+      else if (w.field === "category_id") out.push(tr("added.chg.category", { old: w.old || none, new: w.new || none }));
+      else if (w.field === "status" && w.new === "confirmed") out.push(tr("added.chg.confirmed"));
+      else if (w.field === "refund_expected") out.push(tr("added.chg.refundArrived"));
+      else if (w.field === "__discount__") out.push(tr("added.chg.shares"));
+    });
+    return out;
   }
 
   async function openAdded(batchId) {
@@ -4319,7 +4473,8 @@
       // my history, on these very purchases (owner, 2026-11-09). Its buttons can be tapped; any other one ends the walkthrough
       // (startStmtReal_), so it never waits for a screen the person left.
       { keep: true, target: () => [$("statement-review-status"), tidyBtn()].filter(Boolean), wait: 30000, waitText: () => tr("rt.saving"),
-        text: () => (tidyBtn() ? tidyDoneText_(imp, tidyBtn()) : tr(imp ? "rt.imp.done" : "rt.stmt.done")) + (pendingBtn() ? " " + tr("rt.stmt.pending") : ""), button: done,
+        text: () => (tidyBtn() ? tidyDoneText_(imp, tidyBtn()) + (pendingBtn() ? " " + tr("rt.stmt.pending") : "")   // a few lines with no category went to Needs review, none to Tidy (2026-12-14)
+          : !imp && pendingBtn() ? tr("rt.stmt.doneReview") : tr(imp ? "rt.imp.done" : "rt.stmt.done") + (pendingBtn() ? " " + tr("rt.stmt.pending") : "")), button: done,
         until: () => !$("screen-tidy").hidden, before: async () => savedThisRun },
       { keep: true, text: () => tr(usable.length ? "rt.stmt.endNone" : "rt.stmt.endBad"), button: done, before: async () => !savedThisRun }
     );

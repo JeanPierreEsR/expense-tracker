@@ -1,5 +1,5 @@
 {
-  "version": 16,
+  "version": 19,
   "rules": [
     { "id": "bcp-consumo-debito", "replaces": "Consumo tarjeta de débito", "bank": "BCP", "sender": "notificaciones@notificacionesbcp.com.pe", "label": "Consumo tarjeta de débito (pack)",
       "accountByCurrency": true, "subjectHas": ["realizaste un consumo", "debito"], "type": "expense", "amount": { "label": "Total del consumo" },
@@ -21,20 +21,20 @@
       "cardIsDestination": true, "type": "transfer", "amount": { "label": "Monto" }, "description": { "text": "Pago tarjeta Diners" },
       "last4": { "label": "Tarjeta", "kind": "masked" }, "externalId": { "label": "Operación:" } },
 
-    { "id": "interbank-pago-servicios", "replaces": "Pago de servicios", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe", "label": "Pago de servicios (pack)",
+    { "id": "interbank-pago-servicios", "first": true, "replaces": "Pago de servicios", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe", "label": "Pago de servicios (pack)",
       "subjectIs": "constancia de pago", "bodyHas": ["Empresa"], "type": "expense", "amount": { "label": "Moneda y monto" }, "merchant": { "label": "Empresa" },
       "last4": { "label": "Cuenta cargo", "kind": "account" }, "externalId": { "label": "Código de operación" } },
 
-    { "id": "interbank-pago-tarjeta", "fromByCurrency": true, "replaces": "Pago de tarjeta (Constancia)", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe", "label": "Pago de tarjeta (Constancia) (pack)",
+    { "id": "interbank-pago-tarjeta", "first": true, "fromByCurrency": true, "replaces": "Pago de tarjeta (Constancia)", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe", "label": "Pago de tarjeta (Constancia) (pack)",
       "subjectIs": "constancia de pago", "bodyHas": ["Tarjeta de crédito"], "type": "transfer", "amount": { "label": "Moneda y monto" }, "description": { "text": "Pago tarjeta Interbank" },
       "last4": { "label": "Cuenta cargo", "kind": "account" }, "to": { "label": "Tarjeta de crédito", "kind": "account" }, "externalId": { "label": "Código de operación" } },
 
-    { "id": "interbank-transferencia", "replaces": "Transferencia", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe", "label": "Transferencia (pack)",
+    { "id": "interbank-transferencia", "first": true, "replaces": "Transferencia", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe", "label": "Transferencia (pack)",
       "subjectEndsWith": "constancia de transferencia", "type": "transferIfOwn", "amount": { "label": "Monto y moneda" }, "recipient": { "label": "Cuenta destino", "orLabel": "Destinatario" },
       "last4": { "label": "Cuenta a cargo", "orLabel": "Cuenta cargo", "kind": "account" }, "to": { "label": "Cuenta destino", "orLabel": "Destinatario", "kind": "cci" },
       "externalId": { "label": "Código de operación" } },
 
-    { "id": "interbank-pago-deuda", "replaces": "Pago de deuda (transferencia interna)", "bank": "Interbank", "sender": "notificaciones@interbank.pe", "label": "Pago de deuda (pack)",
+    { "id": "interbank-pago-deuda", "first": true, "bodyHas": ["Monto pagado"], "replaces": "Pago de deuda (transferencia interna)", "bank": "Interbank", "sender": "notificaciones@interbank.pe", "label": "Pago de deuda (pack)",
       "cardIsDestination": true, "type": "transfer", "amount": { "label": "Monto pagado" }, "description": { "text": "Pago tarjeta Interbank" },
       "last4": { "label": "Tarjeta de crédito", "kind": "masked" }, "externalId": { "label": "código de operación" } },
 
@@ -93,6 +93,18 @@
       "amount": { "label": "Total cobrado", "orLabel": "Monto enviado" }, "recipient": { "label": "Enviado a", "initialOk": true },
       "last4": { "label": "Desde", "kind": "masked" }, "externalId": { "label": "Número de operación" },
       "to": { "label": "Enviado a", "kind": "masked" }, "toBank": { "label": "Banco destino" } },
+    { "id": "bcp-exterior-solicitud", "bank": "BCP", "sender": "notificaciones@notificacionesbcp.com.pe",
+      "label": "Transferencia al exterior (pack)", "accountByCurrency": true,
+      "subjectHas": ["solicitud de transferencia al exterior"], "type": "transfer",
+      "amount": { "label": "Monto enviado", "codes": true }, "fee": { "totalLabel": "Total cobrado", "label": "Comisión" },
+      "last4": { "label": "Desde", "kind": "masked" }, "externalId": { "label": "Código de transferencia" },
+      "description": { "text": "Transferencia al exterior", "labels": ["Nombre del beneficiario"] } },
+    { "id": "bcp-exterior-realizada", "bank": "BCP", "sender": "notificaciones@notificacionesbcp.com.pe",
+      "label": "Transferencia al exterior, confirmación (pack)", "accountByCurrency": true,
+      "subjectHas": ["transferencia al exterior"], "bodyHas": ["realizaste una transferencia al exterior"], "type": "transfer",
+      "amount": { "label": "Monto transferido", "codes": true }, "fee": { "totalLabel": "Total debitado", "label": "Comisión de transferencia" },
+      "last4": { "label": "Cuenta de origen", "kind": "account" }, "externalId": { "label": "Número de referencia" },
+      "description": { "text": "Transferencia al exterior", "labels": ["Beneficiario"] } },
     { "id": "bcp-yapeo-recibido", "replaces": "Yapeo recibido", "bank": "BCP", "sender": "notificaciones@notificacionesbcp.com.pe",
       "label": "Yapeo recibido (pack)", "rail": "yape", "accountByCurrency": true, "subjectHas": ["constancia de recepcion de yapeo"],
       "type": "income", "review": true, "amount": { "label": "Monto recibido" }, "recipient": { "label": "Enviado por" },
@@ -109,11 +121,11 @@
       "label": "Yapeo enviado en dólares (pack)", "rail": "yape", "accountsOfBank": "BCP", "bodyHasAny": ["yape dolares", "yapedolares"],
       "type": "expense", "review": true, "recipient": { "label": "Yapeaste", "between": ["Yapeaste", "Has hecho"], "afterWord": "a" },
       "description": { "prefix": "Yape a ", "orText": "Yape" }, "externalId": { "label": "de operación" } },
-    { "id": "interbank-pago-plin", "replaces": "Pago Plin", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe",
+    { "id": "interbank-pago-plin", "first": true, "replaces": "Pago Plin", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe",
       "label": "Pago Plin (pack)", "subjectHas": ["constancia de pago plin"], "type": "transferIfOwn", "amount": { "label": "Monto y moneda" },
       "recipient": { "label": "Destinatario" }, "description": { "prefix": "Plin a ", "ownText": "Plin (propio)" },
       "last4": { "label": "Cuenta cargo", "orLabel": "Tarjeta cargo", "kind": "account" }, "externalId": { "label": "Código de operación" } },
-    { "id": "interbank-consumo", "replaces": "Consumo", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe",
+    { "id": "interbank-consumo", "first": true, "cardPayments": true, "replaces": "Consumo", "bank": "Interbank", "sender": "servicioalcliente@netinterbank.com.pe",
       "label": "Consumo (pack)", "subjectHas": ["realizaste un consumo"], "type": "expense", "amount": { "label": "Monto" },
       "merchant": { "label": "Comercio" }, "last4": { "label": "Tarjeta", "kind": "masked" }, "cardName": { "subjectAfter": "tarjeta" } },
     { "id": "sip-enviar-a-celular", "replaces": "Enviar a celular", "bank": "SIP", "sender": "no-reply@operaciones.agora.pe",
@@ -124,5 +136,11 @@
   "pairs": [
     { "id": "didi", "sender": "didi@pe.didiglobal.com", "merchantHas": ["didi"] },
     { "id": "apple", "sender": "no_reply@email.apple.com", "merchantHas": ["apple.com"] }
+  ],
+  "cardPayments": [
+    { "id": "diners", "bank": "Diners", "merchantHas": ["diners club"] }
+  ],
+  "repeats": [
+    { "rule": "interbank-pago-recurrente", "minutes": 10 }
   ]
 }

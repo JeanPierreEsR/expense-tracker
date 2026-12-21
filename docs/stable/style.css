@@ -686,6 +686,16 @@ input[type="date"] {
   max-width: 100%;
 }
 
+/* A date box in the app's own date style (owner, 2026-12-18): the phone's text is invisible and the app's is written over it. */
+.date-dress { position: relative; display: block; max-width: 100%; min-width: 0; }
+.date-dress:has(> input[hidden]) { display: none; }
+input.date-dressed { color: transparent; -webkit-text-fill-color: transparent; }
+input.date-dressed::-webkit-date-and-time-value { color: transparent; -webkit-text-fill-color: transparent; }
+input.date-dressed::-webkit-datetime-edit { color: transparent; -webkit-text-fill-color: transparent; }
+.date-dress-text { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 13px; font-size: 1rem; color: var(--text);
+  pointer-events: none; white-space: nowrap; overflow: hidden; }
+.date-dress:has(> input:disabled) .date-dress-text { color: var(--muted); }
+
 .row {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -806,6 +816,11 @@ input[type="date"] {
   color: var(--text-2);
 }
 .part-line .part-amt.part-amt-bad { color: var(--danger); }
+/* A repayment's extra turned into a loan: the amount is the extra's own, shown but not typed (owner, 2026-12-19). */
+#review-transfer-amount[readonly] {
+  background: var(--surface);
+  color: var(--text-2);
+}
 .part-line .part-del {
   flex: 0 0 44px;
   width: 44px;
@@ -1539,7 +1554,7 @@ body.sheet-open {
 .review-item-fields input {
   min-height: 44px;
   padding: 8px 10px;
-  font-size: 0.875rem;
+  font-size: 1rem;   /* never below 16px: an iPhone zooms the whole page into a smaller box when it is tapped (owner, 2026-12-11) */
 }
 
 .review-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
@@ -1554,7 +1569,8 @@ body.sheet-open {
 .review-item-fields .review-x-out,
 .review-item-fields .review-x-in,
 .review-item-fields .review-platform,
-.review-item-fields .review-land { grid-column: 1 / -1; }
+.review-item-fields .review-land,
+.review-item-fields .review-learn { grid-column: 1 / -1; }
 .review-item-fields .review-transfer-label { margin: 2px 0 -4px; font-size: 0.75rem; font-weight: 600; }
 
 .review-item-actions {
@@ -1664,6 +1680,9 @@ body.sheet-open {
   font-size: 0.6875rem;
   line-height: 1.4;
 }
+
+/* A "With …" label that still wraps (two long names) keeps soft corners instead of turning into an oval. */
+.entry-tag.entry-shared { border-radius: var(--r-sm); }
 
 /* A background edit to this specific entry is saving, or failed — see
    applyQueuedEditOverlay_/buildEntryRow_ in app.js. */
@@ -2720,6 +2739,17 @@ body.income-revealed .sens-mask { display: none; }
   padding: 10px 0 6px; margin-top: 12px;
 }
 .stmt-save-summary { font-size: 0.75rem; color: var(--muted); margin-bottom: 6px; }
+/* Bulk "Split with friends": how the ticked expenses are split now, when they differ (owner, 2026-12-13). */
+.split-ways { margin: 0 0 12px; padding: 0 0 4px; border-bottom: 1px solid var(--border); }
+.split-ways-title { margin: 0 0 4px; font-size: 0.875rem; }
+.split-way-row {
+  display: block; width: 100%; min-height: 44px; text-align: left; font-family: inherit; font-size: 0.875rem; line-height: 1.3;
+  background: none; border: none; border-radius: var(--r-sm); padding: 10px 6px; margin: 0; cursor: pointer; color: var(--accent);
+}
+.split-way-row.on { background: var(--accent-bg); font-weight: 600; }
+.split-way-row.plain { color: var(--text); cursor: default; min-height: 0; padding: 6px; }
+.split-way-n { font-weight: 600; }
+.split-way-items { display: block; font-size: 0.75rem; font-weight: 400; color: var(--muted); margin-top: 2px; overflow-wrap: anywhere; }
 .stmt-match-row {
   display: block; width: 100%; text-align: left; font-family: inherit; font-size: 0.8125rem;
   background: none; border: none; border-bottom: 1px solid var(--border); padding: 10px 4px; cursor: pointer; color: var(--text);
@@ -2766,6 +2796,12 @@ body.income-revealed .sens-mask { display: none; }
   color: var(--muted, var(--muted-2)); cursor: pointer;
 }
 .entry-search-card .hint { margin: 6px 2px 0; }
+/* The search box on a list screen (owner, 2026-12-15): the same box as Home's, inside the screen's card (on Loans, on the page). */
+/* Pinned to the top while the list scrolls under it, like Home's (owner, 2026-12-15): on the card's colour inside a card, on the page's grey on Loans. */
+.list-search { position: sticky; top: 0; z-index: 5; background: var(--card); margin: 4px 0 0; padding: 6px 0; }
+#screen-loans > .list-search { background: var(--bg); margin: 0 0 6px; }
+#screen-loans > #loans-search-none { margin: 0 4px 12px; }
+.search-miss { display: none !important; }   /* left out by a list's search (Loans: cards whose own code sets `hidden`) */
 .entry-search-row input[type="search"] { -webkit-appearance: none; appearance: none; }
 .entry-search-row input[type="search"]::-webkit-search-cancel-button,
 .entry-search-row input[type="search"]::-webkit-search-decoration { -webkit-appearance: none; display: none; }
@@ -3197,6 +3233,8 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .tidy-group-row .add-inline, .tidy-group-row .add-inline + .add-inline, #perf-copy-btn, #perf-clear-btn { margin: 0; }   /* the stacked-button rule (.add-inline + .add-inline) pushed "Show the lines" 8px below "Apply" */
 .tidy-samples { margin: 8px 0 0; padding: 0; list-style: none; font-size: 0.875rem; color: var(--muted); }
 .tidy-samples li { display: flex; justify-content: space-between; gap: 12px; padding: 2px 0; }
+.tidy-samples li.tidy-person-row { flex-wrap: wrap; padding: 6px 0; }
+.tidy-samples li.tidy-person-row .tidy-open-entry { flex-basis: 100%; text-align: left; margin: 2px 0 0; padding-left: 0; }
 /* Entries with no account (Tidy my history): the entry and its amount on one line, its account picker full width below. */
 .noacct-month { padding: 10px 0; border-top: 1px solid var(--border); }
 .noacct-month:first-child { border-top: none; }
@@ -3448,6 +3486,7 @@ a.add-inline { display: inline-flex; align-items: center; }
 input[type="checkbox"], input[type="radio"] { min-height: 0; }
 .checkbox-row input[type="checkbox"] { width: 22px; height: 22px; }
 .tag-chip { min-width: 44px; }
+.tag-chip.friend-adding { opacity: 0.6; cursor: progress; }   /* a friend on the way to the server (addFriendShown_) */
 .tags-list + .add-inline, .tags-list + div.add-inline { margin-top: 8px; }
 #bill-open-btn { margin-top: 8px; }
 .drilldown-projection-split-row + .drilldown-projection-split-row { margin-top: 8px; }
@@ -3516,6 +3555,10 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .overview-stale > .card.ov-period > *, #pace-card.ov-loading > *, #balances-card.ov-loading > * { display: none !important; }
 /* The moving circle in front of it, like every loading line (owner, 2026-11-13): ::before is the circle, ::after the text. */
 .overview-stale > .card.ov-period::before, #pace-card.ov-loading::before, #balances-card.ov-loading::before { content: ""; display: inline-block; width: 14px; height: 14px; box-sizing: border-box; margin: 6px 0.45em 6px 0; vertical-align: -0.2em; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: stmt-spin 0.8s linear infinite; }
+.budgets-stale #budgets-list > *, .budgets-stale #budgets-later, .budgets-stale #budgets-status-line, .budgets-stale #budgets-today-hint, .budgets-stale #budgets-summary-card { display: none !important; }
+/* Budgets moving to a period not fetched yet: "Loading…" with the moving circle, in place of the old period's rows (loading sweep 2026-12-18). */
+.budgets-stale #budgets-list::before { content: ""; display: inline-block; width: 14px; height: 14px; box-sizing: border-box; margin: 6px 0.45em 6px 0; vertical-align: -0.2em; border: 2px solid var(--border); border-top-color: var(--accent); border-radius: 50%; animation: stmt-spin 0.8s linear infinite; }
+.budgets-stale #budgets-list::after { content: attr(data-loading); display: inline; color: var(--muted); font-size: 1rem; }
 .overview-stale > .card.ov-period::after, #pace-card.ov-loading::after, #balances-card.ov-loading::after { content: attr(data-loading); display: inline; color: var(--muted); font-size: 1rem; }
 @keyframes ov-appear { from { opacity: 0; } to { opacity: 1; } }
 
@@ -3618,6 +3661,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 #screen-loans.first-loading #loans-owed-card, #screen-loans.first-loading #loans-i-owe-card,
 #screen-loans.load-failed #loans-owed-card, #screen-loans.load-failed #loans-i-owe-card { display: none; }
 .loans-unreadable { color: var(--warn-text); margin: 0 0 12px; }
+.loans-sheetover-friend { background: none; border: 0; padding: 0; margin: 0; font: inherit; color: inherit; text-decoration: underline; cursor: pointer; }
 .sheet-loading .budget-modal-body > :not(#settlement-loading) { display: none; }
 
 /* repayment history: the loans a repayment paid, as detail under "On loans" */
@@ -3730,6 +3774,8 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .friends-editbar button { white-space: normal; flex: 0 1 auto; min-width: auto; line-height: 1.15; overflow-wrap: normal; }
 .friends-editbar button.add-inline { text-align: left; padding-left: 4px; padding-right: 4px; }
 .friends-editbar button.primary { text-align: center; padding-top: 6px; padding-bottom: 6px; }
+/* Home's "Done" is one short word: at least a 44 px touch area, its text centred in it (testers 2.109: it was 37 px wide). */
+.friends-editbar #entries-done-btn { min-width: 44px; text-align: center; }
 /* room under the last friend so the fixed bar never covers it */
 #screen-friends.friends-editing .card { padding-bottom: 90px; }
 .friends-hidden-box { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 4px; }
@@ -3771,6 +3817,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .cat-bulk-block { border-top: 1px solid var(--border); padding-top: 10px; margin-top: 10px; }
 .budget-modal-body > .cat-bulk-block:first-child { border-top: 0; padding-top: 0; margin-top: 0; }   /* first block: no line and gap under the title (Mark) */
 .cat-bulk-block select { width: 100%; margin-top: 6px; }
+#entries-bulk-split-modes { margin-top: 12px; }   /* bulk split: the Equal / % tabs clear of the friend buttons above */
 #screen-business.business-editing .card, #screen-business-people.people-editing .card { padding-bottom: 90px; }
 .business-company-head.friends-check-row { justify-content: flex-start; gap: 12px; }
 .business-company-head.friends-check-row .business-mini { margin-left: auto; }
@@ -3980,10 +4027,13 @@ html.kb-open .currency-modal-backdrop { padding-bottom: calc(var(--kb-gap, 0px) 
 html.kb-open .currency-modal-backdrop .currency-modal { max-height: calc(var(--vv-h, 100dvh) - 16px + var(--kb-peek)) !important; padding-bottom: calc(16px + var(--kb-peek)); }
 html.kb-open .currency-modal-backdrop .currency-modal:has(> :is(.budget-modal-body, .edit-entry-modal-body, #drilldown-scroll-area, .bill-scroll, .pace-screen-body, .currency-option-list):last-child:not([hidden])) { padding-bottom: 0; }
 html.kb-open .currency-modal-backdrop .currency-modal > :is(.budget-modal-body, .edit-entry-modal-body, #drilldown-scroll-area, .bill-scroll, .pace-screen-body, .currency-option-list):last-child:not([hidden]) { padding-bottom: calc(16px + var(--kb-peek)); }
-/* The edit form's save button sticks to the bottom of that extra room's EDGE, not the visible bottom, so with the keyboard up it floated
-   high and fields scrolled through the gap under it (owner's screenshot, 2026-12-06). It now reaches the sheet's real bottom, its white
-   filling the strip behind iPhone's see-through bar, so the button sits just above that bar with nothing showing under it. */
-html.kb-open .edit-entry-modal-body .entry-save-bar { bottom: calc(-16px - var(--kb-peek)); padding-bottom: calc(6px + var(--kb-peek)); }
+/* The "+" / Edit entry form is the exception: its save button sticks to the bottom of what scrolls, and iPhone measures that bottom inside
+   the extra room and ignores a negative offset, so the button floated ~80px high with fields showing under it, and a padded bar left a
+   gap under the button when not stuck (owner's screenshots, 2026-12-06 and 2026-12-14). Here what scrolls ends at the see-through bar
+   (no extra room), the strip behind that bar is the sheet's own plain white, and the room after the last button is inside the form. */
+html.kb-open .currency-modal-backdrop .currency-modal:has(> #edit-entry-modal-body:last-child:not([hidden])) { padding-bottom: var(--kb-peek); }
+html.kb-open .currency-modal-backdrop .currency-modal > #edit-entry-modal-body:last-child:not([hidden]) { padding-bottom: 0; }
+html.kb-open .edit-entry-modal-body #entry-form { padding-bottom: 16px; }
 html.kb-open #entries-bulk-go, html.kb-open #entries-bulk-cat-go, html.kb-open #entries-bulk-trip-go { bottom: var(--kb-peek); }
 
 /* A currency exchange on Home: what left above, what arrived below (buildExchangePairRow_). */
@@ -4035,6 +4085,8 @@ input[type="radio"] { -webkit-appearance: radio; appearance: auto; width: 20px; 
 .pop-tip[data-side="above"] .pop-tip-arrow { bottom: -7px; }
 
 .app-confirm-text { white-space: pre-line; font-size: 1rem; line-height: 1.4; margin: 0 0 14px; }
+#app-confirm-checks { margin: 0 0 12px; }
+#app-confirm-checks .settle-choose-row { font-size: 1rem; color: var(--text); }   /* the trips to tick in one question (testers 2.105.0) */
 /* A long question (a list of entries) scrolls by itself; its buttons stay on screen (Tomás, 2026-11-18: below the fold at 375px). */
 /* The buttons always stay inside the sheet and only the text shrinks (Tomás, re-check 2026-11-18: at 375 × 667 a fixed 52vh cap
    still pushed Confirm and Cancel under the sheet's edge). */
@@ -4080,7 +4132,7 @@ body.fab-room .app-toast { bottom: calc(150px + env(safe-area-inset-bottom, 0px)
 body:has(#app-confirm-backdrop:not([hidden])) #app-toast { visibility: hidden; }
 /* …and so does the one with Undo (testers 2.89.1: "Saved … Undo" covered "Which part of the purchase was refunded?" when Refund…
    was tapped right after a save); its Undo is back when the question closes. */
-body:has(#app-confirm-backdrop:not([hidden])) #app-undo-toast { visibility: hidden; }
+body:has(#app-confirm-backdrop:not([hidden]):not(.is-message)) #app-undo-toast { visibility: hidden; }   /* a plain message keeps it, above (undoToastLift_) */
 body:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(146px + env(safe-area-inset-bottom, 0px)); }
 body.fab-room:has(#app-undo-toast:not([hidden])) #app-toast { bottom: calc(216px + env(safe-area-inset-bottom, 0px)); }
 /* While a window (sheet) is open, messages sit at the very bottom of the screen, never over the window's title (O7, Nico: a late
@@ -4173,6 +4225,9 @@ body.fab-room { padding-bottom: calc(76px + 58px + 14px + 16px + env(safe-area-i
    started" text while the page scrolled under it): the right end of these rows stops before the "+" column (58px + its 16px
    margin + 8px gap, less what the card's own margins already leave, 46px). */
 body.fab-room #screen-entries .review-quick, body.fab-room #screen-entries .first-step-body { padding-right: 36px; }
+/* The headers' right-hand button ("Getting started" → Hide, Alerts → Dismiss all) ends before the "+" column too, 8px clear of it
+   (testers 2.109, 375x667: the "+" sat on Hide at rest). The button sits at the card's inner edge, so 58 + 16 + 8 − 32. */
+body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 
 /* Error lines under forms and lists (they carried their red inline; design review batch 2). */
 .error-text, .hint.error-text { color: var(--danger); }
@@ -4272,6 +4327,8 @@ body.fab-room #screen-entries .review-quick, body.fab-room #screen-entries .firs
 .currency-chips.currency-row3 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(4.5rem, 100%), 1fr)); gap: 8px; flex-wrap: nowrap; }
 .currency-chips.currency-row3 .currency-chip { padding: 8px 4px; justify-content: center; gap: 4px; min-width: 0; }
 .currency-chips.currency-row3 .currency-chip.more { border: 1px solid var(--border); background: var(--white); color: var(--accent); font-size: 0.875rem; font-weight: 600; }
+/* A row that may hold fewer than four buttons keeps the columns of a full one, so its buttons are as wide as the row above (trip pop-up, 2026-12-09). */
+.currency-chips.currency-row3.currency-row-fill { grid-template-columns: repeat(auto-fill, minmax(min(4.5rem, 100%), 1fr)); }
 .md-row > .row-icon + span { flex: 1; min-width: 0; }
 .md-row > .row-icon { align-self: center; }
 
@@ -4283,7 +4340,7 @@ body.fab-room #screen-entries .review-quick, body.fab-room #screen-entries .firs
 .ico-bad { color: var(--danger); }
 .ico-warn { color: var(--warn-text); }
 .app-toast .ico-ok, .app-toast .ico-bad, .app-toast .ico-warn { color: inherit; }   /* on the dark toast every icon is white */
-#entry-search { padding-left: 38px; background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236e6e73' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='21' y1='21' x2='16.6' y2='16.6'/%3E%3C/svg%3E") no-repeat 12px center / 18px 18px; }
+#entry-search, .list-search-input { padding-left: 38px; background: var(--white) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236e6e73' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cline x1='21' y1='21' x2='16.6' y2='16.6'/%3E%3C/svg%3E") no-repeat 12px center / 18px 18px; }
 
 /* A loading line written as plain text gets the moving circle too (spinLoadingText_, owner 2026-11-13). */
 .has-spinner > .stmt-spinner { display: inline-block; vertical-align: -0.2em; margin-right: 0.45em; }
@@ -4679,3 +4736,13 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 /* "Use this split" while something is missing: tappable (it turns the grey reasons red), looking off but readable (it was half
    see-through white on blue). */
 #bill-apply[aria-disabled="true"] { background: var(--border-strong); color: var(--text); }
+
+/* "Bank emails I couldn't read": "Send this to JP" and "Hide" side by side on one row (2026-12-15). The generic "stacked buttons"
+   rule (.add-inline + .add-inline, margin-top) must not push the second one down. */
+.be-unread-btns { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.be-unread-btns button.add-inline { margin: 0; }
+
+/* An account's numbers learned from Needs review (AccountCci.gs, owner 2026-12-19): "•••• 1234 ✕", one per number, side by side. */
+.pm-also-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.pm-also-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--r-pill); padding: 0 4px 0 12px; font-size: 0.8125rem; min-height: 44px; }
+.pm-also-x { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; }
