@@ -956,7 +956,7 @@
           <button type="button" id="loans-search-clear" class="entry-search-clear" data-i18n-aria-label="search.clear" aria-label="Clear search" hidden>✕</button>
         </div>
         </div>
-        <p class="hint" id="loans-search-none" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
+        <p class="hint" id="loans-search-none" role="status" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
         <div class="card" id="loans-owed-card">
         <div class="budgets-header">
           <h2 data-i18n="loans.owesYou">Owes you</h2>
@@ -1132,7 +1132,7 @@
             <button type="button" id="recurring-search-clear" class="entry-search-clear" data-i18n-aria-label="search.clear" aria-label="Clear search" hidden>✕</button>
           </div>
         </div>
-        <p class="hint" id="recurring-search-none" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
+        <p class="hint" id="recurring-search-none" role="status" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
         <div id="recurring-opening" hidden></div>
         <div id="recurring-body">
         <h2 class="recurring-kind-title" id="recurring-expenses-title" data-i18n="recurring.expensesTitle">Expenses</h2>
@@ -1216,7 +1216,7 @@
             <button type="button" id="accounts-search-clear" class="entry-search-clear" data-i18n-aria-label="search.clear" aria-label="Clear search" hidden>✕</button>
           </div>
         </div>
-        <p class="hint" id="accounts-search-none" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
+        <p class="hint" id="accounts-search-none" role="status" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
         <div id="accounts-bank-note"></div>
         <div id="accounts-list"></div>
         <p class="hint" id="accounts-empty-note" hidden data-i18n="accounts.empty">No accounts yet.</p>
@@ -1244,7 +1244,7 @@
             <button type="button" id="categories-search-clear" class="entry-search-clear" data-i18n-aria-label="search.clear" aria-label="Clear search" hidden>✕</button>
           </div>
         </div>
-        <p class="hint" id="categories-search-none" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
+        <p class="hint" id="categories-search-none" role="status" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
         <!-- Two folded parts, both closed each time the screen opens (owner, 2026-11-14). -->
         <button type="button" class="more-list-item md-row fits-toggle" id="cats-fold-toggle" aria-expanded="false" aria-controls="cats-fold-body">
           <span><span class="md-title" data-i18n="categories.foldTitle">Categories</span><span class="hint md-sub" id="cats-fold-count"></span></span>
@@ -1292,7 +1292,7 @@
             <button type="button" id="trips-search-clear" class="entry-search-clear" data-i18n-aria-label="search.clear" aria-label="Clear search" hidden>✕</button>
           </div>
         </div>
-        <p class="hint" id="trips-search-none" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
+        <p class="hint" id="trips-search-none" role="status" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
         <div id="trips-list"></div>
         <p class="hint" id="trips-empty-note" hidden data-i18n="trips.empty">No trips or events yet.</p>
         <p class="hint error-text" id="trips-error"></p>
@@ -1476,7 +1476,7 @@
             <button type="button" id="friends-search-clear" class="entry-search-clear" data-i18n-aria-label="search.clear" aria-label="Clear search" hidden>✕</button>
           </div>
         </div>
-        <p class="hint" id="friends-search-none" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
+        <p class="hint" id="friends-search-none" role="status" hidden data-i18n="listSearch.none">Nothing matches your search.</p>
         <div id="friends-list"></div>
         <p class="hint" id="friends-empty-note" hidden data-i18n="friends.empty">No friends yet. Add one here, or when you split an expense.</p>
         <div id="friends-hidden-box" class="friends-hidden-box" hidden>
@@ -4303,9 +4303,9 @@
         <p class="hint" data-i18n="trips.datesHint">Tap the first day, then the last. A single day needs only the first.</p>
         <p class="stmt-note warn" id="trip-oneday-note" hidden></p>
 
-        <label data-i18n="trips.currency">Currency of this trip</label>
+        <label id="trip-currency-label" data-i18n="trips.currency">Currency of this trip</label>
         <input type="hidden" id="trip-currency" value="PEN">
-        <div class="currency-chips" id="trip-currency-chips"></div>
+        <div class="currency-chips" id="trip-currency-chips" role="group" aria-labelledby="trip-currency-label"></div>
         <p class="hint" data-i18n="trips.currencyHint">Totals are shown in this currency.</p>
         <p class="hint" id="trip-rate-warning" hidden>
           <span id="trip-rate-warning-text">⚠️ No exchange rate on file yet.</span>
@@ -4347,7 +4347,7 @@
           <p class="hint" id="trip-inbudgets-hint"></p>
         </div>
 
-        <p class="hint error-text" id="trip-form-error"></p>
+        <p class="hint error-text" id="trip-form-error" role="alert"></p>
         <button type="button" class="primary" id="trip-save-btn" data-i18n="trips.save">Save</button>
         <button type="button" class="delete-entry-btn" id="trip-delete-btn" hidden data-i18n="trips.delete">Delete this trip or event</button>
       </div>
@@ -4980,7 +4980,7 @@
           <p class="hint" id="pm-due-hint" data-i18n="accounts.dueHint">Not found in the statement file. Optional.</p>
         </div>
       </div>
-      <p class="hint error-text" id="pm-form-error"></p>
+      <p class="hint error-text" id="pm-form-error" role="alert"></p>
       <button type="button" class="primary" id="pm-save-btn" data-i18n="common.save">Save</button>
       <button type="button" class="cancel-edit-btn" id="pm-cancel-btn" data-i18n="common.cancel">Cancel</button>
       <div id="pm-manage" hidden>
