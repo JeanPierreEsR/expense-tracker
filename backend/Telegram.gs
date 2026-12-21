@@ -37,12 +37,13 @@ function getTelegramToken_() {
 function getOwnerTelegramChatId_() {
   // While WhatsApp is the review bot (WhatsAppBot.gs), the "chat" is WhatsApp: the Telegram chat gets nothing and is not listened to.
   if (reviewBotIsWhatsApp_()) return WA_CHAT_ID_;
+  if (!getTelegramToken_() && !telegramFriendBotOn_()) return null;   // a friend's bot turned off (TelegramFriends.gs)
   return PropertiesService.getScriptProperties().getProperty('TELEGRAM_CHAT_ID');
 }
 
 // Something can be sent: Telegram linked, or WhatsApp is the review bot.
 function reviewBotCanSend_(chatId) {
-  return !!chatId && (chatId === WA_CHAT_ID_ || !!getTelegramToken_());
+  return !!chatId && (chatId === WA_CHAT_ID_ || telegramCanSend_());
 }
 
 function promptSetTelegramToken() {
@@ -103,6 +104,8 @@ function getTelegramRelaySecret_() {
 }
 
 function isTelegramRelayAuthorized_(body) {
+  // A copy without the bot's token (a friend's, TelegramFriends.gs): only its own key, and only while its bot is on.
+  if (!getTelegramToken_()) return telegramFriendKeyOk_(body) && telegramFriendBotOn_();
   var secret = getTelegramRelaySecret_();
   return !secret || body.relay_secret === secret;
 }
@@ -161,6 +164,11 @@ function disableTelegramWebhook() {
 function telegramApi_(method, payload) {
   // One review bot at a time: while it is WhatsApp, the messages go there instead (WhatsAppBot.gs); set-up calls stay Telegram's.
   if (WA_TELEGRAM_METHODS_[method] && reviewBotIsWhatsApp_()) return whatsappFromTelegram_(method, payload);
+  if (telegramViaRelay_()) {   // a friend's copy: the shared bot's relay sends it (TelegramFriends.gs)
+    var relayed = telegramRelayApi_(method, payload);
+    if (method === 'sendMessage' && relayed && relayed.ok && relayed.result && relayed.result.message_id) telegramNoteSent_(relayed.result.message_id, payload);
+    return relayed;
+  }
   var token = getTelegramToken_();
   if (!token) throw new Error('Telegram bot token not set');
   var res = UrlFetchApp.fetch('https://api.telegram.org/bot' + token + '/' + method, {
@@ -862,6 +870,7 @@ function handleTelegramMessage_(msg) {
 
   if (text.indexOf('/start') === 0) {
     var code = text.replace('/start', '').trim();
+    if (!getTelegramToken_()) { handleTelegramFriendStart_(msg, code); return; }   // a friend's copy (TelegramFriends.gs)
     var alreadyLinked = getOwnerTelegramChatId_();
     // Same lockout as signing in (10 wrong codes -> 10 minutes), shared.
     var startLock = loginLockState_();

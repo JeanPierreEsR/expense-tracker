@@ -125,7 +125,7 @@ function botIsWa_() { return reviewBotIsWhatsApp_(); }
 function botText_(text, replyTo) {
   if (botIsWa_()) return whatsappText_(text, replyTo);
   var chat = getOwnerTelegramChatId_();
-  if (!chat || !getTelegramToken_()) return { ok: false };
+  if (!chat || !telegramCanSend_()) return { ok: false };
   var payload = { chat_id: chat, text: String(text).slice(0, 4096) };
   if (replyTo) { payload.reply_to_message_id = replyTo; payload.allow_sending_without_reply = true; }
   return telegramApi_('sendMessage', payload);
@@ -135,7 +135,7 @@ function botText_(text, replyTo) {
 function botChoices_(text, rows, replyTo, asButtons) {
   if (botIsWa_()) return asButtons ? whatsappButtons_(text, rows, replyTo) : whatsappList_(text, tr_('whatsapp.choose'), rows, replyTo);
   var chat = getOwnerTelegramChatId_();
-  if (!chat || !getTelegramToken_()) return { ok: false };
+  if (!chat || !telegramCanSend_()) return { ok: false };
   var payload = { chat_id: chat, text: String(text).slice(0, 4096), reply_markup: botKeyboard_(rows) };
   if (replyTo) { payload.reply_to_message_id = replyTo; payload.allow_sending_without_reply = true; }
   return telegramApi_('sendMessage', payload);
