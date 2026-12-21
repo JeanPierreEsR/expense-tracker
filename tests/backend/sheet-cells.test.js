@@ -204,3 +204,22 @@ test("every column the formula guard lists exists in its sheet", () => {
     }); return out; })()`);
   assert.equal(JSON.stringify(missing), "[]");
 });
+
+test("a bank e-mail's sender and subject in Unread Emails stay text; the row is still found by its id (testers 2.109)", () => {
+  const { rt } = setup();
+  const sender = "=alerts@bank.example";
+  const log = () => rt.run(`logUnreadEmail_(${JSON.stringify(sender)}, '=HYPERLINK("http://example.invalid","x") pago', 'no_rule', '2026-11-10', null)`);
+  log();
+  log();
+  const rows = rt.rows("Unread Emails");
+  assert.equal(JSON.stringify(rows).indexOf("#FORMULA#"), -1, "no formula stored: " + JSON.stringify(rows));
+  assert.equal(rows.length, 1, "the second e-mail found the first row by its id");
+  assert.equal(Number(rows[0].count), 2);
+  assert.equal(rows[0].sender, sender);
+  const shown = JSON.parse(JSON.stringify(rt.run("listUnreadEmails_('2000-01-01').shown")));
+  assert.equal(shown.length, 1);
+  assert.ok(shown[0].subject.startsWith('=hyperlink("http://example.invalid","x")'), "the screen shows the original text: " + shown[0].subject);
+  assert.equal(shown[0].sender, sender);
+  rt.api("hideUnreadEmail", { id: shown[0].id });
+  assert.ok(rt.rows("Unread Emails")[0].hidden_at, "hide finds the row by id");
+});
