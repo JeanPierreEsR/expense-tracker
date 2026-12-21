@@ -7131,12 +7131,14 @@ function openEntriesCategorySheet_() {
       const left = result.kept.filter((k) => k.reason !== "same");
       if (left.length) showAppMessage_(tr("entriesBulk.resultKeptChange", { items: entriesBulkKeptText_(left, (id) => { const e = known.get(id); return e ? entriesBulkLabel_(e) : id; }) }));
       if (!result.changed.length) return;
-      showUndoToast_(tr("entriesBulk.catDone", { n: result.changed.length, category: targetNames }), async () => {
-        await callApi("undoSetEntriesCategory", entriesListThen_({ changes: result.changed, annualIds: result.annualIds }));
-        showToast_(tr("entriesBulk.catUndone"));
-        try { await refreshEntryList(); } catch (e) { /* the list shows its own error */ }
-        if (searchActive) await refreshSearchAfterEdit_();
-        afterNewEntrySaved_();
+      // Every bulk Undo is a save behind the screen (offline it waits with the amber bar and goes once; owner 2026-12-21).
+      const changes = result.changed, annualIds = result.annualIds;
+      showUndoToast_(tr("entriesBulk.catDone", { n: changes.length, category: targetNames }), () => {
+        saveBehindScreen_(() => callApi("undoSetEntriesCategory", entriesListThen_({ changes, annualIds })), async () => {
+          try { await refreshEntryList(); } catch (e) { /* the list shows its own error */ }
+          if (searchActive) await refreshSearchAfterEdit_();
+          afterNewEntrySaved_();
+        }, { busy: "entriesBulk.changing", done: "entriesBulk.catUndone", what: nsWhat_("category", tr("entriesBulk.undoWhat", { n: changes.length })) });
       });
     }, { busy: "entriesBulk.changing" });
   });
@@ -7224,11 +7226,11 @@ function entriesSetTrip_(sendIds, tripId) {
       await entriesAfterChange_();
       refreshTripsList_().catch(() => {});   // the trip totals follow
       if (!result || !result.changed.length) return;
-      showUndoToast_(tripId ? tr("entriesBulk.tripDone", { n: result.changed.length, trip: tripName }) : tr("entriesBulk.tripRemoved", { n: result.changed.length }), async () => {
-        await callApi("undoSetEntriesTrip", entriesListThen_({ changes: result.changed }));
-        showToast_(tr("entriesBulk.catUndone"));
-        await entriesAfterChange_();
-        refreshTripsList_().catch(() => {});
+      const changes = result.changed;
+      showUndoToast_(tripId ? tr("entriesBulk.tripDone", { n: changes.length, trip: tripName }) : tr("entriesBulk.tripRemoved", { n: changes.length }), () => {
+        saveBehindScreen_(() => callApi("undoSetEntriesTrip", entriesListThen_({ changes })), async () => {
+          await allRefreshed_(entriesAfterChange_(), refreshTripsList_());
+        }, { busy: "entriesBulk.linking", done: "entriesBulk.catUndone", what: nsWhat_("trip", tr("entriesBulk.undoWhat", { n: changes.length })) });
       });
     }, { busy: "entriesBulk.linking" });
 }
@@ -7619,10 +7621,10 @@ function openEntriesTagSheet_(opts) {
       await after();
       if (!result) return;
       if (!result.changed.length) { showAppMessage_(tr("entriesBulk.tagNoChange")); return; }
-      showUndoToast_(tr(mode === "add" ? "entriesBulk.tagDoneAdd" : "entriesBulk.tagDoneRemove", { n: result.changed.length, tag: tagName }), async () => {
-        await send("undoSetEntriesTag", { ids: result.changed, tag_id: tagId, mode });
-        showToast_(tr("entriesBulk.catUndone"));
-        await after();
+      const changed = result.changed;
+      showUndoToast_(tr(mode === "add" ? "entriesBulk.tagDoneAdd" : "entriesBulk.tagDoneRemove", { n: changed.length, tag: tagName }), () => {
+        saveBehindScreen_(() => send("undoSetEntriesTag", { ids: changed, tag_id: tagId, mode }), () => after(),
+          { busy: "entriesBulk.linking", done: "entriesBulk.catUndone", what: nsWhat_("tag", tr("entriesBulk.undoWhat", { n: changed.length })) });
       });
     }, { busy: "entriesBulk.linking" });
   };

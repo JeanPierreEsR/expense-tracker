@@ -919,6 +919,7 @@
     "entriesBulk.splitLimitSub": { en: "Up to {n} expenses at a time: {k} are checked", es: "Hasta {n} gastos por vez: hay {k} marcados" },
     "entriesBulk.splitPickWho": { en: "Choose who you share them with.", es: "Elige con quién los compartes." },
     "entriesBulk.splitZero": { en: "{names} would get 0%. Give them a share or take them out.", es: "{names} quedaría con 0%. Dale una parte o quítalo." },
+    "entriesBulk.undoWhat": { en: {"one": "undo for 1 entry", "other": "undo for {n} entries"}, es: {"one": "deshacer de 1 movimiento", "other": "deshacer de {n} movimientos"} },
     "entriesBulk.splitUndoWhat": { en: {"one": "undo for 1 expense", "other": "undo for {n} expenses"}, es: {"one": "deshacer de 1 gasto", "other": "deshacer de {n} gastos"} },
     "entriesBulk.splitPickFriend.co": { en: "Pick at least one contact.", es: "Elige al menos un contacto." },
     "entriesBulk.splitSumEqual": { en: "Each expense is divided equally among {n} people (you included).", es: "Cada gasto se divide en partes iguales entre {n} personas (contándote)." },
