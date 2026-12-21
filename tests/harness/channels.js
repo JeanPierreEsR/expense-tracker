@@ -5,7 +5,10 @@ const clock = require("./clock");
 
 // ---------- Bank e-mails ----------
 // One template per kind of e-mail the person's bank sends, in the shapes the real rules read (tests/rule-samples, email-parsing tests).
-// The "unread" kinds are banks the app has no rule for yet (BBVA, Scotiabank): they land in "Bank emails I couldn't read".
+// The "unread" kinds are banks the app has no rule for yet (BBVA, Scotiabank). The e-mail check only searches the senders its rules
+// know (uniqueSenders_), so these are never read and never listed in "Bank emails I couldn't read" (that list is for a KNOWN bank's
+// e-mail no rule reads, or one a rule could not read: specs/review-telegram-email.md). Their purchases show under "By transaction"
+// as "a bank the app cannot read" once added by hand.
 const pad = (n, w) => String(n).padStart(w, "0");
 const money = (cur, amt) => (cur === "USD" ? "US$ " : "S/ ") + Number(amt).toFixed(2);
 const BANK_MAIL = {
