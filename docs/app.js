@@ -892,9 +892,13 @@ document.getElementById("friend-search").addEventListener("input", (e) => render
 // message says why). A form's Save waits for these first (addsDone_), so nothing is saved without it or with a stand-in.
 const ADDING_ = "__adding__";
 const addsInFlight_ = [];
+// Adds that lost the connection (finding 3, testers 2.110: offline, "Adding…" stayed, then vanished and the name was lost): they wait,
+// counted in the amber bar ("keep the app open"), and go again by themselves when the connection is back (retryWaitingSaves_), with
+// the SAME request id (addFriend, addTag… are ONCE_ACTIONS), so a repeat never makes a second one.
+const addsWaitingNet_ = [];
 // Shows the stand-in and keeps it until `promise` settles; resolves with its value (null when it failed).
-async function showWhileAdding_(name, promise, where) {
-  const job = { name, key: where.chips || "", promise: Promise.resolve(promise).catch(() => null) };
+async function showWhileAdding_(name, promise, where, job) {
+  job = Object.assign(job || {}, { name, key: where.chips || "", promise: Promise.resolve(promise).catch(() => null) });
   addsInFlight_.push(job);
   let opt = null;
   if (where.select) {
@@ -905,6 +909,10 @@ async function showWhileAdding_(name, promise, where) {
     where.select.appendChild(opt);
     selectValue_.set.call(where.select, ADDING_);
   }
+  job.redrawn = () => {   // its words follow it: "Adding…" / "Waiting for the connection"
+    if (opt) opt.textContent = tr(job.waiting ? "add.waitingNet" : "add.adding", { name });
+    if (where.redraw) where.redraw();
+  };
   if (where.redraw) where.redraw();
   const made = await job.promise;
   addsInFlight_.splice(addsInFlight_.indexOf(job), 1);
@@ -917,11 +925,42 @@ async function showWhileAdding_(name, promise, where) {
   return made;
 }
 function addShown_(name, send, where) {
-  const promise = saveTurn_(send).catch((err) => {
-    showToast_(tr("add.failed", { name, error: (err && err.message) || String(err) }), false, 7000);
-    return null;
+  const job = { waiting: false };
+  const retry = { ids: [], seq: 0 };   // this add's request id, kept for every later try (see saveRetryCtx_)
+  let paused;
+  job.paused = new Promise((r) => { paused = r; });   // settles when the add starts waiting for the connection (addsDone_)
+  const unwait = () => {
+    const i = addsWaitingNet_.indexOf(job);
+    if (i !== -1) addsWaitingNet_.splice(i, 1);
+    job.waiting = false;
+  };
+  const promise = new Promise((resolve) => {
+    job.go = () => saveTurn_(() => {
+      retry.seq = 0;
+      saveRetryCtx_ = retry;
+      try { return send(); } finally { saveRetryCtx_ = null; }   // (only the call it starts right away shares the id)
+    }).then((made) => {
+      unwait();
+      renderSaveFailedBanner_();
+      resolve(made);
+    }, (err) => {
+      if (saveMayWait_(err) && !job.dropped) {
+        job.waiting = true;
+        if (!addsWaitingNet_.includes(job)) addsWaitingNet_.push(job);
+        paused();
+        if (job.redrawn) job.redrawn();
+        noteSaveWaiting_();
+        return;
+      }
+      unwait();
+      renderSaveFailedBanner_();
+      if (!job.dropped) showToast_(tr("add.failed", { name, error: (err && err.message) || String(err) }), false, 7000);
+      resolve(null);
+    });
+    job.drop = () => { job.dropped = true; unwait(); resolve(null); };   // signing out / Delete everything (clearWaitingSaves_)
+    job.go();
   });
-  return showWhileAdding_(name, promise, where || {});
+  return showWhileAdding_(name, promise, where || {}, job);
 }
 function addFriendShown_(name, extra, where) {
   return addShown_(name, async () => {
@@ -958,8 +997,31 @@ function addTagShown_(name, picked, draw) {
     return tag;
   });
 }
-// A Save tapped while something is still being added waits for it (at most 30 s: the add then has its own message).
-function addsDone_() { return Promise.race([Promise.all(addsInFlight_.map((j) => j.promise)), sleep(30000)]); }
+// A Save tapped while something is still being added waits for it (at most 30 s: the add then has its own message). Resolves true
+// when the Save may go on; false when it must not: an add failed meanwhile (its message says why; a second tap saves what is shown),
+// or one is waiting for the connection (said here: the form stays open and Save goes once it has been added). key: only the adds
+// shown in that chips box (a window of its own, e.g. the bulk split). onWait(names): called when there is something to wait for.
+async function addsDone_(key, onWait) {
+  const jobs = addsInFlight_.filter((j) => key === undefined || j.key === key);
+  if (!jobs.length) return true;
+  if (onWait) onWait(jobs.map((j) => j.name));
+  // A stand-in with no connection behind it (a trip or account saved behind the screen while offline) is waiting too.
+  let offWatch = null;
+  const off = new Promise((r) => {
+    if (navigator.onLine === false) { r("waiting"); return; }
+    offWatch = () => r("waiting");
+    window.addEventListener("offline", offWatch, { once: true });
+  });
+  const states = await Promise.race([
+    Promise.all(jobs.map((j) => Promise.race([j.promise.then((m) => (m ? "ok" : "failed")), (j.paused || new Promise(() => {})).then(() => "waiting"), off]))),
+    sleep(30000).then(() => jobs.map(() => "ok")),
+  ]);
+  if (offWatch) window.removeEventListener("offline", offWatch);
+  await sleep(0);   // what each add does with its answer (picking the new friend…) runs before the Save reads the form
+  const waiting = jobs.filter((j, i) => states[i] === "waiting" && addsInFlight_.includes(j));
+  if (waiting.length) { showAppMessage_(tr("add.waitSave", { names: waiting.map((j) => j.name).join(", ") })); return false; }
+  return !states.includes("failed");
+}
 
 // Quick buttons for choosing SEVERAL people (Shared with, a Programmed item's split, Split a bill): the five used most recently,
 // anyone already picked (so a pick never hides behind More), then "More…". opts: { box, items, selected (Set), first (ids that always
@@ -987,7 +1049,7 @@ function renderFriendQuickChips_(opts) {
   // A friend just added, still on the way to the server: shown at once, picked and greyed (addFriendShown_).
   addsInFlight_.filter((j) => box.id && j.key === box.id).forEach((j) => {
     const chip = chipButton_("tag-chip selected friend-adding", true);
-    chip.textContent = tr("add.adding", { name: j.name });
+    chip.textContent = tr(j.waiting ? "add.waitingNet" : "add.adding", { name: j.name });
     chip.disabled = true;
     chip.setAttribute("aria-busy", "true");
     box.appendChild(chip);
@@ -1324,6 +1386,7 @@ function clearWaitingSaves_() {
   });
   try {
     screenJobsWaiting_.length = 0;
+    addsWaitingNet_.slice().forEach((job) => job.drop());
     screenNotSaved_ = [];
     reviewWaitingNet_ = false;
     balanceEstimates_.clear();
@@ -1580,7 +1643,12 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
     // wake it up, and sometimes the slow/cold response comes back
     // looking like a CORS failure. Retrying clears it up once the
     // backend is warm.
-    if (attempt < (LONG_ACTIONS[action] ? 2 : 6)) {
+    // A save sent while the phone says it has no connection at all is not tried again here (testers 2.110, Nico: the amber bar came
+    // ~5 s after the save, after five quick resends that could not work): it waits for the connection at once (isUnreachable_), and
+    // the amber bar shows now. navigator.onLine === true proves nothing, so a phone that thinks it is online keeps its resends
+    // (a sleeping server can look like a lost connection, see above) and a merely slow connection never shows the bar.
+    const offline = navigator.onLine === false && isSaveAction_(action);
+    if (!offline && attempt < (LONG_ACTIONS[action] ? 2 : 6)) {
       await sleep(400 * attempt);
       return callApi(action, payload, attempt + 1, startedAt);
     }
@@ -5086,7 +5154,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
   if (document.getElementById("entry-card").classList.contains("entry-loading")) { e.preventDefault(); return; }
   e.preventDefault();
   if (e.target.closest("[hidden]")) return;   // its window already closed (a late tap or Go key): never a second, half-formed copy
-  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
+  if (!(await addsDone_())) return;   // a friend, payer, account… still being added is waited for (addShown_)
   if (await saveRefundFromEntryForm_()) return;   // "+" Income in Refunds with "Which purchase?" chosen: saved as that purchase's refund
   if (entryRepayTooQuick_()) return;   // a repayment amount the form filled in, saved too quickly to have been read
   if (!(await closedMonthOk_([editingEntryId ? editingEntryOriginalDate_ : "", document.getElementById("date").value]))) return;   // piece 8
@@ -7433,7 +7501,23 @@ function openEntriesSplitSheet_() {
   countBox.addEventListener("input", drawSummary);
   document.getElementById("entries-bulk-split-minus").addEventListener("click", () => { countBox.value = String(Math.max(2, groupCount() - 1)); drawSummary(); });
   document.getElementById("entries-bulk-split-plus").addEventListener("click", () => { countBox.value = String(Math.min(99, groupCount() + 1)); drawSummary(); });
-  document.getElementById("entries-bulk-split-apply").addEventListener("click", () => {
+  document.getElementById("entries-bulk-split-apply").addEventListener("click", async (ev) => {
+    // A friend still being added here goes with the split (testers 2.110, Nico: the tap did nothing while "Adding…" showed), as the
+    // "+" form's Save does: it waits for the add, then goes with that friend picked; an add that failed or waits for the connection
+    // says so and nothing is split.
+    const btn = ev.currentTarget;
+    if (btn.disabled) return;
+    btn.disabled = true;
+    btn.setAttribute("aria-busy", "true");
+    let go;
+    try {
+      go = await addsDone_("entries-bulk-split-chips", (names) => {
+        formError_(errorEl, "");
+        document.getElementById("entries-bulk-split-summary").textContent = tr("add.waitingFor", { names: names.join(", ") });
+      });
+    } finally { btn.disabled = false; btn.removeAttribute("aria-busy"); }
+    if (!document.getElementById("entries-bulk-split-chips")) return;   // the window was closed meanwhile
+    if (!go) { drawSummary(); return; }
     if (!st.picked.size) { formError_(errorEl, tr("entriesBulk.splitPickFriend")); return; }
     const payload = { ids: expenses.map((e) => e.id), mode: st.mode, friends: friendIds() };
     if (st.mode === "percent") {
@@ -7675,7 +7759,7 @@ function openReviewTagsSheet_(entry) {
       if (tag) { populateTags(); draw(); }
     });
     document.getElementById("review-tags-save").addEventListener("click", async () => {
-      await addsDone_();   // a tag still being made gets its real id first
+      if (!(await addsDone_())) return;   // a tag still being made gets its real id first
       const tagIds = [...picked];
       closeEntriesBulkSheet_();
       entry.tagIds = tagIds;   // the card's button shows the new count at once
@@ -10642,7 +10726,7 @@ function waitingSaves_() {
   const edits = getQueuedEdits_().filter((e) => e.status === "saving" && (e.waitingNet || off)).length;
   const money = getMoneyQueue_().filter((q) => q.status === "saving" && (q.waitingNet || off)).length;
   const review = reviewWaitingNet_ || off ? getQueuedReviewActions_().length : 0;
-  const screen = screenJobsWaiting_.length;
+  const screen = screenJobsWaiting_.length + addsWaitingNet_.length;   // (a friend, tag… added from a form: kept only while the app is open)
   return { n: edits + money + review + screen, entriesOnly: !money && !screen, keepOpen: screen > 0 };
 }
 function renderSaveWaitingBanner_() {
@@ -10665,8 +10749,9 @@ function retryWaitingSaves_() {
   // A Needs review Confirm / Discard that could not be sent goes too (Diego, 2026-11-23: after a long time offline it waited for the
   // next app open, though the message says it saves by itself when the connection is back).
   const review = getQueuedReviewActions_().length > 0;
-  if (!edits.length && !money && !review && !screenJobsWaiting_.length) { renderSaveFailedBanner_(); return; }
+  if (!edits.length && !money && !review && !screenJobsWaiting_.length && !addsWaitingNet_.length) { renderSaveFailedBanner_(); return; }
   if (navigator.onLine === false) { noteSaveWaiting_(); redrawEntriesSafely_(); return; }
+  addsWaitingNet_.splice(0).forEach((job) => { job.waiting = false; if (job.redrawn) job.redrawn(); job.go(); });   // a friend, tag… added from a form ("Adding…" again)
   screenJobsWaiting_.splice(0).forEach((job) => { showToast_(job.shownText, true); runScreenJob_(job); });   // the other saves, in their order
   edits.forEach((e) => flushEntryEdit_(e.id));
   flushMoneyQueue_();
@@ -10778,7 +10863,7 @@ function setMoneyQueue_(items) {
 }
 
 function pendingSaveCount_() {
-  return getQueuedEdits_().length + getMoneyQueue_().length + getQueuedReviewActions_().length + screenJobsWaiting_.length + screenJobsInLine_;
+  return getQueuedEdits_().length + getMoneyQueue_().length + getQueuedReviewActions_().length + screenJobsWaiting_.length + addsWaitingNet_.length + screenJobsInLine_;
 }
 // What signing out would throw away: the saves on their way or waiting, and the "Not saved" rows not already counted above (S15).
 function unsentSaveCount_() {
@@ -25022,7 +25107,7 @@ document.getElementById("pm-last4").addEventListener("input", (e) => {
 });
 
 document.getElementById("pm-save-btn").addEventListener("click", async () => {
-  await addsDone_();   // a bank still being added gets its real id first
+  if (!(await addsDone_())) return;   // a bank still being added gets its real id first
   if (!pmModalState) return;
   const errorEl = document.getElementById("pm-form-error");
   formError_(errorEl, "");
@@ -28955,7 +29040,7 @@ document.getElementById("expected-amount").addEventListener("input", (e) => {
 });
 document.getElementById("expected-save-btn").addEventListener("click", async () => {
   if (!editingExpected_) return;
-  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
+  if (!(await addsDone_())) return;   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("expected-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("expected-save-btn");
@@ -29683,7 +29768,7 @@ document.getElementById("project-modal-backdrop").addEventListener("click", (e) 
   if (e.target.id === "project-modal-backdrop") closeProjectModal_();
 });
 document.getElementById("project-save-btn").addEventListener("click", async () => {
-  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
+  if (!(await addsDone_())) return;   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("project-form-error");
   errorEl.textContent = "";
   const saveBtn = document.getElementById("project-save-btn");
@@ -32412,7 +32497,7 @@ document.getElementById("recurring-amount").addEventListener("input", (e) => {
 });
 
 document.getElementById("recurring-save-btn").addEventListener("click", async () => {
-  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
+  if (!(await addsDone_())) return;   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("recurring-form-error");
   formError_(errorEl, "");
   const saveBtn = document.getElementById("recurring-save-btn");
@@ -42245,7 +42330,7 @@ document.getElementById("loan-modal-backdrop").addEventListener("click", (e) => 
 });
 
 document.getElementById("loan-save-btn").addEventListener("click", async () => {
-  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
+  if (!(await addsDone_())) return;   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("loan-form-error");
   formError_(errorEl, "");
   const saveBtn = document.getElementById("loan-save-btn");
@@ -43906,7 +43991,7 @@ document.getElementById("review-transfer-modal-backdrop").addEventListener("clic
 });
 
 document.getElementById("review-transfer-save-btn").addEventListener("click", async () => {
-  await addsDone_();   // a friend, payer, account… still being added is waited for (addShown_)
+  if (!(await addsDone_())) return;   // a friend, payer, account… still being added is waited for (addShown_)
   const errorEl = document.getElementById("review-transfer-form-error");
   errorEl.textContent = "";
   if (!reviewTransferEntry) return;
