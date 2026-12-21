@@ -340,12 +340,16 @@ function listTidyGroups(payload) {
       if (d) labels[d] = (labels[d] || 0) + 1;
     });
     var label = Object.keys(labels).sort(function (a, b) { return labels[b] - labels[a]; })[0] || key;
+    var names = Object.keys(labels).length;
     var s = categorySuggestion_(scan, key);
     // Money paid to a person (Plin, Yape, a transfer with a name; owner, 2026-12-14): it may be a loan, a repayment or a shared
     // expense, not just a category, so the phone offers to open each entry in the edit form. Every entry is listed then (up to 30).
     var person = sorted.some(function (e) { return !!stmtPersonLine_({ description: e.description || '' }); });
     out.push({
       key: key, label: label, count: sorted.length, totalMain: Math.round(total * 100) / 100,
+      // Lines of DIFFERENT names grouped together ("SHOP TEST 1" … "SHOP TEST 20"; testers 2.109.2: titled with one of them it read as
+      // one purchase): how many names, and the words they all start with, so the phone titles the group by what they share.
+      names: names > 1 ? names : undefined, shared: names > 1 ? sharedLeadingWords_(Object.keys(labels), label) : undefined,
       practice: sorted.some(isPracticeTidy_), person: person || undefined,
       firstDate: sorted[sorted.length - 1].date, lastDate: sorted[0].date,
       suggestion: s ? { categoryId: s.categoryId, categoryName: categoryNameForMessage_(s.categoryId), n: s.n, total: s.total, similar: !!s.similar } : null,
@@ -358,6 +362,19 @@ function listTidyGroups(payload) {
   // The Tidy practice (payload.pinPractice): its own small group goes first, so it is always on screen however many real groups there are.
   if (payload && payload.pinPractice) out = out.filter(function (g) { return g.practice; }).concat(out.filter(function (g) { return !g.practice; }));
   return { groups: out.slice(0, limit), totalEntries: totalEntries, groupCount: out.length, shown: Math.min(limit, out.length), main: main };
+}
+
+// The words every name starts with (compared without case or punctuation), written as in `like`; '' when they share none.
+function sharedLeadingWords_(names, like) {
+  var words = function (t) { return String(t || '').trim().split(/\s+/); };
+  var plain = function (w) { return String(w).toLowerCase().normalize('NFD').replace(/[^a-z0-9]/g, ''); };
+  var first = words(like), n = first.length;
+  names.forEach(function (name) {
+    var w = words(name), i = 0;
+    while (i < n && i < w.length && plain(w[i]) && plain(w[i]) === plain(first[i])) i++;
+    n = i;
+  });
+  return first.slice(0, n).join(' ').replace(/[\s*#\-–:,.\/]+$/, '');
 }
 
 /**

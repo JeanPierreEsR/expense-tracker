@@ -172,3 +172,20 @@ test("what Fill my history adds shows up in Tidy my history by merchant, and cat
   assert.ok(rt.api("listTidyGroups", {}).groups.every((g) => !/bodega/.test(g.key)));
   assert.ok(rt.api("listTidyGroups", {}).groups.some((g) => /farmacia/.test(g.key)));
 });
+
+test("Tidy: a group of different names says how many and what they share; a group of one name says nothing more (testers 2.109.2)", () => {
+  const rt = setup();
+  for (let i = 1; i <= 20; i++) entry(rt, { merchant: "", description: `SHOP TEST ${i}`, amount: 20 + i });
+  entry(rt, { merchant: "wong", description: "WONG", amount: 5 });
+  entry(rt, { merchant: "wong", description: "WONG", amount: 5 });
+  const t = rt.api("listTidyGroups", {});
+  const shop = t.groups.find((g) => g.count === 20);
+  assert.ok(shop, "the 20 lines are one group");
+  assert.equal(shop.names, 20);
+  assert.equal(shop.shared, "SHOP TEST");
+  const wong = t.groups.find((g) => g.key === "wong");
+  assert.equal(wong.names, undefined);
+  assert.equal(wong.shared, undefined);
+  assert.equal(rt.run(`sharedLeadingWords_(['Café Lima - Miraflores', 'CAFE LIMA SAN ISIDRO'], 'Café Lima - Miraflores')`), "Café Lima");
+  assert.equal(rt.run(`sharedLeadingWords_(['Lima Tours Norte', 'lima tours sur'], 'Lima Tours Norte')`), "Lima Tours");
+});

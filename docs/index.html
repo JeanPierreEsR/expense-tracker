@@ -1308,7 +1308,7 @@
       <div class="card">
         <div class="budgets-header">
           <button type="button" class="icon-btn back-btn" id="trip-detail-back-btn" data-i18n-aria-label="common.backAria" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
-          <button type="button" class="add-inline" id="trip-detail-edit-btn" data-i18n="trips.edit">Edit</button>
+          <button type="button" class="icon-btn" id="trip-detail-edit-btn" data-i18n-aria-label="trips.editTitle" aria-label="Edit trip or event"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>
         </div>
         <h2 class="screen-title" style="margin-top:0;" id="trip-detail-title"></h2>
         <p class="hint" id="trip-detail-sub"></p>
@@ -4958,12 +4958,11 @@
 
       <label for="pm-last4" id="pm-last4-label" data-i18n="accounts.last4">Last 4 digits</label>
       <input type="text" inputmode="numeric" pattern="[0-9]*" maxlength="4" id="pm-last4" data-i18n-placeholder="common.optional" placeholder="Optional">
+      <p class="hint" data-i18n="accounts.last4Hint">Only the last 4 digits of the card or account number, to recognize your bank emails.</p>
       <div id="pm-more-last4" hidden></div>
       <div id="pm-cci" hidden></div>
       <div id="pm-also" hidden></div>
       </div>
-
-      <p class="hint" data-i18n="accounts.last4Hint">Only the last 4 digits of the card or account number — never the full number.</p>
 
       <div id="pm-wallets" hidden>
         <h3 style="margin-bottom:4px;" data-i18n="wallets.title">Wallets</h3>
