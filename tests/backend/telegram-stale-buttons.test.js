@@ -79,7 +79,7 @@ test("first run: cards of the last 30 days, 20 a run, never the bot's later answ
     appendRowObject('Telegram Messages', { message_id: '201', entry_id: 'gone-old', created_at: '${old}' });
   })()`);
   a.check();
-  assert.equal(a.cleared().length, 20);
+  assert.deepEqual(a.cleared(), Array.from({ length: 20 }, (_, i) => 124 - i), "newest first");
   a.check();
   assert.deepEqual(a.cleared().sort((x, y) => x - y), Array.from({ length: 25 }, (_, i) => 100 + i));
   a.check();
@@ -94,4 +94,16 @@ test("the 15-minute run does it; with WhatsApp as the review bot nothing is touc
   assert.deepEqual(a.cleared(), []);
   a.rt.run("runAutomation()");
   assert.ok(a.cleared().includes(one.card));
+});
+
+test("the step stops when its time is up; the rest goes next run", () => {
+  const a = tgApp();
+  const one = a.newCard("25 almuerzo"), two = a.newCard("30 taxi");
+  a.confirm(one.id); a.confirm(two.id);
+  a.rt.run("var realMs = TG_CARDS_RUN_MS_; TG_CARDS_RUN_MS_ = 0;");
+  a.check();
+  assert.deepEqual(a.cleared(), []);
+  a.rt.run("TG_CARDS_RUN_MS_ = realMs;");
+  a.check();
+  assert.deepEqual(a.cleared(), [two.card, one.card]);
 });
