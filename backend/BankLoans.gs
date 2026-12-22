@@ -32,19 +32,29 @@ function bankRound_(n) {
   return Math.round(Number(n) * 100) / 100;
 }
 
-// Rows of one loan, in installment order, each with its live status and total.
-function loanInstallmentsOf_(loanId) {
+// Rows of one loan, in installment order, each with its live status and total. A loan that pays interest only (LoanInterest.gs) adds the
+// payments to come, worked out: the next ones, or up to `until` when that is further.
+function loanInstallmentsOf_(loanId, until) {
+  var stored = storedInstallmentsOf_(loanId);
+  var terms = loanInterestTerms_(loanId);
+  return terms.length ? interestInstallments_(loanId, terms, stored, until) : stored;
+}
+
+function storedInstallmentsOf_(loanId) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!ss.getSheetByName('Loan Installments')) return [];
+  var mine = getAllRows('Loan Installments').filter(function (r) { return r.loan_id === loanId; });
+  if (!mine.length) return [];
   var backed = {};
   getAllRows('Settlements').forEach(function (s) { if (s.transfer_entry_id && !s.offset_loan_id) backed[s.transfer_entry_id] = true; });
   var today = bankToday_();
-  return getAllRows('Loan Installments')
-    .filter(function (r) { return r.loan_id === loanId; })
+  var extras = getEntriesByIds_(mine.filter(function (r) { return !(Number(r.principal) > 0.004) && r.paid_date && !backed[r.transfer_entry_id]; })
+    .map(function (r) { return r.transfer_entry_id; }));
+  return mine
     .map(function (r) {
       var principal = Number(r.principal) || 0, interest = Number(r.interest) || 0, fees = Number(r.fees) || 0;
       // An interest-only installment (a grace period) repays nothing: it is paid while its expense entry (kept in transfer_entry_id) exists.
-      var paid = !!(r.transfer_entry_id && (backed[r.transfer_entry_id] || (principal <= 0.004 && r.paid_date && getEntryById_(r.transfer_entry_id))));
+      var paid = !!(r.transfer_entry_id && (backed[r.transfer_entry_id] || (principal <= 0.004 && r.paid_date && extras[r.transfer_entry_id])));
       return {
         id: r.id, loan_id: r.loan_id, number: Number(r.number), due_date: String(r.due_date),
         principal: principal, interest: interest, fees: fees, total: bankRound_(principal + interest + fees),
@@ -62,11 +72,13 @@ function bankInstallmentCount_(rows) {
   return rows.reduce(function (n, r) { return Math.max(n, Number(r.number) || 0); }, 0);
 }
 
-// loan id -> { count, paid, next_due, next_total }: what the person's screen shows on a loan that has a schedule.
+// loan id -> { count, paid, next_due, next_total }: what the person's screen shows on a loan that has a schedule. A loan that pays
+// interest only adds { interest: true, late, late_count } (its overdue interest); its next payment is the next one not overdue.
 function loanScheduleSummaries_() {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!ss.getSheetByName('Loan Installments')) return {};
-  var ids = {};
+  var ids = {}, interest = {};
+  loanInterestRows_().forEach(function (t) { ids[t.loan_id] = true; interest[t.loan_id] = true; });
   getAllRows('Loan Installments').forEach(function (r) { ids[r.loan_id] = true; });
   var out = {};
   Object.keys(ids).forEach(function (loanId) {
@@ -78,6 +90,12 @@ function loanScheduleSummaries_() {
       next_due: open.length ? open[0].due_date : '', next_total: open.length ? open[0].total : 0,
       overdue: open.some(function (r) { return r.status === 'overdue'; })
     };
+    if (interest[loanId]) {
+      var late = open.filter(function (r) { return r.status === 'overdue' && r.interest > 0.004; });
+      var next = open.filter(function (r) { return r.status !== 'overdue'; })[0];
+      Object.assign(out[loanId], { interest: true, late_count: late.length, late: bankRound_(late.reduce(function (n, r) { return n + r.interest; }, 0)),
+        next_due: next ? next.due_date : '', next_total: next ? next.total : 0 });
+    }
   });
   return out;
 }
@@ -118,7 +136,9 @@ function saveBankLoan(payload) {
   }
   if (!(Number(payload.amount) > 0)) throw new Error(tr_('err.validAmount'));
   if (!payload.date) throw new Error(tr_('err.dateRequired'));
-  var rows = cleanInstallments_(payload.installments, bankRound_(payload.amount));   // checked first: nothing is created when it is wrong
+  if (payload.interest) requireCompanyCopy_();
+  var terms = payload.interest ? cleanLoanInterest_(payload.interest, payload.date) : null;   // interest only (LoanInterest.gs): no installments
+  var rows = terms ? [] : cleanInstallments_(payload.installments, bankRound_(payload.amount));   // checked first: nothing is created when it is wrong
   var opening = payload.opening === true || payload.opening === 'true' || payload.opening === 1 || payload.opening === '1';
   var firstNumber = Math.max(1, Math.round(Number(payload.first_number) || 1));
   // A lender's loan to a company (Business 2, piece 3; `lender: true` comes from a company copy): the person is a "lender", and the
@@ -126,6 +146,16 @@ function saveBankLoan(payload) {
   var asLender = !!payload.lender && businessOn_();
   if (!friendId) friendId = addFriend(asLender ? { name: payload.friend_name, role: 'lender' } : { name: payload.friend_name }).id;
   else if (asLender) markLender_(friendId);
+  if (terms) {
+    checkMoneyFields_(payload);
+    var open = createLoan_({   // (not addLoan: a loan with no return date must not get its automatic one)
+      friend_id: friendId, direction: 'i_owe_them', origin: 'cash', amount: bankRound_(payload.amount), currency: String(payload.currency || homeCurrency_()).toUpperCase(),
+      date: payload.date, due_date: terms.end_date, payment_method_id: opening ? '' : (payload.payment_method_id || ''), description: payload.description || '',
+      opening: opening, project_id: projectIdForLoan_(payload.project_id), company_id: companyIdForLoan_(payload.company_id, payload.project_id)
+    });
+    writeLoanInterest_(open, terms);
+    return { loan: open, installments: loanInstallmentsOf_(open.id) };
+  }
   var loan = addLoan({
     friend_id: friendId, direction: 'i_owe_them', amount: bankRound_(payload.amount), currency: payload.currency,
     date: payload.date, due_date: rows[rows.length - 1].due_date, payment_method_id: opening ? '' : payload.payment_method_id,
@@ -178,6 +208,7 @@ function getLoanSchedule(payload) {
     loan: { id: loan.id, amount: Number(loan.amount), currency: loan.currency, date: loan.date, description: loan.description || '', friend_id: loan.friend_id, friend_name: friend ? friend.name : '', payment_method_id: loan.payment_method_id || '', opening: isOpeningLoan_(loan),
       company_id: loanCompanyOf_(loan.id), project_id: String(loan.project_id || '') },   // (the installment window starts on the account it arrived in)
     installments: rows,
+    interest: loanInterestInfo_(loan, rows),   // a loan that pays interest only (LoanInterest.gs); null otherwise
     remaining_principal: bankRound_(Number(loan.amount) - paidPrincipal),
     // A company's loan: what was kept for the tax office on installments paid this month (Business 2, piece 3). 0 otherwise.
     withheld_month: bankRound_(rows.reduce(function (n, r) { return n + (r.paid && String(r.paid_date).substring(0, 7) === bankToday_().substring(0, 7) ? r.withholding : 0); }, 0)),
@@ -194,6 +225,7 @@ function getLoanSchedule(payload) {
 function saveLoanSchedule(payload) {
   var loan = getAllRows('Loans').find(function (l) { return l.id === payload.loan_id; });
   if (!loan) throw new Error(tr_('err.loanNotFound'));
+  if (loanInterestTerms_(loan.id).length) throw new Error(tr_('interest.notThisLoan'));
   ensureLoanInstallmentsSheet_();
   var existing = loanInstallmentsOf_(loan.id);
   var paid = existing.filter(function (r) { return r.paid; });
@@ -220,9 +252,11 @@ function recordInstallment(payload) {
   ensureSettlementsTransferEntryColumn_();
   ensureSettlementsGapColumn_();
   ensureSettlementsLimitedColumn_();
-  var row = getAllRows('Loan Installments').find(function (r) { return r.id === payload.id; });
+  var toCome = /^i:/.test(String(payload.id || ''));   // a payment of a loan that pays interest only: its row is made below, once all is checked
+  var row = toCome ? interestPaymentFor_(payload.id) : getAllRows('Loan Installments').find(function (r) { return r.id === payload.id; });
   if (!row) throw new Error(tr_('bank.noSchedule'));
-  var live = loanInstallmentsOf_(row.loan_id).find(function (r) { return r.id === row.id; });
+  var live = toCome ? row : loanInstallmentsOf_(row.loan_id).find(function (r) { return r.id === row.id; });
+  if (!live) throw new Error(tr_('bank.noSchedule'));
   if (live.paid) throw new Error(tr_('bank.alreadyPaid'));
   var loan = getAllRows('Loans').find(function (l) { return l.id === row.loan_id; });
   if (!loan) throw new Error(tr_('err.loanNotFound'));
@@ -242,10 +276,12 @@ function recordInstallment(payload) {
   var friend = getAllRows('Friends').find(function (f) { return f.id === loan.friend_id; });
   var count = bankInstallmentCount_(loanInstallmentsOf_(loan.id));
   var what = loan.description || (friend ? friend.name : '');
+  if (toCome) row = interestRowToRecord_(live);
+  var words = function (key) { return toCome ? tr_(key + 'Interest', { date: live.due_date, what: what }) : tr_(key, { n: live.number, count: count, what: what }); };
   // no principal (a grace period, interest only): no repayment and no transfer, only the expense below
   var transfer = principal > 0.004 ? createTransferEntry_({
     date: payload.date, amount: principal, currency: loan.currency, payment_method_id: payload.payment_method_id,
-    description: tr_('bank.installmentDesc', { n: live.number, count: count, what: what })
+    description: words('bank.installmentDesc')
   }) : null;
   var extra = bankRound_(interest + fees);
   var extraId = '';
@@ -253,7 +289,7 @@ function recordInstallment(payload) {
     var extraEntry = createOverpaymentEntry_('expense', {
       friend_id: loan.friend_id, amount: extra, currency: loan.currency, date: payload.date, payment_method_id: payload.payment_method_id,
       category_id: payload.category_id || '', pending: !payload.category_id,
-      description: tr_('bank.extraDesc', { n: live.number, count: count, what: what }),
+      description: words('bank.extraDesc'),
       project_id: loan.project_id || '', company_id: loan.company_id || ''   // a company's loan: its interest is the company's expense
     });
     extraId = extraEntry.id;
@@ -269,7 +305,7 @@ function recordInstallment(payload) {
     var held = addLoan({
       friend_id: withholdingPersonId_(), direction: 'i_owe_them', amount: withholding, currency: loan.currency, date: payload.date,
       due_date: '', payment_method_id: payload.payment_method_id || '', project_id: loan.project_id || '', company_id: loan.company_id || '',
-      description: tr_('bank.withholdingDesc', { n: live.number, count: count, what: what })
+      description: words('bank.withholdingDesc')
     });
     withholdingLoanId = held.id;
   }
@@ -318,6 +354,8 @@ function recordEarlyPayment(payload) {
   var room = bankRound_(Number(loan.amount) - settled);
   if (principal - room > 0.004) throw new Error(tr_('bank.moreThanOwed', { cur: loan.currency, amount: moneyFmt_(room) }));
 
+  var nextInterest = Number(payload.new_interest) > 0 && principal < room - 0.004 ? interestAfterReturn_(loan, String(payload.date), payload.new_interest) : null;
+
   var friend = getAllRows('Friends').find(function (f) { return f.id === loan.friend_id; });
   var what = loan.description || (friend ? friend.name : '');
   var transfer = createTransferEntry_({
@@ -333,6 +371,14 @@ function recordEarlyPayment(payload) {
   }
   recordSettlementRow_(loan.id, payload.date, principal, payload.payment_method_id || '', '', transfer.id, true, feeId);
   updateLoanStatusFromSettlements_(loan.id);
+
+  // A loan that pays interest only: the payments to come follow the capital by themselves; a fixed amount changes to the one typed, from
+  // the first period that begins after this payment.
+  var terms = loanInterestTerms_(loan.id);
+  if (terms.length) {
+    if (nextInterest) writeLoanInterest_(loan, nextInterest);
+    return { schedule: getLoanSchedule({ loan_id: loan.id }), transfer_entry_id: transfer.id, fee_entry_id: feeId };
+  }
 
   // The installments not yet paid, RECALCULATED on what is still owed (owner's request, 2026-10-29). The rate is not stored: the TEA
   // is worked out from the schedule itself (the first unpaid installment's interest over the principal still owed before it, over
@@ -425,18 +471,20 @@ function bankInstallmentsDue_(startDate, endDate) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   if (!ss.getSheetByName('Loan Installments')) return out;
   var rows = getAllRows('Loan Installments').filter(function (r) { var d = String(r.due_date); return d >= startDate && d <= endDate; });
-  if (!rows.length) return out;
+  var interestIds = {};
+  loanInterestRows_().forEach(function (t) { interestIds[t.loan_id] = true; });
+  if (!rows.length && !Object.keys(interestIds).length) return out;
   var loans = rowsById_(getAllRows('Loans'));
   var friends = rowsById_(getAllRows('Friends'));
   var lastCategory = bankInstallmentCategoryByLoan_();
   var fallback = bankInterestFallbackCategory_();
-  var byLoan = {};
+  var byLoan = interestIds;
   rows.forEach(function (r) { byLoan[r.loan_id] = true; });
   Object.keys(byLoan).forEach(function (loanId) {
     var loan = loans[loanId];
     if (!loan) return;
     var who = loan.description || (friends[loan.friend_id] ? friends[loan.friend_id].name : '');
-    loanInstallmentsOf_(loanId).forEach(function (i) {
+    loanInstallmentsOf_(loanId, endDate).forEach(function (i) {
       if (i.paid || i.due_date < startDate || i.due_date > endDate) return;
       var cur = loan.currency || homeCurrency_();
       var extra = bankRound_(i.interest + i.fees);
@@ -452,12 +500,16 @@ function bankInstallmentsDue_(startDate, endDate) {
 function bankInstallmentCategoryByLoan_() {
   var out = {}, when = {};
   var entries = null;
-  getAllRows('Settlements').forEach(function (s) {
-    if (!s.gap_entry_id) return;
+  var take = function (loanId, entryId) {
     entries = entries || rowsById_(getAllRows('Entries'));
-    var e = entries[s.gap_entry_id];
+    var e = entries[entryId];
     if (!e || e.status !== 'confirmed' || !e.category_id || e.type !== 'expense') return;
-    if (!when[s.loan_id] || String(e.date) > when[s.loan_id]) { when[s.loan_id] = String(e.date); out[s.loan_id] = e.category_id; }
+    if (!when[loanId] || String(e.date) > when[loanId]) { when[loanId] = String(e.date); out[loanId] = e.category_id; }
+  };
+  // an interest-only payment has no repayment behind it: its expense is on the installment itself
+  getAllRows('Loan Installments').forEach(function (r) { if (r.transfer_entry_id && !(Number(r.principal) > 0.004)) take(r.loan_id, r.transfer_entry_id); });
+  getAllRows('Settlements').forEach(function (s) {
+    if (s.gap_entry_id) take(s.loan_id, s.gap_entry_id);
   });
   return out;
 }
@@ -467,7 +519,7 @@ function bankInstallmentCategoryByLoan_() {
 function bankInterestFallbackCategory_() {
   var cats = getAllRows('Categories').filter(function (c) { return c.type === 'expense' && String(c.hidden || '') !== 'yes'; });
   var keyOf = function (c) { return String(c.key || categoryKeyFromName_(c.name)); };
-  var pick = ['interest', 'bank_fees', 'other'].map(function (k) { return cats.find(function (c) { return keyOf(c) === k; }); }).filter(Boolean)[0];
+  var pick = ['loan_interest', 'interest', 'bank_fees', 'other'].map(function (k) { return cats.find(function (c) { return keyOf(c) === k; }); }).filter(Boolean)[0];
   return pick ? pick.id : '';
 }
 

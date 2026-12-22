@@ -1047,6 +1047,7 @@ function deleteLoan(loanId, repayments) {
   if (SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Loan Installments')) {
     deleteRowsWhere_('Loan Installments', function (r) { return r.loan_id === loanId; });
   }
+  if (loanInterestTerms_(loanId).length) deleteRowsWhere_('Loan Interest', function (r) { return r.loan_id === loanId; });
 }
 
 function deleteLoan_(loan, loanId, repayments) {
