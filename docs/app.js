@@ -41424,7 +41424,8 @@ function openInterestModal_(loan, friend, sched) {
   document.getElementById("interest-change-hint").hidden = !current;
   document.getElementById("interest-stop").hidden = !current;
   document.getElementById("interest-error").textContent = "";
-  const next = current ? sched.installments.find((r) => !r.paid && r.status !== "overdue" && r.interest > 0) : null;
+  const paidTo = current ? sched.installments.reduce((d, r) => (r.paid && r.interest > 0 && r.due_date > d ? r.due_date : d), "") : "";   // (what is left of a period paid in part keeps its terms)
+  const next = current ? sched.installments.find((r) => !r.paid && r.status !== "overdue" && r.interest > 0 && r.due_date > paidTo) : null;
   interestForm_("interest-form-box", { amount: () => capital, currency: () => loan.currency, date: () => String(loan.date).slice(0, 10), known: current,
     first: next ? next.due_date : "", end: String((info ? info.end_date : loan.due_date) || "").slice(0, 10), firstKey: current ? "interest.firstNew" : "" });
   const backdrop = document.getElementById("interest-modal-backdrop");
@@ -41755,7 +41756,7 @@ async function openBankSchedule_(loanId, friend, raise) {
         <span class="loan-detail-row-desc">${escapeHtml(only ? tr(r.principal > 0.004 ? (r.interest > 0.004 ? "interest.rowBoth" : "interest.rowCapital") : "interest.rowInterest", { date: listDate_(r.due_date) }) : tr("bank.rowLine", { n: r.number, count: bankCountOf_(sched), date: listDate_(r.due_date) }))}${r.paid ? "" : '<span class="loan-detail-row-chevron">›</span>'}</span>
         <span class="loan-detail-row-amount i-owe">${escapeHtml(m(r.total))}</span>
       </div>
-      <div class="loan-detail-row-meta">${only && !(r.principal > 0.004 && r.interest > 0.004) ? "" : escapeHtml(tr("bank.rowAmounts", { p: moneyFmt(r.principal), i: moneyFmt(r.interest), f: moneyFmt(r.fees) })) + " · "}<span class="bank-inst-status ${r.paid ? "paid" : r.status}">${escapeHtml(status)}</span></div>`;
+      <div class="loan-detail-row-meta">${only && !(r.principal > 0.004 && r.interest > 0.004) ? "" : escapeHtml(tr("bank.rowAmounts", { p: moneyFmt(r.principal), i: moneyFmt(r.interest), f: moneyFmt(r.fees) })) + " · "}<span class="bank-inst-status ${r.paid ? "paid" : r.status}">${escapeHtml(status)}</span>${only && !r.paid && r.interest_due > 0 ? " · " + escapeHtml(tr("interest.partPaid", { paid: moneyFmt(r.interest_due - r.interest), total: moneyFmt(r.interest_due) })) : ""}</div>`;
     if (!r.paid) el.addEventListener("click", () => openBankRecord_(r, sched));
     list.appendChild(el);
   });
@@ -41968,6 +41969,10 @@ function bankRecordTotal_() {
   const principal = bankNum_(document.getElementById("bank-record-principal").value), interest = bankNum_(document.getElementById("bank-record-interest").value);
   const held = document.getElementById("bank-record-withholding-field").hidden ? 0 : bankNum_(document.getElementById("bank-record-withholding").value);
   const t = principal + interest + bankNum_(document.getElementById("bank-record-fees").value) - held;
+  // Interest only: less than what is due leaves the rest pending, unless the person says this settles it.
+  const short = bankRecordCtx_.sched.interest ? bankR2_(bankRecordCtx_.inst.interest - interest) : 0;
+  document.getElementById("bank-record-short-box").hidden = !(short > 0.004);
+  document.getElementById("bank-record-short").textContent = short > 0.004 ? tr(document.getElementById("bank-record-settled").checked ? "interest.shortSettled" : "interest.short", { amount: `${cur} ${moneyFmt(short)}` }) : "";
   document.getElementById("bank-record-total").textContent = tr("bank.recordTotal", { amount: `${cur} ${moneyFmt(t)}` });
   // A lender's loan: what reaches the lender (the gross interest minus what is kept for SUNAT), shown, never typed.
   document.getElementById("bank-record-net").textContent = held > 0 ? tr("bank.netToLender", { amount: `${cur} ${moneyFmt(principal + interest - held)}`, held: `${cur} ${moneyFmt(held)}` }) : "";
@@ -42002,6 +42007,7 @@ function openBankRecord_(inst, sched) {
   const interestCat = coLoan ? (meta.categories || []).find((c) => c.type === "expense" && c.key === "loan_interest" && c.hidden !== "yes") : null;
   if (interestCat && [...document.getElementById("bank-record-category").options].some((o) => o.value === interestCat.id)) document.getElementById("bank-record-category").value = interestCat.id;
   document.getElementById("bank-record-error").textContent = "";
+  document.getElementById("bank-record-settled").checked = false;
   bankRecordTotal_();
   const backdrop = document.getElementById("bank-record-modal-backdrop");
   bringModalToFront_(backdrop);
@@ -42009,6 +42015,7 @@ function openBankRecord_(inst, sched) {
 }
 
 ["bank-record-principal", "bank-record-interest", "bank-record-fees", "bank-record-withholding"].forEach((id) => document.getElementById(id).addEventListener("input", () => bankRecordCtx_ && bankRecordTotal_()));
+document.getElementById("bank-record-settled").addEventListener("change", () => bankRecordCtx_ && bankRecordTotal_());
 document.getElementById("bank-record-close").addEventListener("click", () => { document.getElementById("bank-record-modal-backdrop").hidden = true; });
 document.getElementById("bank-record-cancel").addEventListener("click", () => { document.getElementById("bank-record-modal-backdrop").hidden = true; });
 document.getElementById("bank-record-save").addEventListener("click", () => {
@@ -42026,6 +42033,7 @@ document.getElementById("bank-record-save").addEventListener("click", () => {
     category_id: document.getElementById("bank-record-category").value,
     ...(document.getElementById("bank-record-withholding-field").hidden ? {} : { withholding: bankNum_(document.getElementById("bank-record-withholding").value) })
   };
+  if (!document.getElementById("bank-record-short-box").hidden && document.getElementById("bank-record-settled").checked) payload.settled = true;
   // checked here, while the window is open: the withholding is part of the interest
   if (payload.withholding > 0 && payload.withholding - payload.interest > 0.004) { document.getElementById("bank-record-error").textContent = tr("bank.withholdingTooBig"); return; }
   const friend = bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name };

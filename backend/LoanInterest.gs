@@ -9,7 +9,9 @@
  *
  * The payments still to come are WORKED OUT on every read, never stored: a part of the capital given back lowers the next ones by
  * itself. A payment becomes a row of 'Loan Installments' (principal 0) only when it is recorded, through recordInstallment, so its
- * expense, the withholding, the yearly statement and Projections work as for any installment. Interest not paid stays apart as overdue
+ * expense, the withholding, the yearly statement and Projections work as for any installment. Paying less than a period's interest leaves
+ * the rest due on that same date (owner, 2026-12-22): each of its payments keeps the period's whole interest in `interest_due`; a row
+ * without it closed its period. Interest not paid stays apart as overdue
  * interest: it never joins the capital and never earns interest (owner).
  *
  * The day the capital comes back is the loan's own due_date (blank = no date): the payments stop there and the capital is due that day.
@@ -60,8 +62,14 @@ function interestRowsToCome_(loan, terms, paid, until) {
     .concat(loanForgivenParts_(loan)).map(function (s) { return { date: String(s.date || '').slice(0, 10), amount: Number(s.amount) || 0 }; });
   var owedOn = function (day) { return bankRound_(moves.reduce(function (n, m) { return day === null || m.date <= day ? n - m.amount : n; }, Number(loan.amount) || 0)); };
   var end = String(loan.due_date || '').slice(0, 10);
-  var done = {};
-  paid.forEach(function (r) { if (r.interest > 0.004) done[r.due_date] = true; });
+  var done = {}, part = {};   // part: due date -> { due, paid } of a period paid only in part
+  paid.forEach(function (r) {
+    if (r.interest_due > 0.004) {
+      var x = part[r.due_date] = part[r.due_date] || { due: 0, paid: 0 };
+      x.due = Math.max(x.due, r.interest_due);
+      x.paid = bankRound_(x.paid + r.interest);
+    } else if (r.interest > 0.004) done[r.due_date] = true;
+  });
   var rows = [], ahead = 0;
   terms.forEach(function (term, i) {
     var stop = terms[i + 1] ? terms[i + 1].first_due : '';
@@ -73,10 +81,11 @@ function interestRowsToCome_(loan, terms, paid, until) {
       if (due > today && ahead >= LOAN_INTEREST_AHEAD_ && !(until && due <= until)) return;
       var owed = owedOn(interestAddMonths_(term.first_due, (k - 1) * step));   // what was owed when this period began
       if (owed <= 0.004) return;
-      var interest = interestAmount_(term, owed);
+      var half = part[due];
+      var interest = half ? bankRound_(half.due - half.paid) : interestAmount_(term, owed);
       if (due > today) ahead++;
       if (done[due] || interest <= 0.004) continue;
-      rows.push({ id: 'i:' + loan.id + ':' + due, due_date: due, principal: 0, interest: interest });
+      rows.push({ id: 'i:' + loan.id + ':' + due, due_date: due, principal: 0, interest: interest, interest_due: half ? half.due : 0 });
     }
   });
   var left = owedOn(null);
@@ -86,7 +95,7 @@ function interestRowsToCome_(loan, terms, paid, until) {
     else rows.push({ id: 'i:' + loan.id + ':capital', due_date: end, principal: left, interest: 0 });
   }
   return rows.map(function (r) {
-    return { id: r.id, loan_id: loan.id, number: 0, due_date: r.due_date, principal: r.principal, interest: r.interest, fees: 0,
+    return { id: r.id, loan_id: loan.id, number: 0, due_date: r.due_date, principal: r.principal, interest: r.interest, interest_due: r.interest_due || 0, fees: 0,
       total: bankRound_(r.principal + r.interest), paid: false, paid_date: '', transfer_entry_id: '', withholding: 0,
       status: r.due_date < today ? 'overdue' : 'due' };
   });

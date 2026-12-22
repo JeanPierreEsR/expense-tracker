@@ -59,6 +59,7 @@ function storedInstallmentsOf_(loanId) {
         id: r.id, loan_id: r.loan_id, number: Number(r.number), due_date: String(r.due_date),
         principal: principal, interest: interest, fees: fees, total: bankRound_(principal + interest + fees),
         paid: paid, paid_date: paid ? String(r.paid_date || '') : '', transfer_entry_id: paid ? r.transfer_entry_id : '',
+        interest_due: paid ? Number(r.interest_due) || 0 : 0,   // interest only: the whole interest of a period paid in part (LoanInterest.gs)
         withholding: paid ? Number(r.withholding) || 0 : 0,   // the part of the interest kept for the tax office (a company's loan)
         status: paid ? 'paid' : (String(r.due_date) < today ? 'overdue' : 'due')
       };
@@ -318,6 +319,13 @@ function recordInstallment(payload) {
   setCellByRow_(sheet, headers, idx, 'fees', fees);
   setCellByRow_(sheet, headers, idx, 'transfer_entry_id', backingId);
   setCellByRow_(sheet, headers, idx, 'paid_date', payload.date);
+  // Interest only: less than the period's interest leaves the rest due, unless the person said this settles it (`settled`).
+  var partOf = toCome && live.interest > 0.004 && !payload.settled && (live.interest_due > 0.004 || live.interest - interest > 0.004) ? (live.interest_due || live.interest) : '';
+  if (partOf || row.interest_due) {
+    ensureColumn_('Loan Installments', 'interest_due');
+    sheet = getSheet('Loan Installments'); headers = getHeaders(sheet); idx = findRowIndexById(sheet, headers, row.id);
+    setCellByRow_(sheet, headers, idx, 'interest_due', partOf);
+  }
   if (withholding > 0.004 || row.withholding) {
     ['withholding', 'withholding_loan_id'].forEach(function (c) { ensureColumn_('Loan Installments', c); });
     sheet = getSheet('Loan Installments'); headers = getHeaders(sheet); idx = findRowIndexById(sheet, headers, row.id);

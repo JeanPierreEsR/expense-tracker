@@ -3124,6 +3124,10 @@
         </div>
         <label for="bank-record-interest" data-i18n="bank.interest">Interest</label>
         <input type="text" inputmode="decimal" id="bank-record-interest" placeholder="0.00">
+        <div id="bank-record-short-box" hidden>
+          <p class="hint" id="bank-record-short"></p>
+          <label class="settle-choose-row"><input type="checkbox" id="bank-record-settled"><span data-i18n="interest.settled">This settles the whole payment</span></label>
+        </div>
         <div id="bank-record-fees-box">
         <label for="bank-record-fees" data-i18n="bank.fees">Fees</label>
         <input type="text" inputmode="decimal" id="bank-record-fees" placeholder="0.00">
