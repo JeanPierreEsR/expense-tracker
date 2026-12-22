@@ -143,6 +143,13 @@
     if (effectiveDateOrder() !== "mdy") return `${fmtDateMedium(d)}, ${d.toLocaleTimeString("en-US", { timeStyle: "short" })}`;
     return d.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
   }
+  // "Sep 5, 3:07 PM" / "5 sep, 15:07": the year only when it is not this one
+  function fmtDayTime(d) {
+    d = asDate(d);
+    const pad = (n) => String(n).padStart(2, "0");
+    const time = lang === "es" ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : d.toLocaleTimeString("en-US", { timeStyle: "short" });
+    return `${fmtMonthDay(d, d.getFullYear() !== new Date().getFullYear())}, ${time}`;
+  }
   // 0 = January. "Sep" in English; Spanish is "sep", or "Sep" when the month
   // starts the text (axis labels, list rows) — pass startOfText = true.
   function monthShort(index, startOfText) {
@@ -164,7 +171,7 @@
     SUPPORTED, DEFAULT_LANG, MONTHS,
     DATE_ORDERS, fmtDateAs, setDateOrder, getDateOrder, effectiveDateOrder,
     tr, setLang, getLang, loadStoredLang, saveLang, hasChosenLang, applyStatic, setVariant, getVariant, hasVariant,
-    fmtMonthYear, fmtDateMedium, fmtMonthDay, fmtDateTime, monthShort
+    fmtMonthYear, fmtDateMedium, fmtMonthDay, fmtDateTime, fmtDayTime, monthShort
   };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

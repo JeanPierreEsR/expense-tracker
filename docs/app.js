@@ -1383,12 +1383,8 @@ function clearLocalSignIn_(opts) {
   } catch (e) { /* storage blocked */ }
   localStorage.removeItem("sessionToken");
   localStorage.removeItem("accessCode");
-  localStorage.removeItem(STARTUP_CACHE_KEY);
-  localStorage.removeItem(PROJECTIONS_CACHE_KEY);
-  localStorage.removeItem(OVERVIEW_SUMMARY_CACHE_KEY);   // the person's own figures
   localStorage.removeItem(ENTRY_DRAFT_KEY);
-  localStorage.removeItem(HOME_GLANCE_CACHE_KEY);   // the Home summary holds the person's own numbers
-  localStorage.removeItem(BALANCES_CACHE_KEY);   // the account balances too
+  clearKeptFigures_();   // the person's own numbers
   clearSearchCache_();
   if (!keep) clearWaitingSaves_();
 }
@@ -7889,7 +7885,7 @@ document.getElementById("entries-delete-selected-btn").addEventListener("click",
     entriesDeletePreviewAhead_ = null;
     preview = ahead && ahead.key === key && Date.now() - ahead.at < 60000 ? await ahead.promise : await callApi("previewEntriesDelete", { ids });
   } catch (err) {
-    body.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</p>`;
+    body.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(loadFailedText_(err))}</p>`;
     return;   // closes with the ✕
   }
   const items = preview.items || [];
@@ -10804,6 +10800,7 @@ function renderSaveWaitingBanner_() {
   bar.hidden = !w.n;
   // While the bar says they are waiting, a "Saving…" message beside it says the opposite (re-check of 2.95.0, Rosa): it goes.
   if (w.n && noConnection_()) hideToast_(tr("common.savingToast"));
+  redrawOldFigures_();   // "Changes not sent yet are not included."
   stackTopBanners_();
 }
 ["offline", "online"].forEach((ev) => window.addEventListener(ev, () => { renderSaveFailedBanner_(); redrawEntriesSafely_(); }));
@@ -14262,7 +14259,7 @@ function showScreen(name) {
   }
   if (name === "overview") {
     ensurePeriodSelectorIn("overview");
-    refreshOverview();
+    refreshOverview().catch(() => {});   // (the screen itself shows a failed load)
     trackOverviewLoad_(refreshMonthsHistory_());
     refreshBalances({ updating: true }).catch(() => {});
     popTipVisit_("overview"); watchOverviewTips_();
@@ -14339,7 +14336,81 @@ document.addEventListener("keydown", (e) => {
 new MutationObserver((changes) => changes.forEach((c) => c.addedNodes.forEach((n) => { if (n.nodeType === 1) { nameCloseButtons_(n); markTappable_(n); } })))
   .observe(document.body, { childList: true, subtree: true });
 
+// ---- Last known figures (owner, 2026-12-22): with no internet, or when an update fails, Overview, Budgets, Loans and Projections show the
+// figures this phone last had, under one line that says so and from when they are. Copies are kept per period (Loans: per "Showing"
+// choice), language and main currency, and cleared with the sign-in (clearKeptFigures_).
+const figuresAt_ = new WeakMap();   // a server answer (or its kept copy) → when it was asked for
+function stampFigures_(data, at) { if (data && typeof data === "object" && !figuresAt_.has(data)) figuresAt_.set(data, at || Date.now()); return data; }
+const figuresShown_ = {};   // screen → when the figures drawn on it are from
+const oldFigures_ = {};     // screen → "failed" (its line is on) | "busy" (on, and trying again)
+const FIGURE_RELOADS_ = {
+  overview: () => { refreshOverview().catch(() => {}); trackOverviewLoad_(refreshMonthsHistory_()); refreshBalances({ updating: true }).catch(() => {}); },
+  budgets: () => refreshBudgets().catch(() => {}),
+  projections: () => { refreshProjectionsScreen(); },
+  loans: () => { loansLoad_ = refreshLoans(); loansLoad_.catch(() => {}); },
+};
+function openScreenName_() { const el = document.querySelector(".screen:not([hidden])"); return el ? el.id.replace(/^screen-/, "") : ""; }
+function setOldFigures_(name, state) {
+  if (state && !figuresShown_[name]) state = null;
+  if (state) oldFigures_[name] = state; else delete oldFigures_[name];
+  const screen = document.getElementById("screen-" + name);
+  let line = screen.querySelector(":scope > .screen-old-figures");
+  if (!state) { if (line) line.remove(); return; }
+  if (!line) {
+    line = document.createElement("div");
+    line.className = "hint review-check-status screen-old-figures";
+    line.innerHTML = `<span role="status"></span> <button type="button" class="add-inline"></button>`;
+    line.querySelector("button").addEventListener("click", () => { setOldFigures_(name, "busy"); FIGURE_RELOADS_[name](); });
+    const selector = document.getElementById("period-selector-card");
+    if (selector.parentElement === screen) selector.after(line); else screen.prepend(line);
+  }
+  const off = noConnection_();
+  const when = I18n.fmtDayTime(figuresShown_[name]);
+  const text = tr(off ? "figures.offline" : state === "busy" ? "figures.updating" : "figures.failed", { when }) + (waitingSaves_().n ? " " + tr("figures.waiting") : "");
+  if (line.dataset.msg !== text) { line.firstElementChild.textContent = text; line.dataset.msg = text; }   // (re-set only when it changes: a screen reader reads each change)
+  const again = line.querySelector("button");
+  again.textContent = tr("common.tryAgain");
+  again.hidden = off || state === "busy";   // with no internet it tries by itself when the connection returns
+}
+// New figures are on screen: the line goes, unless the connection was lost while they were on their way.
+function figuresFresh_(name) { setOldFigures_(name, noConnection_() ? "failed" : null); }
+function redrawOldFigures_() { Object.keys(oldFigures_).forEach((name) => setOldFigures_(name, oldFigures_[name])); }
+// A screen with the line that starts loading again says so.
+function figuresBusy_(name) { if (oldFigures_[name] && !noConnection_()) setOldFigures_(name, "busy"); }
+window.addEventListener("offline", () => {
+  const name = openScreenName_();
+  if (FIGURE_RELOADS_[name] && !document.getElementById("screen-" + name).classList.contains("load-failed")) setOldFigures_(name, "failed");
+  redrawOldFigures_();
+});
+// A part that is not kept on the phone says why it is missing.
+function loadFailedText_(err) { return err.code === "unreachable" && noConnection_() ? tr("figures.needsNet") : tr("drill.loadFailed", { error: err.message }); }
+
+// The kept copies of Budgets and Loans: the last `max` keys (a period, a "Showing" choice), each with when it is from.
+const BUDGETS_KEPT_KEY_ = "budgetsKept_v1", LOANS_KEPT_KEY_ = "loansKept_v1", MONTHS_SEEN_KEY_ = "monthsCardSeen";
+function keptRead_(store) {
+  try {
+    const c = JSON.parse(localStorage.getItem(store) || "null");
+    return c && c.lang === I18n.getLang() && c.cur === homeCur() && Array.isArray(c.items) ? c.items : [];
+  } catch (e) { return []; }
+}
+function keptFigures_(store, key) {
+  const hit = keptRead_(store).find((x) => x.key === key);
+  return hit ? stampFigures_(hit.data, hit.at) : null;
+}
+function keepFigures_(store, key, data, max) {
+  if (Spotlight.isRunning()) return;   // a practice's made-up data is never kept
+  try {
+    const items = [{ key, at: figuresAt_.get(data) || Date.now(), data }].concat(keptRead_(store).filter((x) => x.key !== key)).slice(0, max);
+    localStorage.setItem(store, JSON.stringify({ lang: I18n.getLang(), cur: homeCur(), items }));
+  } catch (e) { /* storage full: the tab just loads as before */ }
+}
+function clearKeptFigures_() {
+  [STARTUP_CACHE_KEY, PROJECTIONS_CACHE_KEY, OVERVIEW_SUMMARY_CACHE_KEY, HOME_GLANCE_CACHE_KEY, BALANCES_CACHE_KEY, BUDGETS_KEPT_KEY_, LOANS_KEPT_KEY_, MONTHS_SEEN_KEY_]
+    .forEach((k) => localStorage.removeItem(k));
+}
+
 function setLoadFailed_(name, err) {
+  if (err) setOldFigures_(name, null);
   const screen = document.getElementById("screen-" + name);
   let note = screen.querySelector(":scope > .screen-load-failed");
   screen.classList.toggle("load-failed", !!err);
@@ -14354,7 +14425,7 @@ function setLoadFailed_(name, err) {
   // content would be (it was a small grey line with nothing to tap).
   note.innerHTML = `<span class="state-error-icon" aria-hidden="true">⚠️</span><p class="state-error-text"></p><button type="button" class="secondary-btn state-error-retry"></button>`;
   note.setAttribute("role", "alert");
-  note.querySelector(".state-error-text").textContent = tr("business.loadFailed", { error: err.message || String(err) });
+  note.querySelector(".state-error-text").textContent = err.code === "unreachable" && noConnection_() ? tr("figures.never") : tr("business.loadFailed", { error: err.message || String(err) });
   const retry = note.querySelector(".state-error-retry");
   retry.textContent = tr("common.tryAgain");
   retry.onclick = () => { retry.disabled = true; retry.textContent = tr("common.loading"); showScreen(name); };
@@ -14362,7 +14433,10 @@ function setLoadFailed_(name, err) {
 // The connection is back: the open screen tries again by itself.
 window.addEventListener("online", () => {
   const open = document.querySelector(".screen.load-failed:not([hidden])");
-  if (open) showScreen(open.id.replace(/^screen-/, ""));
+  if (open) { showScreen(open.id.replace(/^screen-/, "")); return; }
+  redrawOldFigures_();
+  const name = openScreenName_();
+  if (oldFigures_[name] || (name === "projections" && projFailed_())) FIGURE_RELOADS_[name]();
 });
 
 // Whichever of Overview/Budgets is currently visible re-fetches with the
@@ -14370,8 +14444,8 @@ window.addEventListener("online", () => {
 // (showScreen already refreshes on every tab switch), so there's no need
 // to eagerly refresh a screen nobody's looking at.
 function refreshCurrentPeriodScreen() {
-  if (!document.getElementById("screen-overview").hidden) refreshOverview();
-  if (!document.getElementById("screen-budgets").hidden) refreshBudgets();
+  if (!document.getElementById("screen-overview").hidden) refreshOverview().catch(() => {});
+  if (!document.getElementById("screen-budgets").hidden) refreshBudgets().catch(() => {});   // (the screen itself shows a failed load)
   if (!document.getElementById("screen-projections").hidden) refreshProjectionsScreen();
 }
 
@@ -14772,7 +14846,7 @@ document.querySelectorAll(".period-type-chip").forEach((chip) => {
     renderPeriodSelector();
     if (periodType !== "custom") refreshCurrentPeriodScreen();
     // Custom: Overview redraws at once (its dates if any were kept, otherwise "Pick a start and end date…"), instead of keeping the last period's figures.
-    else if (!document.getElementById("screen-overview").hidden) refreshOverview();
+    else if (!document.getElementById("screen-overview").hidden) refreshOverview().catch(() => {});
   });
 });
 
@@ -14821,7 +14895,13 @@ function refreshMonthsHistory_() {
   }
   monthsHistBusy_ = callApi("getMonthlyHistory", {})
     .then((data) => { monthsHist_ = data; monthsHistAt_ = Date.now(); renderMonthsHistory_(); renderYearCompare_(); })
-    .catch(() => { /* a bonus: the rest of Overview works without it */ })
+    .catch(() => {   // a bonus: the rest of Overview works without it, but someone who has the card is told why it is missing
+      if (monthsHist_ || !localStorage.getItem(MONTHS_SEEN_KEY_)) return;
+      const card = document.getElementById("months-card");
+      card.classList.add("needs-net");
+      card.hidden = false;
+      document.getElementById("months-needs-net").textContent = tr(noConnection_() ? "figures.monthsNeedNet" : "figures.monthsFailed");
+    })
     .finally(() => { monthsHistBusy_ = null; });
   return monthsHistBusy_;
 }
@@ -14839,6 +14919,8 @@ function renderMonthsBars_() {
   // half-drawn on a new copy).
   const cur = todayLocalISO().slice(0, 7);
   card.hidden = months.filter((m) => m.month < cur && (m.income || m.expense || m.investment)).length < PROJECTIONS_MIN_MONTHS_;
+  card.classList.remove("needs-net");
+  try { if (card.hidden) localStorage.removeItem(MONTHS_SEEN_KEY_); else localStorage.setItem(MONTHS_SEEN_KEY_, "1"); } catch (e) { /* only a convenience */ }
   if (card.hidden) return;
   const box = document.getElementById("months-scroll");
   const keep = box.scrollLeft;
@@ -15110,7 +15192,7 @@ async function renderPaceScreen_() {
     if (paceCanFilter_() && !budgetsLoaded_) wants.push(callApi("listBudgets", {}).then((d) => { budgetsLoaded_ = budgetsLoaded_ || d.budgets; }).catch(() => {}));
     [hist, baseHist] = await Promise.all(wants);
   } catch (err) {
-    if (seq === paceScreenSeq_) loading.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    if (seq === paceScreenSeq_) loading.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
     return;
   }
   if (seq !== paceScreenSeq_ || document.getElementById("pace-screen-backdrop").hidden) return;
@@ -16368,13 +16450,15 @@ async function refreshOverviewInner_() {
   // e.g. All time's, under "Choose dates"). A range open at one end ("From Oct 3") is a real period: the server takes a missing date as open.
   const needsDates = periodType === "custom" && !bounds.startDate && !bounds.endDate;
   screen.classList.toggle("overview-needs-dates", needsDates);
-  if (needsDates) { ++overviewReqToken_; screen.classList.remove("overview-stale"); setLoadFailed_("overview", null); return; }
+  if (needsDates) { ++overviewReqToken_; screen.classList.remove("overview-stale"); setLoadFailed_("overview", null); delete figuresShown_.overview; setOldFigures_("overview", null); return; }
 
   const key = overviewKey_(bounds);
+  figuresBusy_("overview");
   const token = ++overviewReqToken_;
   const saved = !overviewCache_[key] && overviewShownKey_ !== key ? loadOverviewSummaryCache_(key) : null;
-  if (overviewCache_[key]) { paintOverviewSummary_(overviewCache_[key]); overviewShownKey_ = key; screen.classList.remove("overview-stale"); setLoadFailed_("overview", null); }
-  else if (saved) { paintOverviewSummary_(saved); overviewShownKey_ = key; screen.classList.remove("overview-stale"); setLoadFailed_("overview", null); }
+  const paintKept = (d) => { paintOverviewSummary_(d); overviewShownKey_ = key; figuresShown_.overview = figuresAt_.get(d); redrawOldFigures_(); };
+  if (overviewCache_[key]) { paintKept(overviewCache_[key]); screen.classList.remove("overview-stale"); setLoadFailed_("overview", null); }
+  else if (saved) { paintKept(saved); screen.classList.remove("overview-stale"); setLoadFailed_("overview", null); }
   else if (overviewShownKey_ !== key) {
     screen.querySelectorAll(".card.ov-period").forEach((c) => { c.dataset.loading = tr("common.loading"); });
     screen.classList.add("overview-stale");
@@ -16384,6 +16468,7 @@ async function refreshOverviewInner_() {
   const entriesCall = overviewEntriesCall_(bounds);
   entriesCall.catch(() => {});   // (a failure is shown by loadOverviewEntries_; unused if the figures fail or the period changes)
   let data;
+  const askedAt = Date.now();
   try {
     // A neighbour still being fetched in the background (preloadOverviewNeighbour_) is waited for, never asked twice.
     // ...unless something was saved since it was asked for: its answer could be from before the save.
@@ -16393,16 +16478,23 @@ async function refreshOverviewInner_() {
     if (token === overviewReqToken_) {
       screen.classList.remove("overview-stale");
       if (overviewShownKey_ !== key) setLoadFailed_("overview", err);
+      else {   // the last known figures stay, and say from when they are
+        setLoadFailed_("overview", null);
+        setOldFigures_("overview", "failed");
+        if (overviewEntriesKey_ !== key) loadOverviewEntries_(bounds, entriesCall);   // another period's list, or none: its own message
+      }
     }
     throw err;
   }
-  overviewCache_[key] = data;
+  overviewCache_[key] = stampFigures_(data, askedAt);
   saveOverviewSummaryCache_(key, data);
   if (token !== overviewReqToken_) return;   // the person already moved on to another period
   screen.classList.remove("overview-stale");
   setLoadFailed_("overview", null);
   overviewShownKey_ = key;
   paintOverviewSummary_(data);
+  figuresShown_.overview = figuresAt_.get(data);
+  figuresFresh_("overview");
   loadOverviewEntries_(bounds, entriesCall).then(() => { if (token === overviewReqToken_) preloadOverviewNeighbour_(); });
 }
 
@@ -16415,17 +16507,17 @@ const OVERVIEW_SUMMARY_CACHE_MAX = 4;
 function loadOverviewSummaryCache_(key) {
   try {
     const c = JSON.parse(localStorage.getItem(OVERVIEW_SUMMARY_CACHE_KEY));
-    if (!c || c.lang !== I18n.getLang()) return null;   // category names come translated from the server
+    if (!c || c.lang !== I18n.getLang() || c.cur !== homeCur()) return null;   // category names come translated from the server
     const hit = (c.periods || []).find((x) => x.key === key);
-    return hit ? hit.data : null;
+    return hit ? stampFigures_(hit.data, hit.at) : null;
   } catch (err) { return null; }
 }
 function saveOverviewSummaryCache_(key, data) {
   try {
     let c = null;
     try { c = JSON.parse(localStorage.getItem(OVERVIEW_SUMMARY_CACHE_KEY)); } catch (err) { c = null; }
-    if (!c || c.lang !== I18n.getLang()) c = { lang: I18n.getLang(), periods: [] };
-    c.periods = [{ key, data }].concat((c.periods || []).filter((x) => x.key !== key)).slice(0, OVERVIEW_SUMMARY_CACHE_MAX);
+    if (!c || c.lang !== I18n.getLang() || c.cur !== homeCur()) c = { lang: I18n.getLang(), cur: homeCur(), periods: [] };
+    c.periods = [{ key, at: figuresAt_.get(data) || Date.now(), data }].concat((c.periods || []).filter((x) => x.key !== key)).slice(0, OVERVIEW_SUMMARY_CACHE_MAX);
     localStorage.setItem(OVERVIEW_SUMMARY_CACHE_KEY, JSON.stringify(c));
   } catch (err) { /* storage full: the tab just loads as before */ }
 }
@@ -16435,8 +16527,9 @@ function preloadOverviewSummary_() {
   const key = overviewKey_(b);
   if (overviewCache_[key] || overviewPreloads_[key]) return;
   overviewPreloadGen_[key] = apiWriteGen_;
+  const askedAt = Date.now();
   overviewPreloads_[key] = callApi("getPeriodSummary", { startDate: b.startDate, endDate: b.endDate, scope: overviewScopeParam_() })
-    .then((d) => { overviewCache_[key] = d; saveOverviewSummaryCache_(key, d); return d; })   // shown at once; opening Overview still asks again
+    .then((d) => { overviewCache_[key] = stampFigures_(d, askedAt); saveOverviewSummaryCache_(key, d); return d; })   // shown at once; opening Overview still asks again
     .finally(() => { delete overviewPreloads_[key]; });
   overviewPreloads_[key].catch(() => {});
 }
@@ -16454,8 +16547,9 @@ function preloadOverviewNeighbour_() {
   const key = overviewKey_(b);
   if (overviewCache_[key] || overviewPreloads_[key]) return;
   overviewPreloadGen_[key] = apiWriteGen_;
+  const askedAt = Date.now();
   overviewPreloads_[key] = callApi("getPeriodSummary", { startDate: b.startDate, endDate: b.endDate, scope: overviewScopeParam_() })
-    .then((d) => { overviewCache_[key] = d; return d; })
+    .then((d) => { overviewCache_[key] = stampFigures_(d, askedAt); return d; })
     .finally(() => { delete overviewPreloads_[key]; });
   overviewPreloads_[key].catch(() => {});
 }
@@ -16464,12 +16558,15 @@ function preloadOverviewNeighbour_() {
 // types), newest first, shown 50 at a time.
 const OVERVIEW_ENTRIES_PAGE = 20;   // was 50: a shorter Overview (owner, 2026-11-07); "Load more" adds 20 at a time
 let overviewEntriesToken_ = 0;
+let overviewEntriesKey_ = null;   // the period the list on screen belongs to
 function overviewEntriesCall_(bounds) { return callApi("listEntries", { startDate: bounds.startDate, endDate: bounds.endDate, scope: overviewScopeParam_() }); }
 // `early`: the same listEntries, already asked (refreshOverviewInner_ asks it with the figures; it waited for them before).
 function loadOverviewEntries_(bounds, early) { return trackOverviewLoad_(loadOverviewEntriesInner_(bounds, early)); }
 async function loadOverviewEntriesInner_(bounds, early) {
   const list = document.getElementById("overview-entries-list");
   const token = ++overviewEntriesToken_;
+  const key = overviewKey_(bounds);
+  overviewEntriesKey_ = null;
   list.innerHTML = loadingHtml_();
   try {
     const entries = await (early || overviewEntriesCall_(bounds));
@@ -16488,9 +16585,10 @@ async function loadOverviewEntriesInner_(bounds, early) {
       }
     };
     draw();
+    overviewEntriesKey_ = key;
   } catch (err) {
     if (token !== overviewEntriesToken_) return;
-    list.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    list.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
   }
 }
 
@@ -16838,7 +16936,7 @@ async function openDrilldownWithPayload_(payload, titleText, subtitleText, rende
     (render || renderDrilldownEntries)(entries);
   } catch (err) {
     if (currentDrilldown !== thisDrilldown) return;
-    list.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    list.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
   }
 }
 
@@ -16984,7 +17082,7 @@ function buildFlowLoanRow_(m) {
       <div class="entry-meta">${escapeHtml(listDate_(m.date))}${m.description ? " · " + escapeHtml(m.description) : ""}</div>
     </div>
     <div class="entry-amount"><span class="primary-amt${plus ? " withdrawal-amt" : ""}">${quiet ? formatAmount(m.amount, m.currency) : formatAmount(Math.abs(m.signed), m.currency, plus ? "+" : "−")}</span></div>`;
-  row.addEventListener("click", () => openLoanDetail(m.friend_id, m.friend_name, ""));
+  row.addEventListener("click", () => openLoanDetail(m.friend_id, m.friend_name, "").catch(() => {}));   // (the sheet itself says a failed load)
   return row;
 }
 
@@ -17024,7 +17122,7 @@ async function loadFlows_(more) {
   } catch (err) {
     if (flowsState_ !== st || st.filter !== filter) return;
     if (more) renderFlows_();
-    else list.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    else list.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
   }
 }
 
@@ -17132,6 +17230,7 @@ async function openBudgetDrilldown(budget) {
   // The chart is asked for together with the list, and the sheet shows both at once (loading sweep 2026-12-18: the chart popped
   // in a moment after the list).
   const chartAsked = budgetChartSeries_(budget);
+  chartAsked.catch(() => {});   // (loadAndRenderBudgetChart_ deals with a failure, after the list)
   await openDrilldownWithPayload_(
     payload,
     `${(p.category_name ? p.category_icon : budget.category_icon) ? (p.category_name ? p.category_icon : budget.category_icon) + " " : ""}${p.category_name || budget.category_name}`,
@@ -18165,14 +18264,11 @@ document.getElementById("budget-delete-btn").addEventListener("click", () => rem
 document.getElementById("budget-delete-full-btn").addEventListener("click", () => removeBudgetFromForm_(true));
 
 // Fire-and-forget refresh used after a save/delete already closed its
-// modal(s) — a failure here shows up in the budgets list itself (the one
-// place still on screen) instead of blocking the close that triggered it.
+// modal(s) — a failure here shows on the Budgets screen itself (its line
+// over the last known figures) instead of blocking the close that triggered it.
 function refreshBudgetsInBackground_() {
   Object.keys(budgetsCache_).forEach((k) => delete budgetsCache_[k]);   // a budget changed: no remembered period may come back with old figures
-  refreshBudgets().catch((err) => {
-    document.getElementById("budgets-list").innerHTML =
-      `<div class="status-msg">${escapeHtml(tr("budget.refreshFailed", { error: err.message }))}</div>`;
-  });
+  refreshBudgets().catch(() => {});
 }
 
 let budgetsLoadedKey_ = null;   // the period the rows on screen belong to
@@ -18191,11 +18287,16 @@ async function refreshBudgets() {
   // and Custom don't carry a month/year size, so budgets just show their
   // own current period in those views (anchorDate is ignored server-side).
   const budgetsKey = JSON.stringify(projectionPeriodPayload_());
+  const useBudgets = (d) => {
+    budgetsLoaded_ = d.budgets; budgetsSummary_ = d.summary; budgetsLater_ = d.later || [];
+    budgetsLoadedKey_ = budgetsKey; figuresShown_.budgets = figuresAt_.get(d); setLoadFailed_("budgets", null); drawBudgets_();
+    document.getElementById("screen-budgets").classList.remove("budgets-stale");
+  };
+  figuresBusy_("budgets");
   // A period already fetched (shown before, or preloaded) is drawn at once, then fetched fresh and replaced (same as Overview).
   if (budgetsLoadedKey_ !== budgetsKey && budgetsCache_[budgetsKey]) {
-    budgetsLoaded_ = budgetsCache_[budgetsKey].budgets; budgetsSummary_ = budgetsCache_[budgetsKey].summary; budgetsLater_ = budgetsCache_[budgetsKey].later || [];
-    budgetsLoadedKey_ = budgetsKey; setLoadFailed_("budgets", null); drawBudgets_();
-    document.getElementById("screen-budgets").classList.remove("budgets-stale");
+    useBudgets(budgetsCache_[budgetsKey]);
+    redrawOldFigures_();
   }
   // First load: "Loading…" under the heading, never an empty card (loading standard; testers saw 4-5 s of a bare "Budgets", 2026-11-07).
   // Later refreshes keep the rows on screen until the new ones replace them.
@@ -18212,16 +18313,25 @@ async function refreshBudgets() {
     document.getElementById("budgets-status-line").hidden = true;
   }
   let data;
+  const askedAt = Date.now();
   try { data = await (budgetsPreloads_[budgetsKey] || callApi("listBudgets", projectionPeriodPayload_())); }
   catch (err) {
-    if (budgetsKey === JSON.stringify(projectionPeriodPayload_())) budgetsScreen.classList.remove("budgets-stale");
+    if (budgetsKey !== JSON.stringify(projectionPeriodPayload_())) throw err;   // the person already moved on to another period
+    budgetsScreen.classList.remove("budgets-stale");
+    const kept = budgetsLoadedKey_ !== budgetsKey && keptFigures_(BUDGETS_KEPT_KEY_, budgetsKey);
+    if (kept) useBudgets(kept);
     if (budgetsLoadedKey_ !== budgetsKey) setLoadFailed_("budgets", err);
+    else { setLoadFailed_("budgets", null); setOldFigures_("budgets", "failed"); }
     throw err;
   }
+  stampFigures_(data, askedAt);
   if (budgetsKey !== JSON.stringify(projectionPeriodPayload_())) { budgetsCache_[budgetsKey] = data; return; }   // the person already moved on to another period (its own call draws it)
   budgetsScreen.classList.remove("budgets-stale");
   budgetsLoadedKey_ = budgetsKey;
   setLoadFailed_("budgets", null);
+  figuresShown_.budgets = figuresAt_.get(data);
+  figuresFresh_("budgets");
+  keepFigures_(BUDGETS_KEPT_KEY_, budgetsKey, data, 4);
   budgetsLoaded_ = data.budgets;   // (the first-use practice checks it for a budget the person already has)
   budgetsSummary_ = data.summary;
   budgetsLater_ = data.later || [];
@@ -18246,7 +18356,8 @@ function preloadBudgetsNeighbour_() {
   const payload = { displayPeriodType: periodType, anchorDate: periodType === "week" ? isoOf_(mondayDate_(prev)) : `${prev.getFullYear()}-${pad2(prev.getMonth() + 1)}-01` };
   const key = JSON.stringify(payload);
   if (budgetsCache_[key] || budgetsPreloads_[key]) return;
-  budgetsPreloads_[key] = callApi("listBudgets", payload).then((d) => { budgetsCache_[key] = d; return d; }).finally(() => { delete budgetsPreloads_[key]; });
+  const askedAt = Date.now();
+  budgetsPreloads_[key] = callApi("listBudgets", payload).then((d) => { budgetsCache_[key] = stampFigures_(d, askedAt); return d; }).finally(() => { delete budgetsPreloads_[key]; });
   budgetsPreloads_[key].catch(() => {});
 }
 
@@ -18576,8 +18687,7 @@ document.getElementById("budgets-delete-selected-btn").addEventListener("click",
       result = { deleted: r.deleted, ended: r.ended, missing: r.missing };
     } else result = await callApi("deleteBudgets", { ids });
   }, async () => {
-    try { await refreshBudgets(); }
-    catch (err) { document.getElementById("budgets-list").innerHTML = `<div class="status-msg">${escapeHtml(tr("budget.refreshFailed", { error: err.message }))}</div>`; }
+    await refreshBudgets().catch(() => {});   // (the screen itself says it could not update)
     if (result && result.missing.length) showAppMessage_(tr("budgets.resultMissing", { names: result.missing.map((id) => nameOf.get(id)).join(", ") }));
   }, {
     busy: "common.deletingToast", release: delKeys,
@@ -19021,7 +19131,8 @@ async function init() {
     checkEmailsNow_(false);   // not awaited: the app is already usable
     loadNotices_(true);       // likewise (and the server looks for new alerts, if it can)
     preloadOverviewSummary_();   // Overview's figures, before its tab is tapped (owner, 2026-11-11)
-    preloadBalancesWhenQuiet_();   // …and its balances, once nothing else is on its way (owner, 2026-11-18)
+    preloadBalancesWhenQuiet_()   // …and its balances, once nothing else is on its way (owner, 2026-11-18)
+      .then(preloadFiguresWhenQuiet_).catch(() => {});   // then, once a day, the copies kept for when there is no internet
   } catch (err) {
     if (err.code === "invalid_access_code" || err.message === "Invalid access code") {
       // Keep showing cached data under a now-invalid code, and every
@@ -21805,7 +21916,7 @@ mainCurrencyEl_("main-currency-apply-btn").addEventListener("click", async () =>
   try {
     const recents = [mainChange_.code].concat(getRecentCurrencies().filter((c) => c !== mainChange_.code)).slice(0, 5);
     localStorage.setItem("recentCurrencies", JSON.stringify(recents));
-    localStorage.removeItem(STARTUP_CACHE_KEY);   // the saved first screen is in the old main currency
+    clearKeptFigures_();   // every figure kept on the phone is in the old main currency
   } catch (e2) { /* storage blocked: the app reloads from the server anyway */ }
   window.location.reload();
 });
@@ -24864,7 +24975,7 @@ async function refreshExchangeRates(cached) {
   try {
     if (!rates) rates = await callApi("listExchangeRates");
   } catch (err) {
-    list.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    list.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
     return;
   }
 
@@ -26680,7 +26791,7 @@ async function startCategoriesBulkDelete_(chosen) {
   try {
     preview = await callApi("previewCategoryDelete", { ids });
   } catch (err) {
-    body.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</p>`;
+    body.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(loadFailedText_(err))}</p>`;
     return;   // closes with the ✕
   }
   const usedBy = new Map(preview.items.map((i) => [i.id, i]));
@@ -29351,7 +29462,7 @@ function renderBusinessDetail_(d) {
     renderBusinessDetail_(d);
   }));
   document.querySelectorAll("#business-detail-body .business-project-row").forEach((row) => row.addEventListener("click", () => showBusinessDetail_("project", row.dataset.id)));
-  document.querySelectorAll("#business-detail-body .business-owed-row").forEach((row) => row.addEventListener("click", () => openLoanDetail(row.dataset.friend, row.dataset.name, d.project.id)));
+  document.querySelectorAll("#business-detail-body .business-owed-row").forEach((row) => row.addEventListener("click", () => openLoanDetail(row.dataset.friend, row.dataset.name, d.project.id).catch(() => {})));
   const addProject = document.getElementById("business-detail-add-project");
   if (addProject) addProject.addEventListener("click", () => openProjectModal_(null, d.company.id, []));
   wireBusinessExpected_(d, isProject);
@@ -30799,7 +30910,7 @@ document.getElementById("person-debts-btn").addEventListener("click", () => {
   const person = editingPerson_;
   if (!person) return;
   closePersonModal_();
-  openLoanDetail(person.id, person.name, "");
+  openLoanDetail(person.id, person.name, "").catch(() => {});
 });
 document.getElementById("person-delete-btn").addEventListener("click", async () => {
   const person = editingPerson_;
@@ -30865,7 +30976,7 @@ function populateOverviewScope_(onOverview) {
 
 document.getElementById("overview-scope").addEventListener("change", (e) => {
   overviewScope_ = e.target.value;
-  refreshOverview();
+  refreshOverview().catch(() => {});
 });
 
 // ---- The entry form's "Company / project" picker, and the pill on entry rows ----
@@ -32017,8 +32128,8 @@ async function refreshRecurringExpenses(opts) {
   try {
     items = await callApi("listRecurringExpenses");
   } catch (err) {
-    if (body.hidden) opening.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
-    else showToast_(tr("drill.loadFailed", { error: err.message }));
+    if (body.hidden) opening.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
+    else showToast_(loadFailedText_(err));
     return;
   }
   opening.hidden = true; body.hidden = false;
@@ -33237,7 +33348,7 @@ async function startRecurringDelete_(re) {
     effect = ((out.items || [])[0] || {}).monthlyEffectPen || 0;
     lastPaid = ((out.items || [])[0] || {}).lastPaid || "";
   } catch (err) {
-    body.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</p>`;
+    body.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(loadFailedText_(err))}</p>`;
     return;   // closes with the ✕
   }
   const amount = `${homeCur()} ${moneyFmt(roundHalfAway_(effect))}`;
@@ -33285,7 +33396,7 @@ async function startRecurringBulkDelete_(items) {
   try {
     preview = await callApi("previewProgrammedDelete", { ids });
   } catch (err) {
-    body.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</p>`;
+    body.innerHTML = `<p class="hint" style="color:var(--danger);">${escapeHtml(loadFailedText_(err))}</p>`;
     return;   // closes with the ✕
   }
   const effectOf = {}, lastPaidOf = {};
@@ -33914,7 +34025,18 @@ async function refreshProjectionsScreen() {
   // had happened at all.
   renderPeriodSelector();
   await Promise.all([refreshProjections(), refreshProjectionCategories()]);
-  offerProjectionsTip_();
+  if (!projFailed_()) offerProjectionsTip_();
+}
+
+// The two parts of the screen and when each one's figures are from: the line over old figures gives the older of the two.
+const projParts_ = { summary: { at: 0, failed: false }, categories: { at: 0, failed: false } };
+function projFailed_() { return projParts_.summary.failed || projParts_.categories.failed; }
+function setProjPart_(part, at, failed) {
+  projParts_[part] = { at: at || 0, failed };
+  const times = Object.values(projParts_).map((x) => x.at).filter(Boolean);
+  if (times.length) figuresShown_.projections = Math.min(...times); else delete figuresShown_.projections;
+  if (failed) setOldFigures_("projections", "failed");
+  else if (!projFailed_()) figuresFresh_("projections");
 }
 
 // The last projections shown are kept on this phone (per period) and painted at
@@ -33933,9 +34055,9 @@ function loadProjectionsCache_(key, part) {
     const c = JSON.parse(localStorage.getItem(PROJECTIONS_CACHE_KEY));
     // Category names come from the server already translated, so another
     // language's copy is not shown.
-    if (!c || c.lang !== I18n.getLang()) return null;
+    if (!c || c.lang !== I18n.getLang() || c.cur !== homeCur()) return null;
     const entry = c.periods && c.periods[key];
-    return (entry && entry[part]) || null;
+    return entry && entry[part] ? stampFigures_(entry[part], entry[part + "At"]) : null;
   } catch (err) {
     return null;
   }
@@ -33945,9 +34067,10 @@ function saveProjectionsCache_(key, part, value) {
   try {
     let c = null;
     try { c = JSON.parse(localStorage.getItem(PROJECTIONS_CACHE_KEY)); } catch (err) { c = null; }
-    if (!c || c.lang !== I18n.getLang() || !c.periods) c = { lang: I18n.getLang(), periods: {} };
+    if (!c || c.lang !== I18n.getLang() || c.cur !== homeCur() || !c.periods) c = { lang: I18n.getLang(), cur: homeCur(), periods: {} };
     const entry = c.periods[key] || {};
     entry[part] = value;
+    entry[part + "At"] = figuresAt_.get(value) || Date.now();
     delete c.periods[key];
     c.periods[key] = entry;   // most recently used goes last
     const keys = Object.keys(c.periods);
@@ -33990,18 +34113,23 @@ async function refreshProjections() {
 
   let p;
   setProjectionsUpdating_(true);
+  figuresBusy_("projections");
+  const askedAt = Date.now();
   try {
     p = await callApi("getProjections", projectionPeriodPayload_());
   } catch (err) {
+    if (cacheKey !== projectionsCacheKey_()) return;
+    setProjPart_("summary", cached && figuresAt_.get(cached), true);
     // With saved numbers on screen, keep them rather than replace them with an error.
-    if (!cached) body.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    if (!cached) body.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
     return;
   } finally {
     setProjectionsUpdating_(false);
   }
   // The owner moved to another period while this was loading.
   if (cacheKey !== projectionsCacheKey_()) return;
-  saveProjectionsCache_(cacheKey, "summary", p);
+  saveProjectionsCache_(cacheKey, "summary", stampFigures_(p, askedAt));
+  setProjPart_("summary", figuresAt_.get(p), false);
   renderProjectionsSummary_(p);
 }
 
@@ -34157,17 +34285,22 @@ async function refreshProjectionCategories() {
 
   let result;
   setProjectionsUpdating_(true);
+  figuresBusy_("projections");
+  const askedAt = Date.now();
   try {
     result = await callApi("listCategoryProjections", projectionPeriodPayload_());
   } catch (err) {
-    if (!cached) list.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    if (cacheKey !== projectionsCacheKey_()) return;
+    setProjPart_("categories", cached && figuresAt_.get(cached), true);
+    if (!cached) list.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
     return;
   } finally {
     setProjectionsUpdating_(false);
   }
   // The owner moved to another period while this was loading.
   if (cacheKey !== projectionsCacheKey_()) return;
-  saveProjectionsCache_(cacheKey, "categories", result);
+  saveProjectionsCache_(cacheKey, "categories", stampFigures_(result, askedAt));
+  setProjPart_("categories", figuresAt_.get(result), false);
   renderProjectionCategories_(result);
 }
 
@@ -34544,7 +34677,7 @@ async function openProjectionMethodModal_(opts) {
   try {
     settings = await callApi("getProjectionMethodSettings");
   } catch (err) {
-    if (seq === pmmOpenSeq_ && !backdrop.hidden) loading.textContent = tr("drill.loadFailed", { error: err.message });
+    if (seq === pmmOpenSeq_ && !backdrop.hidden) loading.textContent = loadFailedText_(err);
     return;
   }
   if (seq !== pmmOpenSeq_ || backdrop.hidden) return;
@@ -34678,7 +34811,7 @@ document.getElementById("pmm-compare-btn").addEventListener("click", async () =>
     cats.innerHTML = gainers.map((c) => `<div class="pmm-cat-row">${escapeHtml(tr("pmm.catSuggestion", { name: c.category_name, best: nameOf(c.best), current: nameOf(c.current), pct: pmmPct_(c.gain) }))}</div>`).join("");
     applyBest.hidden = gainers.length === 0;
   } catch (err) {
-    table.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    table.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
   } finally {
     btn.disabled = false;
   }
@@ -35080,7 +35213,7 @@ function populateLoansScope_() {
   if (!Array.from(sel.options).some((o) => o.value === loansScope_)) loansScope_ = "";
   sel.value = loansScope_;
 }
-document.getElementById("loans-scope").addEventListener("change", (e) => { loansScope_ = e.target.value; refreshLoans(); });
+document.getElementById("loans-scope").addEventListener("change", (e) => { loansScope_ = e.target.value; refreshLoans().catch(() => {}); });
 
 function loansScopePayload_() {
   if (!businessOn() || !loansScope_) return {};
@@ -35178,6 +35311,7 @@ if (window.Spotlight) {
   Spotlight.run = function (steps, ctx) { teachSpotVisit_ = teachVisit_; return spotRun0_.call(this, steps, ctx); };
 }
 function teachAllows_(key) {
+  if (oldFigures_[openScreenName_()]) return false;   // nothing is taught over figures that could not be updated
   let d = null;
   try { d = JSON.parse(localStorage.getItem(TEACH_DAY_KEY_) || "null"); } catch (e) { d = null; }
   const today = todayLocalISO();
@@ -39586,6 +39720,7 @@ async function practiceBLeftover_() {
 
 let loansRefreshSeq_ = 0;
 let loansLoadedOnce_ = false;
+let loansShownScope_ = null;   // the "Showing" choice the rows on screen belong to
 async function refreshLoans() {
   populateLoansScope_();
   // Only the newest load draws. The server answers reads in parallel, so a load sent while a save was still writing can come back
@@ -39605,22 +39740,54 @@ async function refreshLoans() {
   const endUpdating = () => { if (seq === loansRefreshSeq_) updating.hidden = true; };
   let balances;
   // The settled people are asked at the same time (speed sweep 2026-11-21: they waited for the balances), drawn after them.
-  const settledCall = callApi("listSettledLoanFriends", loansScopePayload_()).catch(() => []);
+  figuresBusy_("loans");
+  const scope = JSON.stringify(loansScopePayload_());
+  const askedAt = Date.now();
+  const settledRaw = callApi("listSettledLoanFriends", loansScopePayload_());
+  const settledCall = settledRaw.catch(() => []);
   try {
     balances = await callApi("listLoanBalances", { ...loansScopePayload_(), withUnreadable: true });
   } catch (err) {
-    if (seq === loansRefreshSeq_ && !loansLoadedOnce_) { endFirstLoad(); setLoadFailed_("loans", err); }
-    endUpdating();
+    if (seq === loansRefreshSeq_) {
+      endUpdating();
+      const kept = loansShownScope_ !== scope && keptFigures_(LOANS_KEPT_KEY_, scope);
+      if (kept) {
+        figuresShown_.loans = figuresAt_.get(kept);
+        drawLoans_(kept.balances, scope);
+        await renderSettledPeople_(kept.settled || []);
+      }
+      endFirstLoad();
+      if (loansShownScope_ !== scope) setLoadFailed_("loans", err);
+      else { setLoadFailed_("loans", null); setOldFigures_("loans", "failed"); }
+    }
     throw err;
   }
   if (seq !== loansRefreshSeq_) return;
   endUpdating();
+  settledRaw.catch(() => ((keptFigures_(LOANS_KEPT_KEY_, scope) || {}).settled || []))
+    .then((settled) => { if (seq === loansRefreshSeq_) keepFigures_(LOANS_KEPT_KEY_, scope, stampFigures_({ balances, settled }, askedAt), 3); });
+  figuresShown_.loans = askedAt;
+  figuresFresh_("loans");
+  drawLoans_(balances, scope, true);
+  if (firstLoad) { await renderSettledPeople_(settledCall).catch(() => {}); endFirstLoad(); }
+  else {
+    // A refresh (after a save): its status stays until the settled people and the movements list show it (loading sweep 2026-12-19).
+    loanMovesShown_ = null;
+    await renderSettledPeople_(settledCall).catch(() => {});
+    if (loanMovesShown_) await loanMovesShown_;
+  }
+  offerLoansTip_();   // only now that everything has arrived (loading standard)
+}
+
+// Draws who owes what from a listLoanBalances answer, or from the phone's kept copy of one (`live` false).
+function drawLoans_(balances, scope, live) {
   const unreadable = (balances && balances.unreadable) || [];   // (an older backend answers with the plain list)
   const sheetCheck = (balances && balances.sheet_check) || { over: [], orphan_repayments: 0 };
   if (balances && balances.balances) balances = balances.balances;
   loansLoadedOnce_ = true;
+  loansShownScope_ = scope;
   setLoadFailed_("loans", null);
-  if (!loansScope_) loansLastBalances_ = balances;
+  if (live && !loansScope_) loansLastBalances_ = balances;
 
   // A friend can be owed in one currency and owe in another (e.g. they owe
   // you PEN but you owe them USD), so each section takes only that
@@ -39660,15 +39827,7 @@ async function refreshLoans() {
   if (sheetCheck.orphan_repayments) checkLines.push(escapeHtml(tr("loans.sheetOrphan", { n: sheetCheck.orphan_repayments })));
   checkBox.hidden = !checkLines.length;
   checkBox.innerHTML = checkLines.map((t) => `<span class="loans-sheetcheck-line">${t}</span>`).join("<br>");
-  checkBox.querySelectorAll(".loans-sheetover-friend").forEach((b) => b.addEventListener("click", () => openLoanDetail(b.dataset.friendId, b.dataset.name)));
-  if (firstLoad) { await renderSettledPeople_(settledCall).catch(() => {}); endFirstLoad(); }
-  else {
-    // A refresh (after a save): its status stays until the settled people and the movements list show it (loading sweep 2026-12-19).
-    loanMovesShown_ = null;
-    await renderSettledPeople_(settledCall).catch(() => {});
-    if (loanMovesShown_) await loanMovesShown_;
-  }
-  offerLoansTip_();   // only now that everything has arrived (loading standard)
+  checkBox.querySelectorAll(".loans-sheetover-friend").forEach((b) => b.addEventListener("click", () => openLoanDetail(b.dataset.friendId, b.dataset.name).catch(() => {})));
 }
 
 // "+PEN 1,200.00" owed to you, "−PEN 1,200.00" you owe: signs follow the owner's
@@ -39741,7 +39900,7 @@ function renderLoanBalanceList_(listId, emptyNoteId, rows, kind) {
     rowAsButton_(row, [r.has_overdue ? tr("loans.overdueAria") : "", r.friend_name, projectNames.join(", "), r.unknown ? tr("loans.unknownHint") : "",
       row.querySelector(".loan-row-amount").textContent].filter(Boolean).join(", "));
     // Someone typed in the Sheet who is not in Friends: their screen could not be used, so the row asks who they are (C22).
-    row.addEventListener("click", () => (r.unknown ? openUnknownFriend_(r, kind) : openLoanDetail(r.friend_id, r.friend_name, "")));   // "" = every debt of this person
+    row.addEventListener("click", () => (r.unknown ? openUnknownFriend_(r, kind) : openLoanDetail(r.friend_id, r.friend_name, "").catch(() => {})));   // "" = every debt of this person
     list.appendChild(row);
   });
 }
@@ -40019,7 +40178,12 @@ async function openLoanDetail(friendId, friendName, projectId) {
   try {
     loans = await callApi("getFriendLoanDetail", { friendId });
   } catch (err) {
-    if (firstOpen) detailBackdrop.hidden = true;
+    if (firstOpen && err.code === "unreachable") {   // stays open and says why, instead of vanishing
+      document.getElementById("loan-detail-subtitle").textContent = "";
+      document.getElementById("loan-detail-sheetcheck").hidden = true;
+      document.getElementById("loan-constancia-btn").hidden = true;
+      document.getElementById("loan-detail-list").innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
+    } else if (firstOpen) detailBackdrop.hidden = true;
     throw err;
   }
   const scopeProject = projectId ? (meta.projects || []).find((p) => p.id === projectId) : null;
@@ -41145,7 +41309,7 @@ async function renderSettledPeople_(call) {
     row.dataset.friendId = f.friend_id;
     row.innerHTML = `<div class="balance-row-name">${escapeHtml(f.friend_name)}<span class="loan-detail-row-chevron">›</span></div>`;
     row.dataset.searchName = f.friend_name;
-    row.addEventListener("click", () => openLoanDetail(f.friend_id, f.friend_name));
+    row.addEventListener("click", () => openLoanDetail(f.friend_id, f.friend_name).catch(() => {}));
     list.appendChild(row);
   });
   applyLoansSearch_();
@@ -41249,6 +41413,7 @@ function drawLoanMoves_() {
 
 async function loadLoanMoves_(more) {
   const seq = ++loansMovesSeq_;
+  const scope = JSON.stringify(loansScopePayload_());
   const have = more && loansMovesState_ ? loansMovesState_.items : [];
   const list = document.getElementById("loans-moves-list");
   try {
@@ -41256,12 +41421,12 @@ async function loadLoanMoves_(more) {
     const limit = more ? 50 : Math.max(50, loansMovesState_ ? loansMovesState_.items.length : 0);
     const res = await callApi("listLoanMovements", { ...loansScopePayload_(), offset: have.length, limit });
     if (seq !== loansMovesSeq_) return;
-    loansMovesState_ = { items: have.concat(res.items || []), more: !!res.more };
+    loansMovesState_ = { items: have.concat(res.items || []), more: !!res.more, scope };
     drawLoanMoves_();
   } catch (err) {
     if (seq !== loansMovesSeq_) return;
-    if (loansMovesState_) drawLoanMoves_();
-    else list.innerHTML = `<div class="status-msg">${escapeHtml(tr("drill.loadFailed", { error: err.message }))}</div>`;
+    if (loansMovesState_ && loansMovesState_.scope === scope) drawLoanMoves_();
+    else list.innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
   }
 }
 
@@ -43979,7 +44144,7 @@ async function openRepaymentModal(friendId, friendName, netByCurrency, projectId
   try {
     await switchRepaymentCurrency_(currencies[0]);
   } catch (err) {
-    if (seq === repaymentOpenSeq_) loading.textContent = tr("drill.loadFailed", { error: err.message });
+    if (seq === repaymentOpenSeq_) loading.textContent = loadFailedText_(err);
     return;
   }
   if (seq !== repaymentOpenSeq_) return;
@@ -44814,19 +44979,36 @@ function setBalancesUpdating_(delta) {
 // tutorial runs (a tutorial waits for every call); gives up after 2 minutes, or if Overview loaded its balances first. Opening Overview
 // still asks again, and shows these figures until the new ones arrive.
 async function preloadBalancesWhenQuiet_() {
+  if (await whenQuiet_(() => balancesLoaded_)) try { await refreshBalancesInner_(); } catch (e) { /* Overview asks again when opened */ }
+}
+// True once nothing has been on its way for 1.5 s; false when `stop()` says it is no longer needed, or after 2 minutes.
+async function whenQuiet_(stop) {
   const until = Date.now() + 120000;
   let quietSince = 0;
   while (Date.now() < until) {
-    if (balancesLoaded_) return;
+    if (stop && stop()) return false;
     const quiet = perfInflight_ === 0 && !document.hidden && !Spotlight.isRunning();
     if (!quiet) quietSince = 0;
     else if (!quietSince) quietSince = Date.now();
-    else if (Date.now() - quietSince >= 1500) {
-      try { await refreshBalancesInner_(); } catch (e) { /* Overview asks again when opened */ }
-      return;
-    }
+    else if (Date.now() - quietSince >= 1500) return true;
     await sleep(300);
   }
+  return false;
+}
+// The kept copies of Budgets and Loans never get much older than a day, even if their tabs are not opened (owner, 2026-12-22): after the
+// balances above, and only when a copy is missing or over a day old, both are asked for in one call. Nothing on screen changes.
+async function preloadFiguresWhenQuiet_() {
+  if (!(meta && meta.capabilities && meta.capabilities.getMany)) return;
+  const period = projectionPeriodPayload_(), budgetsKey = JSON.stringify(period);
+  const due = (store, key) => { const d = keptFigures_(store, key); return !d || Date.now() - figuresAt_.get(d) > 86400000; };
+  const oldBudgets = () => due(BUDGETS_KEPT_KEY_, budgetsKey), oldLoans = () => due(LOANS_KEPT_KEY_, "{}");
+  if (!(await whenQuiet_(() => !oldBudgets() && !oldLoans())) || noConnection_()) return;
+  const askedAt = Date.now();
+  batchReads_(() => {
+    if (oldBudgets()) callApi("listBudgets", period).then((d) => keepFigures_(BUDGETS_KEPT_KEY_, budgetsKey, stampFigures_(d, askedAt), 4)).catch(() => {});
+    if (oldLoans()) Promise.all([callApi("listLoanBalances", { withUnreadable: true }), callApi("listSettledLoanFriends", {})])
+      .then(([balances, settled]) => keepFigures_(LOANS_KEPT_KEY_, "{}", stampFigures_({ balances, settled }, askedAt), 3)).catch(() => {});
+  });
 }
 
 // An account whose balance screen (or its card's pay-by date) is saving behind the screen says so on its own Balances row until the new
@@ -44860,10 +45042,16 @@ async function refreshBalancesInner_(opts) {
   let rows;
   const askedAt = Date.now();
   try { rows = await callApi("listPaymentMethodBalances", {}); }
+  catch (err) {
+    if (balancesPainted_ && balancesAt_) document.getElementById("balances-hint").textContent = tr("balances.hintOld", { when: I18n.fmtDayTime(balancesAt_) });
+    else if (!balancesPainted_) document.getElementById("balances-list").innerHTML = `<div class="status-msg">${escapeHtml(loadFailedText_(err))}</div>`;
+    throw err;
+  }
   finally { card.classList.remove("ov-loading"); if (updating) setBalancesUpdating_(-1); }
   balancesLoaded_ = true;
+  balancesAt_ = askedAt;
   balancesCache = rows;
-  try { localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify({ cur: homeCur(), rows })); } catch (e) { /* only a convenience */ }
+  try { localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify({ cur: homeCur(), at: askedAt, rows })); } catch (e) { /* only a convenience */ }
   // A quick figure is dropped once an answer ASKED after its save landed has come: that answer already holds it.
   balanceEstimates_.forEach((est, id) => { if (est.landedAt && est.landedAt <= askedAt) balanceEstimates_.delete(id); });
   renderBalances_(withBalanceEstimates_(rows));
@@ -44947,10 +45135,13 @@ function dropBalanceEstimate_(id) {
 }
 const BALANCES_CACHE_KEY = "balancesCache_v1";
 let balancesPainted_ = false;
+let balancesAt_ = 0;   // when the balances on screen were asked for
 function balancesKept_() {
   try {
     const c = JSON.parse(localStorage.getItem(BALANCES_CACHE_KEY) || "null");
-    return c && c.cur === homeCur() && Array.isArray(c.rows) ? c.rows : null;
+    if (!c || c.cur !== homeCur() || !Array.isArray(c.rows)) return null;
+    balancesAt_ = c.at || 0;
+    return c.rows;
   } catch (e) { return null; }
 }
 function renderBalances_(rows) {

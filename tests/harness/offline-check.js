@@ -1,5 +1,5 @@
 // The app opens without internet, checked in a real browser (docs/sw.js; owner, 2026-12-21).
-//   node tests/harness/offline-check.js        (needs Playwright, like the screen-fit check: tests/README.md)
+//   node tests/harness/offline-check.js        (ONLY=figures runs just the last known figures; needs Playwright, like the screen-fit check: tests/README.md)
 // A small "internet" stands between the browser and the test server: it can be cut, made silent, or given a newer version of the app,
 // and it serves a pretend friends' copy at /stable/. Made-up data only.
 const http = require("http");
@@ -79,11 +79,120 @@ const check = (ok, what) => { console.log(`${ok ? "✔" : "✖"} ${what}`); if (
     return out;
   });
   const waitCopy = async (page, version) => { for (let i = 0; i < 60; i++) { if ((await copies(page)).some((c) => c.includes(version))) return true; await sleep(500); } return false; };
+  await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { get: () => localStorage.getItem("etTestNoLine") !== "yes" }));
+  const airplane = (page, on) => {
+    wire.mode = on ? "cut" : "on";
+    return page.evaluate((o) => { localStorage.setItem("etTestNoLine", o ? "yes" : "no"); window.dispatchEvent(new Event(o ? "offline" : "online")); }, on);
+  };
+
+  // The last known figures in Overview, Budgets, Projections and Loans (owner, 2026-12-22).
+  const TABS = ["overview", "budgets", "projections", "loans"];
+  const BOX = { overview: ".ov-sum-tile, .ov-sum-net", budgets: "#budgets-list", projections: "#projections-categories-list", loans: "#loans-owed-to-me-list" };
+  async function figures() {
+    const go = (page, tab) => page.evaluate((t) => showScreen(t), tab);
+    const quiet = async (page) => { await page.waitForFunction(() => { window.__q = perfInflight_ === 0 ? (window.__q || Date.now()) : 0; return window.__q && Date.now() - window.__q > 700; }, null, { timeout: 90000, polling: 100 }); await page.evaluate(() => { window.__q = 0; }); };
+    const line = (page, tab) => page.evaluate((t) => document.querySelector(`#screen-${t} > .screen-old-figures`)?.innerText.replace(/\s+/g, " ").trim() || "", tab);
+    const box = (page, tab) => page.evaluate(([t, q]) => Array.from(document.querySelectorAll(`#screen-${t}`)).map((x) => Array.from(x.querySelectorAll(q)).map((y) => y.innerText).join("|")).join().replace(/\s+/g, " ").trim(), [tab, BOX[tab]]);
+    const visible = (page, q) => page.evaluate((x) => { const e = document.querySelector(x); return e && e.offsetParent !== null ? e.innerText.replace(/\s+/g, " ").trim() : ""; }, q);
+    const shot = async (page, name) => { if (process.env.SHOTS) { await page.waitForTimeout(300); await page.screenshot({ path: path.join(process.env.SHOTS, `figures-${name}.png`), fullPage: true, scale: "css" }); } };
+    for (const lang of ["en", "es"]) {
+      const T = lang === "en"
+        ? { off: /No internet\. Figures as of \w{3} \d+, \d+:\d\d.[AP]M\.$/, weak: /Couldn't update\. Figures as of .*Try again$/, net: "can only be seen with a connection", never: "not on this phone yet", wait: "Changes not sent yet are not included." }
+        : { off: /Sin internet\. Cifras al \d+ \w{3}, \d\d:\d\d\.$/, weak: /No se pudo actualizar\. Cifras al .*Volver a intentar|No se pudo actualizar\. Cifras al .*ntentar/, net: "solo se ve", never: "aún no están en este celular", wait: "No incluyen los cambios que faltan enviar." };
+      wire.mode = "on";
+      let page = await open(site + "/");
+      await page.evaluate((l) => { localStorage.setItem("lang", l); localStorage.setItem("etTestNoLine", "no"); clearKeptFigures_(); }, lang);
+      await page.close();
+      // Kept once a day without opening the tabs, in one call.
+      page = await open(site + "/");
+      const calls = [];
+      page.on("request", (q) => { try { calls.push(q.postData() || ""); } catch (e) { /* not a call */ } });
+      const kept = await page.waitForFunction(() => localStorage.getItem("budgetsKept_v1") && localStorage.getItem("loansKept_v1"), null, { timeout: 60000 }).then(() => true, () => false);
+      const daily = calls.filter((c) => /listBudgets|listLoanBalances/.test(c));
+      check(kept && daily.length === 1 && daily[0].includes("getMany"), `[${lang}] Budgets and Loans are kept without opening them, in ${daily.length} call`);
+      await page.close();
+      page = await open(site + "/"); calls.length = 0;
+      page.on("request", (q) => { try { calls.push(q.postData() || ""); } catch (e) { /* not a call */ } });
+      await page.waitForTimeout(9000);
+      check(!calls.some((c) => /listBudgets|listLoanBalances/.test(c)), `[${lang}] and not asked again the same day`);
+      const live = {};
+      for (const tab of TABS) { await go(page, tab); await page.waitForTimeout(300); await quiet(page); live[tab] = await box(page, tab); check(live[tab].length > 10 && !(await line(page, tab)), `[${lang}] ${tab} online: figures, no line`); }
+      await airplane(page, true);
+      check(T.off.test(await line(page, "loans")), `[${lang}] connection lost with Loans open: ${await line(page, "loans")}`);
+      // (the made-up copy follows no balance: one is put in what the phone kept)
+      await page.evaluate(() => { const c = JSON.parse(localStorage.getItem(BALANCES_CACHE_KEY)); c.rows = [{ id: "x", nickname: "Test account", balances: [{ currency: "PEN", amount: 1234.5 }], openings: [] }]; localStorage.setItem(BALANCES_CACHE_KEY, JSON.stringify(c)); });
+      await page.close();
+
+      page = await open(site + "/");
+      for (const tab of TABS) {
+        await go(page, tab); await page.waitForTimeout(700);
+        const said = await line(page, tab), now = await box(page, tab);
+        check(T.off.test(said) && now === live[tab], `[${lang}] ${tab} with no internet: the same figures, "${said}"${now === live[tab] ? "" : `\n   was ${live[tab].slice(0, 200)}\n   now ${now.slice(0, 200)}`}`);
+        await shot(page, `${tab}-${lang}`);
+      }
+      await go(page, "overview"); await page.waitForTimeout(500);
+      check((await visible(page, "#overview-entries-list")).includes(T.net), `[${lang}] Overview's list says it needs a connection`);
+      check((await visible(page, "#months-needs-net")).length > 10, `[${lang}] so do the months`);
+      check((await visible(page, "#balances-totals")).includes("1,234.50") && /\d:\d\d/.test(await visible(page, "#balances-hint")), `[${lang}] balances with their time`);
+      await page.evaluate(() => movePeriod(-1)); await page.evaluate(() => movePeriod(-1)); await page.waitForTimeout(700);
+      check((await visible(page, "#screen-overview > .screen-load-failed")).includes(T.never) && !(await line(page, "overview")), `[${lang}] a month never opened says so, no figures`);
+      await shot(page, `never-${lang}`);
+      await go(page, "budgets"); await page.waitForTimeout(500);
+      check((await visible(page, "#screen-budgets > .screen-load-failed")).includes(T.never), `[${lang}] Budgets too`);
+      await page.evaluate(() => movePeriod(1)); await page.evaluate(() => movePeriod(1)); await page.waitForTimeout(500);
+      check(T.off.test(await line(page, "budgets")) && (await box(page, "budgets")) === live.budgets, `[${lang}] back to this month: its figures and the line`);
+      await page.click("#budgets-list .budget-row"); await page.waitForTimeout(500);
+      check((await page.evaluate(() => document.body.innerText)).includes(T.net), `[${lang}] a budget's expenses say they need a connection`);
+      await page.evaluate(() => document.querySelectorAll(".currency-modal-backdrop:not([hidden]) .currency-modal-close").forEach((b) => b.click()));
+      await go(page, "loans"); await page.waitForTimeout(500);
+      await page.click("#loans-owed-to-me-list > *"); await page.waitForTimeout(500);
+      check((await visible(page, "#loan-detail-list")).includes(T.net) && !(await page.evaluate(() => Array.from(document.querySelectorAll("#loan-detail-modal-backdrop .loan-detail-actions, #loan-constancia-btn")).some((e) => e.offsetParent))), `[${lang}] a person's loans say they need a connection, nothing to record`);
+      await shot(page, `person-${lang}`);
+      await page.evaluate(() => document.querySelectorAll(".currency-modal-backdrop:not([hidden]) .currency-modal-close").forEach((b) => b.click()));
+      await page.evaluate(() => { window.__w = waitingSaves_; waitingSaves_ = () => ({ ...window.__w(), n: 1 }); redrawOldFigures_(); });
+      check((await line(page, "loans")).includes(T.wait), `[${lang}] with a save waiting: ${await line(page, "loans")}`);
+      await page.evaluate(() => { waitingSaves_ = window.__w; });
+      for (const tab of TABS) {
+        await go(page, tab); await page.waitForTimeout(400);
+        if (tab !== TABS[0]) await airplane(page, true).then(() => go(page, tab)).then(() => page.waitForTimeout(400));
+        const before = await line(page, tab);
+        await airplane(page, false); await page.waitForTimeout(300); await quiet(page);
+        const after = await line(page, tab), now = await box(page, tab);
+        check(before && !after && now === live[tab], `[${lang}] ${tab}: connection back, the line goes by itself${before && !after && now === live[tab] ? "" : `\n   before "${before}" after "${after}"\n   was ${live[tab].slice(0, 200)}\n   now ${now.slice(0, 200)}`}`);
+      }
+      await go(page, "overview"); await quiet(page);
+      check(!(await visible(page, "#months-needs-net")) && !(await visible(page, "#overview-entries-list")).includes(T.net), `[${lang}] and the rest of Overview is there again`);
+      check(page.errors.length === 0, `[${lang}] no errors ${page.errors.join(" | ")}`);
+
+      // An answer that lands just after the connection was lost does not take the line away.
+      await go(page, "projections"); await quiet(page);
+      await page.evaluate(() => { const real = callApi; callApi = (a, p) => real(a, p).then((d) => { localStorage.setItem("etTestNoLine", "yes"); return d; }); return refreshProjectionsScreen().finally(() => { callApi = real; }); });
+      check(T.off.test(await line(page, "projections")), `[${lang}] a late answer keeps the line: ${await line(page, "projections")}`);
+      await airplane(page, false); await page.waitForTimeout(300); await quiet(page);
+      check(!(await line(page, "projections")), `[${lang}] and it goes with the connection back`);
+
+      // A weak signal: the same figures, other words, and a button.
+      wire.mode = "weak";
+      await go(page, "budgets"); await quiet(page);
+      check(T.weak.test(await line(page, "budgets")), `[${lang}] weak signal: ${await line(page, "budgets")}`);
+      await shot(page, `weak-${lang}`);
+      wire.mode = "on";
+      await page.click("#screen-budgets .screen-old-figures button"); await page.waitForTimeout(100); await quiet(page);
+      check(!(await line(page, "budgets")), `[${lang}] the button updates them`);
+      // Another main currency or language: the copy is not used. Signing out: nothing is left.
+      check(await page.evaluate(() => { const k = JSON.stringify(projectionPeriodPayload_()); const was = !!keptFigures_("budgetsKept_v1", k); const c = JSON.parse(localStorage.getItem("budgetsKept_v1")); c.cur = "XXX"; localStorage.setItem("budgetsKept_v1", JSON.stringify(c)); return was && !keptFigures_("budgetsKept_v1", k); }), `[${lang}] a copy in another main currency is not used`);
+      const left = await page.evaluate(() => { const keep = { ...localStorage }; clearLocalSignIn_({ keep: true }); const l = Object.keys(localStorage).filter((k) => /Kept|projectionsCache|overviewSummary|alances|monthsCardSeen/.test(k)); Object.assign(localStorage, keep); return l.join(); });
+      check(!left, `[${lang}] signing out leaves no figures ${left}`);
+      check(page.errors.length === 0, `[${lang}] no errors ${page.errors.join(" | ")}`);
+      await page.close();
+    }
+  }
   const banner = (page) => page.evaluate(() => !document.getElementById("update-banner").hidden);
 
   try {
     let page = await ctx.newPage();
     await page.goto(site + "/login"); await page.waitForTimeout(3000); await page.close();
+    if (process.env.ONLY === "figures") { await figures(); return; }
     for (const lang of ["en", "es"]) {
       wire.mode = "on";
       page = await open(site + "/");
@@ -106,11 +215,6 @@ const check = (ok, what) => { console.log(`${ok ? "✔" : "✖"} ${what}`); if (
 
     // The phone knows it has no connection (airplane mode): Home says so once, at once, and catches up by itself (owner, 2026-12-22).
     // The browser's own offline switch is lost on a page the helper opens (navigator.onLine says true there), so the check says it itself.
-    await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { get: () => localStorage.getItem("etTestNoLine") !== "yes" }));
-    const airplane = (page, on) => {
-      wire.mode = on ? "cut" : "on";
-      return page.evaluate((o) => { localStorage.setItem("etTestNoLine", o ? "yes" : "no"); window.dispatchEvent(new Event(o ? "offline" : "online")); }, on);
-    };
     const lines = (page) => page.evaluate(() => ["offline", "review", "entries", "meta", "recurring"]
       .filter((n) => !document.getElementById(n + "-status")?.hidden && !document.getElementById(n + "-check-status")?.hidden));
     const said = async (page, want, ms) => {
@@ -158,6 +262,7 @@ const check = (ok, what) => { console.log(`${ok ? "✔" : "✖"} ${what}`); if (
     check(again >= 0, `connection back without the phone saying so: Home caught up in ${again} ms`);
     check(page.errors.length === 0, `no errors ${page.errors.join(" | ")}`);
     await page.close();
+    await figures();
     // A weak signal keeps trying as before, with its own lines.
     wire.mode = "weak";
     page = await open(site + "/"); await page.waitForTimeout(1500);

@@ -57,7 +57,8 @@ button) in the script.
 
 `node tests/harness/offline-check.js` opens the real app in a browser through a pretend internet that can be cut, go silent, serve a newer
 version, a friends' copy or the off switch, and checks that the kept copy (`docs/sw.js`) does its job in English and Spanish. Same
-Playwright as the screen-fit check; `SHOTS=<folder>` saves screenshots. Run it before any change to `docs/sw.js`; `ship.sh` runs only the
+Playwright as the screen-fit check; `SHOTS=<folder>` saves screenshots; `ONLY=figures` runs just the last known figures (Overview, Budgets,
+Projections and Loans with no internet). Run it before any change to `docs/sw.js`; `ship.sh` runs only the
 quick `tests/backend/offline-copy.test.js`.
 
 ## Journeys: months of use in an afternoon (2026-11-17)

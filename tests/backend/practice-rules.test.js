@@ -148,7 +148,7 @@ test("Tidy my history: the button says the same word as the group's count, the r
 
 test("Projections practice: offered only with 6 complete months of data, 7 steps, it never saves a method", () => {
   assert.match(app, /const PROJECTIONS_MIN_MONTHS_ = 6;/);
-  assert.match(app, /await Promise\.all\(\[refreshProjections\(\), refreshProjectionCategories\(\)\]\);\s*offerProjectionsTip_\(\);/);
+  assert.match(app, /await Promise\.all\(\[refreshProjections\(\), refreshProjectionCategories\(\)\]\);\s*if \(!projFailed_\(\)\) offerProjectionsTip_\(\);/);
   assert.match(html, /id="projections-tip-invite"/);
   const offer = app.slice(app.indexOf("async function offerProjectionsTip_()"), app.indexOf("function practiceJSteps_()"));
   assert.match(offer, /months >= PROJECTIONS_MIN_MONTHS_/);
