@@ -18,6 +18,7 @@
 #
 # What it does, in order (stops at the first problem; nothing is half-done):
 #   1. guards: main folder only, on main, no loose changes, one ship at a time
+#      (another chat shipping: it WAITS its turn, up to 30 minutes, then goes on by itself; run it in the background)
 #   2. merges <branch> into main (a conflict stops here, main is left as it was)
 #   3. runs the backend tests twice (a failure undoes the merge)
 #   4. bumps docs/version.json + the ?v= in docs/index.html if the app changed
@@ -74,12 +75,42 @@ trap cleanup EXIT
 untracked_code() { git -C "$1" status --porcelain | grep -E '^\?\? (backend|docs|tests|cloudflare-worker)/' || true; }
 
 # ---------------------------------------------------------------- 1. guards
-git fetch -q origin || die "Could not reach GitHub (git fetch failed). Check the internet and try again."
+# "Another chat was in the way" note, one per branch. The permission hook (~/.claude/hooks/ship-gate.sh) reads it: a ship that stopped only
+# because of another chat may run again on the same "run deploy". Written while waiting and on a conflict; removed once this ship has its turn.
+BLOCKED="$COMMON/ship-blocked/$(printf '%s' "${BRANCH:--}" | tr -c 'A-Za-z0-9._-' '_')"
+note_blocked() { mkdir -p "$COMMON/ship-blocked" && date +%s > "$BLOCKED"; }
+
+# One ship at a time: takes the lock, waiting while another ship (or promote) runs.
+take_turn() {
+  local dir="$COMMON/ship.lock" pid="" said="" nopid=0 start; start="$(date +%s)"
+  while ! mkdir "$dir" 2>/dev/null; do
+    pid="$(cat "$dir/pid" 2>/dev/null || true)"
+    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+      nopid=0
+    else
+      # No live owner: a crashed ship, unless it was only just taken and its number is not written yet (so look 3 times).
+      nopid=$((nopid + 1))
+      if [ "$nopid" -ge 3 ]; then rm -rf "$dir"; nopid=0; continue; fi
+      sleep 1; continue
+    fi
+    note_blocked
+    if [ -z "$said" ]; then say "Another chat is shipping right now (process $pid). Waiting for my turn; this goes on by itself…"; said=1; fi
+    if [ $(( $(date +%s) - start )) -ge "${SHIP_WAIT_MAX:-1800}" ]; then
+      die "Another ship is still running (process $pid) after a long wait. Nothing was changed; run the same command again later (the owner's go-ahead still counts)."
+    fi
+    sleep "${SHIP_WAIT_STEP:-5}"
+  done
+  LOCK="$dir"; echo $$ > "$LOCK/pid"
+  rm -f "$BLOCKED"
+  [ -z "$said" ] || say "The other ship finished. My turn."
+}
 
 if [ -z "$DRY" ]; then
   [ -z "$IN_WORKTREE" ] || die "This is a chat's own working copy. Shipping happens ONLY from the main folder:
    $(dirname "$COMMON")
    (here you can safely preview with:  ./ship.sh --dry-run)"
+  take_turn   # before looking at the folder: another ship's half-done merge would look like loose changes
+  CUR="$(git branch --show-current)"
   [ "$CUR" = "main" ] || die "The main folder is on branch '$CUR', not 'main'. Run:  git switch main
    (if you have uncommitted work here, first commit it on its own branch: git switch -c <name> && git add -A && git commit)"
   DIRTY="$(git status --porcelain --untracked-files=no)"; UNT="$(untracked_code "$HERE")"
@@ -90,15 +121,6 @@ if [ -z "$DRY" ]; then
      git switch -c <a-name> && git add -A && git commit -m \"...\" && git switch main
    then ship that branch:  ./ship.sh <a-name> \"message\""
   fi
-  LOCK="$COMMON/ship.lock"
-  if ! mkdir "$LOCK" 2>/dev/null; then
-    OLDPID="$(cat "$LOCK/pid" 2>/dev/null || true)"
-    if [ -n "$OLDPID" ] && kill -0 "$OLDPID" 2>/dev/null; then
-      LOCK=""; die "Another ship is running right now (process $OLDPID). Wait for it to finish, then try again."
-    fi
-    rm -rf "$LOCK"; mkdir "$LOCK"   # stale lock from a crashed ship
-  fi
-  echo $$ > "$LOCK/pid"
 else
   say "DRY RUN — working in a throwaway copy; main, GitHub and Google are not touched."
   TMP="$(mktemp -d)"; rm -rf "$TMP"
@@ -106,6 +128,7 @@ else
   W="$TMP"
 fi
 G() { git -C "$W" "$@"; }
+git fetch -q origin || die "Could not reach GitHub (git fetch failed). Check the internet and try again."
 
 G merge --ff-only -q origin/main 2>/dev/null || die "Local 'main' and GitHub's 'main' have diverged. Ask for help before shipping (nothing was changed)."
 AHEAD="$(G rev-list --count origin/main..HEAD)"
@@ -147,6 +170,7 @@ if [ -z "$RESUME" ]; then
 Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>" "refs/heads/$BRANCH" >/dev/null 2>&1; then
     CONF="$(G diff --name-only --diff-filter=U | sed 's/^/     /')"
     G merge --abort >/dev/null 2>&1 || true
+    [ -n "$DRY" ] || note_blocked
     die "'$BRANCH' conflicts with newer work already in main (main was left untouched). Files:
 $CONF
    Fix it in the chat that owns '$BRANCH':  git merge main   → resolve → re-test → commit → then ship again."
