@@ -3936,6 +3936,14 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .screen-load-failed { margin: 0 0 12px; padding: 16px; background: var(--card); border-radius: var(--r-lg); text-align: center; }
 .state-error-icon { font-size: 1.5rem; }
 .state-error-text { margin: 6px 0 10px; font-size: 1rem; color: var(--text); }
+#screen-loans.load-failed #loans-settled-card, #screen-loans.load-failed #loans-moves-card,
+#screen-loans.load-failed .loans-unreadable { display: none; }
+/* The line over the last known figures (no internet, or an update that failed: setOldFigures_). */
+.screen-old-figures .add-inline { display: inline; margin: 0; }
+.screen-old-figures .add-inline[hidden] { display: none; }
+.screen:has(> .screen-old-figures) :is(#loans-updating, #projections-updating) { display: none; }   /* the line itself says "Updating…" */
+#months-needs-net, #months-card.needs-net > :not(h2):not(#months-needs-net) { display: none; }
+#months-card.needs-net #months-needs-net { display: block; }
 #screen-overview.load-failed > .card:not(#period-selector-card),
 #screen-budgets.load-failed > .card:not(#period-selector-card) { display: none; }
 /* Overview, Custom with no dates chosen: only the date choice and its line, no figures (testers, 2026-11-07) */
