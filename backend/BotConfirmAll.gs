@@ -31,7 +31,7 @@ function botReadyPending_(until) {
   stmtCollapsePurchases_(all).forEach(function (o) { var k = twinGroupKey_(o); (groups[k] || (groups[k] = [])).push(o); });
   var out = { ready: [], kept: {}, total: 0, pairOf: {} };
   var keep = function (r) { out.kept[r] = (out.kept[r] || 0) + 1; };
-  var waiting = null;
+  var waiting = null, toPay = null;
   all.filter(function (e) {
     return e.status === 'pending' && !isPracticeEntry_(e) && (!until || String(e.created_at) <= String(until));
   }).sort(function (a, b) { return String(a.created_at).localeCompare(String(b.created_at)); }).forEach(function (e) {
@@ -49,6 +49,7 @@ function botReadyPending_(until) {
       if (waiting === null) waiting = listWaitingIncome_();
       if (waitingHoldForBulk_(e, waiting)) return keep('waiting');
     }
+    if (loanPayHold_(e, toPay = toPay || loanPayListForBulk_())) return keep('loanPay');   // a payment to a partner or lender (LoanPayments.gs)
     out.ready.push(e);
   });
   // A currency exchange: both halves ready, or neither is confirmed (its card's Confirm confirms the two together).

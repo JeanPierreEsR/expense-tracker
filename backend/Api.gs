@@ -231,7 +231,7 @@ var ONCE_ACTIONS_ = {
   // gets the first one's answer instead of a second copy.
   addTrip: 1, addBudget: 1, addPaymentMethod: 1, savePaymentMethod: 1, addTag: 1, addBank: 1, addPayor: 1, saveCategory: 1,
   convertEntryToPartnerMoney: 1, changePartnerMoney: 1, recordDistribution: 1, changeDistribution: 1, addPartnerMoney: 1, saveContract: 1, deleteContract: 1, closeMonth: 1, reopenMonth: 1, sendAccountantPackage: 1, addProjectUnits: 1, saveUnitStage: 1, returnUnitDeposit: 1,   // Business 2 piece 7 (Partners.gs)
-  saveBankLoan: 1, recordEarlyPayment: 1, recordInstallment: 1, recordRecurringPayment: 1, recordRepaymentEntry: 1, createStatementAccounts: 1,
+  saveBankLoan: 1, recordEarlyPayment: 1, recordInstallment: 1, payLoan: 1, recordRecurringPayment: 1, recordRepaymentEntry: 1, createStatementAccounts: 1,
   recordRefund: 1, applyRefundMatch: 1,   // Refunds.gs: a resend must not record the same money back twice
   setEntriesSplit: 1, undoSetEntriesSplit: 1,   // several expenses shared at once (EntriesBulk.gs): a resend gets the first answer, so its Undo is never lost
   moveAccountHistory: 1, undoAccountMove: 1, restoreAccountMove: 1, splitAccount: 1   // Accounts: move an account's history (AccountMove.gs); a resend gets the first answer, never a second move
@@ -310,7 +310,7 @@ function applePayDoor_(e) {
 // an amount of 1e308, the currency "ZZZ", the date 2026-13-45, and names of 100,000 characters). The phone never sends these.
 var MONEY_PAYLOAD_ACTIONS_ = { recordRepayment: 1, addLoan: 1, updateLoan: 1, forgiveLoan: 1, recordCurrencyExchange: 1, updateCurrencyExchange: 1,
   createEntry: 1, saveEntryAll: 1, updateEntry: 1, convertEntryToRepayment: 1, convertEntryToLoan: 1, recordDistribution: 1, changeDistribution: 1, convertEntryToPartnerMoney: 1, addPartnerMoney: 1, saveContract: 1,
-  saveBankLoan: 1, recordInstallment: 1, recordEarlyPayment: 1, returnUnitDeposit: 1, saveUnitStage: 1, saveUnit: 1, addFriend: 1, addPaymentMethod: 1,
+  saveBankLoan: 1, recordInstallment: 1, recordEarlyPayment: 1, payLoan: 1, returnUnitDeposit: 1, saveUnitStage: 1, saveUnit: 1, addFriend: 1, addPaymentMethod: 1,
   savePaymentMethod: 1, addCompany: 1, updateCompany: 1, addProject: 1, saveCompanySetup: 1, recordRefund: 1 };
 var MAX_AMOUNT_ = 1e12, MAX_TEXT_ = 2000;
 // Saves that write a typed name, description or note but no money movement (testers 2026-11-28, #17: a tag, a payer and a
@@ -328,7 +328,7 @@ var TEXT_PAYLOAD_ACTIONS_ = { addTag: 1, addTagsBulk: 1, renameTag: 1, addPayor:
   convertLoanToLoan: 1, convertRepaymentToEntry: 1, convertRepaymentToLoan: 1, convertRepaymentToRepayment: 1 };
 // A Programmed item's amount, when sent, is above zero (the app's form refuses 0 and less).
 var POSITIVE_AMOUNT_ACTIONS_ = { addRecurringExpense: 1, updateRecurringExpense: 1 };
-var MONEY_PM_CHECK_ = { addPartnerMoney: 1, recordRefund: 1, recordRepayment: 1, addLoan: 1, recordCurrencyExchange: 1, forgiveLoan: 1, recordInstallment: 1, recordEarlyPayment: 1 };
+var MONEY_PM_CHECK_ = { addPartnerMoney: 1, payLoan: 1, recordRefund: 1, recordRepayment: 1, addLoan: 1, recordCurrencyExchange: 1, forgiveLoan: 1, recordInstallment: 1, recordEarlyPayment: 1 };
 function checkMoneyPayload_(action, payload) {
   if ((!MONEY_PAYLOAD_ACTIONS_[action] && !TEXT_PAYLOAD_ACTIONS_[action]) || !payload || typeof payload !== 'object') return;
   if (POSITIVE_AMOUNT_ACTIONS_[action] && payload.amount !== undefined && !(Number(payload.amount) > 0)) throw new Error(tr_('err.amountPositive'));
@@ -891,6 +891,8 @@ function routeActionSwitch_(action, payload) {
     case 'recordRepaymentEntry': return recordRepaymentEntry(payload);
     case 'saveBankLoan': return saveBankLoan(payload);
     case 'getLoanSchedule': return getLoanSchedule(payload);
+    case 'getLoansToPay': return getLoansToPay();   // one payment to a partner or lender (LoanPayments.gs)
+    case 'payLoan': return payLoan(payload);
     case 'saveLoanSchedule': return saveLoanSchedule(payload);
     case 'recordInstallment': return recordInstallment(payload);
     case 'saveLoanInterest': return saveLoanInterest(payload);   // a loan that pays interest only (LoanInterest.gs)
@@ -1641,6 +1643,7 @@ function confirmEntriesInner_(payload) {
     if (id && !seen[id]) { seen[id] = true; items.push({ id: id, trip_id: it.trip_id, link_recurring_id: it.link_recurring_id ? String(it.link_recurring_id) : '', repay: !!(it && it.repay) }); }
   });
   var out = { confirmed: [], kept: [] };   // (+ linked / link_skipped, only when links were asked for; + repaid)
+  var toPay = null;
   var waitingIncome = null;
   // A repayment kept waiting for its loans (RepayIntent.gs), `repay: true` = the person said "Pay the oldest first": recorded oldest
   // first, in date order, so two repayments to one friend pay the loans in turn. Each answer carries what the Undo needs.
@@ -1679,6 +1682,8 @@ function confirmEntriesInner_(payload) {
       if (waitingIncome === null) waitingIncome = listWaitingIncome_();
       if (waitingHoldForBulk_(entry, waitingIncome)) return why('waiting');
     }
+    // A payment to a partner or lender (LoanPayments.gs): confirmed as a plain expense, its interest would count twice.
+    if (loanPayHold_(entry, toPay = toPay || loanPayListForBulk_())) return why('loanPay');
     return why('');
   });
   // A currency exchange: both halves in this confirm and both fine, or neither (security re-check, 2026-11-28: one half alone left a
@@ -2526,6 +2531,8 @@ function listPendingEntries() {
   if (entries.length && isCompanyCopy_()) {
     var splitSugg = projectSplitSuggestions_(entries, all);
     entries.forEach(function (entry) { if (splitSugg[entry.id]) entry.split_match = splitSugg[entry.id]; });
+    var toPay = loansToPay_();   // "Is this Ana's interest of 22 January?" (LoanPayments.gs)
+    if (toPay.length) entries.forEach(function (entry) { var m = loanPayMatch_(entry, toPay); if (m) entry.loan_pay_match = m; });
   }
   attachRepayIntents_(entries);   // a repayment kept waiting for its loans: friend, direction, whether the choice still matters (RepayIntent.gs)
   entries.sort(compareEntriesRecency_);

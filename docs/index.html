@@ -3067,6 +3067,54 @@
     </div>
   </div>
 
+  <!-- One payment to a partner or lender, from the "+" or a waiting bank movement (LoanPayments.gs; owner, 2026-12-22). -->
+  <div id="loan-pay-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
+    <div class="currency-modal">
+      <div class="currency-modal-header">
+        <span data-i18n="transfer.kind.loanPay">Payment to a partner or lender</span>
+        <button type="button" id="loan-pay-close" class="currency-modal-close">✕</button>
+      </div>
+      <div class="budget-modal-body">
+        <p class="hint" id="loan-pay-loading"></p>
+        <div id="loan-pay-content" hidden>
+          <p class="hint" id="loan-pay-context"></p>
+          <label for="loan-pay-loan" data-i18n="pay.loan">Which loan</label>
+          <select id="loan-pay-loan"></select>
+          <div id="loan-pay-rest">
+            <div id="loan-pay-amount-box">
+              <label for="loan-pay-amount" data-i18n="pay.left">What left the account</label>
+              <input type="text" inputmode="decimal" id="loan-pay-amount" placeholder="0.00">
+            </div>
+            <div id="loan-pay-manual">
+              <label for="loan-pay-date" data-i18n="interest.paidOn">Paid on</label>
+              <input type="date" id="loan-pay-date">
+              <label for="loan-pay-account" data-i18n="interest.paidFrom">Paid from</label>
+              <select id="loan-pay-account"></select>
+            </div>
+            <label for="loan-pay-held" data-i18n="bank.withholding">Withholding (kept to pay SUNAT)</label>
+            <input type="text" inputmode="decimal" id="loan-pay-held" placeholder="0.00">
+            <div class="reassign-limit-box" id="loan-pay-short-box" hidden>
+              <strong id="loan-pay-short-text"></strong>
+              <label class="settle-choose-row"><input type="radio" name="loan-pay-short" value="held"><span data-i18n="pay.shortHeld">It was withheld to pay SUNAT</span></label>
+              <label class="settle-choose-row" id="loan-pay-pending-row"><input type="radio" name="loan-pay-short" value="pending"><span data-i18n="pay.shortPending">It is still owed</span></label>
+            </div>
+            <div class="reassign-limit-box" id="loan-pay-over-box" hidden>
+              <strong id="loan-pay-over-text"></strong>
+              <label class="settle-choose-row"><input type="radio" name="loan-pay-over" value="capital"><span data-i18n="pay.overCapital">Capital returned</span></label>
+              <label class="settle-choose-row" id="loan-pay-ahead-row"><input type="radio" name="loan-pay-over" value="ahead"><span data-i18n="pay.overAhead">Interest paid ahead</span></label>
+            </div>
+            <h3 data-i18n="pay.covers">What it pays</h3>
+            <div id="loan-pay-lines"></div>
+            <label for="loan-pay-category" data-i18n="interest.recordCategory">Category of the interest</label>
+            <select id="loan-pay-category"></select>
+          </div>
+          <p class="hint error-text" role="alert" id="loan-pay-error"></p>
+          <button type="button" class="primary" id="loan-pay-save" data-i18n="interest.recordSave">Record payment</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="bank-early-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
