@@ -893,6 +893,8 @@ function routeActionSwitch_(action, payload) {
     case 'getLoanSchedule': return getLoanSchedule(payload);
     case 'saveLoanSchedule': return saveLoanSchedule(payload);
     case 'recordInstallment': return recordInstallment(payload);
+    case 'saveLoanInterest': return saveLoanInterest(payload);   // a loan that pays interest only (LoanInterest.gs)
+    case 'stopLoanInterest': return stopLoanInterest(payload);
     case 'recordEarlyPayment': return recordEarlyPayment(payload);
     case 'undoCancelOut': return undoCancelOut(payload);
     case 'applyUnappliedPayment': return applyUnappliedPayment(payload);
@@ -1003,6 +1005,7 @@ function saveMemoDrop_(name) {
 var DATE_FIELD_FORMATS = {
   date: 'yyyy-MM-dd',
   due_date: 'yyyy-MM-dd',
+  first_due: 'yyyy-MM-dd',   // Loan Interest
   refund_expected_by: 'yyyy-MM-dd',   // a refund on its way (Refunds.gs): read back as text like any date
   receipt_date: 'yyyy-MM-dd',   // piece 10: a receipt's issue date (text column; a Date read back becomes text again)
   month: 'yyyy-MM',           // Exchange Rates / Recurring Skips: a Sheets Date back to text (numeric months are untouched)
@@ -1360,7 +1363,7 @@ function getFriendsWithLastUsed_() {
   var lastIncome = lastIncomeByPerson_();
   return getAllRowsCached_('Friends').map(function (f) {
     f.last_used = last[f.id] || '';
-    f.bank_lender = !!bankLender[f.id];
+    f.bank_lender = !!bankLender[f.id] && friendRoleOf_(f) !== 'partner';   // (a partner paid interest is not a bank)
     f.last_income = lastIncome[f.id] || '';
     return f;
   });

@@ -234,6 +234,7 @@ function getCapabilities_() {
     businessOffered: businessOffered_(),
     // A company copy (CompanyCopy.gs): its welcome asks the sector, the company and its projects instead of "What fits you?".
     companyCopy: isCompanyCopy_(),
+    loanInterest: true,   // a company's loan that pays interest only (LoanInterest.gs): saveLoanInterest, stopLoanInterest, `interest` on the saves that make a loan
     partnerFromEntry: true,   // addPartnerMoney: a partner's money and profit distributions from the "+" (Partners.gs)
     // The app shows its welcome questions once, on a copy the installer made, until they are answered (Onboarding.gs).
     onboarding: isFriendCopy_() && String(getSettingsMap().onboarded || '') !== 'yes'

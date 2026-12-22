@@ -107,6 +107,7 @@ function convertEntryToPartnerMoney(payload) {
     var kind = String(payload.kind || '');
     if (kind !== 'loan' && !PARTNER_KINDS_[kind]) throw new Error(tr_('partner.pickKind'));
     var entry = partnerMoneyEntry_(payload, true);
+    var terms = kind === 'loan' && payload.interest ? cleanLoanInterest_(payload.interest, entry.date) : null;
     var scope = partnerScope_(payload);
     var partnerId = partnerIdFor_(payload);
     var name = friendNameById_(partnerId);
@@ -116,6 +117,7 @@ function convertEntryToPartnerMoney(payload) {
         currency: entry.currency, date: String(entry.date).slice(0, 10), payment_method_id: entry.payment_method_id || entry.to_payment_method_id || '',
         description: tr_('desc.loanFrom', { name: name }), company_id: scope.company_id, project_id: scope.project_id
       }, 'loan');
+      if (terms) writeLoanInterest_(out.loan, terms);
       return { kind: 'loan', partner_id: partnerId, loan: out.loan };
     }
     // Money that "arrived in" an account on a one-sided transfer is kept on payment_method_id (where a loan's transfer keeps it).
@@ -163,6 +165,7 @@ function changePartnerMoney(payload) {
       ? partnerScope_(payload) : { company_id: row.company_id, project_id: row.project_id };
     var partnerId = payload.partner_id || payload.partner_name ? partnerIdFor_(payload) : row.partner_id;
     var name = friendNameById_(partnerId);
+    var terms = kind === 'loan' && payload.interest ? cleanLoanInterest_(payload.interest, payload.date || entry.date) : null;
     if (payload.amount !== undefined && payload.amount !== '') {   // the "Edit partner's money" window (owner, 2026-11-26) also changes the amount
       var amount = round2_(Number(payload.amount));
       if (!(isFinite(amount) && amount >= 0.01 && amount <= MAX_AMOUNT_)) throw new Error(tr_('err.validAmount'));
@@ -179,6 +182,7 @@ function changePartnerMoney(payload) {
         transfer_entry_id: entry.id
       });
       setEntryField_(entry.id, 'description', desc);
+      if (terms) writeLoanInterest_(loan, terms);
       return { kind: 'loan', loan: loan };
     }
     var fields = { kind: kind, partner_id: partnerId, company_id: scope.company_id, project_id: scope.project_id };
@@ -264,6 +268,7 @@ function addPartnerMoney(payload) {
     var currency = String(payload.currency || homeCurrency_()).toUpperCase();
     var date = String(payload.date).slice(0, 10);
     var pm = String(payload.payment_method_id || '');
+    var terms = kind === 'loan' && payload.interest ? cleanLoanInterest_(payload.interest, date) : null;
     var scope = partnerScope_(payload);
     var partnerId = partnerIdFor_(payload);
     var name = friendNameById_(partnerId);
@@ -274,6 +279,7 @@ function addPartnerMoney(payload) {
         date: date, due_date: '', payment_method_id: pm, description: typed || tr_('desc.loanFrom', { name: name }),
         project_id: scope.project_id, company_id: scope.company_id
       });
+      if (terms) writeLoanInterest_(loan, terms);
       return { kind: 'loan', partner_id: partnerId, loan: loan };
     }
     var descKey = out ? 'partner.descDistribution' : kind === 'pending' ? 'partner.descPending' : 'partner.descContribution';

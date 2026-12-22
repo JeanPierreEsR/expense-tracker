@@ -33,6 +33,8 @@ var BUSINESS_TABLES_ = {
   // distribution OUT (gross, withholding typed as data). Amount, currency, date and account live on the entry (a transfer).
   'Contributions': ['id', 'entry_id', 'partner_id', 'company_id', 'project_id', 'kind', 'note'],
   'Distributions': ['id', 'entry_id', 'partner_id', 'company_id', 'project_id', 'gross', 'withholding', 'note'],
+  // What a loan to the company pays in interest while its capital stays (LoanInterest.gs, 2026-12-22): one row per stretch of terms.
+  'Loan Interest': ['id', 'loan_id', 'first_due', 'freq', 'mode', 'value', 'rate_per', 'principal'],
   // Business 2 piece 11 (Sales.gs, company copies): a tag a project takes as one of its units, with its buyer, price and free status.
   'Units': ['id', 'tag_id', 'project_id', 'buyer_id', 'price', 'currency', 'status', 'note', 'name'],
   // Construction contracts (Contracts.gs, company copies, 2026-11-26): a project's contract with a subcontractor, and its payments (each an
@@ -99,6 +101,7 @@ function ensureBusinessSheets_() {
     sheet.setFrozenRows(1);
     // A date written as text must stay text (Sheets would turn "2026-11-15" into a Date).
     if (name === 'Expected Payments') sheet.getRange(1, headers.indexOf('due_date') + 1, sheet.getMaxRows(), 1).setNumberFormat('@');
+    if (name === 'Loan Interest') sheet.getRange(1, headers.indexOf('first_due') + 1, sheet.getMaxRows(), 1).setNumberFormat('@');
     if (name === 'IGV Payments') sheet.getRange(1, headers.indexOf('date') + 1, sheet.getMaxRows(), 1).setNumberFormat('@');
     if (name === 'Companies') sheet.getRange(1, headers.indexOf('tax_id') + 1, sheet.getMaxRows(), 1).setNumberFormat('@');
     if (name === 'Business Openings' || name === 'Accountant Figures') sheet.getRange(1, headers.indexOf('as_of') + 1, sheet.getMaxRows(), 1).setNumberFormat('@');

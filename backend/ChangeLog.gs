@@ -16,7 +16,7 @@
 
 var CHANGE_LOG_TABLES_ = {
   'Entries': true, 'Loans': true, 'Settlements': true, 'Loan Installments': true,
-  'Contributions': true, 'Distributions': true, 'Project Splits': true,
+  'Contributions': true, 'Distributions': true, 'Project Splits': true, 'Loan Interest': true,
   'Contract Payments': true   // testers 2.80.0: a valuation corrected after a month close read as "edited by hand"
 };
 var CHANGE_LOG_HEADERS_ = ['id', 'at', 'source', 'action', 'table', 'row_id', 'field', 'before', 'after', 'month'];

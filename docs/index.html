@@ -196,6 +196,7 @@
                 <label class="partner-kind"><input type="radio" name="entry-partner-kind" value="contribution"> <span><b data-i18n="partner.kind.contribution">Capital contribution</b><small data-i18n="partner.kind.contributionHint">It adds to the company's capital.</small></span></label>
                 <label class="partner-kind"><input type="radio" name="entry-partner-kind" value="loan"> <span><b data-i18n="partner.kind.loan">Loan from the partner</b><small data-i18n="partner.kind.loanHint">The company owes it back to them.</small></span></label>
                 <label class="partner-kind"><input type="radio" name="entry-partner-kind" value="pending"> <span><b data-i18n="partner.kind.pending">To be decided with the accountant</b><small data-i18n="partner.kind.pendingHint">It stays apart until you decide; you can change it later.</small></span></label>
+                <div id="entry-partner-interest-box" class="reassign-limit-box" hidden></div>
                 <p class="hint" data-i18n="partner.neverIncome">None of the three is income.</p>
               </div>
               <div id="entry-partner-out-box">
@@ -2889,6 +2890,7 @@
           <label class="partner-kind"><input type="radio" name="partner-kind" value="pending"> <span><b data-i18n="partner.kind.pending">To be decided with the accountant</b><small data-i18n="partner.kind.pendingHint">It stays apart until you decide; you can change it later.</small></span></label>
           <p class="hint" data-i18n="partner.neverIncome">None of the three is income.</p>
         </div>
+        <div id="partner-interest-box" class="reassign-limit-box" hidden></div>
         <div id="partner-out-box">
           <div id="partner-net-box" hidden>
             <label for="partner-net" id="partner-net-label">Net paid</label>
@@ -2965,6 +2967,7 @@
           <label class="settle-choose-row"><input type="radio" name="bank-mode" value="rate" checked><span data-i18n="bank.modeRate">Amount, rate and term</span></label>
           <label class="settle-choose-row"><input type="radio" name="bank-mode" value="installment"><span data-i18n="bank.modeInstallment">Amount, installment and term</span></label>
           <label class="settle-choose-row"><input type="radio" name="bank-mode" value="manual"><span data-i18n="bank.modeManual">The bank's schedule, row by row</span></label>
+          <label class="settle-choose-row" id="bank-mode-interest-row" hidden><input type="radio" name="bank-mode" value="interest"><span data-i18n="bank.modeInterest">Interest only: the capital comes back later, all at once</span></label>
           <p class="hint" id="bank-mode-hint"></p>
         </div>
         <div class="reassign-limit-box" id="bank-gen-box">
@@ -3011,11 +3014,14 @@
           <p class="hint" id="bank-gen-implied"></p>
           <button type="button" class="add-inline" id="bank-gen-btn" data-i18n="bank.generate">Fill the rows</button>
         </div>
+        <div class="reassign-limit-box" id="bank-interest-box" hidden></div>
+        <div id="bank-rows-block">
         <h3 data-i18n="bank.rowsTitle">Installments</h3>
         <div id="bank-rows"></div>
         <button type="button" class="add-inline" id="bank-add-row" data-i18n="bank.addRow">+ Add installment</button>
         <p class="hint" id="bank-totals"></p>
         <p class="hint bank-opening-summary" id="bank-opening-summary" hidden></p>
+        </div>
         <p class="hint error-text" role="alert" id="bank-error"></p>
         <button type="button" class="primary" id="bank-save" data-i18n="bank.save">Save bank loan</button>
         <button type="button" class="cancel-edit-btn" id="bank-cancel" data-i18n="common.cancel">Cancel</button>
@@ -3033,6 +3039,8 @@
         <p class="hint" id="bank-schedule-loading"></p>
         <div id="bank-schedule-content" hidden>
           <p class="hint" id="bank-schedule-summary"></p>
+          <p class="bank-inst-status overdue" id="bank-schedule-late" hidden></p>
+          <p class="hint" id="bank-schedule-ask" data-i18n="interest.askFixed" hidden>Part of the capital was returned. If the fixed interest changes too, tap "Change the interest".</p>
           <div id="bank-schedule-list"></div>
           <button type="button" class="add-inline" id="bank-schedule-edit" data-i18n="bank.editSchedule">Edit the schedule</button>
           <button type="button" class="add-inline" id="bank-schedule-early" data-i18n="bank.earlyButton">Early payment</button>
@@ -3041,28 +3049,54 @@
     </div>
   </div>
 
+  <!-- Interest on a loan to the company whose capital stays (LoanInterest.gs; owner, 2026-12-22). -->
+  <div id="interest-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
+    <div class="currency-modal">
+      <div class="currency-modal-header">
+        <span id="interest-title"></span>
+        <button type="button" id="interest-close" class="currency-modal-close">✕</button>
+      </div>
+      <div class="budget-modal-body">
+        <p class="hint" id="interest-context"></p>
+        <div id="interest-form-box"></div>
+        <p class="hint" id="interest-change-hint" data-i18n="interest.changeHint">What is already paid stays as it is.</p>
+        <p class="hint error-text" role="alert" id="interest-error"></p>
+        <button type="button" class="primary" id="interest-save" data-i18n="interest.save">Save interest</button>
+        <button type="button" class="delete-entry-btn" id="interest-stop" data-i18n="interest.stop">Stop the interest</button>
+      </div>
+    </div>
+  </div>
+
   <div id="bank-early-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
-        <span data-i18n="bank.earlyTitle">Early payment</span>
+        <span id="bank-early-title" data-i18n="bank.earlyTitle">Early payment</span>
         <button type="button" id="bank-early-close" class="currency-modal-close">✕</button>
       </div>
       <div class="budget-modal-body">
-        <p class="hint" data-i18n="bank.earlyHint">Extra principal paid ahead of the schedule. The fee the bank charges for it is optional (0 if none) and is recorded as one expense.</p>
-        <label for="bank-early-date" data-i18n="bank.recordDate">Paid on</label>
+        <p class="hint" id="bank-early-hint" data-i18n="bank.earlyHint">Extra principal paid ahead of the schedule. The fee the bank charges for it is optional (0 if none) and is recorded as one expense.</p>
+        <label for="bank-early-date" id="bank-early-date-label" data-i18n="bank.recordDate">Paid on</label>
         <input type="date" id="bank-early-date">
-        <label for="bank-early-account" data-i18n="bank.recordAccount">Paid from</label>
+        <label for="bank-early-account" id="bank-early-account-label" data-i18n="bank.recordAccount">Paid from</label>
         <select id="bank-early-account"></select>
-        <label for="bank-early-principal" data-i18n="bank.earlyPrincipal">Principal you are paying now</label>
+        <label for="bank-early-principal" id="bank-early-principal-label" data-i18n="bank.earlyPrincipal">Principal you are paying now</label>
         <input type="text" inputmode="decimal" id="bank-early-principal" placeholder="0.00">
+        <div id="bank-early-new-interest-box" hidden>
+          <label for="bank-early-new-interest" data-i18n="interest.newFixed">New interest per payment</label>
+          <input type="text" inputmode="decimal" id="bank-early-new-interest" data-i18n-placeholder="interest.newFixedPh" placeholder="Empty = no change">
+        </div>
+        <div id="bank-early-fee-box">
         <label for="bank-early-fee" data-i18n="bank.earlyFee">Early payment fee</label>
         <input type="text" inputmode="decimal" id="bank-early-fee" placeholder="0.00" value="0">
         <label for="bank-early-category" data-i18n="bank.recordCategory">Category of the interest and fees</label>
         <select id="bank-early-category"></select>
+        </div>
+        <div id="bank-early-mode-box">
         <p class="hint" data-i18n="bank.earlyMode"><strong>What happens to the remaining installments</strong></p>
         <label class="settle-choose-row"><input type="radio" name="bank-early-mode" value="shorten" checked><span><span data-i18n="bank.earlyShorten">Shorter term: same installments, so the loan ends sooner.</span><small class="bank-early-effect" id="bank-early-effect-shorten"></small></span></label>
         <label class="settle-choose-row"><input type="radio" name="bank-early-mode" value="reduce"><span><span data-i18n="bank.earlyReduce">Same term: every remaining installment gets smaller.</span><small class="bank-early-effect" id="bank-early-effect-reduce"></small></span></label>
         <p class="hint" data-i18n="bank.earlyEstimate">The interest is worked out from the rate your schedule implies. If the bank's new schedule differs, use "Edit the schedule" and type its numbers.</p>
+        </div>
         <p class="hint" id="bank-early-preview"></p>
         <p class="hint" id="bank-early-total"></p>
         <p class="hint error-text" role="alert" id="bank-early-error"></p>
@@ -3079,18 +3113,22 @@
         <button type="button" id="bank-record-close" class="currency-modal-close">✕</button>
       </div>
       <div class="budget-modal-body">
-        <p class="hint" data-i18n="bank.recordHint">The principal is a repayment of the loan. The interest and fees are one expense. Type over the numbers with what the bank really charged.</p>
-        <label for="bank-record-date" data-i18n="bank.recordDate">Paid on</label>
+        <p class="hint" id="bank-record-hint" data-i18n="bank.recordHint">The principal is a repayment of the loan. The interest and fees are one expense. Type over the numbers with what the bank really charged.</p>
+        <label for="bank-record-date" id="bank-record-date-label" data-i18n="bank.recordDate">Paid on</label>
         <input type="date" id="bank-record-date">
-        <label for="bank-record-account" data-i18n="bank.recordAccount">Paid from</label>
+        <label for="bank-record-account" id="bank-record-account-label" data-i18n="bank.recordAccount">Paid from</label>
         <select id="bank-record-account"></select>
+        <div id="bank-record-principal-box">
         <label for="bank-record-principal" data-i18n="bank.principal">Principal</label>
         <input type="text" inputmode="decimal" id="bank-record-principal" placeholder="0.00">
+        </div>
         <label for="bank-record-interest" data-i18n="bank.interest">Interest</label>
         <input type="text" inputmode="decimal" id="bank-record-interest" placeholder="0.00">
+        <div id="bank-record-fees-box">
         <label for="bank-record-fees" data-i18n="bank.fees">Fees</label>
         <input type="text" inputmode="decimal" id="bank-record-fees" placeholder="0.00">
-        <label for="bank-record-category" data-i18n="bank.recordCategory">Category of the interest and fees</label>
+        </div>
+        <label for="bank-record-category" id="bank-record-category-label" data-i18n="bank.recordCategory">Category of the interest and fees</label>
         <select id="bank-record-category"></select>
         <div id="bank-record-withholding-field" hidden>
           <label for="bank-record-withholding" data-i18n="bank.withholding">Withholding (kept to pay SUNAT)</label>
@@ -3414,6 +3452,7 @@
         <p class="hint error-text" role="alert" id="loan-form-error"></p>
         <button type="button" class="primary" id="loan-save-btn" data-i18n="loanModal.save">Save loan</button>
         <button type="button" class="add-inline" id="loan-apply-btn" hidden data-i18n="apply.button">Apply to a loan</button>
+        <button type="button" class="secondary-btn loan-forgive-in-modal" id="loan-interest-btn" hidden></button>
         <button type="button" class="secondary-btn loan-forgive-in-modal" id="loan-forgive-btn" hidden data-i18n="loanDetail.forgiveThis">Forgive part or all of it…</button>
         <button type="button" class="delete-entry-btn" id="loan-delete-btn" hidden data-i18n="loanModal.delete">Delete this loan</button>
       </div>
