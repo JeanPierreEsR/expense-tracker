@@ -72,8 +72,8 @@ test("a waiting save made for another copy is never sent: it becomes a Not saved
 
 test("saves waiting for the connection: an amber bar that stays until they are sent, and their rows say so", () => {
   const src = fn("waitingSaves_");
-  const make = (edits, money, review, screen, online, reviewNet, adds) => new Function("navigator", "getQueuedEdits_", "getMoneyQueue_", "getQueuedReviewActions_", "screenJobsWaiting_", "reviewWaitingNet_", "addsWaitingNet_",
-    `${src}; return waitingSaves_();`)({ onLine: online }, () => edits, () => money, () => review, screen, reviewNet, adds || []);
+  const make = (edits, money, review, screen, online, reviewNet, adds) => new Function("noConnection_", "getQueuedEdits_", "getMoneyQueue_", "getQueuedReviewActions_", "screenJobsWaiting_", "reviewWaitingNet_", "addsWaitingNet_",
+    `${src}; return waitingSaves_();`)(() => !online, () => edits, () => money, () => review, screen, reviewNet, adds || []);
   assert.deepEqual(make([{ status: "saving", waitingNet: true }, { status: "saving" }, { status: "failed", waitingNet: true }], [], [], [], true, false),
     { n: 1, entriesOnly: true, keepOpen: false });
   assert.deepEqual(make([{ status: "saving" }], [{ status: "saving" }], [{ id: 1 }], [], false, false), { n: 3, entriesOnly: false, keepOpen: false }, "offline: everything on its way waits");
@@ -82,7 +82,7 @@ test("saves waiting for the connection: an amber bar that stays until they are s
   assert.match(html, /id="save-waiting-banner"[^>]*role="status"[^>]*hidden/);
   assert.match(fn("renderSaveFailedBanner_"), /renderSaveWaitingBanner_\(\);/);
   assert.ok(!/saveWaitingSaid_/.test(app), "the one-toast flag is gone");
-  assert.match(app, /tr\(entry\._queueWaiting \|\| navigator\.onLine === false \? "entry\.waitingNet" : "entry\.saving"\)/);
+  assert.match(app, /tr\(entry\._queueWaiting \|\| noConnection_\(\) \? "entry\.waitingNet" : "entry\.saving"\)/);
   assert.match(css, /\.save-waiting-banner \{[\s\S]*?background: var\(--warn-bg\)/);
 });
 
@@ -139,5 +139,21 @@ test("the bulk split's Split waits for a friend still being added, and goes with
 });
 
 test("nothing is sent again while the phone says it is offline: a save waits at once, a check gives up at once", () => {
-  assert.match(/\nasync function callApiOnce_\([\s\S]*?\n\}\n/.exec(app)[0], /const offline = navigator\.onLine === false;\s*if \(!offline && attempt </);
+  assert.match(/\nasync function callApiOnce_\([\s\S]*?\n\}\n/.exec(app)[0], /const offline = noConnection_\(\);\s*if \(!offline && attempt </);
+});
+
+test("no connection is found out even when the phone says it is online: only a site that fails at once, twice, counts", async () => {
+  const src = /let noLine_ = false[\s\S]*?\n(?=window\.addEventListener\("online", \(\) => \{ noLine_)/.exec(app)[0];
+  const run = async (onLine, answers) => {
+    const events = [], asked = [];
+    const fetch = async (url) => { asked.push(url); const a = answers.shift(); if (a === "ok") return {}; throw new TypeError("Load failed"); };
+    const api = new Function("navigator", "fetch", "window", "document", "sleep", "setTimeout", "clearTimeout",
+      `${src}; return { checkLine_, noConnection_ };`)({ onLine }, fetch, { dispatchEvent: (e) => events.push(e.type) }, { hidden: false }, async () => {}, () => 0, () => {});
+    await api.checkLine_();
+    return { none: api.noConnection_(), events, asked: asked.length };
+  };
+  assert.deepEqual(await run(true, ["fail", "fail"]), { none: true, events: ["offline"], asked: 2 });
+  assert.deepEqual(await run(true, ["fail", "ok"]), { none: false, events: [], asked: 2 }, "a blip is not 'no internet'");
+  assert.deepEqual(await run(true, ["ok"]), { none: false, events: [], asked: 1 }, "only our server is asleep");
+  assert.ok(!/navigator\.onLine === false/.test(app.replace(src, "")), "everything else asks noConnection_()");
 });
