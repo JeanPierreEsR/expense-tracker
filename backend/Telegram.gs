@@ -247,6 +247,7 @@ function sendTelegramEntryCard_(entry, categoryName, autoReason) {
       created_at: new Date().toISOString()
     });
     noteLastTelegramNotification_(res.result.message_id, entry.id);
+    if (payload.reply_markup) noteCardButtons_(res.result.message_id, entry.id);   // TelegramButtons.gs
   }
   return res;
 }
@@ -1101,15 +1102,17 @@ function retireTelegramCards_(messageIds, note) {
   var chatId = getOwnerTelegramChatId_();
   if (!chatId) return;
   messageIds.forEach(function (id) {
-    try { telegramApi_('editMessageText', { chat_id: chatId, message_id: Number(id), text: note }); }
+    try { telegramApi_('editMessageText', { chat_id: chatId, message_id: Number(id), text: note }); forgetCardButtons_(id); }
     catch (err) { console.error('retireTelegramCards_: ' + err); }
   });
 }
 
 function removeCardButtons_(chatId, messageId) {
-  telegramApi_('editMessageReplyMarkup', {
+  var res = telegramApi_('editMessageReplyMarkup', {
     chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] }
   });
+  if (res && res.ok) forgetCardButtons_(messageId);   // not taken off: the 15-minute check tries again (TelegramButtons.gs)
+  return res;
 }
 
 // "repayment Ana" / "mark as repayment Ana" or "loan Ana" / "convert
