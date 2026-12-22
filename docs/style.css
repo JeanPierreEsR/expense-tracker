@@ -4562,6 +4562,8 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 .partner-kind { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; min-height: 44px; box-sizing: border-box; font-weight: 400; }
 .partner-kind input { margin-top: 4px; }
 .partner-kind span { display: flex; flex-direction: column; }
+.interest-value-row { display: flex; gap: 8px; align-items: center; }
+.interest-value-row > * { margin: 0; min-width: 0; flex: 1; }
 .partner-kind small { font-size: 0.75rem; color: var(--muted); }
 
 /* Split between projects (Business 2, piece 6): one row per project, its amount and its share. */

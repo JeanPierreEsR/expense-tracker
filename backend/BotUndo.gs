@@ -59,7 +59,7 @@ function botHash_(text) {
 // repayment's money entry and extra). A bank e-mail or an Apple Pay entry saved at the same moment is never part of it. Loans and
 // their per-loan rows are compared whole (they are small), under the script lock the app's saves take too, so a phone save cannot
 // land in the middle. Fingerprints leave out the last-changed stamp: only a real change refuses an undo.
-var BOT_PER_LOAN_SHEETS_ = ['Settlements', 'Loan Installments'];
+var BOT_PER_LOAN_SHEETS_ = ['Settlements', 'Loan Installments', 'Loan Interest'];
 var BOT_UNDO_V_ = 2;
 
 function botStrip_(rows) {
