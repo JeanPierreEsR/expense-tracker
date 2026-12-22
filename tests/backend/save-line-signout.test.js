@@ -138,6 +138,6 @@ test("the bulk split's Split waits for a friend still being added, and goes with
   assert.match(h[0], /if \(!go\) \{ drawSummary\(\); return; \}/);
 });
 
-test("a save sent while the phone says it is offline waits at once (no five quick resends first)", () => {
-  assert.match(/\nasync function callApiOnce_\([\s\S]*?\n\}\n/.exec(app)[0], /const offline = navigator\.onLine === false && isSaveAction_\(action\);\s*if \(!offline && attempt </);
+test("nothing is sent again while the phone says it is offline: a save waits at once, a check gives up at once", () => {
+  assert.match(/\nasync function callApiOnce_\([\s\S]*?\n\}\n/.exec(app)[0], /const offline = navigator\.onLine === false;\s*if \(!offline && attempt </);
 });

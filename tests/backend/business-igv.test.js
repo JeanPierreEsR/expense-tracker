@@ -84,6 +84,8 @@ test("project and company screens show totals WITHOUT IGV; the entry and every o
   const rt = setup();
   const co = company(rt);
   const casa = project(rt, co.id);
+  const overview = () => rt.api("getPeriodSummary", { startDate: "2026-10-05", endDate: "2026-10-05" }).totals;
+  const before = overview();
   income(rt, casa, 1180, { igv_amount: 180 });
   cost(rt, casa, 236, { igv_amount: 36 });
   cost(rt, casa, 100);                                   // no IGV on this one (a market receipt)
@@ -103,10 +105,11 @@ test("project and company screens show totals WITHOUT IGV; the entry and every o
   // the entries themselves, and the screens that are not business ones, still see what was paid
   const listed = rt.api("listEntries", { projectId: casa.id });
   assert.deepEqual(listed.map((e) => Number(e.amount)).sort((a, b) => a - b), [100, 236, 1180]);
-  // Overview keeps the full amount paid: IGV is not subtracted there (the seeded entries sit in other months, so only ours count)
-  const summary = rt.api("getPeriodSummary", { startDate: "2026-10-05", endDate: "2026-10-05" });
-  assert.equal(summary.totals.income, 1180);
-  assert.equal(summary.totals.expense, 336);
+  // Overview keeps the full amount paid: IGV is not subtracted there (what ours added: the seeded entries move with today's date
+  // and can land on this day too)
+  const after = overview();
+  assert.equal(Math.round((after.income - before.income) * 100) / 100, 1180);
+  assert.equal(Math.round((after.expense - before.expense) * 100) / 100, 336);
 });
 
 test("without any IGV a screen looks exactly as before (no igv key on the currency cards)", () => {
