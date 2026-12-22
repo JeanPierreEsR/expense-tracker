@@ -10,6 +10,7 @@ var TG_CARD_PREFIX_ = 'TG_CARD:';
 var TG_CARDS_SEEN_KEY_ = 'TG_CARDS_SEEN_VERSION';   // ENTRIES_VERSION when every listed card was last checked: same = nothing to look at
 var TG_CARDS_SEEDED_KEY_ = 'TG_CARDS_SEEDED';
 var TG_CARDS_PER_RUN_ = 20;
+var TG_CARDS_RUN_MS_ = 20 * 1000;   // and at most 20 s a run: Telegram sometimes takes 3 s a card (seen 2026-12-22)
 var TG_CARDS_SEED_DAYS_ = 30;
 
 function noteCardButtons_(messageId, entryId) {
@@ -50,9 +51,11 @@ function clearStaleCardButtons_() {
 
   var entries = getEntriesByIds_(cards.map(function (k) { return all[k]; }));
   var stale = cards.filter(function (k) { var e = entries[all[k]]; return !e || e.status === 'confirmed'; });
-  var left = stale.length;
+  // Newest first: a card just dealt with in the app never waits behind a backlog of old ones.
+  stale.sort(function (a, b) { return Number(b.slice(TG_CARD_PREFIX_.length)) - Number(a.slice(TG_CARD_PREFIX_.length)); });
+  var left = stale.length, t0 = Date.now();
   for (var i = 0; i < stale.length && i < TG_CARDS_PER_RUN_; i++) {
-    if (runOverBudget_('telegram buttons')) break;
+    if (Date.now() - t0 >= TG_CARDS_RUN_MS_ || runOverBudget_('telegram buttons')) break;
     var id = stale[i].slice(TG_CARD_PREFIX_.length), res;
     try { res = removeCardButtons_(chatId, Number(id)); }
     catch (err) { console.error('clearStaleCardButtons_: ' + err); break; }   // Telegram unreachable: the next run
