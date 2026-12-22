@@ -1025,7 +1025,8 @@ async function addsDone_(key, onWait) {
 
 // Quick buttons for choosing SEVERAL people (Shared with, a Programmed item's split, Split a bill): the five used most recently,
 // anyone already picked (so a pick never hides behind More), then "More…". opts: { box, items, selected (Set), first (ids that always
-// lead, e.g. a trip's group), lastUsed, onToggle(id), onMore(), chip(item, el) (extra set-up of each chip) }. Returns the chips.
+// lead, e.g. a trip's group), lastUsed, onToggle(id), onMore(), chip(item, el) (extra set-up of each chip), addBtn (id of the
+// "+ Add friend…" under the buttons: hidden while "More…" shows, which has its own; owner, 2026-12-22) }. Returns the chips.
 function renderFriendQuickChips_(opts) {
   const box = opts.box;
   box.innerHTML = "";
@@ -1060,6 +1061,7 @@ function renderFriendQuickChips_(opts) {
     more.addEventListener("click", () => opts.onMore());
     box.appendChild(more);
   }
+  if (opts.addBtn) document.getElementById(opts.addBtn).hidden = items.length > chips.length;
   return chips;
 }
 // A chip that is a real button; `pressed` (true / false) for one that is picked or not, left out for one that only does something.
@@ -1077,6 +1079,8 @@ function chipButton_(className, pressed) {
 // Call it at the END of the function that fills the box. opts: { fixed: values that stay first ("me"), top(people) → ids,
 // always(id) → stays listed (a trip's group), lastUsed(id), title(), addLabel() }. An empty value or a greyed line also stays first.
 const PERSON_MORE_ = "__more__";
+// The "+ Add…" / "+ New client…" line of a box (never "Ana · Adding…", nor a new friend typed but not saved yet).
+function isAddLine_(x) { return x.value !== ADDING_ && !x.dataset.newName && (x.value.startsWith("__add") || x.value === "__new__"); }
 const selectValue_ = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
 function personShortList_(sel, opts) {
   if (!sel) return;
@@ -1088,6 +1092,7 @@ function personShortList_(sel, opts) {
   if (oldMore) {
     const shown = new Set([...sel.options].map((x) => x.value));
     (o.people || []).forEach((p) => { if (!shown.has(p.id) && o.optionFor[p.id]) sel.insertBefore(o.optionFor[p.id], oldMore); });
+    if (o.addOption && o.addOption.parentNode !== sel) sel.appendChild(o.addOption);
     oldMore.remove();
   }
   const all = [...sel.options];
@@ -1120,7 +1125,9 @@ function personShortList_(sel, opts) {
   const order = all.filter(isFixed)
     .concat(top.map((id) => o.optionFor[id]).filter((x) => !always(x)))
     .concat(all.filter((x) => !special(x) && always(x)))
-    .concat(short ? [] : [more], all.filter(isTail));
+    .concat(short ? [] : [more], all.filter((x) => isTail(x) && (short || !isAddLine_(x))));
+  // Beside "More…" the "+ Add…" line only invites a wrong tap (owner, 2026-12-22): it lives inside More…, on the screen's own button.
+  o.addOption = all.find(isAddLine_) || null;
   if (order.length !== all.length || order.some((x, i) => x !== all[i])) {   // (unchanged: the box is left alone)
     sel.innerHTML = "";
     order.forEach((x) => sel.appendChild(x));
@@ -1225,6 +1232,8 @@ function installPersonShort_(sel) {
       this.insertBefore(o.optionFor[v], before || null);
     }
     selectValue_.set.call(this, v);
+    // "+ Add…" came back only for the add asked for inside More… (below): it goes again once the box holds something else.
+    if (o.addOption && v !== o.addOption.value && o.addOption.parentNode === this && [...this.options].some((x) => x.value === PERSON_MORE_)) o.addOption.remove();
     if (!String(v || "").startsWith("__")) o.last = selectValue_.get.call(this);
   } });
 }
@@ -1272,12 +1281,12 @@ document.addEventListener("change", (e) => {
   // the pick made on the screen came back as the phone's list, a second time, for nothing.
   sel.blur();
   selectValue_.set.call(sel, o.last || "");
-  const add = [...sel.options].find((x) => x.value.startsWith("__add") || x.value === "__new__");
+  const add = o.addOption;
   openFriendScreen_({
     title: o.title ? o.title() : "", noneKey: o.noneKey,
     items: o.people || [], current: o.last,
     onPick: (id) => { sel.blur(); sel.value = id; sel.dispatchEvent(new Event("change", { bubbles: true })); },
-    onAdd: add ? () => { selectValue_.set.call(sel, add.value); sel.dispatchEvent(new Event("change", { bubbles: true })); } : null,
+    onAdd: add ? () => { sel.blur(); sel.appendChild(add); selectValue_.set.call(sel, add.value); sel.dispatchEvent(new Event("change", { bubbles: true })); } : null,
     addLabel: add ? add.textContent : "",
   });
 }, true);
@@ -2875,6 +2884,7 @@ function renderTagChips_(box, opts) {
     onDone: (ids) => opts.onPicked(ids)
   }));
   box.appendChild(more);
+  box._tagAddBtn = opts.addBtn;   // "+ Add tag…" under the chips: hidden while "More…" shows, which has its own (owner, 2026-12-22)
   box._tagFitW = -1;
   fitTagRows_(box);
   // A box drawn while its window or fold is closed has no width yet: it is fitted when it shows (and when the phone turns).
@@ -2891,6 +2901,8 @@ function fitTagRows_(box) {
   const chips = [...box.querySelectorAll(".tag-chip:not(.more-chip)")];
   chips.forEach((c) => { c.hidden = false; });
   more.hidden = true;
+  const add = box._tagAddBtn && document.getElementById(box._tagAddBtn);
+  if (add) add.hidden = false;
   box._tagFitW = box.offsetWidth;
   if (!box._tagFitW) return;
   // Measured against the box itself: a window that grows from the bottom moves as chips are hidden.
@@ -2900,6 +2912,7 @@ function fitTagRows_(box) {
   if (rows.length <= 3) return;
   chips.forEach((c, i) => { if (tops[i] > rows[2]) c.hidden = true; });
   more.hidden = false;
+  if (add) add.hidden = true;
   for (let i = tops.filter((t) => t <= rows[2]).length - 1; i >= 0 && topIn(more) > rows[2]; i--) chips[i].hidden = true;
 }
 
@@ -2918,7 +2931,8 @@ function populateTags() {
       ids.forEach((id) => selectedTagIds.add(id));
       populateTags();
     },
-    onAdd: () => document.getElementById("add-tag-btn").click()
+    onAdd: () => document.getElementById("add-tag-btn").click(),
+    addBtn: "add-tag-btn"
   });
   // The Annual tag changes what budgets count, and nothing else says so while tagging: a line appears while it is ticked.
   syncAnnualTagHint_();
@@ -3268,14 +3282,17 @@ document.getElementById("repayment-friend").addEventListener("change", async (e)
   repaymentFriendTouched_ = true;
   if (e.target.value !== "__add__") { updateRepaymentUi_(); updateAutoTransferDescription_(); syncConversionAmount_(); return; }   // a loan's / repayment's automatic description follows the person
   const name = await askName_(tr("prompt.friendName"));
-  e.target.value = meta.friends.length ? meta.friends[0].id : "";
+  // No name, or the add failed: back to what the box held, never someone the person did not choose (owner, 2026-12-22).
+  e.target.value = (e.target._personShort && e.target._personShort.last) || "";
   if (name && name.trim()) {
     const friend = await addFriendShown_(name.trim(), null, { select: e.target, back: e.target.value });
     if (!friend) return;
     refreshFriendChips_();
     populateRepaymentFriendOptions_();
     document.getElementById("repayment-friend").value = friend.id;
+    updateRepaymentUi_();   // as for any other pick: the friend chosen before left their debt and its amount on the form
     updateAutoTransferDescription_();
+    syncConversionAmount_();
   }
 });
 
@@ -3791,7 +3808,7 @@ function renderSplitFriendChips() {
   const items = eligible.map((f) => ({ id: f.id, label: friendLabel_(f) }));
   const redraw = () => { renderSplitFriendChips(); renderSplitRows(); renderSplitSummary(); };
   const chips = renderFriendQuickChips_({
-    box: container, items, selected: splitFriendIds,
+    box: container, items, selected: splitFriendIds, addBtn: "split-add-friend-btn",
     first: eligible.filter(isGroupFriend_).map((f) => f.id),
     onToggle: (id) => { toggleSplitFriend_(id); redraw(); saveEntryDraftNow_(); },   // at once: the app can be closed right after a tap
     onMore: () => openFriendScreen_({
@@ -3810,8 +3827,8 @@ function renderSplitFriendChips() {
   // The trip's group picked: everyone else folds away (its other people are counted in the group), so only the group chip
   // stays; tapping it again brings the whole list back (owner, 2026-11-15).
   const groupPicked = eligible.some((f) => isGroupFriend_(f) && splitFriendIds.has(f.id));
-  document.getElementById("split-add-friend-btn").hidden = groupPicked;
   if (groupPicked) {
+    document.getElementById("split-add-friend-btn").hidden = true;
     chips.forEach(({ item, chip }) => { chip.hidden = !splitFriendIds.has(item.id); });
     const more = container.querySelector(".more-chip");
     if (more) more.hidden = true;
@@ -7459,7 +7476,7 @@ function openEntriesSplitSheet_() {
   };
   const drawChips = () => {
     const chips = renderFriendQuickChips_({
-      box: document.getElementById("entries-bulk-split-chips"), items, selected: st.picked,
+      box: document.getElementById("entries-bulk-split-chips"), items, selected: st.picked, addBtn: "entries-bulk-split-add",
       first: group ? [group.id] : [],
       onToggle: (id) => {
         if (st.picked.has(id)) st.picked.delete(id); else st.picked.add(id);
@@ -7480,7 +7497,7 @@ function openEntriesSplitSheet_() {
       }),
     });
     // The trip's group picked: no new friend here (its other people are counted in the group).
-    document.getElementById("entries-bulk-split-add").hidden = !!(group && st.picked.has(group.id));
+    if (group && st.picked.has(group.id)) document.getElementById("entries-bulk-split-add").hidden = true;
     // The trip's group picked: everyone else folds away, as in the "+" form (its other people are counted in the group).
     if (group && st.picked.has(group.id)) {
       chips.forEach(({ item, chip }) => { chip.hidden = !st.picked.has(item.id); });
@@ -7797,7 +7814,8 @@ function openReviewTagsSheet_(entry) {
       selected: picked,
       onToggle: (id) => { if (picked.has(id)) picked.delete(id); else picked.add(id); draw(); },
       onPicked: (ids) => { picked.clear(); ids.forEach((id) => picked.add(id)); draw(); },
-      onAdd: () => document.getElementById("review-tags-add").click()
+      onAdd: () => document.getElementById("review-tags-add").click(),
+      addBtn: "review-tags-add"
     });
     document.getElementById("review-tags-add").addEventListener("click", async () => {
       const name = await askName_(tr("prompt.tagName"));
@@ -32011,7 +32029,7 @@ function renderRecurringSplitFriendChips() {
   };
   const redraw = () => { renderRecurringSplitFriendChips(); renderRecurringSplitRows(); renderRecurringSplitSummary(); };
   renderFriendQuickChips_({
-    box: document.getElementById("recurring-split-friend-chips"), items, selected: recurringSplitFriendIds,
+    box: document.getElementById("recurring-split-friend-chips"), items, selected: recurringSplitFriendIds, addBtn: "recurring-split-add-friend-btn",
     onToggle: (id) => { toggle(id); redraw(); },
     onMore: () => openFriendScreen_({
       many: true, items, selected: [...recurringSplitFriendIds], top: friendQuickIds_(items),
@@ -32274,7 +32292,8 @@ function populateRecurringTags_() {
       ids.forEach((id) => recurringTagIds_.add(id));
       populateRecurringTags_();
     },
-    onAdd: () => document.getElementById("recurring-add-tag-btn").click()
+    onAdd: () => document.getElementById("recurring-add-tag-btn").click(),
+    addBtn: "recurring-add-tag-btn"
   });
   const hint = document.getElementById("recurring-annual-hint");
   hint.hidden = !recurringTagIds_.has("system-annual");
@@ -42345,7 +42364,8 @@ document.getElementById("loan-friend").addEventListener("change", async (e) => {
   document.getElementById("loan-friend-error").hidden = true;
   if (e.target.value !== "__add__") return;
   const name = await askName_(tr("prompt.friendName"));
-  e.target.value = meta.friends.length ? meta.friends[0].id : "";
+  // No name, or the add failed: back to what the box held, never someone the person did not choose (owner, 2026-12-22).
+  e.target.value = (e.target._personShort && e.target._personShort.last) || "";
   if (name && name.trim()) {
     loanFriendAdding_ = true;   // (the first-use loan practice waits for the new friend to be picked)
     try {
@@ -45677,7 +45697,7 @@ function renderBillPeople_() {
   };
   const redraw = () => { renderBillPeople_(); renderBillItems_(); renderBillTipCustom_(); recomputeBill_(); };
   renderFriendQuickChips_({
-    box: document.getElementById("bill-people-chips"), items, selected: billState.people,
+    box: document.getElementById("bill-people-chips"), items, selected: billState.people, addBtn: "bill-add-friend",
     onToggle: (id) => { toggle(id); redraw(); },
     onMore: () => openFriendScreen_({
       many: true, items, selected: [...billState.people], top: friendQuickIds_(items),
