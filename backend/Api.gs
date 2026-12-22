@@ -2861,7 +2861,7 @@ function addPaymentMethod(payload) {
 
 // ---- Accounts & cards screen (More tab): add + edit in one action ----
 
-var PAYMENT_METHOD_TYPES_ = ['credit', 'debit', 'cash', 'transfer', 'wallet', 'investment'];
+var PAYMENT_METHOD_TYPES_ = ['credit', 'debit', 'cash', 'transfer', 'wallet', 'investment', 'cheque'];   // cheque: a company copy's Cheques account only (CompanyCopy.gs)
 // 'transfer' is no longer offered for a NEW account (owner, 2026-11-02: a bank transfer always leaves a real account, and the
 // word already means a move between your own accounts); an account that has it keeps it.
 
@@ -2933,7 +2933,7 @@ function savePaymentMethod(payload) {
   var id = payload.id ? String(payload.id) : '';
   // The interbank codes (a whole pasted CCI or its last 4), checked first too (AccountCci.gs).
   pmCheckCci_(payload.cci_last_4, pmCciCheckCurrencies_(payload, type, id ? getAllRows('Payment Methods').find(function (p) { return String(p.id) === id; }) : null));
-  if (!id && type === 'transfer') throw new Error(tr_('err.pmType'));
+  if (!id && (type === 'transfer' || type === 'cheque')) throw new Error(tr_('err.pmType'));
   if (id && type !== 'cash' && isBasicCashAccount_(id)) throw new Error(tr_('err.pmCashType'));
   var taken = getAllRows('Payment Methods').some(function (pm) {
     return String(pm.id) !== id && String(pm.nickname).trim().toLowerCase() === nickname.toLowerCase();

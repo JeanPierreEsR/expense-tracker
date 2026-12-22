@@ -237,8 +237,15 @@ function monthCloseState_(month) {
     // December: the months of that year that ended and are not closed, so the year can be finished from one card (owner, 2026-11-24).
     year_open: /-12$/.test(month) ? monthsOpenInYear_(month.slice(0, 4)) : [],
     package: packageState_(month),   // piece 10 (AccountantPackage.gs)
-    accounts: ended && !closed ? accountBalancesAt_(monthLastDay_(month)) : []
+    accounts: ended && !closed ? bankCheckAccounts_(month) : []
   };
+}
+
+// The balances the close asks to compare with the bank: not the Cheques account (what it holds is not at the bank yet).
+function bankCheckAccounts_(month) {
+  var cheques = {};
+  getAllRows('Payment Methods').forEach(function (p) { if (p.type === 'cheque') cheques[p.id] = true; });
+  return accountBalancesAt_(monthLastDay_(month)).filter(function (b) { return !cheques[b.payment_method_id]; });
 }
 
 function requireCompanyClose_() {

@@ -9558,7 +9558,7 @@ async function startEditEntry(entry) {
   setIgvState_(Number(entry.igv_amount) > 0, entry.igv_amount, true);   // the stored figure is kept exactly until the person changes it
   setDetractionState_(entry);
   setContractPayState_(entry);
-  setVoucherState_(entry);   // piece 10: how it was paid and its receipt
+  setVoucherState_(entry);   // piece 10: its receipt
   syncUnitField_(entry.unit_id || "");   // its unit (Units.gs)
 
   document.getElementById("edit-mode-banner").hidden = false;
@@ -25052,7 +25052,7 @@ function openPmModal_(pm) {
   const typeSel = document.getElementById("pm-type");
   typeSel.innerHTML = "";
   // "Investment platform" is offered to everyone (a copy that skipped the welcome step has no other way to add a platform).
-  const types = [...PM_TYPES_, ...(pm && pm.type === "transfer" ? ["transfer"] : []), ...(!companyCopyOn_() || (pm && pm.type === "investment") ? ["investment"] : [])];   // none on a company copy
+  const types = [...PM_TYPES_, ...(pm && (pm.type === "transfer" || pm.type === "cheque") ? [pm.type] : []), ...(!companyCopyOn_() || (pm && pm.type === "investment") ? ["investment"] : [])];   // none on a company copy
   types.forEach((t) => {
     const o = document.createElement("option");
     o.value = t;
@@ -25064,9 +25064,9 @@ function openPmModal_(pm) {
   pmModalState.cur = kindCurrency_(pmModalState.kind);
   pmModalState.currencies = pm ? accountCurrencyList_(pm) : null;   // (an existing account shows what it has, even nothing; a new one starts on a default)
   const basicCash = isBasicCashPm_(pm);
-  typeSel.disabled = basicCash;
+  typeSel.disabled = basicCash || !!(pm && pm.type === "cheque");   // the Cheques account stays one, like Cash
   document.getElementById("pm-cash-hint").hidden = !basicCash;
-  document.getElementById("pm-bank-digits").hidden = basicCash;   // Cash has no bank and no digits (testers 2.68.2)
+  document.getElementById("pm-bank-digits").hidden = basicCash || !!(pm && pm.type === "cheque");   // Cash has no bank and no digits (testers 2.68.2)
   // A wallet tied to a bank account must not be added as a wallet: the bank account behind it is the account (owner's rule, 2026-10-18).
   const walletWarn = () => { document.getElementById("pm-wallet-warning").hidden = typeSel.value !== "wallet"; };
   typeSel.onchange = () => { if (!pmModalState.id) pmModalState.currencies = null; walletWarn(); renderPmCurrency_(); renderPmWallets_(); renderPmMoreDigits_(); renderPmCci_(); };
@@ -30692,43 +30692,30 @@ function populateBusinessOptions_() {
   syncIgvField_();
   syncDetractionField_();   // a company's income: "With detracción" (Detractions.gs)
   syncContractPayField_();   // a company's expense on a project with contracts: "Contract payment" (Contracts.gs)
-  syncVoucherField_();   // piece 10: how it was paid and its receipt
+  syncVoucherField_();   // piece 10: its receipt
   syncUnitField_();   // the chosen project's unit (Units.gs)
   syncReceiptField_();
 }
 
-// ---- How it was paid and the receipt (Business 2, piece 10; company copies, an expense or income) ----
+// ---- The receipt (Business 2, piece 10; company copies, an expense or income) ----
 function syncVoucherField_() {
   const field = document.getElementById("voucher-field");
   if (!field || !meta) return;
   field.hidden = !(companyCopyOn_() && (selectedType === "expense" || selectedType === "income"));
   const t = document.getElementById("voucher-type").value;
   document.getElementById("voucher-detail").hidden = field.hidden || !t || t === "none";
-  syncVoucherCash_();
 }
-// "Cash" is a choice only when the entry's account is a cash account (owner, 2026-11-27: money from a bank account was never paid in
-// cash). The option is taken out of the list, not hidden: an iPhone shows hidden options anyway. Same test as the package's guess
-// (AccountantPackage.gs pkgPayMethod_): the built-in Cash account or any account of type cash.
-var voucherCashOpt_ = null;   // (var: syncVoucherField_ may run before this line)
-function voucherCashOption_() { return voucherCashOpt_ || (voucherCashOpt_ = document.querySelector('#voucher-pay option[value="cash"]')); }
-function voucherCashAllowed_() {
+// True when the form's account is a cash account: the built-in Cash or any account of type cash (the package's own test).
+function accountIsCash_() {
   const id = document.getElementById("payment_method").value;
   const pm = ((meta && meta.paymentMethods) || []).find((p) => String(p.id) === String(id));
   return !!pm && (isBasicCashPm_(pm) || pm.type === "cash");
 }
-function syncVoucherCash_() {
-  const sel = document.getElementById("voucher-pay");
-  const ok = voucherCashAllowed_();
-  if (ok && !voucherCashOption_().parentNode) sel.insertBefore(voucherCashOption_(), sel.querySelector('option[value="wallet"]'));
-  if (!ok && voucherCashOption_().parentNode) {
-    if (sel.value === "cash") sel.value = "";
-    voucherCashOption_().remove();
-  }
-}
+// How it was paid is not asked any more (owner, 2026-12-22): the package reads it from the account (AccountantPackage.gs pkgPayMethod_).
+// An older entry keeps the answer it has, until its account is changed here: then that answer is cleared, or it would contradict it.
+var voucherOldPay_ = null;   // { account } of the edited entry that carries one (var: setVoucherState_ may run before this line)
 function setVoucherState_(entry) {
-  const sel = document.getElementById("voucher-pay");
-  if (!voucherCashOption_().parentNode) sel.insertBefore(voucherCashOption_(), sel.querySelector('option[value="wallet"]'));   // syncVoucherField_ below decides
-  sel.value = (entry && entry.pay_method) || "";
+  voucherOldPay_ = entry && entry.pay_method ? { account: String(entry.payment_method_id || "") } : null;
   document.getElementById("voucher-type").value = (entry && entry.receipt_type) || "";
   document.getElementById("voucher-no").value = (entry && entry.receipt_no) || "";
   document.getElementById("voucher-date").value = (entry && String(entry.receipt_date || "").slice(0, 10)) || "";
@@ -30739,15 +30726,13 @@ function voucherFieldsToSend_() {
   if (document.getElementById("voucher-field").hidden) return {};
   const type = document.getElementById("voucher-type").value;
   const keep = type && type !== "none";
-  const pay = document.getElementById("voucher-pay").value;
-  return { pay_method: pay === "cash" && !voucherCashAllowed_() ? "" : pay, receipt_type: type,
+  const out = { receipt_type: type,
     receipt_no: keep ? document.getElementById("voucher-no").value.trim() : "", receipt_date: keep ? document.getElementById("voucher-date").value : "" };
+  if (voucherOldPay_ && document.getElementById("payment_method").value !== voucherOldPay_.account) out.pay_method = "";
+  return out;
 }
 document.getElementById("voucher-type").addEventListener("change", syncVoucherField_);
-document.getElementById("payment_method").addEventListener("change", syncVoucherCash_);
 document.getElementById("payment_method").addEventListener("change", () => { if (!detrTouched_) syncDetractionField_(); });   // cash: no detracción by default
-// The account can also be filled in by the app itself (no change event): the list is checked again as it is opened.
-["pointerdown", "focus"].forEach((ev) => document.getElementById("voucher-pay").addEventListener(ev, syncVoucherCash_));
 
 // ---- "Pays expected payment" (an income on a project) ----
 // FIFO by default: a NEW income on a project pre-selects the oldest-due open expected payment of that project in the same
@@ -31166,7 +31151,7 @@ function syncDetractionField_() {
     // Not ticked on the sale of a unit, money received in cash, or a refund (owner, 2026-11-27; testers 2.80.0: on cash it moved money
     // from Cash to the Banco de la Nación nobody asked for). The person can still tick it.
     const refund = !!cat && (String(cat.key || "") === "refunds" || String(cat.name) === "Refunds");
-    toggle.checked = !(cat && DETR_SALE_KEYS_.includes(String(cat.key || ""))) && !refund && !voucherCashAllowed_();
+    toggle.checked = !(cat && DETR_SALE_KEYS_.includes(String(cat.key || ""))) && !refund && !accountIsCash_();
   }
   document.getElementById("detraction-detail").hidden = !toggle.checked;
   document.getElementById("detraction-pen-box").hidden = detrCur_() === "PEN";
@@ -31481,7 +31466,7 @@ function setBusinessPick_(value) {
   setIgvState_(false);                                // ... and IGV with setIgvState_
   setDetractionState_(null);                          // ... and the detracción (a new income: its default)
   setContractPayState_(null);                         // ... and a contract payment
-  setVoucherState_(null);                             // ... and how it was paid / its receipt (piece 10)
+  setVoucherState_(null);                             // ... and its receipt (piece 10)
   syncUnitField_("");                                 // ... and no unit
   syncProjectSplitButton_();                          // "Split between projects" follows the pick (Business 2, piece 6)
 }

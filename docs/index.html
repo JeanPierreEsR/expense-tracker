@@ -539,16 +539,8 @@
             </div>
           </div>
 
-          <!-- Business 2, piece 10 (company copies): how it was paid and its receipt, for the accountant's package. -->
+          <!-- Business 2, piece 10 (company copies): its receipt, for the accountant's package (how it was paid comes from the account). -->
           <div id="voucher-field" hidden>
-            <label for="voucher-pay" data-i18n="voucher.pay">How it was paid</label>
-            <select id="voucher-pay">
-              <option value="" data-i18n="voucher.pay.none">—</option>
-              <option value="transfer" data-i18n="voucher.pay.transfer">Transfer</option>
-              <option value="cash" data-i18n="voucher.pay.cash">Cash</option>
-              <option value="wallet" data-i18n="voucher.pay.wallet">Yape / Plin</option>
-              <option value="cheque" data-i18n="voucher.pay.cheque">Cheque</option>
-            </select>
             <label for="voucher-type" data-i18n="voucher.type">Receipt</label>
             <select id="voucher-type">
               <option value="" data-i18n="voucher.pay.none">—</option>
@@ -563,7 +555,7 @@
               <label for="voucher-date" data-i18n="voucher.date">Issue date (if not the same day)</label>
               <input type="date" id="voucher-date">
             </div>
-            <p class="hint" data-i18n="voucher.hint">For the accountant's package. Left empty, the package guesses how it was paid when it can.</p>
+            <p class="hint" data-i18n="voucher.hint">For the accountant's package.</p>
           </div>
 
           </div>

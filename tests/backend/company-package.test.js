@@ -188,12 +188,50 @@ test("a client's RUC goes into the movements file next to their income; a bad nu
   assert.equal(row[head.indexOf("RUC / DNI")], "20123456789");
 });
 
-test("the form offers 'Cash' only for a cash account, and never sends it for another (owner, 2026-11-27)", () => {
-  const app = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "docs", "app.js"), "utf8");
-  assert.match(app, /function voucherCashAllowed_\(\) \{[\s\S]{0,300}return !!pm && \(isBasicCashPm_\(pm\) \|\| pm\.type === "cash"\);/);
-  assert.match(app, /if \(sel\.value === "cash"\) sel\.value = "";\n    voucherCashOption_\(\)\.remove\(\);/, "taken out of the list (an iPhone shows hidden options)");
-  assert.match(app, /pay_method: pay === "cash" && !voucherCashAllowed_\(\) \? "" : pay/);
-  assert.match(app, /document\.getElementById\("payment_method"\)\.addEventListener\("change", syncVoucherCash_\);/);
+test("how it was paid comes from the account; an older entry's own answer wins (owner, 2026-12-22)", () => {
+  const rt = companyCopy();
+  rt.sheet("Entries").rows.length = 1;
+  rt.run("ROWS_MEMO_ = null;");
+  const acct = (nickname, type) => rt.api("addPaymentMethod", { nickname, type }).id;
+  const bank = acct("Banco prueba", "debit"), card = acct("Tarjeta prueba", "credit"), yape = acct("Yape prueba", "wallet"), cash = acct("Caja chica", "cash");
+  const cheques = rt.rows("Payment Methods").find((p) => p.type === "cheque").id;
+  const add = (description, payment_method_id, over = {}) => rt.api("createEntry", { type: "expense", date: day(5), amount: 10, currency: "PEN",
+    category_id: cat(rt, "expense"), description, payment_method_id, paid_by: "me", ...over });
+  add("Banco", bank); add("Tarjeta", card); add("Billetera", yape); add("Yape a Ana", bank, { source: "whatsapp" }); add("Caja", cash);
+  add("Pago con cheque 001", bank); add("Con respuesta", bank, { pay_method: "wallet" });
+  add("Cobro", cheques, { type: "income", category_id: cat(rt, "income") });
+  const mv = file(rt.api("getAccountantPackage", { month: ym }), "movements");
+  const col = mv[0].indexOf("How it was paid"), what = (d) => mv.find((r) => r.includes(d))[col];
+  assert.deepEqual(["Banco", "Tarjeta", "Billetera", "Yape a Ana", "Caja", "Pago con cheque 001", "Con respuesta", "Cobro"].map(what),
+    ["Through the bank", "Card", "Through the bank", "Through the bank", "Cash", "Cheque", "Yape / Plin", "Cheque"]);
+});
+
+test("a company copy has one Cheques account: a received cheque waits there until it is deposited; never made twice, never elsewhere", () => {
+  const rt = companyCopy();
+  const list = () => rt.rows("Payment Methods").filter((p) => p.type === "cheque");
+  assert.equal(list().length, 1);
+  rt.run("ensureChequeAccount_()");
+  assert.equal(list().length, 1);
+  const id = list()[0].id, at = (d) => JSON.parse(rt.run(`JSON.stringify(accountBalancesAt_("${d}"))`)).filter((b) => b.payment_method_id === id).map((b) => [b.currency, b.amount]);
+  rt.api("createEntry", { type: "income", date: day(5), amount: 500, currency: "PEN", category_id: cat(rt, "income"), description: "Cheque de cliente", payment_method_id: id, paid_by: "me" });
+  assert.deepEqual(at(day(6)), [["PEN", 500]]);
+  rt.api("createEntry", { type: "transfer", date: day(8), amount: 500, currency: "PEN", payment_method_id: id, to_payment_method_id: pm(rt), description: "Depósito", paid_by: "me" });
+  assert.deepEqual(at(day(9)), [["PEN", 0]]);
+  assert.ok(!rt.api("getMonthClose", { month: ym }).accounts.some((a) => a.payment_method_id === id), "not compared with the bank at the close");
+  assert.throws(() => rt.api("savePaymentMethod", { nickname: "Otros cheques", type: "cheque" }));
+  rt.api("savePaymentMethod", { id, nickname: "Cheques por cobrar", type: "cheque" });   // renamed like any account
+  // One the person removed is not made again; another kind of copy never gets one.
+  rt.run(`deleteRowsWhere_('Payment Methods', function (p) { return p.type === 'cheque'; }); ensureChequeAccount_();`);
+  assert.equal(list().length, 0);
+  const { rt: plain } = freshApp({ small: true });
+  plain.run("ensureChequeAccount_()");
+  assert.ok(!plain.rows("Payment Methods").some((p) => p.type === "cheque"));
+});
+
+test("the form no longer asks how it was paid; changing the account clears an older entry's answer", () => {
+  const read = (f) => require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "docs", f), "utf8");
+  assert.ok(!read("index.html").includes("voucher-pay"));
+  assert.match(read("app.js"), /if \(voucherOldPay_ && document\.getElementById\("payment_method"\)\.value !== voucherOldPay_\.account\) out\.pay_method = "";/);
 });
 
 test("detracción and construction contracts in the package (owner, 2026-11-26)", () => {
