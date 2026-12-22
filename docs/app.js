@@ -1008,7 +1008,7 @@ async function addsDone_(key, onWait) {
   // A stand-in with no connection behind it (a trip or account saved behind the screen while offline) is waiting too.
   let offWatch = null;
   const off = new Promise((r) => {
-    if (navigator.onLine === false) { r("waiting"); return; }
+    if (noConnection_()) { r("waiting"); return; }
     offWatch = () => r("waiting");
     window.addEventListener("offline", offWatch, { once: true });
   });
@@ -1592,6 +1592,43 @@ async function callApi(action, payload, attempt = 1, startedAt = performance.now
   }
 }
 
+// ---- Is there any connection at all? ----
+// The phone's own signal (navigator.onLine) cannot be trusted alone: an iPhone in airplane mode told the app it was online (owner,
+// 2026-12-22), so every check was resent six times. When a request fails, the app now also asks its own site for the tiny version
+// file: if that fails at once too, twice, there is no connection. A silent or slow line is never taken for none, so a weak signal
+// keeps its resends. While there is none it looks again every 5 s, and says "online" itself, because the phone may not.
+let noLine_ = false, lineCheck_ = null, lineTimer_ = null;
+function noConnection_() { return navigator.onLine === false || noLine_; }
+async function siteFailsAtOnce_() {
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), 3000);
+  try { await fetch("version.json?line=" + Date.now(), { cache: "no-store", signal: stop.signal }); return false; }
+  catch (e) { return !stop.signal.aborted; }
+  finally { clearTimeout(timer); }
+}
+function checkLine_() {
+  if (!lineCheck_) {
+    lineCheck_ = (async () => {
+      if (!(await siteFailsAtOnce_())) { lineBack_(); return; }
+      if (!noLine_) {
+        await sleep(600);   // a second look: a phone just woken, or passing from Wi-Fi to mobile data, fails once and then works
+        if (!(await siteFailsAtOnce_())) return;
+        noLine_ = true;
+        window.dispatchEvent(new Event("offline"));
+      }
+      clearTimeout(lineTimer_);
+      lineTimer_ = setTimeout(() => { if (noLine_ && !document.hidden) checkLine_(); }, 5000);
+    })().finally(() => { lineCheck_ = null; });
+  }
+  return lineCheck_;
+}
+function lineBack_() {
+  if (!noLine_ || navigator.onLine === false) return;
+  window.dispatchEvent(new Event("online"));   // everything that waits for the connection listens to this
+}
+window.addEventListener("online", () => { noLine_ = false; clearTimeout(lineTimer_); });   // first of the "online" listeners: the rest see it
+document.addEventListener("visibilitychange", () => { if (!document.hidden && noLine_) checkLine_(); });
+
 const BUSY_RETRIES_ = 2;   // a "busy" answer is sent again this many times (callApiOnce_)
 
 async function callApiCounted_(action, payload, attempt, startedAt) {
@@ -1637,6 +1674,7 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
       clearTimeout(timeoutId);
     }
     json = await res.json();
+    if (apiUrl !== COMPANY_DEMO_API_) lineBack_();
   } catch (networkErr) {
     // Apps Script's free Web App "falls asleep" after a period of
     // inactivity — the first request after that can take 20+ seconds to
@@ -1645,9 +1683,11 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
     // backend is warm.
     // Nothing is tried again here while the phone says it has no connection at all: five quick resends cannot work. A save waits for
     // the connection at once and the amber bar shows now (testers 2.110, Nico: it came ~5 s late); a check of what is new gives up at
-    // once, so its "Checking…" line never spins for nothing (owner, 2026-12-22). navigator.onLine === true proves nothing, so a phone that thinks it is online keeps its resends
-    // (a sleeping server can look like a lost connection, see above) and a merely slow connection never shows the bar.
-    const offline = navigator.onLine === false;
+    // once, so its "Checking…" line never spins for nothing (owner, 2026-12-22). navigator.onLine === true proves
+    // nothing, so the app's own site is asked too (checkLine_); a phone that reaches it keeps its resends (a sleeping server can look
+    // like a lost connection, see above) and a merely slow connection never shows the bar.
+    if (!noConnection_() && networkErr.name !== "AbortError") await checkLine_();
+    const offline = noConnection_();
     if (!offline && attempt < (LONG_ACTIONS[action] ? 2 : 6)) {
       await sleep(400 * attempt);
       return callApi(action, payload, attempt + 1, startedAt);
@@ -1820,7 +1860,7 @@ function saveSlowEnd_(token) {
 // so whatever hides "Saving…" later still finds it).
 function saveSlowTick_() {
   const el = document.getElementById("app-toast");
-  if (!el || el.hidden || el.dataset.msg !== tr("common.savingToast") || navigator.onLine === false) return;
+  if (!el || el.hidden || el.dataset.msg !== tr("common.savingToast") || noConnection_()) return;
   const now = performance.now();
   let slow = false;
   saveInflight_.forEach((s) => { if (now - s.start >= saveSlowAfterMs_(s.action)) slow = true; });
@@ -5496,7 +5536,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
             { friendId, friendName, sayIfSettled: true });
           backgroundSaved = { kind: "money" };
         } else {
-        if (navigator.onLine === false) showToast_(tr("repay.waitingNet"), false, 20000);
+        if (noConnection_()) showToast_(tr("repay.waitingNet"), false, 20000);
         if (((meta && meta.capabilities) || {}).repayNothingOwed) {
           result = await callApi("recordRepayment", { ...repayPayload, ask_if_nothing_owed: true });
           if (result && result.nothing_owed) {
@@ -6466,7 +6506,7 @@ function buildEntryRow_(entry) {
     : refundRemovingOf_.has(entry.id)
     ? `<div class="entry-queue-status">${tr("refund.removing")}</div>`
     : entry._queueStatus === "saving"
-    ? `<div class="entry-queue-status">${tr(entry._queueWaiting || navigator.onLine === false ? "entry.waitingNet" : "entry.saving")}</div>`
+    ? `<div class="entry-queue-status">${tr(entry._queueWaiting || noConnection_() ? "entry.waitingNet" : "entry.saving")}</div>`
     : entry._queueStatus === "failed"
       ? `<div class="entry-queue-status entry-queue-failed">${tr("entry.saveFailedRetry")}</div>`
       : "";
@@ -10572,7 +10612,7 @@ async function flushEntryEdit_(id) {
   entryEditFlushStarted_.set(id, mySend);
   // With no connection at all the phone says so at once, not only once the call has given up (Nico, testers 2026-11-21: "Saving…"
   // was not even shown for the seconds before that).
-  if (navigator.onLine === false && !Spotlight.isRunning()) noteSaveWaiting_();
+  if (noConnection_() && !Spotlight.isRunning()) noteSaveWaiting_();
   try {
     // Loops so that if this entry's queued edit gets REPLACED by a newer
     // one while this attempt is still sending — the one case where that
@@ -10722,7 +10762,7 @@ function noteSaveWaiting_() {
 }
 // The saves waiting for a connection: marked so by their last try, or any save on its way while the phone says it is offline.
 function waitingSaves_() {
-  const off = navigator.onLine === false;
+  const off = noConnection_();
   const edits = getQueuedEdits_().filter((e) => e.status === "saving" && (e.waitingNet || off)).length;
   const money = getMoneyQueue_().filter((q) => q.status === "saving" && (q.waitingNet || off)).length;
   const review = reviewWaitingNet_ || off ? getQueuedReviewActions_().length : 0;
@@ -10737,7 +10777,7 @@ function renderSaveWaitingBanner_() {
   if (bar.dataset.msg !== text) { bar.textContent = text; bar.dataset.msg = text; }   // (re-set only when it changes: a screen reader reads each change)
   bar.hidden = !w.n;
   // While the bar says they are waiting, a "Saving…" message beside it says the opposite (re-check of 2.95.0, Rosa): it goes.
-  if (w.n && navigator.onLine === false) hideToast_(tr("common.savingToast"));
+  if (w.n && noConnection_()) hideToast_(tr("common.savingToast"));
   stackTopBanners_();
 }
 ["offline", "online"].forEach((ev) => window.addEventListener(ev, () => { renderSaveFailedBanner_(); redrawEntriesSafely_(); }));
@@ -10750,7 +10790,7 @@ function retryWaitingSaves_() {
   // next app open, though the message says it saves by itself when the connection is back).
   const review = getQueuedReviewActions_().length > 0;
   if (!edits.length && !money && !review && !screenJobsWaiting_.length && !addsWaitingNet_.length) { renderSaveFailedBanner_(); return; }
-  if (navigator.onLine === false) { noteSaveWaiting_(); redrawEntriesSafely_(); return; }
+  if (noConnection_()) { noteSaveWaiting_(); redrawEntriesSafely_(); return; }
   addsWaitingNet_.splice(0).forEach((job) => { job.waiting = false; if (job.redrawn) job.redrawn(); job.go(); });   // a friend, tag… added from a form ("Adding…" again)
   screenJobsWaiting_.splice(0).forEach((job) => { showToast_(job.shownText, true); runScreenJob_(job); });   // the other saves, in their order
   edits.forEach((e) => flushEntryEdit_(e.id));
@@ -10809,7 +10849,7 @@ function renderSaveFailedBanner_() {
   const banner = document.getElementById("save-failed-banner");
   const failed = getQueuedEdits_().filter((e) => e.status === "failed");
   const moneyFailed = getMoneyQueue_().filter((q) => q.status === "failed");
-  const off = navigator.onLine === false;
+  const off = noConnection_();
   const moneySaving = getMoneyQueue_().filter((q) => q.status === "saving" && !q.waitingNet && !off);   // (waiting ones: the amber bar)
   const reviewFailed = getReviewNotSaved_().concat(screenNotSaved_, getOtherCopyNotSaved_());
   if (!failed.length && !moneyFailed.length && !moneySaving.length && !reviewFailed.length) {
@@ -11087,7 +11127,7 @@ function renderMoneyQueueStrips_() {
     list.forEach((q) => {
       const row = document.createElement("div");
       row.className = "money-queue-row" + (q.status === "failed" ? " money-queue-failed" : "");
-      row.textContent = tr(q.status === "failed" ? "money.rowFailed" : q.waitingNet || navigator.onLine === false ? "money.rowWaiting" : "money.rowSaving", { what: q.label });
+      row.textContent = tr(q.status === "failed" ? "money.rowFailed" : q.waitingNet || noConnection_() ? "money.rowWaiting" : "money.rowSaving", { what: q.label });
       if (q.status === "failed") row.addEventListener("click", () => handleMoneyFailure_(q.id));
       el.appendChild(row);
     });
@@ -11430,7 +11470,7 @@ function renderCheckStatuses_() {
 }
 function setCheckStatus_(elementId, state, noun) {
   const el = document.getElementById(elementId);
-  const offline = navigator.onLine === false;
+  const offline = noConnection_();
   el.dataset.state = state;
   document.getElementById("offline-status").hidden = !(offline && CHECK_NOUNS_.some(checkFailed_));
   if (offline) {
@@ -12362,7 +12402,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const learn = !!(learnCheck && learnCheck.checked && !learnCheck.closest(".review-learn").hidden);
       const extra = Object.assign({}, planCheck && planCheck.checked && entry.plan_match ? { planId: entry.plan_match.recurring_id } : {}, split ? { split } : {}, learn ? { learn: true } : {});
       queueReviewAction_(entry.id, "confirm", fields, Object.keys(extra).length ? extra : null);
-      if (navigator.onLine === false) noteSaveWaiting_();   // said at once, and retried by itself when the connection is back
+      if (noConnection_()) noteSaveWaiting_();   // said at once, and retried by itself when the connection is back
       reviewItemLeaves_(item, list);
 
       try {
@@ -12378,7 +12418,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         // Stays queued — the next refreshReviewQueue (including on the
         // next app open) retries it automatically, no action needed here.
         // With no connection the person is told so (testers, 2026-11-22: the card just vanished).
-        if (navigator.onLine === false || /fetch|network|load failed|timed? ?out/i.test(String((err && err.message) || ""))) noteSaveWaiting_();
+        if (noConnection_() || /fetch|network|load failed|timed? ?out/i.test(String((err && err.message) || ""))) noteSaveWaiting_();
         practiceNActionFailed_(entry.id, err);   // (a practice entry that could not be confirmed stops the practice)
       }
     }));
@@ -14197,7 +14237,7 @@ function showScreen(name) {
   if (name === "budgets") {
     ensurePeriodSelectorIn("budgets");
     popTipVisit_("budgets");
-    refreshBudgets();
+    refreshBudgets().catch(() => {});   // (the screen itself shows a failed load)
   }
   if (name === "projections") {
     // Projections works by month or year: a Week shown elsewhere becomes the month holding the week's Thursday; All-time and Custom
@@ -14211,6 +14251,7 @@ function showScreen(name) {
   }
   if (name === "loans") {
     loansLoad_ = refreshLoans();
+    loansLoad_.catch(() => {});   // (the screen itself shows a failed load)
   }
   if (name === "more") {
     applyBusinessVisibility_({ noCard: true });   // the "clients owe you" card is on Home: a More tap need not reload it (speed sweep 2026-11-21)
@@ -18774,7 +18815,7 @@ function scheduleBundleRetry_(ms = 20000) {
 }
 async function retryBundleCheck_() {
   if (bundleRetrying_ || !bundleCheckFailed_() || document.hidden) return;
-  if (navigator.onLine === false) { scheduleBundleRetry_(); return; }
+  if (noConnection_()) { scheduleBundleRetry_(); return; }
   bundleRetrying_ = true;
   const review = checkFailed_("review") && !reviewResumeBusy_, rest = checkFailed_("entries");
   if (review) setReviewCheckStatus_("checking");
@@ -18881,7 +18922,7 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
     } catch (err) {
       // Data just doesn't refresh this time — the user can pull again. With no connection the line at the top says so, and Home
       // refreshes by itself when it returns.
-      if (navigator.onLine === false) { setBundleCheckStatuses_("failed"); setReviewCheckStatus_("failed"); }
+      if (noConnection_()) { setBundleCheckStatuses_("failed"); setReviewCheckStatus_("failed"); }
     }
     pullFreshNow_ = false;
     indicator.classList.remove("refreshing", "ready");
@@ -36438,7 +36479,7 @@ const PRACTICE_RETRY_ = {
 };
 let practiceRetryBusy_ = false;
 async function practiceRetryDue_() {
-  if (practiceRetryBusy_ || Spotlight.isRunning() || navigator.onLine === false) return;
+  if (practiceRetryBusy_ || Spotlight.isRunning() || noConnection_()) return;
   const due = practiceDueList_();
   if (!due.length) return;
   practiceRetryBusy_ = true;

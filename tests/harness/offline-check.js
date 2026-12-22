@@ -19,6 +19,7 @@ const wire = { mode: "on", version: REAL, off: false, held: [] };
 function internet(port, back) {
   return http.createServer((req, res) => {
     if (wire.mode === "cut") { req.socket.destroy(); return; }
+    if (wire.mode === "weak" && req.method === "POST") { req.socket.destroy(); return; }   // our site answers, the server's calls get lost
     if (wire.mode === "silent") { wire.held.push(req.socket); return; }
     const stable = req.url.startsWith("/stable/");
     const url = stable ? req.url.slice("/stable".length) : req.url;
@@ -145,10 +146,22 @@ const check = (ok, what) => { console.log(`${ok ? "✔" : "✖"} ${what}`); if (
       check((await said(page, "", 15000)) >= 0, `[${lang}] and it goes when the connection returns`);
       await page.close();
     }
-    // A weak signal (the phone thinks it is connected) keeps trying as before, with its own lines.
+    // An iPhone in airplane mode that tells the app it is online (owner's phone, 2026-12-22): found out all the same, both ways.
     wire.mode = "cut";
+    page = await open(site + "/");
+    const found = await said(page, "offline", 4000);
+    check(found >= 0, `no connection though the phone says it is online: one line ${found} ms after opening`);
+    await page.waitForTimeout(8000);
+    check((await lines(page)).join() === "offline", "and it stays the only one, no flashing");
+    wire.mode = "on";
+    const again = await said(page, "", 15000);
+    check(again >= 0, `connection back without the phone saying so: Home caught up in ${again} ms`);
+    check(page.errors.length === 0, `no errors ${page.errors.join(" | ")}`);
+    await page.close();
+    // A weak signal keeps trying as before, with its own lines.
+    wire.mode = "weak";
     page = await open(site + "/"); await page.waitForTimeout(1500);
-    check((await lines(page)).includes("entries") && !(await lines(page)).includes("offline"), `weak signal: still trying (${await lines(page)})`);
+    check((await lines(page)).includes("entries") && !(await lines(page)).includes("offline") && !(await page.evaluate(() => noConnection_())), `weak signal: still trying (${await lines(page)})`);
     await page.close();
 
     wire.mode = "silent";
