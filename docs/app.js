@@ -1643,11 +1643,11 @@ async function callApiOnce_(action, payload, attempt, startedAt, busyTries = 0) 
     // wake it up, and sometimes the slow/cold response comes back
     // looking like a CORS failure. Retrying clears it up once the
     // backend is warm.
-    // A save sent while the phone says it has no connection at all is not tried again here (testers 2.110, Nico: the amber bar came
-    // ~5 s after the save, after five quick resends that could not work): it waits for the connection at once (isUnreachable_), and
-    // the amber bar shows now. navigator.onLine === true proves nothing, so a phone that thinks it is online keeps its resends
+    // Nothing is tried again here while the phone says it has no connection at all: five quick resends cannot work. A save waits for
+    // the connection at once and the amber bar shows now (testers 2.110, Nico: it came ~5 s late); a check of what is new gives up at
+    // once, so its "Checking…" line never spins for nothing (owner, 2026-12-22). navigator.onLine === true proves nothing, so a phone that thinks it is online keeps its resends
     // (a sleeping server can look like a lost connection, see above) and a merely slow connection never shows the bar.
-    const offline = navigator.onLine === false && isSaveAction_(action);
+    const offline = navigator.onLine === false;
     if (!offline && attempt < (LONG_ACTIONS[action] ? 2 : 6)) {
       await sleep(400 * attempt);
       return callApi(action, payload, attempt + 1, startedAt);
@@ -11418,10 +11418,24 @@ function transferAccountOptions_(selectedId, blankLabel) {
 // whenever what's on screen might not be confirmed yet, rather than
 // leaving some sections silent about it and others not. Only used on the
 // cache-painted path — see init().
+// With no connection at all, one line at the top of Home stands for all of them (owner, 2026-12-22: three warnings said the same
+// thing); each line keeps its state unseen, so the checks that failed run again when the connection returns.
+const CHECK_NOUNS_ = ["review", "entries", "meta", "recurring"];
+function checkFailed_(noun) { return document.getElementById(noun + "-check-status").dataset.state === "failed"; }
+function renderCheckStatuses_() {
+  CHECK_NOUNS_.forEach((noun) => {
+    const el = document.getElementById(noun + "-check-status");
+    if (el.dataset.state) setCheckStatus_(el.id, el.dataset.state, noun);
+  });
+}
 function setCheckStatus_(elementId, state, noun) {
   const el = document.getElementById(elementId);
+  const offline = navigator.onLine === false;
   el.dataset.state = state;
-  if (state === "checking") {
+  document.getElementById("offline-status").hidden = !(offline && CHECK_NOUNS_.some(checkFailed_));
+  if (offline) {
+    el.hidden = true;
+  } else if (state === "checking") {
     el.textContent = tr("check.checking." + noun);
     el.hidden = false;
   } else if (state === "failed") {
@@ -18748,11 +18762,11 @@ async function init() {
 }
 
 // After the startup check failed, the app tries again by itself: 20 s later, then each time it comes back to the front
-// or the connection returns, until one works. A success hides the "Couldn't check" lines (a pull-down does too).
+// or the connection returns, until one works. A success hides the "Couldn't check" lines (a pull-down does too). Only what failed is
+// asked for again: Needs review, the rest of Home, or both. With no connection it only looks again every 20 s whether there is one.
 let bundleRetryTimer_ = null, bundleRetrying_ = false;
 function bundleCheckFailed_() {
-  const el = document.getElementById("entries-check-status");
-  return !!el && !el.hidden && el.dataset.state === "failed";
+  return checkFailed_("entries") || checkFailed_("review");
 }
 function scheduleBundleRetry_(ms = 20000) {
   clearTimeout(bundleRetryTimer_);
@@ -18760,9 +18774,16 @@ function scheduleBundleRetry_(ms = 20000) {
 }
 async function retryBundleCheck_() {
   if (bundleRetrying_ || !bundleCheckFailed_() || document.hidden) return;
+  if (navigator.onLine === false) { scheduleBundleRetry_(); return; }
   bundleRetrying_ = true;
-  setBundleCheckStatuses_("checking");
+  const review = checkFailed_("review") && !reviewResumeBusy_, rest = checkFailed_("entries");
+  if (review) setReviewCheckStatus_("checking");
+  if (rest) setBundleCheckStatuses_("checking");
+  const reviewDone = !review ? null : refreshReviewQueue()
+    .then(() => setReviewCheckStatus_("hidden"))
+    .catch((err) => { console.error("Needs review retry failed:", err); setReviewCheckStatus_("failed"); });
   try {
+    if (!rest) return;
     // like the startup check: a form being typed in keeps its dropdowns
     const typing = (document.activeElement && document.activeElement.closest("#entry-form")) ||
       !!(document.getElementById("amount").value.trim() || document.getElementById("description").value.trim());
@@ -18770,15 +18791,22 @@ async function retryBundleCheck_() {
     await refreshEntryList();
     await refreshExpectedRecurring();
     setBundleCheckStatuses_("hidden");
+    // What the start does once its check has worked, and could not do then.
+    refreshHomeGlance_(true);
+    checkEmailsNow_(false);
+    loadNotices_(true);
+    preloadOverviewSummary_();
   } catch (err) {
     console.error("Startup refresh retry failed:", err);
     setBundleCheckStatuses_("failed");
   } finally {
+    await reviewDone;
     bundleRetrying_ = false;
   }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden && bundleCheckFailed_()) scheduleBundleRetry_(1000); });
-window.addEventListener("online", () => { if (bundleCheckFailed_()) scheduleBundleRetry_(1000); });
+window.addEventListener("online", () => { renderCheckStatuses_(); if (bundleCheckFailed_()) scheduleBundleRetry_(1000); });
+window.addEventListener("offline", renderCheckStatuses_);
 
 // ---- Pull to refresh ----
 let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set below): the "back from updating" bar and sheet use it
@@ -18851,7 +18879,9 @@ let pullRefreshNow_ = async () => {};   // the same refresh without a pull (set 
       setBundleCheckStatuses_("hidden");   // a pull that worked clears an earlier "Couldn't check…"
       setReviewCheckStatus_("hidden");
     } catch (err) {
-      // Data just doesn't refresh this time — the user can pull again.
+      // Data just doesn't refresh this time — the user can pull again. With no connection the line at the top says so, and Home
+      // refreshes by itself when it returns.
+      if (navigator.onLine === false) { setBundleCheckStatuses_("failed"); setReviewCheckStatus_("failed"); }
     }
     pullFreshNow_ = false;
     indicator.classList.remove("refreshing", "ready");

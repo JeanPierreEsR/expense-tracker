@@ -1657,6 +1657,7 @@
     "banner.backendUrgent": { en: "⚠️ Your app is out of date and can show dates one day early — tap to update", es: "⚠️ Tu app está desactualizada y puede mostrar las fechas un día antes: toca para actualizar" },
 
     // ---- check ----
+    "check.offline": { en: "⚠️ No internet. Showing what was loaded last time.", es: "⚠️ Sin internet. Se muestra lo que se cargó la última vez." },
     "check.checking.review": { en: "🔄 Checking for new entries to review…", es: "🔄 Buscando nuevos movimientos por revisar…" },
     "check.failed.review": { en: "⚠️ Couldn't check for new entries to review — showing what was loaded last time. Pull down to retry.", es: "⚠️ No se pudo comprobar si hay movimientos nuevos por revisar: se muestra lo que se cargó la última vez. Desliza hacia abajo para reintentar." },
     "check.checking.entries": { en: "🔄 Checking for new entries…", es: "🔄 Buscando nuevos movimientos…" },
