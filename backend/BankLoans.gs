@@ -209,6 +209,7 @@ function getLoanSchedule(payload) {
     loan: { id: loan.id, amount: Number(loan.amount), currency: loan.currency, date: loan.date, description: loan.description || '', friend_id: loan.friend_id, friend_name: friend ? friend.name : '', payment_method_id: loan.payment_method_id || '', opening: isOpeningLoan_(loan),
       company_id: loanCompanyOf_(loan.id), project_id: String(loan.project_id || '') },   // (the installment window starts on the account it arrived in)
     installments: rows,
+    withholding_rate: loanCompanyOf_(loan.id) && isCompanyCopy_() ? lastWithholdingRate_(loan.friend_id) : 0,   // proposed on the next payment
     interest: loanInterestInfo_(loan, rows),   // a loan that pays interest only (LoanInterest.gs); null otherwise
     remaining_principal: bankRound_(Number(loan.amount) - paidPrincipal),
     // A company's loan: what was kept for the tax office on installments paid this month (Business 2, piece 3). 0 otherwise.

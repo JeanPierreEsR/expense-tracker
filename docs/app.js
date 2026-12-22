@@ -1442,7 +1442,7 @@ const ONCE_ACTIONS = new Set([
   "applyAnnualCleanup", "finishAnnualCleanup",   // the owner's move out of the old "Annual budget" category (AnnualCleanup.gs)
   // Everything else that creates something (owner, 2026-11-14: a trip saved while the phone was locked was made three times)
   "addTrip", "addBudget", "addPaymentMethod", "savePaymentMethod", "addTag", "addBank", "addPayor", "saveCategory",
-  "saveBankLoan", "recordEarlyPayment", "recordInstallment", "recordRecurringPayment", "recordRepaymentEntry", "createStatementAccounts",
+  "saveBankLoan", "recordEarlyPayment", "recordInstallment", "payLoan", "recordRecurringPayment", "recordRepaymentEntry", "createStatementAccounts",
   "convertEntryToPartnerMoney", "changePartnerMoney", "recordDistribution", "changeDistribution", "addPartnerMoney", "saveContract", "deleteContract",   // Business 2 piece 7: a partner's money
   // Testers 2.68.2: these were protected on the server only, so a "Try again" made a second sale stage. Kept equal to the server's
   // ONCE_ACTIONS_ by tests/backend/once-actions.test.js.
@@ -3528,6 +3528,7 @@ function entryRepayTooQuick_() { return false; }   // one tap since 2.69 (owner,
 
 document.getElementById("transfer-kind").addEventListener("change", (ev) => {
   if (ev.target.value === "lender_loan") { openLenderLoanFromEntry_(); return; }
+  if (ev.target.value === "loan_pay") { openLoanPayFromEntry_(); return; }
   document.getElementById("form-error").textContent = "";   // an error about the type just left no longer applies (testers 2.68.2)
   // Undo what a previous non-"between" state hid, then let the normal rules re-apply.
   document.getElementById("paid-by-label").hidden = selectedType === "transfer";
@@ -11584,6 +11585,7 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review, 2026-11-28).
   // Its own card asks "Is this the payment you were waiting for?"; the server keeps it too (confirmEntries, reason "waiting").
   if (entry.waiting_match || entry.waiting_hold) return "waiting";
+  if (entry.loan_pay_match && loanPayOffered_()) return "loanPay";   // recorded from its own card, or its interest counts twice (LoanPayments.gs)
   return "";
 }
 const reviewIsRepaymentPart_ = (entry) => !!(entry.link && (entry.link.kind === "repaymentExtra" || entry.link.kind === "repayment"));
@@ -12161,6 +12163,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       ${entry.charge_match ? reviewChargeMatchHtml_(entry) : ""}
       ${entry.refund_match ? `<div class="review-charge-match"><div>${escapeHtml(tr("refund.matchAsk", { what: entry.refund_match.description || entry.refund_match.category_name, amount: formatAmount(entry.refund_match.amount, entry.refund_match.currency) }))}</div><button type="button" class="stmt-choice review-refund-btn">${escapeHtml(tr("refund.matchYes"))}</button></div>` : ""}
       ${entry.waiting_match ? `<div class="review-charge-match"><div>${escapeHtml(tr("income.matchAsk", { name: entry.waiting_match.friend_name, amount: formatAmount(entry.waiting_match.remaining, entry.waiting_match.currency) }))}</div><button type="button" class="stmt-choice review-waiting-btn">${escapeHtml(tr("income.matchYes"))}</button></div>` : ""}
+      ${entry.loan_pay_match && loanPayOffered_() ? `<div class="review-charge-match"><div>${escapeHtml(tr(entry.loan_pay_match.interest_only ? "pay.matchInterest" : "pay.matchInstallment", { name: entry.loan_pay_match.name, date: listDate_(entry.loan_pay_match.due_date) }))}</div><button type="button" class="stmt-choice review-loanpay-yes">${escapeHtml(tr("pay.matchYes"))}</button></div>` : ""}
       ${/^(Overpayment (from|to) |Pago de más (de|a) )/.test(entry.description || "") ? `<p class="hint review-overpay-note">${escapeHtml(tr("review.overpayNote"))}</p>` : ""}
       ${(entry.twins || []).length ? `<div class="review-dup-warning">${tr(dupWarningKey_(entry.twins || []), { list: (entry.twins || []).map((t) => tr("review.dupItem", { name: escapeHtml(t.description || tr("review.dupAnEntry")), status: escapeHtml(statusLabel_(t.status)) })).join(", ") })}<button type="button" class="review-dup-discard">${escapeHtml(tr("review.discardCopy"))}</button></div>` : ""}
       <div class="review-quick">
@@ -12229,6 +12232,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         ${entry.type !== "investment" ? `<button type="button" class="add-inline review-exchange-btn">${tr("review.exchange")}</button>` : ""}
         ${companyCopyOn_() && entry.type === "income" ? `<button type="button" class="add-inline review-partner-btn">${escapeHtml(tr("partner.reviewIn"))}</button>` : ""}
         ${companyCopyOn_() && entry.type === "expense" ? `<button type="button" class="add-inline review-distrib-btn">${escapeHtml(tr("partner.reviewOut"))}</button>` : ""}
+        ${loanPayOffered_() && (entry.type === "expense" || entry.type === "transfer") ? `<button type="button" class="add-inline review-loanpay-btn">${escapeHtml(tr("transfer.kind.loanPay"))}</button>` : ""}
       </div>` : ""}
     `;
 
@@ -12588,6 +12592,10 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       });
       const loanBtn = item.querySelector(".review-loan-btn");
       if (loanBtn) loanBtn.addEventListener("click", withRowEdits((e) => openReviewTransferModal(e, "loan")));
+      item.querySelectorAll(".review-loanpay-btn, .review-loanpay-yes").forEach((b) => b.addEventListener("click", withRowEdits((e) => {
+        if (Spotlight.isRunning()) Spotlight.stop("done");   // the Needs review tutorial would hold back this window's own Save
+        openLoanPay_({ entry: e, loanId: (entry.loan_pay_match || {}).loan_id });
+      })));
       const partnerBtn = item.querySelector(".review-partner-btn");
       if (partnerBtn) partnerBtn.addEventListener("click", withRowEdits((e) => openPartnerModal_(e, "in")));
       const distribBtn = item.querySelector(".review-distrib-btn");
@@ -15998,7 +16006,197 @@ function syncLenderLoanOption_(kindSelect, want) {
   const has = !!kindSelect.querySelector('option[value="lender_loan"]');
   if (want && !has && loanOpt) kindSelect.insertBefore(lenderLoanOption_, loanOpt.nextSibling);
   else if (!want && has) { if (kindSelect.value === "lender_loan") kindSelect.value = "between"; lenderLoanOption_.remove(); }
+  // "Payment to a partner or lender" (owner, 2026-12-22): interest, installments or capital, after "Profit distribution".
+  if (!loanPayOption_) {
+    loanPayOption_ = document.createElement("option");
+    loanPayOption_.value = "loan_pay";
+    loanPayOption_.setAttribute("data-i18n", "transfer.kind.loanPay");
+    loanPayOption_.textContent = tr("transfer.kind.loanPay");
+  }
+  const canPay = want && loanPayOffered_(), hasPay = !!kindSelect.querySelector('option[value="loan_pay"]');
+  if (canPay && !hasPay) kindSelect.insertBefore(loanPayOption_, (kindSelect.querySelector('option[value="distribution"]') || loanOpt || {}).nextSibling || null);
+  else if (!canPay && hasPay) { if (kindSelect.value === "loan_pay") kindSelect.value = "between"; loanPayOption_.remove(); }
 }
+let loanPayOption_ = null;
+function loanPayOffered_() { return companyCopyOn_() && !!((meta && meta.capabilities) || {}).payLoan; }
+
+// ---- One payment to a partner or lender (owner's plan, 2026-12-22; LoanPayments.gs) ----
+// The same window from the "+" and from a waiting bank movement in Needs review: which loan, what left the account, what was withheld;
+// it says which payments that covers, and asks only when the amount does not match (more: capital or the next ones; less: withheld or
+// still due). ctx: { loans, entry | null, typed: { amount, date, account }, loanId, touchedHeld }.
+let loanPay_ = null;
+function openLoanPayFromEntry_() {
+  const typed = { amount: bankNum_(document.getElementById("amount").value), date: document.getElementById("date").value, account: document.getElementById("payment_method").value };
+  document.getElementById("transfer-kind").value = "between";
+  resetEntryFormFields_();
+  updateRepaymentUi_();
+  if (newEntrySheetOpen_) closeNewEntrySheet_();
+  openLoanPay_({ typed });
+}
+const loanPayEl_ = (name) => document.getElementById("loan-pay-" + name);
+async function openLoanPay_(opts) {
+  const ctx = loanPay_ = { entry: opts.entry || null, typed: opts.typed || {}, loanId: opts.loanId || "", loans: [], touchedHeld: false, touchedAmount: false };
+  const back = document.getElementById("loan-pay-modal-backdrop");
+  loanPayEl_("loading").textContent = tr("common.loading");
+  loanPayEl_("loading").hidden = false;
+  loanPayEl_("content").hidden = true;
+  bringModalToFront_(back);
+  back.hidden = false;
+  let loans;
+  try { loans = await callApi("getLoansToPay", {}); } catch (err) { if (loanPay_ === ctx) loanPayEl_("loading").textContent = err.message; return; }
+  if (loanPay_ !== ctx) return;
+  if (ctx.entry) loans = loans.filter((l) => l.currency === ctx.entry.currency);
+  if (!loans.length) { loanPayEl_("loading").textContent = tr(ctx.entry ? "pay.noneCur" : "pay.none", { cur: ctx.entry ? ctx.entry.currency : "" }); return; }
+  ctx.loans = loans;
+  const sel = loanPayEl_("loan");
+  sel.innerHTML = "";
+  if (loans.length > 1) sel.add(new Option(tr("pay.pickLoan"), ""));
+  loans.forEach((l) => sel.add(new Option(`${l.name} · ${l.currency} ${moneyFmt(l.remaining)}${l.description ? " · " + l.description : ""}`, l.loan_id)));
+  sel.value = loans.some((l) => l.loan_id === ctx.loanId) ? ctx.loanId : loans.length === 1 ? loans[0].loan_id : "";
+  const e = ctx.entry, acct = e && (meta.paymentMethods || []).find((p) => p.id === e.payment_method_id);
+  loanPayEl_("context").hidden = !e;
+  loanPayEl_("context").textContent = e ? [formatAmount(Math.abs(Number(e.amount)), e.currency), listDate_(e.date), acct ? acct.nickname : "", e.description || ""].filter(Boolean).join(" · ") : "";
+  loanPayEl_("date").value = e ? String(e.date).slice(0, 10) : ctx.typed.date || todayLocalISO();
+  bankPopulateAccounts_("loan-pay-account", e ? e.payment_method_id : ctx.typed.account === "__add__" ? "" : ctx.typed.account);
+  loanPayEl_("manual").hidden = !!e && !!e.payment_method_id;   // a bank movement already has its amount, date and account
+  loanPayEl_("amount-box").hidden = !!e;
+  loanPayEl_("amount").value = e ? String(Math.abs(Number(e.amount))) : ctx.typed.amount > 0 ? String(ctx.typed.amount) : "";
+  ctx.touchedAmount = !!e || ctx.typed.amount > 0;
+  populateCategoryOptionsForSelect_("loan-pay-category", "expense");
+  const cat = loanPayEl_("category");
+  cat.prepend(new Option(tr("bank.recordLater"), ""));
+  const interestCat = (meta.categories || []).find((c) => c.type === "expense" && c.key === "loan_interest" && c.hidden !== "yes");
+  cat.value = interestCat && [...cat.options].some((o) => o.value === interestCat.id) ? interestCat.id : "";
+  loanPayEl_("error").textContent = "";
+  loanPayLoanChanged_();
+  loanPayEl_("loading").hidden = true;
+  loanPayEl_("content").hidden = false;
+}
+const loanPayLoan_ = () => (loanPay_ && loanPay_.loans.find((l) => l.loan_id === loanPayEl_("loan").value)) || null;
+function loanPayBase_(loan, date) {
+  const d = new Date(date + "T00:00:00Z");
+  d.setUTCDate(d.getUTCDate() + 7);
+  const until = d.toISOString().slice(0, 10), base = loan.rows.filter((r) => r.due_date <= until);
+  return base.length ? base : loan.rows.slice(0, 1);
+}
+// The same sums as planLoanPayment_ (LoanPayments.gs).
+function loanPayPlan_(loan, gross, date, extra) {
+  const base = loanPayBase_(loan, date), out = { items: [], capital: 0, over: 0, short: 0 };
+  let left = bankR2_(gross);
+  const take = (r) => {
+    if (left <= 0.004) return;
+    if (left >= r.total - 0.004) { out.items.push({ row: r, principal: r.principal, interest: r.interest, paid: r.total }); left = bankR2_(left - r.total); return; }
+    out.short = bankR2_(r.total - left);
+    const interest = Math.min(left, r.interest);
+    out.items.push({ row: r, principal: bankR2_(Math.min(left - interest, r.principal)), interest: bankR2_(interest), paid: left });
+    left = 0;
+  };
+  base.forEach(take);
+  if (left > 0.004) {
+    if (extra === "ahead") { loan.rows.slice(base.length).forEach(take); out.over = left > 0.004 ? left : 0; }
+    else if (extra === "capital") out.capital = left;
+    else out.over = left;
+  }
+  return out;
+}
+// The withholding of last time, proposed: none when the amount already covers whole payments, else what makes it cover them.
+function loanPayHeldGuess_(loan, amount, date) {
+  const rate = loan.withholding_rate || 0;
+  if (!(rate > 0) || rate >= 1) return 0;
+  let total = 0, interest = 0;
+  for (const r of loanPayBase_(loan, date)) {
+    total += r.total; interest += r.interest;
+    if (Math.abs(amount - total) < 0.011) return 0;
+    const held = bankR2_(interest * rate);
+    if (Math.abs(amount - (total - held)) < 0.011) return held;
+  }
+  return loan.interest_only ? bankR2_(Math.min(amount * rate / (1 - rate), interest * rate)) : 0;
+}
+function loanPayLoanChanged_() {
+  const loan = loanPayLoan_(), date = loanPayEl_("date").value;
+  loanPay_.extra = "";
+  loanPay_.short = "";
+  loanPay_.touchedHeld = false;
+  if (loan && date && !loanPay_.touchedAmount) {
+    const base = loanPayBase_(loan, date), total = base.reduce((n, r) => n + r.total, 0), interest = base.reduce((n, r) => n + r.interest, 0);
+    loanPayEl_("amount").value = String(bankR2_(total - bankR2_(interest * (loan.withholding_rate || 0))));
+  }
+  loanPaySync_();
+}
+function loanPaySync_() {
+  const loan = loanPayLoan_(), date = loanPayEl_("date").value, amount = bankNum_(loanPayEl_("amount").value);
+  const ready = !!(loan && date && amount > 0);
+  loanPayEl_("rest").hidden = !loan;
+  loanPayEl_("over-box").hidden = loanPayEl_("short-box").hidden = true;
+  loanPayEl_("lines").innerHTML = "";
+  if (!ready) return;
+  const m = (n) => formatAmount(n, loan.currency);
+  if (!loanPay_.touchedHeld) { const g = loanPayHeldGuess_(loan, amount, date); loanPayEl_("held").value = g > 0 ? String(g) : ""; }
+  const held = bankNum_(loanPayEl_("held").value);
+  let plan = loanPayPlan_(loan, amount + held, date, loanPay_.extra);
+  const over = loanPayPlan_(loan, amount + held, date, "").over;
+  if (over > 0.004) {
+    loanPayEl_("over-box").hidden = false;
+    loanPayEl_("over-text").textContent = tr("pay.over", { amount: m(over) });
+    const more = loan.rows.length > loanPayBase_(loan, date).length;
+    loanPayEl_("ahead-row").hidden = !more || !loan.interest_only;
+  }
+  // Missing a bit and nothing withheld yet: the app cannot know why.
+  if (plan.short > 0.004 && !(held > 0)) {
+    loanPayEl_("short-box").hidden = false;
+    loanPayEl_("short-text").textContent = tr("pay.short", { amount: m(plan.short) });
+    loanPayEl_("pending-row").hidden = !loan.interest_only;
+    if (loanPay_.short === "held") plan = loanPayPlan_(loan, amount + plan.short, date, loanPay_.extra);
+  }
+  const lines = plan.items.map((i) => {
+    const whole = i.paid >= i.row.total - 0.004, name = loan.interest_only ? tr(i.row.principal > 0.004 ? "interest.rowBoth" : "interest.rowInterest", { date: listDate_(i.row.due_date) }) : tr("pay.rowInstallment", { n: i.row.number, date: listDate_(i.row.due_date) });
+    return [name, m(i.paid), whole ? "" : tr("pay.leaves", { amount: m(bankR2_(i.row.total - i.paid)) })];
+  });
+  if (plan.capital > 0) lines.push([tr("pay.capital"), m(plan.capital), ""]);
+  loanPayEl_("lines").innerHTML = lines.map(([a, b, c]) => `<div class="loans-ov-owed-row"><span>${escapeHtml(a)}</span><b>${escapeHtml(b)}</b></div>${c ? `<p class="hint">${escapeHtml(c)}</p>` : ""}`).join("");
+}
+["loan", "date", "amount", "held"].forEach((name) => loanPayEl_(name).addEventListener(name === "loan" || name === "date" ? "change" : "input", () => {
+  if (!loanPay_) return;
+  loanPayEl_("error").textContent = "";
+  document.querySelectorAll('input[name="loan-pay-over"], input[name="loan-pay-short"]').forEach((r) => { r.checked = false; });
+  if (name === "amount") loanPay_.touchedAmount = true;
+  if (name === "held") { loanPay_.touchedHeld = true; loanPay_.extra = ""; loanPay_.short = ""; loanPaySync_(); } else if (name === "amount") { loanPay_.extra = ""; loanPay_.short = ""; loanPaySync_(); } else loanPayLoanChanged_();
+}));
+document.querySelectorAll('input[name="loan-pay-over"]').forEach((r) => r.addEventListener("change", () => { loanPay_.extra = r.value; loanPaySync_(); }));
+document.querySelectorAll('input[name="loan-pay-short"]').forEach((r) => r.addEventListener("change", () => { loanPay_.short = r.value; loanPaySync_(); }));
+document.getElementById("loan-pay-close").addEventListener("click", () => { document.getElementById("loan-pay-modal-backdrop").hidden = true; loanPay_ = null; });
+document.getElementById("loan-pay-save").addEventListener("click", async () => {
+  const ctx = loanPay_, loan = loanPayLoan_(), err = loanPayEl_("error");
+  if (!ctx) return;
+  err.textContent = "";
+  if (!loan) { err.textContent = tr("pay.pickLoan"); return; }
+  const date = loanPayEl_("date").value, amount = bankNum_(loanPayEl_("amount").value);
+  if (!date) { err.textContent = tr("error.dateRequired"); return; }
+  if (!(amount > 0)) { err.textContent = tr("error.validAmount"); return; }
+  const account = bankFormAccount_("loan-pay-account", err);
+  if (account === null) return;
+  let held = bankNum_(loanPayEl_("held").value);
+  let plan = loanPayPlan_(loan, amount + held, date, ctx.extra);
+  if (plan.short > 0.004 && !(held > 0)) {
+    if (!ctx.short) { err.textContent = tr("pay.sayShort"); return; }
+    if (ctx.short === "held") { held = plan.short; plan = loanPayPlan_(loan, amount + held, date, ctx.extra); }
+  }
+  if (plan.over > 0.004) { err.textContent = tr("pay.sayOver"); return; }
+  if (plan.short > 0.004 && !loan.interest_only) { err.textContent = tr("pay.installmentShort", { amount: formatAmount(plan.short, loan.currency) }); return; }
+  if (held - plan.items.reduce((n, i) => n + i.interest, 0) > 0.004) { err.textContent = tr("bank.withholdingTooBig"); return; }
+  if (plan.capital + plan.items.reduce((n, i) => n + i.principal, 0) - loan.remaining > 0.004) { err.textContent = tr("pay.tooMuch", { amount: formatAmount(loan.remaining, loan.currency) }); return; }
+  if (!(await closedMonthOk_([date]))) return;
+  const body = { loan_id: loan.loan_id, amount, withholding: held, date, payment_method_id: account, category_id: loanPayEl_("category").value, extra: ctx.extra };
+  if (ctx.entry) body.entry_id = ctx.entry.id;
+  document.getElementById("loan-pay-modal-backdrop").hidden = true;
+  loanPay_ = null;
+  if (ctx.entry) dropReviewCard_(ctx.entry.id);
+  saveBehindScreen_(() => callApi("payLoan", body), () => {
+    refreshOverview().catch(() => {});
+    return allRefreshed_(refreshReviewQueue(), refreshHomeGlance_(true), refreshEntryList(), refreshLoans());
+  }, ctx.entry ? reviewFail_(ctx.entry) : { what: `${tr("transfer.kind.loanPay")} · ${loan.name}`, reopen: () => openLoanPay_({ loanId: loan.loan_id, typed: { amount, date, account } }), at: "loans" });
+});
+
 // Chosen in the "+": what was typed goes over to the lender's form, the "+" closes (nothing of it is kept as a draft).
 function openLenderLoanFromEntry_() {
   const amount = document.getElementById("amount").value.trim();
@@ -35186,6 +35384,7 @@ const LINK_ICON_RULES_ = [
   [/^(remove from this project|quitar del proyecto)/i, "trash"],
   [/^(save the files|guardar los archivos|save \d|guardar \d)/i, "download"],
   [/^(share as text|compartir como texto|share as csv|compartir como csv)/i, "send"],   // piece 8: the change log
+  [/^(payment to a partner or lender|pago a un socio o prestamista)$/i, "users"],
   [/^(it's a partner's money|es plata de un socio|es dinero de un socio)$/i, "users"],   // Business 2 piece 7: Needs review's partner buttons
   [/^(profit distribution|distribución de utilidades)$/i, "coin"],
   [/^(it's a contribution|es aporte)$/i, "check"],   // the Partners card: decide a "to be decided" one
@@ -36987,13 +37186,13 @@ function reviewRowShowing_(id) {
   if (!r || r.hidden || r.style.display === "none") return false;
   return !reviewOpen_ || r.getClientRects().length > 0;
 }
-function reviewSpecialKind_(e) { return (e.twins || []).length ? "dup" : e.charge_match ? "charge" : e.link ? "extra" : ""; }
+function reviewSpecialKind_(e) { return (e.twins || []).length ? "dup" : e.charge_match ? "charge" : e.loan_pay_match && loanPayOffered_() ? "loanpay" : e.link ? "extra" : ""; }
 function reviewSpecialSteps_(entry, id) {
   const row = () => practiceNRow_(id);
   const part = (sel) => () => { const r = row(); return r ? r.querySelector(sel) : null; };
   const kind = reviewSpecialKind_(entry);
   if (!kind) return [];
-  const target = kind === "dup" ? part(".review-dup-warning") : kind === "charge" ? part(".review-charge-match") : () => part(".review-overpay-note")() || part(".review-item-top")();
+  const target = kind === "dup" ? part(".review-dup-warning") : kind === "charge" || kind === "loanpay" ? part(".review-charge-match") : () => part(".review-overpay-note")() || part(".review-item-top")();
   return [{ target, text: () => tr("rt.review." + kind), button: () => tr("spot.g.next"), until: () => !row() }];   // (the charge's own button removes the row)
 }
 function startReviewReal_() {
@@ -42029,7 +42228,7 @@ function openBankRecord_(inst, sched) {
   // A company's loan (Business 2, piece 3): its interest goes to "Loan interest" when that category exists, and a withholding box shows.
   const coLoan = !!sched.loan.company_id && companyCopyOn_();
   document.getElementById("bank-record-withholding-field").hidden = !coLoan;
-  document.getElementById("bank-record-withholding").value = "";
+  document.getElementById("bank-record-withholding").value = coLoan && sched.withholding_rate > 0 && inst.interest > 0 ? String(bankR2_(inst.interest * sched.withholding_rate)) : "";   // as on the last payment
   const interestCat = coLoan ? (meta.categories || []).find((c) => c.type === "expense" && c.key === "loan_interest" && c.hidden !== "yes") : null;
   if (interestCat && [...document.getElementById("bank-record-category").options].some((o) => o.value === interestCat.id)) document.getElementById("bank-record-category").value = interestCat.id;
   document.getElementById("bank-record-error").textContent = "";
