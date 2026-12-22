@@ -282,7 +282,7 @@ function stmtBalanceCheckFrom_(args, out, own, governing) {
 function stmtSpreadPurchaseParts_(map, entries) {
   var pidOf = {}, parts = {};
   (entries || []).forEach(function (e) {
-    var pid = String(e.purchase_id || '');
+    var pid = String(e.purchase_id || e[LOAN_PAY_COLUMN_] || '');   // (a payment to a lender is one debit too: LoanPayments.gs)
     if (!pid) return;
     pidOf[e.id] = pid;
     (parts[pid] = parts[pid] || []).push(e.id);

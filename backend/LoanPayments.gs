@@ -95,6 +95,7 @@ function payLoan(payload) {
       entry = getEntryById_(payload.entry_id);
       if (!entry || entry.status !== 'pending') throw new Error(tr_('convert.gone'));
       if (entry.type !== 'expense' && entry.type !== 'transfer') throw new Error(tr_('partner.onlyOut'));
+      if (entry[LOAN_PAY_COLUMN_]) throw new Error(tr_('convert.alreadyMovement'));
       if (String(entry.currency) !== loan.currency) throw new Error(tr_('pay.currency', { cur: loan.currency }));
     }
     var date = String(payload.date).slice(0, 10);
@@ -110,16 +111,16 @@ function payLoan(payload) {
     if (held - interest > 0.004) throw new Error(tr_('bank.withholdingTooBig'));
     if (payload.category_id && !getAllRows('Categories').some(function (c) { return c.id === payload.category_id; })) throw new Error(tr_('err.pickCategory'));
 
-    var heldLeft = held, made = [];
+    var heldLeft = held, made = [], payId = newLoanPayId_(!!entry);
     plan.items.forEach(function (item, i) {
       var lastOne = !plan.items.slice(i + 1).some(function (x) { return x.interest > 0.004; });
       var part = item.interest > 0.004 ? (lastOne ? heldLeft : Math.min(heldLeft, bankRound_(held * item.interest / interest))) : 0;
       heldLeft = bankRound_(heldLeft - part);
       var res = recordInstallment({ id: item.id, date: date, payment_method_id: payload.payment_method_id || '', principal: item.principal, interest: item.interest, fees: item.fees,
-        withholding: part, category_id: payload.category_id || '' });
+        withholding: part, category_id: payload.category_id || '', pay_id: payId });
       made.push(res.installment ? res.installment.id : item.id);
     });
-    if (plan.capital > 0.004) recordEarlyPayment({ loan_id: loan.loan_id, date: date, payment_method_id: payload.payment_method_id || '', principal: plan.capital });
+    if (plan.capital > 0.004) recordEarlyPayment({ loan_id: loan.loan_id, date: date, payment_method_id: payload.payment_method_id || '', principal: plan.capital, pay_id: payId });
     if (entry) deleteEntry_(entry.id);   // last: a refusal above leaves the movement waiting, as it was
     return { friend_id: loan.friend_id, loan_id: loan.loan_id, installments: made, capital: plan.capital, short: plan.short };
   });
@@ -150,7 +151,7 @@ function loanPayFits_(loan, amount, date) {
 // A suggestion only: the person named with something due, or an amount that fits exactly one loan due around that day.
 function loanPayMatch_(entry, loans) {
   if (entry.type !== 'expense' && !(entry.type === 'transfer' && !entry.to_payment_method_id)) return null;
-  if (entry.repay_intent || entry.link) return null;
+  if (entry.repay_intent || entry.link || entry[LOAN_PAY_COLUMN_]) return null;   // (a payment's own interest, waiting for its category, is not a new payment)
   var date = String(entry.date).slice(0, 10), amount = Math.abs(Number(entry.amount));
   var near = loans.filter(function (l) { return l.currency === String(entry.currency) && l.rows[0].due_date <= loanPayDays_(date, LOAN_PAY_MATCH_DAYS_); });
   if (!near.length) return null;
@@ -162,5 +163,118 @@ function loanPayMatch_(entry, loans) {
 }
 
 // Confirm-many (the app's and the bots') leaves such a movement for its own card.
-function loanPayListForBulk_() { return isCompanyCopy_() ? loansToPay_() : []; }
-function loanPayHold_(entry, loans) { return loans.length > 0 && !!loanPayMatch_(entry, loans); }
+function loanPayListForBulk_() {
+  return isCompanyCopy_() ? { loans: loansToPay_(), groups: loanPaymentGroups_(getAllRows('Entries')), namer: loanPayNamer_() } : { loans: [], groups: {}, namer: null };
+}
+function loanPayHold_(entry, list) {
+  return (list.loans.length > 0 && !!loanPayMatch_(entry, list.loans)) || (Object.keys(list.groups).length > 0 && !!loanPaidMatch_(entry, list.groups, list.namer));
+}
+
+// ---- Every entry of one payment carries the same `loan_pay_id` (owner's plan, part 2, 2026-12-22) ----
+// A payment is one debit for the bank and may be several entries here: each month's interest, the capital, and the withholding (a debt
+// with SUNAT whose own movement brings that part back). The mark lets a statement line and a late bank e-mail be compared with the
+// whole. An id starting with "bank-" was recorded FROM a bank movement: no other e-mail of it is expected.
+
+var LOAN_PAY_COLUMN_ = 'loan_pay_id';
+var LOAN_PAID_DAYS_ = 5;   // how far apart the payment typed by hand and the bank's e-mail may be
+
+function newLoanPayId_(fromBank) { return (fromBank ? 'bank-' : 'pay-') + Utilities.getUuid(); }
+
+function markLoanPayment_(entryIds, payId) {
+  var ids = entryIds.filter(Boolean);
+  if (!ids.length || !isCompanyCopy_()) return;
+  ensureColumn_('Entries', LOAN_PAY_COLUMN_);
+  ids.forEach(function (id) { setEntryField_(id, LOAN_PAY_COLUMN_, payId || newLoanPayId_(false)); });
+}
+
+// Every recorded payment: { pay id: { ids, lead (an expense when there is one), net (what left the account), pm, mixed } }.
+function loanPaymentGroups_(entries) {
+  var groups = {}, inbound = null;
+  (entries || []).forEach(function (e) {
+    var k = String(e[LOAN_PAY_COLUMN_] || '');
+    if (!k || e.status === 'discarded') return;
+    if (!inbound) inbound = buildInboundTransferIds_();
+    var g = groups[k] = groups[k] || { ids: [], lead: null, net: 0, pm: String(e.payment_method_id || ''), mixed: false };
+    g.ids.push(String(e.id));
+    if (!g.lead || (g.lead.type !== 'expense' && e.type === 'expense')) g.lead = e;
+    g.net = bankRound_(g.net + (e.type === 'transfer' && inbound[e.id] ? -1 : 1) * Number(e.amount));
+    if (String(e.payment_method_id || '') !== g.pm || e.currency !== g.lead.currency) g.mixed = true;
+  });
+  return groups;
+}
+
+// For the statement matcher: lead entry id -> { ids: the others, net, pm }. A payment of one entry is matched like any other.
+function loanPayTotalsForMatching_(entries) {
+  var out = {}, groups = loanPaymentGroups_(entries);
+  Object.keys(groups).forEach(function (k) {
+    var g = groups[k];
+    if (g.ids.length < 2 || g.mixed || !g.pm || !(g.net > 0.004)) return;
+    out[g.lead.id] = { ids: g.ids.filter(function (id) { return id !== String(g.lead.id); }), net: g.net, pm: g.pm };
+  });
+  return out;
+}
+
+// "This looks already recorded": a waiting bank movement of the same amount as a payment typed by hand: the person named, within
+// LOAN_PAID_DAYS_; with no name, a day apart at most. The nearest day wins. null = none.
+function loanPaidMatch_(entry, groups, nameOf) {
+  if (entry[LOAN_PAY_COLUMN_] || entry.source === 'manual' || (entry.type !== 'expense' && !(entry.type === 'transfer' && !entry.to_payment_method_id))) return null;
+  var text = [entry.description, entry.merchant, entry.note].filter(Boolean).join(' '), best = null;
+  Object.keys(groups).forEach(function (k) {
+    var g = groups[k];
+    if (k.indexOf('bank-') === 0 || g.mixed || g.ids.indexOf(String(entry.id)) !== -1 || g.lead.currency !== entry.currency) return;
+    if (Math.abs(g.net - Math.abs(Number(entry.amount))) > 0.005) return;
+    if (g.pm && entry.payment_method_id && g.pm !== String(entry.payment_method_id)) return;
+    var days = Math.abs(bankDaysBetween_(String(g.lead.date), String(entry.date)));
+    var name = nameOf(g);
+    if (days > LOAN_PAID_DAYS_ || (days > 1 && !loanPayNamed_(text, name))) return;
+    if (!best || days < best.days) best = { days: days, name: name, amount: g.net, date: String(g.lead.date).slice(0, 10), ids: g.ids };
+  });
+  return best;
+}
+
+// Whose payment it is: through the installment behind any of its entries, else the loan its capital repaid.
+function loanPayNamer_() {
+  var loanOf = {}, names = null, friendOf = {};
+  return function (g) {
+    if (!names) {
+      names = {};
+      getAllRows('Friends').forEach(function (f) { names[f.id] = String(f.name || ''); });
+      getAllRows('Loans').forEach(function (l) { friendOf[l.id] = l.friend_id; });
+      getAllRows('Settlements').forEach(function (s) { if (s.transfer_entry_id) loanOf[s.transfer_entry_id] = s.loan_id; });
+      if (SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Loan Installments')) getAllRows('Loan Installments').forEach(function (r) { if (r.transfer_entry_id) loanOf[r.transfer_entry_id] = r.loan_id; });
+    }
+    var id = g.ids.filter(function (x) { return loanOf[x]; })[0];
+    return id ? names[friendOf[loanOf[id]]] || '' : '';
+  };
+}
+
+// Both questions for the waiting movements: "already recorded" first (then the payment is not offered again, nor the plain duplicate warning).
+function attachLoanPayMatches_(pending, all) {
+  var groups = loanPaymentGroups_(all), namer = loanPayNamer_(), toPay = loansToPay_();
+  pending.forEach(function (entry) {
+    var paid = loanPaidMatch_(entry, groups, namer);
+    if (paid) {
+      entry.loan_paid_match = { name: paid.name, amount: paid.amount, date: paid.date };
+      entry.twins = (entry.twins || []).filter(function (t) { return paid.ids.indexOf(String(t.id)) === -1; });
+      return;
+    }
+    var m = toPay.length ? loanPayMatch_(entry, toPay) : null;
+    if (m) entry.loan_pay_match = m;
+  });
+}
+
+// Payments recorded before the mark existed (heal `loan-pay-marks`): an installment's entries and its withholding's movement.
+function markOldLoanPayments_() {
+  if (!isCompanyCopy_() || !SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Loan Installments')) return;
+  var rows = getAllRows('Loan Installments').filter(function (r) { return r.transfer_entry_id && r.paid_date; });
+  if (!rows.length) return;
+  var gap = {}, held = {}, entries = {};
+  getAllRows('Settlements').forEach(function (s) { if (s.transfer_entry_id && s.gap_entry_id) gap[s.transfer_entry_id] = s.gap_entry_id; });
+  getAllRows('Loans').forEach(function (l) { held[l.id] = l.transfer_entry_id; });
+  getAllRows('Entries').forEach(function (e) { entries[e.id] = e; });
+  rows.forEach(function (r) {
+    var ids = [r.transfer_entry_id, gap[r.transfer_entry_id], held[r.withholding_loan_id]].filter(function (id) { return id && entries[id]; });
+    if (ids.some(function (id) { return entries[id][LOAN_PAY_COLUMN_]; })) return;
+    markLoanPayment_(ids, newLoanPayId_(false));
+  });
+}

@@ -192,7 +192,7 @@ function statementCoversEntry_(entryId, periodEnd) {
     // A split purchase's line names its main part only (stmtCollapsePurchases_): every part of it is covered alike (owner, 2026-12-15).
     if (Object.keys(STMT_COVERAGE_MEMO_).length) {
       var partsOf = {};
-      getAllRows('Entries').forEach(function (e) { var pid = String(e.purchase_id || ''); if (pid) (partsOf[pid] = partsOf[pid] || []).push(String(e.id)); });
+      getAllRows('Entries').forEach(function (e) { var pid = String(e.purchase_id || e[LOAN_PAY_COLUMN_] || ''); if (pid) (partsOf[pid] = partsOf[pid] || []).push(String(e.id)); });
       Object.keys(partsOf).forEach(function (pid) {
         var ids = partsOf[pid], from = ids.filter(function (id) { return STMT_COVERAGE_MEMO_[id]; })[0];
         if (!from) return;

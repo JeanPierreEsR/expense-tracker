@@ -302,7 +302,7 @@ function recordInstallment(payload) {
   }
   var backingId = transfer ? transfer.id : extraId;
   // The withholding: a debt with the tax office whose own transfer brings that part back into the account (see withholdingPersonId_).
-  var withholdingLoanId = '';
+  var withholdingLoanId = '', heldEntryId = '';
   if (withholding > 0.004) {
     var held = addLoan({
       friend_id: withholdingPersonId_(), direction: 'i_owe_them', amount: withholding, currency: loan.currency, date: payload.date,
@@ -310,7 +310,9 @@ function recordInstallment(payload) {
       description: words('bank.withholdingDesc')
     });
     withholdingLoanId = held.id;
+    heldEntryId = held.transfer_entry_id;
   }
+  if (loan.company_id) markLoanPayment_([transfer ? transfer.id : '', extraId, heldEntryId], payload.pay_id || newLoanPayId_(false));   // one debit for the bank (LoanPayments.gs)
 
   var sheet = getSheet('Loan Installments');
   var headers = getHeaders(sheet);
@@ -379,6 +381,7 @@ function recordEarlyPayment(payload) {
     }).id;
   }
   recordSettlementRow_(loan.id, payload.date, principal, payload.payment_method_id || '', '', transfer.id, true, feeId);
+  if (loan.company_id) markLoanPayment_([transfer.id, feeId], payload.pay_id || newLoanPayId_(false));
   updateLoanStatusFromSettlements_(loan.id);
 
   // A loan that pays interest only: the payments to come follow the capital by themselves; a fixed amount changes to the one typed, from
