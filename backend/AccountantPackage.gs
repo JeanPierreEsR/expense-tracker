@@ -2,11 +2,10 @@
  * Business 2, Phase 2, piece 10 (owner's plan "Fase 2 en detalle", approved 2026-11-23): the MONTHLY PACKAGE FOR THE ACCOUNTANT.
  * Company copies only.
  *
- * (1) Three optional facts on a company's expense or income (form → More details): how it was paid (`pay_method`: transfer, cash,
- *     wallet = Yape / Plin, cheque), the receipt (`receipt_type`: boleta, factura, rh = recibo por honorarios, none) with its
+ * (1) Two optional facts on a company's expense or income (form → More details): the receipt (`receipt_type`: boleta, factura, rh = recibo por honorarios, none) with its
  *     series-number (`receipt_no`) and the day it was issued (`receipt_date`; blank = the entry's own date). Columns made on first use,
- *     company copies only; anything else is ignored. A blank pay_method is guessed in the package when it can be: the Cash account =
- *     cash, a bot message that says Yape / Plin = wallet, a transfer = transfer.
+ *     company copies only; anything else is ignored. How it was paid is not asked (owner, 2026-12-22: the account already says it): the
+ *     package reads it from the account (pkgPayMethod_). An older entry's `pay_method` (transfer, cash, wallet, cheque) is kept and wins.
  * (2) The package of a month, as CSV files that open in Excel (UTF-8 with BOM; a text that looks like a formula is written as text):
  *     movements (one row per confirmed entry: nature, payment method, receipt type and number, issue and payment dates, "with support",
  *     project, units / tags, the exchange rate of a real currency exchange), account balances (opening and closing, with the bank check
@@ -110,14 +109,17 @@ function pkgAccountName_(pm) {
   return name;
 }
 
+// How an entry was paid, from its account (owner, 2026-12-22): Cash, Cheques, a card, else "Through the bank" (Yape and Plin too).
+// A cheque the company writes is recorded on the bank it is drawn on: the word in its description says so.
 function pkgPayMethod_(e, pmById) {
   var stored = String(e.pay_method || '');
   if (stored) return stored;
   var pm = pmById[e.payment_method_id] || pmById[e.to_payment_method_id];
-  if (pm && (pm.type === 'cash' || pm.builtin === 'cash' || /^(cash|efectivo|caja)$/i.test(String(pm.nickname || '').trim()))) return 'cash';
-  if ((e.source === 'whatsapp' || e.source === 'telegram') && /\b(yape|plin)\b/i.test(String(e.description || ''))) return 'wallet';
-  if (e.type === 'transfer' || /transf/i.test(String(e.description || ''))) return 'transfer';
-  return '';
+  if (!pm) return '';
+  if (isChequeAccount_(pm)) return 'cheque';
+  if (pm.type === 'cash' || pm.builtin === 'cash' || /^(cash|efectivo|caja)$/i.test(String(pm.nickname || '').trim())) return 'cash';
+  if (pm.type === 'credit') return 'card';
+  return /\bcheques?\b/i.test(String(e.description || '')) ? 'cheque' : 'bank';
 }
 
 function buildAccountantPackage_(month) {

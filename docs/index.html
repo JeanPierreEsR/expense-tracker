@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="app-release" content="2.112.1"><!-- ship.sh writes the release number here -->
+  <meta name="app-release" content="2.113.0"><!-- ship.sh writes the release number here -->
   <meta name="app-channel" content="live"><!-- "live" here; ship.sh --promote writes "stable" in docs/stable/index.html -->
   <script>
   // Two channels (specs/review-telegram-email.md § Stable and live): the owner uses "live" (this file at the site root); friends use a frozen copy
@@ -46,7 +46,7 @@
   })();
   </script>
   <title data-i18n="app.title">Expense Tracker</title>
-  <link rel="stylesheet" href="style.css?v=2026-12-22T14:53:33Z">
+  <link rel="stylesheet" href="style.css?v=2026-12-22T16:16:26Z">
   <link rel="manifest" href="manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Expenses">
@@ -540,16 +540,8 @@
             </div>
           </div>
 
-          <!-- Business 2, piece 10 (company copies): how it was paid and its receipt, for the accountant's package. -->
+          <!-- Business 2, piece 10 (company copies): its receipt, for the accountant's package (how it was paid comes from the account). -->
           <div id="voucher-field" hidden>
-            <label for="voucher-pay" data-i18n="voucher.pay">How it was paid</label>
-            <select id="voucher-pay">
-              <option value="" data-i18n="voucher.pay.none">—</option>
-              <option value="transfer" data-i18n="voucher.pay.transfer">Transfer</option>
-              <option value="cash" data-i18n="voucher.pay.cash">Cash</option>
-              <option value="wallet" data-i18n="voucher.pay.wallet">Yape / Plin</option>
-              <option value="cheque" data-i18n="voucher.pay.cheque">Cheque</option>
-            </select>
             <label for="voucher-type" data-i18n="voucher.type">Receipt</label>
             <select id="voucher-type">
               <option value="" data-i18n="voucher.pay.none">—</option>
@@ -564,7 +556,7 @@
               <label for="voucher-date" data-i18n="voucher.date">Issue date (if not the same day)</label>
               <input type="date" id="voucher-date">
             </div>
-            <p class="hint" data-i18n="voucher.hint">For the accountant's package. Left empty, the package guesses how it was paid when it can.</p>
+            <p class="hint" data-i18n="voucher.hint">For the accountant's package.</p>
           </div>
 
           </div>
@@ -5405,26 +5397,26 @@
     </div>
   </div>
 
-  <script src="strings.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="i18n.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="tour-scenes.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="signin-link.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="country-guess.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="rate-quotes.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="bank-sample.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="perf-share.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="spotlight.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="receipt-parse.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="receipt-fields.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="in-process.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="bill-split.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="loan-reminder.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="whats-new.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="company-invite.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="app.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="statement-sample.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="statement-table.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="statement-parsers.js?v=2026-12-22T14:53:33Z"></script>
-  <script src="statements.js?v=2026-12-22T14:53:33Z"></script>
+  <script src="strings.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="i18n.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="tour-scenes.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="signin-link.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="country-guess.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="rate-quotes.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="bank-sample.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="perf-share.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="spotlight.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="receipt-parse.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="receipt-fields.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="in-process.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="bill-split.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="loan-reminder.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="whats-new.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="company-invite.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="app.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="statement-sample.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="statement-table.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="statement-parsers.js?v=2026-12-22T16:16:26Z"></script>
+  <script src="statements.js?v=2026-12-22T16:16:26Z"></script>
 </body>
 </html>
