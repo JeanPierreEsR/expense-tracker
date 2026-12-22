@@ -92,6 +92,34 @@ test("part of the capital given back: a rate follows from the next full period; 
   assert.equal(open(sched(rt, fixed)).length, 0, "all the capital is back: nothing more to pay");
 });
 
+test("paying less leaves the rest due on the same date; the payments are undone one by one; or it is settled for less", () => {
+  const rt = companyCopy();
+  const first = lateFirst(rt), loan = partnerLoan(rt, plus(rt, first, -1), monthly(first));
+  const id = sched(rt, loan).installments[0].id;
+  const pay = (interest, extra) => rt.api("recordInstallment", Object.assign({ id, date: today(), payment_method_id: pm(rt), category_id: cat(rt), interest }, extra));
+  const rest = () => open(sched(rt, loan)).filter((r) => r.due_date === first).map((r) => [r.interest, r.interest_due, r.status]);
+  const one = pay(600);
+  assert.deepEqual(rest(), [[400, 1000, "overdue"]]);
+  assert.equal(sched(rt, loan).interest.overdue, 1400);
+  const two = pay(400);
+  assert.deepEqual(rest(), []);
+  assert.equal(sched(rt, loan).interest.overdue, 1000);
+  assert.throws(() => pay(100), "nothing left on that date");
+  rt.api("discardEntry", { id: one.extra_entry_id });
+  assert.deepEqual(rest(), [[600, 1000, "overdue"]], "the first payment undone: its part is due again");
+  rt.api("discardEntry", { id: two.extra_entry_id });
+  assert.deepEqual(rest(), [[1000, 0, "overdue"]]);
+  pay(600);
+  pay(300, { settled: true });
+  assert.deepEqual(rest(), [], "settled for less");
+  assert.equal(sched(rt, loan).remaining_principal, 100000);
+  // the first terms' leftovers stay when the rate changes later
+  const s = sched(rt, loan), second = open(s)[0];
+  rt.api("recordInstallment", { id: second.id, date: today(), payment_method_id: pm(rt), category_id: cat(rt), interest: 250 });
+  rt.api("saveLoanInterest", Object.assign({ loan_id: loan.id }, monthly(open(sched(rt, loan))[1].due_date, { value: 2 })));
+  assert.deepEqual(open(sched(rt, loan)).slice(0, 2).map((r) => r.interest), [750, 2000]);
+});
+
 test("a payment made ahead is not touched when capital comes back with a new fixed amount", () => {
   const rt = companyCopy();
   const first = plus(rt, today(), 1), loan = partnerLoan(rt, today(), monthly(first, { mode: "fixed", value: 1000 }));
