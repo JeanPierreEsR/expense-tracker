@@ -1082,7 +1082,14 @@ function personShortList_(sel, opts) {
   if (!sel) return;
   const o = sel._personShort = Object.assign(sel._personShort || {}, opts || {});
   installPersonShort_(sel);
-  [...sel.options].filter((x) => x.value === PERSON_MORE_).forEach((x) => x.remove());
+  // A box that still has its "More…" was shortened before and not filled again: the ones behind More… go back in first, or sorting it
+  // again would take the five on show for everyone and drop the rest (owner, 2026-12-22: "More…" vanished from the account lists).
+  const oldMore = [...sel.options].find((x) => x.value === PERSON_MORE_);
+  if (oldMore) {
+    const shown = new Set([...sel.options].map((x) => x.value));
+    (o.people || []).forEach((p) => { if (!shown.has(p.id) && o.optionFor[p.id]) sel.insertBefore(o.optionFor[p.id], oldMore); });
+    oldMore.remove();
+  }
   const all = [...sel.options];
   // A line that is not a choice ("Choose…", "None", "+ Add…") stays where it was: above the list if it stood before the first
   // choice, below it otherwise (an exchange's "Outside my accounts", a loan's "No account").
