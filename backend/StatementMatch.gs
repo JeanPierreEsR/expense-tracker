@@ -200,6 +200,7 @@ function matchStatements_(statements, entries, opts) {
   entries = stmtCollapsePurchases_(entries);   // a split purchase is one payment to the bank (PurchaseParts.gs)
   var loanTransferIds = opts.loanTransferIds || {};
   var repaymentTotals = opts.repaymentTotals || {};   // transfer entry id -> { gapEntryId, total }: a repayment that came in two entries
+  var payTotals = opts.payTotals || {};   // lead entry id -> { ids, net, pm }: a payment to a lender made of several entries (LoanPayments.gs)
   var used = {};
   var perLine = {};
   var index = stmtEntryDayIndex_(entries);
@@ -238,8 +239,11 @@ function matchStatements_(statements, entries, opts) {
           var sumEffects = stmtEntryEffects_(e, st.pmId, rep.total);
           if (sumEffects && sumEffects.some(function (x) { return Math.abs(x - l.amount) < 0.005; })) { ok = true; viaRepayment = true; gapId = rep.gapEntryId; }
         }
+        // ... and for a payment to a lender: several months' interest, the capital, less what was withheld.
+        var pay = payTotals[e.id], payIds = null;
+        if (!ok && pay && pay.pm === st.pmId && Math.abs(l.amount + pay.net) < 0.005) { ok = true; payIds = pay.ids; }
         if (!ok) return;
-        pairs.push({ viaTotal: viaTotal, viaRepayment: viaRepayment, gapId: gapId,
+        pairs.push({ payIds: payIds, payTotal: payIds ? pay.net : 0, viaTotal: viaTotal, viaRepayment: viaRepayment, gapId: gapId,
           li: li, e: e, dd: dd,
           sim: stmtSimilarity_(l.description, e.description + ' ' + (e.merchant || '')),
           own: (e.payment_method_id === st.pmId || e.to_payment_method_id === st.pmId) ? 1 : 0
@@ -250,6 +254,8 @@ function matchStatements_(statements, entries, opts) {
     pairs.forEach(function (p) {
       if (res[p.li].status === 'matched' || used[stmtUsedKey_(p.e, st.pmId)]) return;
       if (p.gapId && (used[p.gapId] || used[p.gapId + '|' + st.pmId])) return;
+      if (p.payIds && p.payIds.some(function (id) { return used[id] || used[id + '|' + st.pmId]; })) return;
+      (p.payIds || []).forEach(function (id) { used[id] = true; used[id + '|' + st.pmId] = true; });
       used[stmtUsedKey_(p.e, st.pmId)] = true;
       // the extra entry is explained by the same bank line (a loan's money entry, a transfer, is used per account: both keys)
       if (p.gapId) { used[p.gapId] = true; used[p.gapId + '|' + st.pmId] = true; }
@@ -258,6 +264,7 @@ function matchStatements_(statements, entries, opts) {
         entryHadNoAccount: !p.e.payment_method_id && !p.e.to_payment_method_id,
         viaTotal: !!p.viaTotal,
         viaRepayment: !!p.viaRepayment,
+        payTotal: p.payTotal || 0,
         gapEntryId: p.gapId || '',   // the repayment's extra entry, explained by this same line
         guess: res[p.li].guess
       };

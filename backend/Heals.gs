@@ -73,7 +73,9 @@ var HEALS_ = [
   // rewrites data" (owner's OK): the same fix is applied once to the debts already in that state, so the extra waits in Needs review.
   { id: 'fit-repaid-shares', owner: true, run: function () { healFitRepaidShares_(); } },
   // A company copy made before 2026-12-22 gets its "Cheques" account (CompanyCopy.gs). Adds one account; no entry changes.
-  { id: 'company-cheque-account', run: function () { ensureChequeAccount_(); } }
+  { id: 'company-cheque-account', run: function () { ensureChequeAccount_(); } },
+  // A company copy's payments to lenders recorded before 2026-12-22 get the mark that joins their entries (LoanPayments.gs). No figure changes.
+  { id: 'loan-pay-marks', run: function () { markOldLoanPayments_(); } }
 ];
 
 // Debts made from a shared expense whose repayments (with a money entry, or a cancel-out) add up to more than the debt: fitted to
