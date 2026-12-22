@@ -103,6 +103,54 @@ const check = (ok, what) => { console.log(`${ok ? "✔" : "✖"} ${what}`); if (
       await page.close();
     }
 
+    // The phone knows it has no connection (airplane mode): Home says so once, at once, and catches up by itself (owner, 2026-12-22).
+    // The browser's own offline switch is lost on a page the helper opens (navigator.onLine says true there), so the check says it itself.
+    await ctx.addInitScript(() => Object.defineProperty(Navigator.prototype, "onLine", { get: () => localStorage.getItem("etTestNoLine") !== "yes" }));
+    const airplane = (page, on) => {
+      wire.mode = on ? "cut" : "on";
+      return page.evaluate((o) => { localStorage.setItem("etTestNoLine", o ? "yes" : "no"); window.dispatchEvent(new Event(o ? "offline" : "online")); }, on);
+    };
+    const lines = (page) => page.evaluate(() => ["offline", "review", "entries", "meta", "recurring"]
+      .filter((n) => !document.getElementById(n + "-status")?.hidden && !document.getElementById(n + "-check-status")?.hidden));
+    const said = async (page, want, ms) => {
+      const t = Date.now();
+      for (;;) { const now = (await lines(page)).join(); if (now === want) return Date.now() - t; if (Date.now() - t > ms) { console.log(`  (shows: ${now || "nothing"})`); return -1; } await sleep(50); }
+    };
+    for (const lang of ["en", "es"]) {
+      wire.mode = "on";
+      page = await open(site + "/"); await page.evaluate((l) => localStorage.setItem("lang", l), lang);
+      await page.close(); page = await open(site + "/");   // the lists kept on the phone are in the new language only now
+      await page.waitForFunction((l) => Object.values(localStorage).some((v) => v.startsWith('{"meta"') && v.endsWith(`"lang":"${l}"}`)), lang);
+      await airplane(page, true); await page.close();
+      page = await open(site + "/");
+      const ms = await said(page, "offline", 2000);
+      check(page.opened && ms >= 0, `[${lang}] airplane mode: one line and no "Checking…" ${ms} ms after opening ${page.why || ""}`);
+      const text = await page.evaluate(() => document.getElementById("offline-status").innerText.trim());
+      check(text.includes(lang === "en" ? "No internet. Showing what was loaded last time." : "Sin internet. Se muestra lo que se cargó la última vez."), `[${lang}] it says: ${text}`);
+      await page.waitForTimeout(3000);
+      check((await lines(page)).join() === "offline", `[${lang}] and it stays the only one`);
+      if (process.env.SHOTS) await page.screenshot({ path: path.join(process.env.SHOTS, `airplane-${lang}.png`), scale: "css" });
+      const asked = [];
+      page.on("request", (r) => { try { asked.push(JSON.parse(r.postData()).action); } catch (e) { /* not a call */ } });
+      await airplane(page, false);
+      const back = await said(page, "", 15000);
+      await page.waitForTimeout(1500);
+      check(back >= 0 && asked.includes("listPendingEntries") && asked.includes("getHomeGlance"), `[${lang}] connection back: Home caught up by itself, line gone in ${back} ms (${[...new Set(asked)].join(", ")})`);
+      check(page.errors.length === 0, `[${lang}] no errors ${page.errors.join(" | ")}`);
+      // Lost and found while the app is open: a pull down says it, and it goes by itself.
+      await airplane(page, true);
+      await page.evaluate(() => pullRefreshNow_());
+      check((await lines(page)).join() === "offline", `[${lang}] a pull down with no connection shows the same one line`);
+      await airplane(page, false);
+      check((await said(page, "", 15000)) >= 0, `[${lang}] and it goes when the connection returns`);
+      await page.close();
+    }
+    // A weak signal (the phone thinks it is connected) keeps trying as before, with its own lines.
+    wire.mode = "cut";
+    page = await open(site + "/"); await page.waitForTimeout(1500);
+    check((await lines(page)).includes("entries") && !(await lines(page)).includes("offline"), `weak signal: still trying (${await lines(page)})`);
+    await page.close();
+
     wire.mode = "silent";
     page = await open(site + "/");
     check(page.opened && page.ms < 12000, `a connection that says nothing: opens from the copy in ${page.ms} ms ${page.why || ""}`);
