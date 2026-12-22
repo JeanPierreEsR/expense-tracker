@@ -50,6 +50,7 @@ function runAutomationBody_() {
     hourlyStep_('friend check', 'always', [], friendCheckIfDue_);     // morning note when a friend's phone had trouble (HealthReport.gs)
   }
   runAutomationStep_('timer time', [], timerTimeWarnIfDue_);   // the owner's warning near Google's daily limit (HealthReport.gs)
+  if (!runOverBudget_('telegram buttons')) runAutomationStep_('telegram buttons', [], clearStaleCardButtons_);   // cards confirmed or deleted in the app (TelegramButtons.gs); never an alert
   if (!runOverBudget_('statement inbox')) {
     if (featureOn_('gmail')) runAutomationStep_('statement inbox', failures, function () { scanStatementInbox_(); retryStatementInboxNudges_(); });
     else runAutomationStep_('statement inbox', failures, retryStatementInboxNudges_);
