@@ -3282,14 +3282,17 @@ document.getElementById("repayment-friend").addEventListener("change", async (e)
   repaymentFriendTouched_ = true;
   if (e.target.value !== "__add__") { updateRepaymentUi_(); updateAutoTransferDescription_(); syncConversionAmount_(); return; }   // a loan's / repayment's automatic description follows the person
   const name = await askName_(tr("prompt.friendName"));
-  e.target.value = meta.friends.length ? meta.friends[0].id : "";
+  // No name, or the add failed: back to what the box held, never someone the person did not choose (owner, 2026-12-22).
+  e.target.value = (e.target._personShort && e.target._personShort.last) || "";
   if (name && name.trim()) {
     const friend = await addFriendShown_(name.trim(), null, { select: e.target, back: e.target.value });
     if (!friend) return;
     refreshFriendChips_();
     populateRepaymentFriendOptions_();
     document.getElementById("repayment-friend").value = friend.id;
+    updateRepaymentUi_();   // as for any other pick: the friend chosen before left their debt and its amount on the form
     updateAutoTransferDescription_();
+    syncConversionAmount_();
   }
 });
 
@@ -42353,7 +42356,8 @@ document.getElementById("loan-friend").addEventListener("change", async (e) => {
   document.getElementById("loan-friend-error").hidden = true;
   if (e.target.value !== "__add__") return;
   const name = await askName_(tr("prompt.friendName"));
-  e.target.value = meta.friends.length ? meta.friends[0].id : "";
+  // No name, or the add failed: back to what the box held, never someone the person did not choose (owner, 2026-12-22).
+  e.target.value = (e.target._personShort && e.target._personShort.last) || "";
   if (name && name.trim()) {
     loanFriendAdding_ = true;   // (the first-use loan practice waits for the new friend to be picked)
     try {

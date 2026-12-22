@@ -99,3 +99,13 @@ test("every row of quick buttons with More… names its + Add button, so the two
     calls.filter((c) => /onAdd:/.test(c.slice(0, c.search(/\n {0,4}\}\);/)))).forEach((c) => assert.match(c, /addBtn: "/, name + ": " + c.slice(0, 80)));
   }
 });
+
+test("cancelling + Add… never picks the first friend of the list (owner, 2026-12-22)", () => {
+  assert.doesNotMatch(app, /\.value = meta\.friends\.length \? meta\.friends\[0\]/);
+});
+
+test("a friend added in a repayment redraws the form, so the debt shown is theirs", () => {
+  const at = app.indexOf('getElementById("repayment-friend").addEventListener("change", async');
+  const code = app.slice(at, app.indexOf("\n});", at));
+  assert.match(code.slice(code.indexOf("populateRepaymentFriendOptions_()")), /updateRepaymentUi_\(\)/);
+});
