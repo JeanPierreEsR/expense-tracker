@@ -11582,7 +11582,7 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review, 2026-11-28).
   // Its own card asks "Is this the payment you were waiting for?"; the server keeps it too (confirmEntries, reason "waiting").
   if (entry.waiting_match || entry.waiting_hold) return "waiting";
-  if (entry.loan_pay_match && loanPayOffered_()) return "loanPay";   // recorded from its own card, or its interest counts twice (LoanPayments.gs)
+  if ((entry.loan_pay_match || entry.loan_paid_match) && loanPayOffered_()) return "loanPay";   // recorded from its own card, or its interest counts twice (LoanPayments.gs)
   return "";
 }
 const reviewIsRepaymentPart_ = (entry) => !!(entry.link && (entry.link.kind === "repaymentExtra" || entry.link.kind === "repayment"));
@@ -12160,6 +12160,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       ${entry.charge_match ? reviewChargeMatchHtml_(entry) : ""}
       ${entry.refund_match ? `<div class="review-charge-match"><div>${escapeHtml(tr("refund.matchAsk", { what: entry.refund_match.description || entry.refund_match.category_name, amount: formatAmount(entry.refund_match.amount, entry.refund_match.currency) }))}</div><button type="button" class="stmt-choice review-refund-btn">${escapeHtml(tr("refund.matchYes"))}</button></div>` : ""}
       ${entry.waiting_match ? `<div class="review-charge-match"><div>${escapeHtml(tr("income.matchAsk", { name: entry.waiting_match.friend_name, amount: formatAmount(entry.waiting_match.remaining, entry.waiting_match.currency) }))}</div><button type="button" class="stmt-choice review-waiting-btn">${escapeHtml(tr("income.matchYes"))}</button></div>` : ""}
+      ${entry.loan_paid_match && loanPayOffered_() ? `<div class="review-charge-match"><div>${escapeHtml(tr(entry.loan_paid_match.name ? "pay.paidAsk" : "pay.paidAskNoName", { name: entry.loan_paid_match.name, amount: formatAmount(entry.loan_paid_match.amount, entry.currency), date: listDate_(entry.loan_paid_match.date) }))}</div><button type="button" class="stmt-choice review-loanpaid-yes">${escapeHtml(tr("pay.paidYes"))}</button></div>` : ""}
       ${entry.loan_pay_match && loanPayOffered_() ? `<div class="review-charge-match"><div>${escapeHtml(tr(entry.loan_pay_match.interest_only ? "pay.matchInterest" : "pay.matchInstallment", { name: entry.loan_pay_match.name, date: listDate_(entry.loan_pay_match.due_date) }))}</div><button type="button" class="stmt-choice review-loanpay-yes">${escapeHtml(tr("pay.matchYes"))}</button></div>` : ""}
       ${/^(Overpayment (from|to) |Pago de más (de|a) )/.test(entry.description || "") ? `<p class="hint review-overpay-note">${escapeHtml(tr("review.overpayNote"))}</p>` : ""}
       ${(entry.twins || []).length ? `<div class="review-dup-warning">${tr(dupWarningKey_(entry.twins || []), { list: (entry.twins || []).map((t) => tr("review.dupItem", { name: escapeHtml(t.description || tr("review.dupAnEntry")), status: escapeHtml(statusLabel_(t.status)) })).join(", ") })}<button type="button" class="review-dup-discard">${escapeHtml(tr("review.discardCopy"))}</button></div>` : ""}
@@ -12589,6 +12590,11 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       });
       const loanBtn = item.querySelector(".review-loan-btn");
       if (loanBtn) loanBtn.addEventListener("click", withRowEdits((e) => openReviewTransferModal(e, "loan")));
+      const paidYes = item.querySelector(".review-loanpaid-yes");
+      if (paidYes) paidYes.addEventListener("click", () => {   // the same money: this copy goes, the payment stays as it was recorded
+        item.remove();
+        saveBehindScreen_(() => callApi("discardEntry", { id: entry.id }), () => allRefreshed_(refreshReviewQueue(), refreshHomeGlance_(true)), Object.assign({ done: tr("pay.paidDone") }, reviewFail_(entry)));
+      });
       item.querySelectorAll(".review-loanpay-btn, .review-loanpay-yes").forEach((b) => b.addEventListener("click", withRowEdits((e) => {
         if (Spotlight.isRunning()) Spotlight.stop("done");   // the Needs review tutorial would hold back this window's own Save
         openLoanPay_({ entry: e, loanId: (entry.loan_pay_match || {}).loan_id });
@@ -37320,13 +37326,13 @@ function reviewRowShowing_(id) {
   if (!r || r.hidden || r.style.display === "none") return false;
   return !reviewOpen_ || r.getClientRects().length > 0;
 }
-function reviewSpecialKind_(e) { return (e.twins || []).length ? "dup" : e.charge_match ? "charge" : e.loan_pay_match && loanPayOffered_() ? "loanpay" : e.link ? "extra" : ""; }
+function reviewSpecialKind_(e) { return (e.twins || []).length ? "dup" : e.charge_match ? "charge" : e.loan_pay_match && loanPayOffered_() ? "loanpay" : e.loan_paid_match && loanPayOffered_() ? "loanpaid" : e.link ? "extra" : ""; }
 function reviewSpecialSteps_(entry, id) {
   const row = () => practiceNRow_(id);
   const part = (sel) => () => { const r = row(); return r ? r.querySelector(sel) : null; };
   const kind = reviewSpecialKind_(entry);
   if (!kind) return [];
-  const target = kind === "dup" ? part(".review-dup-warning") : kind === "charge" || kind === "loanpay" ? part(".review-charge-match") : () => part(".review-overpay-note")() || part(".review-item-top")();
+  const target = kind === "dup" ? part(".review-dup-warning") : kind === "charge" || kind === "loanpay" || kind === "loanpaid" ? part(".review-charge-match") : () => part(".review-overpay-note")() || part(".review-item-top")();
   return [{ target, text: () => tr("rt.review." + kind), button: () => tr("spot.g.next"), until: () => !row() }];   // (the charge's own button removes the row)
 }
 function startReviewReal_() {

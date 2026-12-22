@@ -472,7 +472,9 @@ function analyzeStatements(payload) {
   getAllRows('Entry Splits').forEach(function (r) { if (r.entry_id) lockedIds[r.entry_id] = 'shared'; });
   getAllRows('Loans').forEach(function (r) { if (r.origin === 'entry' && r.entry_id) lockedIds[r.entry_id] = 'shared'; });
   getAllRows('Settlements').forEach(function (r) { if (r.gap_entry_id) lockedIds[r.gap_entry_id] = 'repayment'; });
-  var result = matchStatements_(matcherInput, entries.filter(function (e) { return !forgivenIds[e.id]; }), { loanTransferIds: loanTransferIds, repaymentTotals: Object.assign(feeTotalsForMatching_(entries), buildRepaymentTotalsForMatching_()), chargeRatio: chargeExpectedRatio_, lockedIds: lockedIds, flips: !!payload.flips });
+  entries.forEach(function (e) { if (e[LOAN_PAY_COLUMN_]) lockedIds[e.id] = 'repayment'; });
+  var payTotals = loanPayTotalsForMatching_(entries);   // payments to lenders made of several entries (LoanPayments.gs)
+  var result = matchStatements_(matcherInput, entries.filter(function (e) { return !forgivenIds[e.id]; }), { loanTransferIds: loanTransferIds, payTotals: payTotals, repaymentTotals: Object.assign(feeTotalsForMatching_(entries), buildRepaymentTotalsForMatching_()), chargeRatio: chargeExpectedRatio_, lockedIds: lockedIds, flips: !!payload.flips });
   tick('matcher');
   var entryById = {};
   entries.forEach(function (e) { entryById[e.id] = e; });
@@ -498,6 +500,7 @@ function analyzeStatements(payload) {
       var hr = handledRows[lineKeys[idx][i]];
       if (hr) {
         o.handled = { outcome: hr.outcome, entryId: hr.entry_id || '', entry: hr.entry_id && entryById[hr.entry_id] ? stmtEntrySummary_(entryById[hr.entry_id], catsById, pmsById) : null };
+        if (o.handled.entry && payTotals[hr.entry_id]) o.handled.entry.amount = payTotals[hr.entry_id].net;
         o.status = 'handled';
         counts.handled++;
         return o;
@@ -536,6 +539,7 @@ function analyzeStatements(payload) {
         o.viaTotal = !!r.viaTotal;
         o.viaRepayment = !!r.viaRepayment;
         if (r.gapEntryId) o.gapEntryId = r.gapEntryId;
+        if (r.payTotal) o.entry.amount = r.payTotal;   // a payment to a lender made of several entries: what left the account
         o.entryHadNoAccount = !!r.entryHadNoAccount;
         counts.matched++;
         if (r.entryHadNoAccount) counts.assignAccount++;

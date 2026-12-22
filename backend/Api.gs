@@ -2531,8 +2531,7 @@ function listPendingEntries() {
   if (entries.length && isCompanyCopy_()) {
     var splitSugg = projectSplitSuggestions_(entries, all);
     entries.forEach(function (entry) { if (splitSugg[entry.id]) entry.split_match = splitSugg[entry.id]; });
-    var toPay = loansToPay_();   // "Is this Ana's interest of 22 January?" (LoanPayments.gs)
-    if (toPay.length) entries.forEach(function (entry) { var m = loanPayMatch_(entry, toPay); if (m) entry.loan_pay_match = m; });
+    attachLoanPayMatches_(entries, all);   // "Is this Ana's interest of 22 January?" and "This looks already recorded" (LoanPayments.gs)
   }
   attachRepayIntents_(entries);   // a repayment kept waiting for its loans: friend, direction, whether the choice still matters (RepayIntent.gs)
   entries.sort(compareEntriesRecency_);
