@@ -98,6 +98,7 @@ function saveCompanySetup(payload) {
   });
 
   var cats = applySectorPack_(sector);
+  ensureChequeAccount_();
   if (ROWS_MEMO_) { delete ROWS_MEMO_['Companies']; delete ROWS_MEMO_['Projects']; }
   bumpStructureVersion_();
   return { company: company, projects: projects, sector: sector, added: cats.added, hidden: cats.hidden };
@@ -114,6 +115,26 @@ function addLandCategoryToConstruction_() {
   if (cats.some(function (c) { return c.type === 'expense' && (String(c.key || '') === key || String(c.name || '').trim().toLowerCase() === 'land'); })) return;
   appendRowObject('Categories', { id: Utilities.getUuid(), name: 'Land', type: 'expense', icon: '🏞️',
     color: CATEGORY_COLOR_PALETTE[cats.length % CATEGORY_COLOR_PALETTE.length], parent_id: '', key: key, hidden: '' });
+  bumpStructureVersion_();
+}
+
+// ---- The "Cheques" account (owner, 2026-12-22) ----
+// A company copy has one account for the cheques it RECEIVES: the income goes in here and depositing it is a transfer to the bank, so the
+// bank's balance rises only then. (A cheque the company writes is recorded on its bank.) Made once, by the welcome or the heal, and
+// remembered in Settings `cheque_account_id`; after that it is an ordinary account: renamed, hidden or deleted, it is never made again.
+var CHEQUE_ACCOUNT_SETTING_ = 'cheque_account_id';
+function isChequeAccount_(pm) {
+  return !!pm && (pm.type === 'cheque' || (!!pm.id && String(pm.id) === String(getSettingsMap()[CHEQUE_ACCOUNT_SETTING_] || '')));
+}
+function ensureChequeAccount_() {
+  if (!isCompanyCopy_() || getSettingsMap()[CHEQUE_ACCOUNT_SETTING_]) return;
+  var pm = addPaymentMethod({ nickname: tr_('pm.chequesName'), type: 'cheque' });   // one the person already calls "Cheques" is adopted as it is
+  // It starts at 0 well before any cheque, so Balances shows what is waiting to be deposited, in every currency.
+  if (!getAllRows('Account Opening Balances').some(function (r) { return String(r.payment_method_id) === String(pm.id); })) {
+    var year = Number(Utilities.formatDate(new Date(), personTz_(), 'yyyy'));
+    setPaymentMethodOpeningBalance({ id: pm.id, balances: [{ currency: homeCurrency_(), amount: 0, date: (year - 2) + '-12-31' }] });
+  }
+  setSetting_(CHEQUE_ACCOUNT_SETTING_, String(pm.id));
   bumpStructureVersion_();
 }
 

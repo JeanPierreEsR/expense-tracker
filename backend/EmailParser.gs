@@ -127,7 +127,7 @@ function emailAccountByName_(name, bank, paymentMethods) {
   var words = ownerNameTokens_(name);
   if (!words.length) return null;
   var hits = paymentMethods.filter(function (pm) {
-    if (pm.type === 'credit' || pm.type === 'investment') return false;
+    if (pm.type === 'credit' || pm.type === 'investment' || pm.type === 'cheque') return false;
     if (pm.bank_id && (!bank || pm.bank_id !== bank.id)) return false;
     var nick = ownerNameTokens_(pm.nickname).join('');
     if (nick.length < 4) return false;
