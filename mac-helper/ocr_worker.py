@@ -13,7 +13,7 @@ config.json next to this file: {"api_url": "...", "helper_key": "..."} (or the o
 "access_code" instead of "helper_key").
 Outbound HTTPS only — nothing on the Mac is exposed to the internet.
 """
-import base64, json, os, subprocess, sys, tempfile, time
+import base64, json, os, re, subprocess, sys, tempfile, time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 CFG = json.load(open(os.path.join(HERE, 'config.json')))
@@ -64,12 +64,67 @@ def shrunk_copy(path, width=420):
     return out if r.returncode == 0 and os.path.exists(out) else None
 
 
+def read_pass(path, psm):
+    """One Tesseract pass: its text, with the raised "S/" of a big amount put back
+    where the reader turned it into a digit (see fix_raised_prefix)."""
+    with tempfile.TemporaryDirectory() as d:
+        base = os.path.join(d, 'out')
+        subprocess.run([TESSERACT, path, base, '-l', 'spa', '--psm', psm, 'txt', 'makebox'],
+                       capture_output=True, env=ENV)
+        parts = []
+        for ext in ('.txt', '.box'):
+            try:
+                with open(base + ext, encoding='utf-8', errors='replace') as f:
+                    parts.append(f.read())
+            except OSError:
+                parts.append('')
+    return fix_raised_prefix(parts[0], parts[1])
+
+
+def fix_raised_prefix(text, boxes):
+    """Yape prints a small raised "S/" before a big amount, and Tesseract often
+    reads it as a digit stuck to it ("S/ 23.40" -> "123.40"). The text alone
+    cannot tell that from a real 123.40, but the position can: the foot of the
+    "S/" sits well above the foot of the real digits. Leading digits that are
+    raised like that are written back as "S/ "; anything else is left alone."""
+    chars = []
+    for line in boxes.splitlines():
+        p = line.rsplit(' ', 5)  # char left bottom right top page (y grows upwards)
+        if len(p) == 6 and all(n.lstrip('-').isdigit() for n in p[1:]):
+            chars.append((p[0], int(p[1]), int(p[2]), int(p[4])))
+    runs, run = [], []
+    for c in chars + [('', 0, 0, 0)]:
+        # a run goes on while the characters move right and share the same line
+        if run and not (c[0] and c[0] in '0123456789.,' and c[1] > run[-1][1]
+                        and c[2] < max(r[3] for r in run) and c[3] > min(r[2] for r in run)):
+            runs.append(run)
+            run = []
+        if c[0] and (c[0].isdigit() or (run and c[0] in '.,')):
+            run.append(c)
+    for run in runs:
+        digits = [c for c in run if c[0].isdigit()]
+        if len(digits) < 2:
+            continue
+        last = digits[-1]  # always a real digit of the amount
+        height = last[3] - last[2]
+        n = 0
+        while n < 2 and n < len(run) - 1 and run[n][0].isdigit() and run[n][2] - last[2] > 0.15 * height:
+            n += 1
+        rest = ''.join(c[0] for c in run[n:])
+        # Only when every digit left stands on the same foot as the last one.
+        if not n or not re.match(r'\d', rest) or any(
+                abs(c[2] - last[2]) > 0.1 * height for c in run[n:] if c[0].isdigit()):
+            continue
+        whole = ''.join(c[0] for c in run)
+        text = re.sub(r'(?m)^(\s*)' + re.escape(whole) + r'(?=\s|$)',
+                      lambda m: m.group(1) + 'S/ ' + rest, text, count=1)
+    return text
+
+
 def ocr(path):
     texts = []
     for psm in PSM_MODES:
-        r = subprocess.run([TESSERACT, path, '-', '-l', 'spa', '--psm', psm],
-                           capture_output=True, env=ENV)
-        texts.append(r.stdout.decode('utf-8', 'replace'))
+        texts.append(read_pass(path, psm))
     # Extra passes on shrunk copies, for the big amount. If one fails the
     # rest is still sent. Several widths, because at full size Tesseract
     # often misreads the big digits ("S/53.35" as "55.55" or "553.35") while
@@ -81,9 +136,7 @@ def ocr(path):
             continue
         try:
             for psm in ('6', '11'):
-                r = subprocess.run([TESSERACT, small, '-', '-l', 'spa', '--psm', psm],
-                                   capture_output=True, env=ENV)
-                texts.append(r.stdout.decode('utf-8', 'replace'))
+                texts.append(read_pass(small, psm))
         finally:
             os.unlink(small)
     # form feed between passes: the server reads each pass on its own and votes
