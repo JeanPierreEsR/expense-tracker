@@ -3870,6 +3870,17 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .be-fwd-row .bm-status-addr { min-width: 0; }
 .be-fwd-add { display: flex; align-items: stretch; gap: 8px; margin-top: 8px; }   /* box and button keep one height at any text size */
 .be-fwd-add input { flex: 1; min-width: 0; }
+.be-fwd-row + .be-fwd-row { border-top: 1px solid var(--border); }
+.be-fwd-who { min-width: 0; }
+.be-fwd-who .bm-status-addr { display: block; }
+/* "Where do your bank emails arrive?" (2026-12-22): the picked mailbox's steps and each address's state. */
+label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; color: var(--text); font-size: 0.875rem; font-weight: 600; }
+.mail-route-btns { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.mail-route-btns .add-inline, .mail-route-btns .add-inline + .add-inline { margin: 0; }
+.bm-steps.mail-route-steps { font-size: 0.875rem; color: var(--text); }
+.mail-route-status { display: block; margin-bottom: 8px; font-size: 0.8125rem; font-weight: 600; }
+.mail-route-status.ok { color: var(--positive); }
+.mail-route-status.wait { color: var(--warn-text); }
 .be-fwd-row .add-inline, .be-fwd-add .add-inline, .be-fwd-add .add-inline + .add-inline { margin: 0; flex: none; }
 
 /* Extra features: one on/off switch per extra (2026-11-04). A checkbox drawn as an iPhone-style switch. */

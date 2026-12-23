@@ -1715,40 +1715,12 @@
           <div class="bm-reading be-mail-foot">
             <details class="bm-more">
               <summary data-i18n="bankMail.addrTitle">Do your bank emails arrive at another address?</summary>
-<p class="hint" data-i18n="bankMail.copyLead">This is the address to use in the steps below:</p>
-<p id="be-address2" class="bm-status-addr"></p>
-<button type="button" class="add-inline" id="be-copy-btn" data-i18n="bankMail.copyThis">Copy this address</button>
-<p class="hint" id="be-msg" role="status"></p>
-
-              <p class="hint" data-i18n="bankMail.priority">This is the account you signed in with when you set up the app. It should be the Gmail that receives most of your bank emails.</p>
-              <h3 data-i18n="bankMail.otherTitle">Do your banks write to more than one address?</h3>
-              <ol class="bm-steps">
-                <li data-i18n="bankMail.w1">Best, if you can: change the email your bank uses for notifications to the address above. You do it in the bank's app or website, on your phone, bank by bank, and nothing else is needed.</li>
-                <li data-i18n="bankMail.w2">To keep several addresses (recommended for that): Gmail forwarding. In each other Gmail, open Settings, See all settings, Forwarding and POP/IMAP, Add a forwarding address, and enter the address above. Google sends a confirmation code to this account. Then create a filter that forwards your bank's emails automatically. You do it once, on a computer, and it works for as many addresses as you have.</li>
-              </ol>
-              <p class="hint" style="font-weight:600;" id="be-w3" data-i18n="bankMail.w3">Careful: forward automatically, with a filter. Emails you forward by hand, one by one, are not read by the app.</p>
+              <div id="be-route"></div>
               <div id="be-forward" hidden>
                 <h3 data-i18n="bankMail.fwdTitle">Bank emails that already went to another address</h3>
                 <p class="hint" data-i18n="bankMail.fwdLead">Forward them to the address above, as they are. The app reads them like your bank's own emails, with the date of the purchase, and they wait in Needs review.</p>
-                <p class="hint" data-i18n="bankMail.fwdMany">Many at once: in Gmail on a computer, select them, then tap ⋮ and Forward as attachment.</p>
-                <h3 data-i18n="bankMail.fwdMineTitle">My other addresses</h3>
-                <p class="hint" data-i18n="bankMail.fwdMineHint">An email forwarded from an address not listed here shows who sent it in Needs review, so nobody can slip a payment in unnoticed.</p>
-                <div id="be-fwd-list"></div>
-                <p class="hint" id="be-fwd-empty" data-i18n="bankMail.fwdEmpty">None yet.</p>
-                <div class="be-fwd-add">
-                  <input type="email" id="be-fwd-input" autocomplete="email" inputmode="email" data-i18n-placeholder="bankMail.fwdPlaceholder" placeholder="name@example.com" data-i18n-aria-label="bankMail.fwdInputAria" aria-label="Another address of mine">
-                  <button type="button" class="add-inline" id="be-fwd-add-btn" data-i18n="bankMail.fwdAdd">Add</button>
-                </div>
-                <p class="hint" id="be-fwd-msg" role="status"></p>
+                <p class="hint" data-i18n="bankMail.fwdMany">Many at once: in Gmail on a computer, select them, then click ⋮ and Forward as attachment.</p>
               </div>
-              <h3 data-i18n="bankMail.otherMailTitle">Do your bank emails arrive at Outlook, iCloud or Yahoo?</h3>
-              <p class="hint" data-i18n="bankMail.otherMailIntro">The app can only read a Gmail account. If you have none, create a free one and use it when you set up the app. Then send the bank emails from your other mailbox to the address above:</p>
-              <ul class="bm-steps">
-                <li data-i18n="bankMail.o1">Outlook / Hotmail: open Outlook on the web, then Settings, Mail, Forwarding. Turn on forwarding and enter the address above. Free. A work or school account may not allow it.</li>
-                <li data-i18n="bankMail.o2">iCloud: open iCloud.com, then Mail, the gear icon, Settings, General, and check Forward my email to. Enter the address above. Free.</li>
-                <li data-i18n="bankMail.o3">Yahoo: automatic forwarding is only offered with the paid Yahoo Mail Plus. If you do not pay for it, change the email your bank uses (best option above) instead.</li>
-              </ul>
-              <p class="hint" data-i18n="bankMail.o4">Forwarding sends everything to this Gmail, not only bank emails. That is fine: the app only looks at emails from your bank.</p>
             </details>
             <p class="hint" data-i18n="bankMail.review">Everything it finds waits in your review list until you confirm it.</p>
           </div>
@@ -4163,29 +4135,7 @@
           <button type="button" class="add-inline" id="bm-teach-btn" data-i18n="bankMail.teachLink">My bank isn't listed</button>
         </div>
         <div class="bm-reading">
-        <details class="bm-more">
-          <summary data-i18n="bankMail.addrTitle">Do your bank emails arrive at another address?</summary>
-<p class="hint" data-i18n="bankMail.copyLead">This is the address to use in the steps below:</p>
-<p id="bm-address2" class="bm-status-addr"></p>
-<button type="button" class="add-inline" id="bm-copy-btn" data-i18n="bankMail.copyThis">Copy this address</button>
-<p class="hint" id="bm-msg" role="status"></p>
-
-          <p class="hint" data-i18n="bankMail.priority">This is the account you signed in with when you set up the app. It should be the Gmail that receives most of your bank emails.</p>
-          <h3 data-i18n="bankMail.otherTitle">Do your banks write to more than one address?</h3>
-          <ol class="bm-steps">
-            <li data-i18n="bankMail.w1">Best, if you can: change the email your bank uses for notifications to the address above. You do it in the bank's app or website, on your phone, bank by bank, and nothing else is needed.</li>
-            <li data-i18n="bankMail.w2">To keep several addresses (recommended for that): Gmail forwarding. In each other Gmail, open Settings, See all settings, Forwarding and POP/IMAP, Add a forwarding address, and enter the address above. Google sends a confirmation code to this account. Then create a filter that forwards your bank's emails automatically. You do it once, on a computer, and it works for as many addresses as you have.</li>
-          </ol>
-          <p class="hint" style="font-weight:600;" id="bm-w3" data-i18n="bankMail.w3">Careful: forward automatically, with a filter. Emails you forward by hand, one by one, are not read by the app.</p>
-          <h3 data-i18n="bankMail.otherMailTitle">Do your bank emails arrive at Outlook, iCloud or Yahoo?</h3>
-          <p class="hint" data-i18n="bankMail.otherMailIntro">The app can only read a Gmail account. If you have none, create a free one and use it when you set up the app. Then send the bank emails from your other mailbox to the address above:</p>
-          <ul class="bm-steps">
-            <li data-i18n="bankMail.o1">Outlook / Hotmail: open Outlook on the web, then Settings, Mail, Forwarding. Turn on forwarding and enter the address above. Free. A work or school account may not allow it.</li>
-            <li data-i18n="bankMail.o2">iCloud: open iCloud.com, then Mail, the gear icon, Settings, General, and check Forward my email to. Enter the address above. Free.</li>
-            <li data-i18n="bankMail.o3">Yahoo: automatic forwarding is only offered with the paid Yahoo Mail Plus. If you do not pay for it, change the email your bank uses (best option above) instead.</li>
-          </ul>
-          <p class="hint" data-i18n="bankMail.o4">Forwarding sends everything to this Gmail, not only bank emails. That is fine: the app only looks at emails from your bank.</p>
-        </details>
+        <div id="bm-route"></div>
         <details class="bm-more">
           <summary data-i18n="bankMail.notCoveredTitle">What emails do not cover</summary>
           <ul class="bm-steps">

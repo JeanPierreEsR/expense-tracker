@@ -90,6 +90,8 @@ function getCapabilities_() {
     bankEmails: featureOn_('gmail'),
     // Bank e-mails forwarded to this Gmail are read (ForwardedEmail.gs, 2026-11-22): More → Bank emails says so and keeps the person's other addresses.
     forwardedEmails: true,
+    // ...and says whether bank e-mails from each of them get here (emailInfo.forwardSeen, 2026-12-22).
+    forwardSeen: true,
     keepAwake: featureOn_('keepawake'),
     telegram: telegramCanSend_(),
     // More → My profile → Telegram bot (TelegramFriends.gs): offered on the owner's copy and by invitation; used = ever turned on

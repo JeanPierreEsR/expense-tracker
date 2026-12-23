@@ -967,6 +967,7 @@ function getEmailInfo_() {
     health: featureOn_('gmail') ? emailHealthForApp_() : null,
     rulePack: rulePackStatus_(),
     forwardFrom: forwardListed_(settings),   // the person's other addresses: their forwards are not marked "Forwarded by" (ForwardedEmail.gs)
+    forwardSeen: forwardSeenMap_(settings),   // per other address: when it was listed and the newest bank e-mail that came through it
     coverage: bankCoverage_(settings) };   // per bank: the kinds its rules read + the day each last arrived (BankCoverage.gs)
 }
 
@@ -1191,6 +1192,8 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
   // (up to 15 min), so this is closer to when the transaction actually
   // happened and is what same-day entries sort by.
   var createdAt = Utilities.formatDate(message.getDate(), tz, "yyyy-MM-dd'T'HH:mm:ss");
+
+  try { noteForwardSeen_(message, dateStr); } catch (err) { console.error('noteForwardSeen_: ' + err); }   // ForwardedEmail.gs
 
   var read = readEmailWithRules_(sender, subject, body);
   var rule = read.rule;

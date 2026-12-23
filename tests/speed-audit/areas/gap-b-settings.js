@@ -38,7 +38,8 @@ async function ownerPhase(s, t) {
     await sleep(3000);
     await T("#be-unread-link", "Bank emails: unread e-mails link (By bank view)");
     await T("#be-tab-bank", "Bank emails: By bank view");
-    await T("details.bm-more summary", "Bank emails: open 'another address?' fold");
+    await T(".be-mail-foot details.bm-more summary", "Bank emails: open 'another address?' fold");
+    await T("#be-route [data-route=outlook]", "Bank emails: my bank emails arrive at Outlook");
     await s.type("#be-fwd-input", "bad", "Bank emails: type a bad address");
     await T("#be-fwd-add-btn", "Bank emails: add a bad address (refused)");
     await s.type("#be-fwd-input", "forwarder@example.com", "Bank emails: type a forwarding address");
@@ -96,7 +97,7 @@ async function friendPhase(s, t) {
     await T("#bs-list button", "Bank sample: pick an e-mail");
     await T("#bs-send", "Bank sample: send (picked e-mail)");
     await T("#bs-another", "Bank sample: I'm done (2)");
-    await T("details.bm-more summary", "Bank emails: open 'another address?' fold", { force: true });
+    await T(".be-mail-foot details.bm-more summary", "Bank emails: open 'another address?' fold", { force: true });
     await T("#be-banks .add-inline", "Bank emails: a bank row button");
   });
   await section("wa", async () => {
