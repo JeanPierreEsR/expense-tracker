@@ -46,7 +46,62 @@ function setForwardAddresses(payload) {
   });
   if (list.length > FORWARD_FROM_MAX_) throw new Error(tr_('forward.tooMany', { n: FORWARD_FROM_MAX_ }));
   setSetting_(FORWARD_FROM_SETTING_, JSON.stringify(list));
-  return { addresses: list };
+  var before = forwardSeenMap_(), seenMap = {};
+  list.forEach(function (addr) { seenMap[addr] = before[addr] || { added: Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd'), last: forwardLastArrived_(addr) }; });
+  setSetting_(FORWARD_SEEN_SETTING_, JSON.stringify(seenMap));
+  return { addresses: list, seen: seenMap };
+}
+
+// ---- Does mail from each of those addresses get here? (owner, 2026-12-22) ----
+// Settings `forward_seen` = JSON {address: {added, last}}: the day it was listed and the day of the newest bank e-mail that came through it
+// ('' until one does). More → Bank emails shows "waiting" or "emails from here arrive" from it.
+var FORWARD_SEEN_SETTING_ = 'forward_seen';
+
+function forwardSeenMap_(settings) {
+  try {
+    var map = JSON.parse(String((settings || getSettingsMap())[FORWARD_SEEN_SETTING_] || '{}'));
+    return (map && typeof map === 'object') ? map : {};
+  } catch (err) { return {}; }
+}
+
+// The listed address a bank e-mail came through, or ''. One forwarded automatically keeps the bank as its sender, so the only trace is its
+// "To:", which still names the other mailbox; one forwarded by hand (or by a rule that rewrites it) names that mailbox as the forwarder.
+function forwardCameThrough_(message, list) {
+  var by = String(message.forwardedBy || '').toLowerCase();
+  if (by && list.indexOf(by) !== -1) return by;
+  var to = String(message.getTo() || '').toLowerCase().match(/[^\s<>"'(),;:]+@[^\s<>"'(),;:]+/g) || [];
+  for (var i = 0; i < to.length; i++) if (list.indexOf(to[i]) !== -1) return to[i];
+  return '';
+}
+
+// Called for every bank e-mail that is read (EmailParser.gs processOneMessage_), whatever its kind: what counts is that it got here.
+function noteForwardSeen_(message, dateStr) {
+  var settings = getSettingsMap();
+  var list = forwardListed_(settings);
+  if (!list.length) return;
+  var addr = forwardCameThrough_(message, list);
+  if (!addr) return;
+  var map = forwardSeenMap_(settings);
+  var row = map[addr] || { added: '', last: '' };
+  if (row.last && String(row.last) >= String(dateStr)) return;   // only a newer day changes anything
+  map[addr] = { added: row.added || '', last: String(dateStr) };
+  setSetting_(FORWARD_SEEN_SETTING_, JSON.stringify(map));
+}
+
+// An address just listed may have been forwarding for a while: the newest bank e-mail of the last 30 days that came through it, or ''.
+function forwardLastArrived_(addr) {
+  if (!featureOn_('gmail')) return '';
+  try {
+    var senders = uniqueSenders_().filter(function (s) { return String(s).indexOf('@') !== -1; });
+    if (!senders.length) return '';
+    var last = '';
+    gmailSearchMessages_('to:' + addr + ' from:(' + senders.join(' OR ') + ') newer_than:30d', { max: 5 }).forEach(function (m) {
+      if (forwardCameThrough_(m, [addr]) !== addr) return;
+      var day = Utilities.formatDate(m.getDate(), personTz_(), 'yyyy-MM-dd');
+      if (day > last) last = day;
+    });
+    return last;
+  } catch (err) { console.error('forwardLastArrived_: ' + err); return ''; }
 }
 
 // Who forwarded a waiting entry, as the bots' card shows it (the app's Needs review card does the same on the phone, reviewForwardedBy_):

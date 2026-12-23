@@ -22851,14 +22851,10 @@ function openBankMailModal_(opts) {
   const backdrop = bmEl_("bank-mail-modal-backdrop");
   I18n.applyStatic(backdrop);
   bmEl_("bm-address").textContent = info.address || tr("bankMail.noAddress");
-  bmEl_("bm-address2").textContent = info.address || tr("bankMail.noAddress");   // again inside "another address?", next to its Copy button
-  bmEl_("bm-w3").hidden = !!(meta && meta.capabilities && meta.capabilities.forwardedEmails);   // forwards by hand ARE read there (ForwardedEmail.gs)
-  bmEl_("bm-copy-btn").hidden = !info.address;
-  bmEl_("bm-msg").textContent = "";
   const reading = !!(meta && meta.capabilities && meta.capabilities.bankEmails);
   backdrop.querySelectorAll(".bm-reading").forEach((el) => { el.hidden = !reading; });
   bmEl_("bm-teach").hidden = perfIsOwnerCopy_();   // the owner writes the e-mail rules himself
-  if (reading) renderBankAlerts_();
+  if (reading) { renderBankAlerts_(); renderMailRoute_("bm"); }
   renderMailHealth_();
   bmEl_("bm-done-btn").hidden = !opts.welcome;
   bringModalToFront_(backdrop);
@@ -22881,11 +22877,6 @@ bmEl_("more-bank-mail-btn").addEventListener("click", () => showBankEmailsScreen
 bmEl_("bm-teach-btn").addEventListener("click", () => openBankSampleModal_());
 bmEl_("bank-mail-close").addEventListener("click", closeBankMailModal_);
 bmEl_("bm-done-btn").addEventListener("click", closeBankMailModal_);
-bmEl_("bm-copy-btn").addEventListener("click", async () => {
-  const info = (meta && meta.emailInfo) || {};
-  try { await navigator.clipboard.writeText(info.address || ""); bmEl_("bm-msg").textContent = tr("bankMail.copied"); }
-  catch (err) { bmEl_("bm-msg").textContent = tr("bankMail.copyFail"); }
-});
 
 // "We can't read this bank's emails yet": shown (on a friend's copy, where bank e-mail reading is on) next to accounts at a bank with no
 // parsing rule, with a button to the "Teach the app my bank's e-mails" sheet. The owner's own copy never shows it (he writes the rules).
@@ -24403,11 +24394,9 @@ function renderBankEmails_() {
   const reading = !!(meta && meta.capabilities && meta.capabilities.bankEmails);
   beEl_("be-body").querySelectorAll(".bm-reading").forEach((el) => { el.hidden = !reading; });
   beEl_("be-address").textContent = info.address || tr("bankMail.noAddress");
-  beEl_("be-address2").textContent = info.address || tr("bankMail.noAddress");
-  beEl_("be-copy-btn").hidden = !info.address;
-  beEl_("be-msg").textContent = "";
   beEl_("be-teach").hidden = perfIsOwnerCopy_();   // the owner writes the e-mail rules himself
-  renderBeForward_();
+  beEl_("be-forward").hidden = !(meta && meta.capabilities && meta.capabilities.forwardedEmails);
+  renderMailRoute_("be");
   const applePay = !!(meta && meta.capabilities && meta.capabilities.applePay);
   beEl_("be-tabs").hidden = !reading && !applePay;
   beEl_("be-tab-bank").hidden = !reading;   // no e-mail reading: only "By transaction" (and Apple Pay where offered)
@@ -24417,53 +24406,138 @@ function renderBankEmails_() {
   setBeView_((be_.view === "bank" && !reading) || (be_.view === "ap" && !applePay) ? "tx" : be_.view);
 }
 
-// Bank e-mails already sent to another address: forward them here (backend ForwardedEmail.gs, 2026-11-22). Only where the backend reads
-// forwards; there the old "e-mails forwarded by hand are not read" warning goes. The person's other addresses: their forwards are not
-// marked "Forwarded by" in Needs review.
-function renderBeForward_() {
-  const on = !!(meta && meta.capabilities && meta.capabilities.forwardedEmails);
-  beEl_("be-forward").hidden = !on;
-  beEl_("be-w3").hidden = on;
-  if (!on) return;
+// "Where do your bank emails arrive?" (owner, 2026-12-22): the person picks where, sees only that mailbox's steps, and each address they
+// list says whether bank e-mails from it get here (emailInfo.forwardSeen, backend ForwardedEmail.gs). Drawn twice from the same code:
+// `be` = the fold on More → Bank emails, `bm` = the pop-up Getting started opens. Listing an address also stops its forwards from being
+// marked "Forwarded by" in Needs review. An older backend has no list: the steps alone.
+const MAIL_ROUTES_ = [
+  { id: "this" },
+  { id: "gmail", steps: 5, url: "https://mail.google.com/" },
+  { id: "outlook", steps: 3, url: "https://outlook.live.com/mail/" },
+  { id: "icloud", steps: 3, url: "https://www.icloud.com/mail/" },
+  { id: "other", steps: 3 }
+];
+const MAIL_ROUTE_LATE_DAYS_ = 7;   // nothing in this many days: say where to look
+const mailRoute_ = { bm: "", be: "" };
+
+function mailRouteCaps_() { return (meta && meta.capabilities) || {}; }
+
+function renderMailRoute_(p) {
+  const box = document.getElementById(p + "-route");
+  box.innerHTML = `<h3 id="${p}-route-q">${escapeHtml(tr("mailRoute.q"))}</h3>
+    <div class="currency-chips" role="group" aria-labelledby="${p}-route-q">${MAIL_ROUTES_.map((r) =>
+      `<button type="button" class="currency-chip" data-route="${r.id}">${escapeHtml(tr("mailRoute." + r.id))}</button>`).join("")}</div>
+    <div id="${p}-route-panel"></div>
+    <div id="${p}-fwd-mine" hidden><h3>${escapeHtml(tr("bankMail.fwdMineTitle"))}</h3><div id="${p}-fwd-list"></div></div>`;
+  box.querySelectorAll("[data-route]").forEach((btn) => btn.addEventListener("click", () => {
+    if (mailRoute_[p] === btn.dataset.route) return;   // tapped again: what is typed below stays
+    mailRoute_[p] = btn.dataset.route;
+    drawMailRoutePanel_(p);
+  }));
+  drawMailRoutePanel_(p);
+  drawMailRouteList_(p);
+}
+
+function drawMailRoutePanel_(p) {
+  const picked = MAIL_ROUTES_.find((r) => r.id === mailRoute_[p]);
+  document.querySelectorAll(`#${p}-route [data-route]`).forEach((btn) => {
+    const on = btn.dataset.route === mailRoute_[p];
+    btn.classList.toggle("active", on);
+    btn.setAttribute("aria-pressed", String(on));
+  });
+  const panel = document.getElementById(p + "-route-panel");
+  if (!picked) { panel.innerHTML = ""; return; }
+  if (!picked.steps) { panel.innerHTML = `<p class="hint">${escapeHtml(tr("mailRoute.thisText"))}</p>`; return; }
+  const address = ((meta && meta.emailInfo) || {}).address || "";
+  const canList = !!mailRouteCaps_().forwardedEmails;
+  const steps = [];
+  for (let i = 1; i <= picked.steps; i++) steps.push(`<li>${escapeHtml(tr(`mailRoute.${picked.id}.${i}`))}</li>`);
+  panel.innerHTML = `
+    ${canList ? `<label class="mail-route-label" for="${p}-fwd-input">${escapeHtml(tr("mailRoute.yourAddress"))}</label>
+    <div class="be-fwd-add">
+      <input type="email" id="${p}-fwd-input" autocomplete="email" inputmode="email" placeholder="${escapeHtml(tr("bankMail.fwdPlaceholder"))}">
+      <button type="button" class="add-inline" id="${p}-fwd-add-btn">${escapeHtml(tr("bankMail.fwdAdd"))}</button>
+    </div>
+    <p class="hint" id="${p}-fwd-msg" role="status"></p>` : ""}
+    <p class="mail-route-label">${escapeHtml(tr("mailRoute.sendTo"))}</p>
+    <p class="bm-status-addr">${escapeHtml(address || tr("bankMail.noAddress"))}</p>
+    <div class="mail-route-btns">
+      ${address ? `<button type="button" class="add-inline" id="${p}-copy-btn">${escapeHtml(tr("bankMail.copyThis"))}</button>` : ""}
+      ${picked.url ? `<button type="button" class="add-inline" id="${p}-route-open">${escapeHtml(tr("mailRoute.open." + picked.id))}</button>` : ""}
+    </div>
+    <p class="hint" id="${p}-msg" role="status"></p>
+    <ol class="bm-steps mail-route-steps">${steps.join("")}</ol>
+    ${picked.url ? `<p class="hint">${escapeHtml(tr(picked.id === "gmail" ? "mailRoute.computer" : "bankMail.o4"))}</p>` : ""}
+    ${canList ? "" : `<p class="hint">${escapeHtml(tr("bankMail.w3"))}</p>`}`;
+  const copy = document.getElementById(p + "-copy-btn");
+  if (copy) copy.addEventListener("click", async () => {
+    const msg = document.getElementById(p + "-msg");
+    try { await navigator.clipboard.writeText(address); msg.textContent = tr("bankMail.copied"); }
+    catch (err) { msg.textContent = tr("bankMail.copyFail"); }
+  });
+  if (picked.url) document.getElementById(p + "-route-open").addEventListener("click", () => window.open(picked.url, "_blank", "noopener"));
+  if (!canList) return;
+  document.getElementById(p + "-fwd-add-btn").addEventListener("click", () => addMailRouteAddress_(p));
+  // Enter in the address box presses Add (testers, 2026-11-22).
+  document.getElementById(p + "-fwd-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addMailRouteAddress_(p); } });
+}
+
+function addMailRouteAddress_(p) {
+  const input = document.getElementById(p + "-fwd-input"), msg = document.getElementById(p + "-fwd-msg");
+  const addr = String(input.value || "").trim().toLowerCase();
+  const info = (meta && meta.emailInfo) || {};
+  // A refusal looks like one: red with the failed icon (design system), not a grey hint (testers, 2026-11-22).
+  const refuse = (key) => { msg.textContent = "❌ " + tr(key); msg.classList.add("error-text"); input.focus(); };
+  msg.textContent = "";
+  msg.classList.remove("error-text");
+  if (!/^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i.test(addr)) return refuse("bankMail.fwdBad");
+  if (addr === String(info.address || "").toLowerCase()) return refuse("mailRoute.sameAddress");
+  input.value = "";
+  const list = info.forwardFrom || [];
+  if (list.includes(addr)) return;   // already in the list just below
+  saveMailRouteList_(list.concat([addr]), addr);
+}
+
+// One row per listed address: does its mail get here?
+function mailRouteStatus_(addr) {
+  if (!mailRouteCaps_().forwardSeen) return null;
+  const seen = (((meta && meta.emailInfo) || {}).forwardSeen || {})[addr] || {};
+  const day = (iso) => new Date(iso + "T00:00:00");
+  if (seen.last) return { cls: "ok", text: tr("mailRoute.arrives", { date: I18n.fmtDateMedium(day(seen.last)) }) };
+  const late = seen.added && Date.now() - day(seen.added) >= MAIL_ROUTE_LATE_DAYS_ * 86400000;
+  return { cls: "wait", text: tr(late ? "mailRoute.late" : "mailRoute.waiting") };
+}
+
+function drawMailRouteList_(p) {
   const list = ((meta && meta.emailInfo) || {}).forwardFrom || [];
-  const box = beEl_("be-fwd-list");
+  document.getElementById(p + "-fwd-mine").hidden = !mailRouteCaps_().forwardedEmails || !list.length;
+  const box = document.getElementById(p + "-fwd-list");
   box.innerHTML = "";
   list.forEach((addr) => {
     const row = document.createElement("div");
+    const st = mailRouteStatus_(addr);
     row.className = "be-fwd-row";
-    row.innerHTML = `<span class="bm-status-addr">${escapeHtml(addr)}</span><button type="button" class="add-inline be-fwd-remove">${escapeHtml(tr("bankMail.fwdRemove"))}</button>`;
+    row.innerHTML = `<div class="be-fwd-who"><span class="bm-status-addr">${escapeHtml(addr)}</span>${st ? `<span class="mail-route-status ${st.cls}">${escapeHtml(st.text)}</span>` : ""}</div><button type="button" class="add-inline be-fwd-remove">${escapeHtml(tr("bankMail.fwdRemove"))}</button>`;
     row.querySelector("button").setAttribute("aria-label", tr("bankMail.fwdRemoveAria", { address: addr }));
-    row.querySelector("button").addEventListener("click", () => saveBeForward_(list.filter((a) => a !== addr)));
+    row.querySelector("button").addEventListener("click", () => saveMailRouteList_(list.filter((a) => a !== addr), addr));
     box.appendChild(row);
   });
-  beEl_("be-fwd-empty").hidden = list.length > 0;
 }
 
-function saveBeForward_(addresses) {
-  if (meta) meta.emailInfo = Object.assign({}, meta.emailInfo || {}, { forwardFrom: addresses });
-  renderBeForward_();   // shows the change at once; the server's answer replaces it
+function saveMailRouteList_(addresses, changed) {
+  // Only the lists are drawn again, never the address box: it may be in use.
+  const draw = () => ["bm", "be"].forEach((p) => { if (document.getElementById(p + "-fwd-list")) drawMailRouteList_(p); });
+  const keep = (fields) => { if (meta) meta.emailInfo = Object.assign({}, meta.emailInfo || {}, fields); };
+  const before = ((meta && meta.emailInfo) || {}).forwardFrom || [];
+  keep({ forwardFrom: addresses });
+  draw();   // shows the change at once; the server's answer replaces it
   saveBehindScreen_(async () => {
-    const res = await callApi("setForwardAddresses", { addresses });
-    if (meta) meta.emailInfo = Object.assign({}, meta.emailInfo || {}, { forwardFrom: res.addresses || [] });
-  }, () => { if (!beEl_("screen-bank-emails").hidden) renderBeForward_(); });
+    try {
+      const res = await callApi("setForwardAddresses", { addresses });
+      keep(Object.assign({ forwardFrom: res.addresses || [] }, res.seen ? { forwardSeen: res.seen } : {}));
+    } catch (err) { keep({ forwardFrom: before }); throw err; }
+  }, draw, { what: nsWhat_("mailAddress", changed), at: "bank-emails" });
 }
-
-beEl_("be-fwd-add-btn").addEventListener("click", () => {
-  const input = beEl_("be-fwd-input");
-  const addr = String(input.value || "").trim().toLowerCase();
-  const msg = beEl_("be-fwd-msg");
-  msg.textContent = "";
-  msg.classList.remove("error-text");
-  // A refusal looks like one: red with the failed icon (design system), not a grey hint (testers, 2026-11-22).
-  if (!/^[^\s@<>(),;:"]+@[^\s@<>(),;:"]+\.[a-z]{2,}$/i.test(addr)) { msg.textContent = "❌ " + tr("bankMail.fwdBad"); msg.classList.add("error-text"); input.focus(); return; }
-  const list = ((meta && meta.emailInfo) || {}).forwardFrom || [];
-  input.value = "";
-  if (list.includes(addr)) return;
-  saveBeForward_(list.concat([addr]));
-});
-
-// Enter in the address box presses Add (testers, 2026-11-22).
-beEl_("be-fwd-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); beEl_("be-fwd-add-btn").click(); } });
 
 function setBeView_(view) {
   be_.view = view;
@@ -24820,11 +24894,6 @@ beEl_("be-tabs").addEventListener("click", (ev) => {
   if (btn) setBeView_(btn.dataset.view);
 });
 beEl_("be-teach-btn").addEventListener("click", () => openBankSampleModal_());
-beEl_("be-copy-btn").addEventListener("click", async () => {
-  const info = (meta && meta.emailInfo) || {};
-  try { await navigator.clipboard.writeText(info.address || ""); beEl_("be-msg").textContent = tr("bankMail.copied"); }
-  catch (err) { beEl_("be-msg").textContent = tr("bankMail.copyFail"); }
-});
 beEl_("be-back-btn").addEventListener("click", () => showScreen("more"));
 
 // ---- Performance log screen (More tab) ----

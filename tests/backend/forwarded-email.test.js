@@ -219,3 +219,43 @@ test("a bank e-mail's own 'De: / Para:' lines do not cut it short", () => {
   assert.equal(all.length, 1);
   assert.match(all[0].body, /^De: Ana Lo\nPara: Ivo Su\nMonto: S\/ 10\.00\nNúmero de operación: 1$/);
 });
+
+// Owner, 2026-12-22: each of the person's other addresses says whether bank e-mails from it get here.
+const seenOf = (rt) => JSON.parse(JSON.stringify(rt.run("getEmailInfo_()"))).forwardSeen;
+const autoForwarded = (op, daysAgo) => ({ from: "BCP <" + BCP_SENDER + ">", to: "Ana <" + OTHER.toUpperCase() + ">", subject: SUBJECT, body: bankBody("9.90", op), daysAgo });
+
+for (const [name, pick] of [["owner's copy", (c) => c.owner], ["friend's copy", (c) => c.friend]]) {
+  test(name + ": an e-mail forwarded automatically (the bank still the sender) marks its address as arriving", () => {
+    const rt = pick(copies());
+    const res = rt.api("setForwardAddresses", { addresses: [OTHER] });
+    assert.deepEqual(JSON.parse(JSON.stringify(res.seen)), { [OTHER]: { added: dayAgo(0).iso, last: "" } });
+    rt.svc.gmail.addEmail(autoForwarded("990071", 1));
+    scan(rt);
+    assert.equal(byOp(rt, "990071").length, 1);
+    assert.ok(!byOp(rt, "990071")[0].forwarded_by, "it is the bank's own e-mail");
+    assert.equal(seenOf(rt)[OTHER].last, dayAgo(1).iso);
+    assert.equal(rt.run("getCapabilities_()").forwardSeen, true);
+  });
+}
+
+test("the bank's e-mails straight to this Gmail do not mark another address; one forwarded by hand does", () => {
+  const { friend: rt } = copies();
+  rt.api("setForwardAddresses", { addresses: [OTHER] });
+  rt.svc.gmail.addEmail({ from: BCP_SENDER, subject: SUBJECT, body: bankBody("8.80", "990072") });
+  scan(rt);
+  assert.equal(byOp(rt, "990072").length, 1);
+  assert.equal(seenOf(rt)[OTHER].last, "");
+  rt.svc.gmail.addEmail({ from: "Eva <" + OTHER + ">", subject: "Fwd: " + SUBJECT, body: gmailForward({ amount: "7.70", op: "990073", daysAgo: 2 }) });
+  scan(rt);
+  assert.equal(seenOf(rt)[OTHER].last, dayAgo(2).iso);
+});
+
+test("an address that was already forwarding shows it as soon as it is listed; taking it off forgets it", () => {
+  const { friend: rt } = copies();
+  rt.svc.gmail.addEmail(autoForwarded("990074", 0));
+  const res = rt.api("setForwardAddresses", { addresses: [OTHER, "ana@example.org"] });
+  assert.equal(res.seen[OTHER].last, dayAgo(0).iso);
+  assert.equal(res.seen["ana@example.org"].last, "");
+  rt.api("setForwardAddresses", { addresses: ["ana@example.org"] });
+  assert.deepEqual(Object.keys(seenOf(rt)), ["ana@example.org"]);
+});
