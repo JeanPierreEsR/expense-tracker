@@ -967,6 +967,7 @@ function getEmailInfo_() {
     health: featureOn_('gmail') ? emailHealthForApp_() : null,
     rulePack: rulePackStatus_(),
     forwardFrom: forwardListed_(settings),   // the person's other addresses: their forwards are not marked "Forwarded by" (ForwardedEmail.gs)
+    outlook: outlookForApp_(),   // the connected Outlook mailbox and how it is doing (OutlookMail.gs); null = none
     forwardSeen: forwardSeenMap_(settings),   // per other address: when it was listed and the newest bank e-mail that came through it
     coverage: bankCoverage_(settings) };   // per bank: the kinds its rules read + the day each last arrived (BankCoverage.gs)
 }
@@ -1012,6 +1013,7 @@ function processEmails(opts) {
   var mc = mailContext_();
   var senders = opts.senders || uniqueSenders_();
   EXCHANGE_HOUSES_MEMO_ = null;   // learned from the entries as they are NOW (CurrencyExchange.gs)
+  OTHER_MAILBOX_RUN_ = {};   // the same for one e-mail present in two mailboxes (OutlookMail.gs)
   MAIL_REPEATS_RUN_ = {};   // this run's bank e-mails, for spotting one sent twice (MailRepeats.gs)
   EXCHANGE_HOUSE_LEGS_MEMO_ = null;
   // Per-email memory (the "Processed Emails" tab): the one-off back-check
@@ -1038,6 +1040,7 @@ function processEmails(opts) {
     if (tracking && !opts.senders) {
       try { processForwardedEmails_(emailLookbackDays_(), handled, results, mc); }
       catch (err) { console.error('processForwardedEmails_: ' + err); }
+      processOutlook_(handled, results, mc);   // the person's connected Outlook mailbox, if any (OutlookMail.gs)
     }
   } finally {
     BACKCHECK_OVERLAPS_ = null;
@@ -1262,6 +1265,7 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
   // The bank sent the same e-mail again a few minutes later (rule pack `repeats`, MailRepeats.gs): one charge, one entry.
   if (isMailRepeat_(rule, fields, message.getId(), createdAt)) { results.duplicates++; return; }
   if (existingExternalIds[externalId]) { results.duplicates++; return; }
+  if (isOtherMailboxCopy_(sender, fields, message.getId(), createdAt)) { results.duplicates++; return; }   // OutlookMail.gs
   if (BACKCHECK_OVERLAPS_) {
     var twin = takeOverlap_(BACKCHECK_OVERLAPS_, fields.currency, fields.amount, dateStr);
     if (twin) {

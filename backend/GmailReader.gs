@@ -56,6 +56,7 @@ function gmailSearchMessages_(query, opts) {
 }
 
 function gmailGetMessage_(id) {
+  if (String(id).indexOf(OUTLOOK_ID_PREFIX_) === 0) return outlookGetMessage_(id);   // OutlookMail.gs
   return gmailUsesReadonly_() ? gmailLazyMessage_(id) : gmailFixedMessage_(GmailApp.getMessageById(id));
 }
 

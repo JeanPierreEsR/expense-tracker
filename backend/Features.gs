@@ -92,6 +92,8 @@ function getCapabilities_() {
     forwardedEmails: true,
     // ...and says whether bank e-mails from each of them get here (emailInfo.forwardSeen, 2026-12-22).
     forwardSeen: true,
+    // An Outlook / Hotmail mailbox can be connected (OutlookMail.gs): only once the app is registered with Microsoft.
+    outlookMail: !!outlookClientId_() && featureOn_('gmail'),
     keepAwake: featureOn_('keepawake'),
     telegram: telegramCanSend_(),
     // More → My profile → Telegram bot (TelegramFriends.gs): offered on the owner's copy and by invitation; used = ever turned on
@@ -336,6 +338,7 @@ function takeBackPermissions(payload) {
   }
   var props = PropertiesService.getScriptProperties();
   props.setProperty('FEATURES', 'base');
+  outlookForget_();   // the Outlook key too (OutlookMail.gs)
   props.setProperty('FEATURES_OFF', OPT_OUT_EXTRAS_.join(','));
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   var revoked = false;

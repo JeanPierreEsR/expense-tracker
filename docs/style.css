@@ -3875,6 +3875,8 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .be-fwd-who .bm-status-addr { display: block; }
 /* "Where do your bank emails arrive?" (2026-12-22): the picked mailbox's steps and each address's state. */
 label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; color: var(--text); font-size: 0.875rem; font-weight: 600; }
+.mail-route-lead { margin: 12px 0 4px; }
+.outlook-code { margin: 4px 0; font-size: 1.5rem; font-weight: 700; letter-spacing: 0.1em; }
 .mail-route-btns { display: flex; flex-wrap: wrap; gap: 0 8px; }
 .mail-route-btns .add-inline, .mail-route-btns .add-inline + .add-inline { margin: 0; }
 .bm-steps.mail-route-steps { font-size: 0.875rem; color: var(--text); }
