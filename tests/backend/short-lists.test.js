@@ -44,7 +44,7 @@ function setup(accounts) {
     sel.appendChild(line("__add__", "Add"));
   };
   fill(accounts);
-  return { sel, fill, shorten: (used) => ctx.personShortList_(sel, { lastUsed: (id) => (used || {})[id] || " " }), lines: () => sel.options.map((o) => o.value) };
+  return { sel, fill, ctx, shorten: (used) => ctx.personShortList_(sel, { lastUsed: (id) => (used || {})[id] || " " }), lines: () => sel.options.map((o) => o.value) };
 }
 const NINE = ["a", "b", "c", "d", "e", "f", "g", "h", "i"];
 
@@ -108,4 +108,31 @@ test("a friend added in a repayment redraws the form, so the debt shown is their
   const at = app.indexOf('getElementById("repayment-friend").addEventListener("change", async');
   const code = app.slice(at, app.indexOf("\n});", at));
   assert.match(code.slice(code.indexOf("populateRepaymentFriendOptions_()")), /updateRepaymentUi_\(\)/);
+});
+
+test("never more than five choices, whoever is chosen from behind More… (owner, 2026-12-23)", () => {
+  const { sel, shorten, lines } = setup(NINE);
+  shorten();
+  sel.value = "h";
+  assert.deepEqual(lines(), ["", "a", "b", "c", "d", "h", "__more__"]);
+  sel.value = "i";
+  assert.deepEqual(lines(), ["", "a", "b", "c", "d", "i", "__more__"]);
+  shorten();
+  assert.deepEqual(lines(), ["", "a", "b", "c", "d", "i", "__more__"]);
+  assert.equal(sel._personShort.people.length, 9, "nobody is lost");
+  sel.value = "e";
+  assert.equal(sel.value, "e");
+});
+
+test("a list's own order (a repayment's debts, trips by date) also stops at five", () => {
+  const { sel, ctx, lines } = setup(NINE);
+  ctx.personShortList_(sel, { top: (people) => people.map((p) => p.id).reverse() });
+  assert.deepEqual(lines(), ["", "i", "h", "g", "f", "e", "__more__"]);
+});
+
+test("the repayment list, trips and the bulk Tag box follow the rule", () => {
+  assert.match(fn("populateRepaymentFriendOptions_"), /personShortList_\(/);
+  assert.match(fn("fillTripOptions_"), /tripShortList_\(/);
+  assert.match(app, /data-tag="1"/);
+  assert.doesNotMatch(app, /\n\s+always: \(id\)/, "nothing is listed on top of the five");
 });

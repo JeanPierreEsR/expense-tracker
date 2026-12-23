@@ -1537,6 +1537,8 @@
     "friendPick.account": { en: "Choose an account", es: "Elige una cuenta" },
     "friendPick.company": { en: "Choose a company", es: "Elige una empresa" },
     "friendPick.project": { en: "Choose a project", es: "Elige un proyecto" },
+    "friendPick.trip": { en: "Choose a trip or event", es: "Elige un viaje o evento" },
+    "friendPick.tag": { en: "Choose a tag", es: "Elige una etiqueta" },
     "friendPick.noneThing": { en: "Nothing found with that name.", es: "No se encontró nada con ese nombre." },
     "friendPick.search": { en: "Search by name…", es: "Buscar por nombre…" },
     "friendPick.none": { en: "Nobody found with that name.", es: "No se encontró a nadie con ese nombre." },

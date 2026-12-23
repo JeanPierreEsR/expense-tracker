@@ -1076,11 +1076,12 @@ function chipButton_(className, pressed) {
 // One rule for every dropdown that picks ONE person (owner, 2026-11-19): the five used most recently (or the list's own top five),
 // anyone already chosen, then "More…" as the last line, which opens the friends screen with everyone by name. The box stays the
 // phone's own list, so the code keeps reading and setting it as before; with five people or fewer it simply lists them all.
-// Call it at the END of the function that fills the box. opts: { fixed: values that stay first ("me"), top(people) → ids,
-// always(id) → stays listed (a trip's group), lastUsed(id), title(), addLabel() }. An empty value or a greyed line also stays first.
+// Never more than five choices (owner, 2026-12-23): someone chosen from behind More… takes the fifth line, never a sixth.
+// Call it at the END of the function that fills the box. opts: { fixed: values that stay first ("me"), top(people) → ids, best first,
+// lastUsed(id), title(), ordered: More… keeps the box's own order (trips, by date) }. An empty value or a greyed line also stays first.
 const PERSON_MORE_ = "__more__";
 // The "+ Add…" / "+ New client…" line of a box (never "Ana · Adding…", nor a new friend typed but not saved yet).
-function isAddLine_(x) { return x.value !== ADDING_ && !x.dataset.newName && (x.value.startsWith("__add") || x.value === "__new__"); }
+function isAddLine_(x) { return x.value !== ADDING_ && !x.dataset.newName && (x.value.startsWith("__add") || x.value === "__new__" || x.value === "__newtrip__"); }
 const selectValue_ = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, "value");
 function personShortList_(sel, opts) {
   if (!sel) return;
@@ -1102,12 +1103,11 @@ function personShortList_(sel, opts) {
   const firstChoice = all.findIndex((x) => !special(x));
   const isFixed = (x) => special(x) && (x.disabled || (o.fixed || []).includes(x.value) || firstChoice < 0 || all.indexOf(x) < firstChoice);
   const isTail = (x) => special(x) && !isFixed(x);
-  const always = (x) => !!(o.always && o.always(x.value));
   o.people = all.filter((x) => !special(x)).map((x) => ({ id: x.value, label: x.textContent }));
   o.optionFor = {};
   all.forEach((x) => { if (!special(x)) o.optionFor[x.value] = x; });
   const current = selectValue_.get.call(sel);
-  const pickable = o.people.filter((p) => !always(o.optionFor[p.id]));
+  const pickable = o.people;
   // A short list shows everyone, the list's own top first, then the most recently used (owner, 2026-11-19); a long one the top five.
   const short = pickable.length <= FRIEND_QUICK_;
   const ranked = (list) => friendQuickIds_(list, list.length, o.lastUsed);
@@ -1116,15 +1116,14 @@ function personShortList_(sel, opts) {
     const lead = o.top ? o.top(pickable).filter((id) => o.optionFor[id]) : [];
     top = lead.concat(ranked(pickable.filter((p) => !lead.includes(p.id))));
   } else {
-    top = (o.top ? o.top(pickable) : friendQuickIds_(pickable, FRIEND_QUICK_, o.lastUsed)).filter((id) => o.optionFor[id]);
-    if (current && o.optionFor[current] && !top.includes(current)) top.push(current);
+    top = (o.top ? o.top(pickable) : ranked(pickable)).filter((id) => o.optionFor[id]).slice(0, FRIEND_QUICK_);
+    if (current && o.optionFor[current] && !top.includes(current)) top.splice(FRIEND_QUICK_ - 1, 1, current);
   }
   const more = document.createElement("option");
   more.value = PERSON_MORE_;
   more.textContent = tr("common.more");
   const order = all.filter(isFixed)
-    .concat(top.map((id) => o.optionFor[id]).filter((x) => !always(x)))
-    .concat(all.filter((x) => !special(x) && always(x)))
+    .concat(top.map((id) => o.optionFor[id]))
     .concat(short ? [] : [more], all.filter((x) => isTail(x) && (short || !isAddLine_(x))));
   // Beside "More…" the "+ Add…" line only invites a wrong tap (owner, 2026-12-22): it lives inside More…, on the screen's own button.
   o.addOption = all.find(isAddLine_) || null;
@@ -1201,7 +1200,16 @@ function addAccountPickLine_(sel, value) {
   o.textContent = tr("form.pickAccount");
   sel.insertBefore(o, sel.firstChild);
 }
-// Account boxes written as text (Needs review cards, Tidy, an exchange, a trip group) mark their lines data-acct; this shortens them
+// Trips and events (owner, 2026-12-23): the first five by date (current and coming ones, then the latest past ones), then "More…" with
+// all of them in that order. Tags in the bulk Tag window: the five used most recently.
+function tripShortList_(sel) {
+  personShortList_(sel, { top: (trips) => trips.map((t) => t.id), ordered: true, title: () => tr("friendPick.trip"), noneKey: "friendPick.noneThing" });
+}
+function tagShortList_(sel) {
+  personShortList_(sel, { lastUsed: (id) => tagLastUsed_()[id] || "", title: () => tr("friendPick.tag"), noneKey: "friendPick.noneThing" });
+}
+// Account boxes written as text (Needs review cards, Tidy, an exchange, a trip group) mark their lines data-acct (trips data-trip, tags
+// data-tag); this shortens them
 // once they are on screen. A box already shortened (it has "More…", or the same lines as last time) is left alone.
 const ACCT_OPT_ = ' data-acct="1"';
 new MutationObserver((muts) => {
@@ -1215,10 +1223,12 @@ new MutationObserver((muts) => {
     });
   });
   boxes.forEach((b) => {
-    if (!b.isConnected || !b.querySelector("option[data-acct]")) return;
+    const shorten = !b.isConnected ? null : b.querySelector("option[data-acct]") ? accountShortList_ : b.querySelector("option[data-trip]") ? tripShortList_
+      : b.querySelector("option[data-tag]") ? tagShortList_ : null;
+    if (!shorten) return;
     const values = [...b.options].map((x) => x.value);
     if (values.includes(PERSON_MORE_) || b._shortSig === values.join("\n")) return;
-    accountShortList_(b);
+    shorten(b);
   });
 }).observe(document.body, { childList: true, subtree: true });
 // Code that sets the box to someone not among the five (an entry opened for editing, a draft, a new friend) puts them back in it.
@@ -1232,6 +1242,12 @@ function installPersonShort_(sel) {
       this.insertBefore(o.optionFor[v], before || null);
     }
     selectValue_.set.call(this, v);
+    // Still five at most: the last one on show that is not chosen goes behind More… (owner, 2026-12-23).
+    if ([...this.options].some((x) => x.value === PERSON_MORE_)) {
+      const shown = [...this.options].filter((x) => o.optionFor && o.optionFor[x.value]);
+      const others = shown.filter((x) => x.value !== v);
+      for (let n = shown.length; n > FRIEND_QUICK_; n--) others.pop().remove();
+    }
     // "+ Add…" came back only for the add asked for inside More… (below): it goes again once the box holds something else.
     if (o.addOption && v !== o.addOption.value && o.addOption.parentNode === this && [...this.options].some((x) => x.value === PERSON_MORE_)) o.addOption.remove();
     if (!String(v || "").startsWith("__")) o.last = selectValue_.get.call(this);
@@ -1283,7 +1299,7 @@ document.addEventListener("change", (e) => {
   selectValue_.set.call(sel, o.last || "");
   const add = o.addOption;
   openFriendScreen_({
-    title: o.title ? o.title() : "", noneKey: o.noneKey,
+    title: o.title ? o.title() : "", noneKey: o.noneKey, ordered: !!o.ordered,
     items: o.people || [], current: o.last,
     onPick: (id) => { sel.blur(); sel.value = id; sel.dispatchEvent(new Event("change", { bubbles: true })); },
     onAdd: add ? () => { sel.blur(); sel.appendChild(add); selectValue_.set.call(sel, add.value); sel.dispatchEvent(new Event("change", { bubbles: true })); } : null,
@@ -3242,10 +3258,13 @@ function populateRepaymentFriendOptions_() {
   addOpt.textContent = tr("common.addFriend");
   select.appendChild(addOpt);
   if (previous && previous !== "__add__" && meta.friends.some((f) => f.id === previous)) select.value = previous;
-  // The people with something owed come first instead of the five used most recently (owner, 2026-11-19); trip groups stay listed.
+  // Five at most, like every list (owner, 2026-12-23; everyone with something owed used to be listed, and every trip group): people and
+  // groups with something owed first, the most recently used leading, then the rest by recent use. Everyone else is behind More….
   personShortList_(select, {
-    top: (people) => { const owing = people.filter((p) => hasBalance({ id: p.id })).map((p) => p.id); return owing.length ? owing : friendQuickIds_(people); },
-    always: (id) => { const f = (meta.friends || []).find((x) => x.id === id); return !!f && isGroupFriend_(f); },
+    top: (people) => {
+      const owing = people.filter((p) => hasBalance({ id: p.id })), rest = people.filter((p) => !owing.includes(p));
+      return friendQuickIds_(owing, owing.length).concat(friendQuickIds_(rest, rest.length));
+    },
   });
 }
 
@@ -3262,7 +3281,7 @@ function autoPickRepaymentGroup_() {
   // Balances not known yet: no group (testers 2.68.2: Marta's form opened on a group that owed nothing); asked again once they arrive.
   const groupOwes = (id) => !!loansLastBalances_ && loansLastBalances_.some((b) => b.friend_id === id && (b.balances || []).some((x) => Math.abs(Number(x.net) || 0) > 0.004));
   if (group && transferKind_() === "repayment" && !groupOwes(group.id)) group = null;
-  if (group && Array.from(sel.options).some((o) => o.value === group.id)) {
+  if (group && hasPersonPick_(sel, group.id)) {
     sel.value = group.id;
     repaymentAutoPickedId_ = group.id;
   } else if (repaymentAutoPickedId_ && sel.value === repaymentAutoPickedId_) {
@@ -7320,7 +7339,7 @@ function openEntriesTripSheet_() {
   const trips = (meta.trips || []).slice();
   const open = trips.filter((t) => t.end_date >= today).sort((a, b) => a.start_date.localeCompare(b.start_date));
   const past = trips.filter((t) => t.end_date < today).sort((a, b) => b.end_date.localeCompare(a.end_date));
-  const options = open.concat(past).map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(tripLabel_(t))}</option>`).join("");
+  const options = open.concat(past).map((t) => `<option value="${escapeHtml(t.id)}" data-trip="1">${escapeHtml(tripLabel_(t))}</option>`).join("");
   const body = document.getElementById("entries-bulk-body");
   document.getElementById("entries-bulk-title").textContent = tr("entriesBulk.tripTitle");
   body.innerHTML = `
@@ -7751,7 +7770,7 @@ function openEntriesTagSheet_(opts) {
   body.innerHTML = `
     <div class="cat-bulk-block">
       <label for="entries-bulk-tag"><b>${escapeHtml(tr("entriesBulk.tagLabel", { n: checked.length }))}</b></label>
-      <select id="entries-bulk-tag"><option value="">${escapeHtml(tr("entriesBulk.tagPick"))}</option>${tags.map((t) => `<option value="${escapeHtml(t.id)}">${escapeHtml(t.name)}</option>`).join("")}</select>
+      <select id="entries-bulk-tag"><option value="">${escapeHtml(tr("entriesBulk.tagPick"))}</option>${tags.map((t) => `<option value="${escapeHtml(t.id)}" data-tag="1">${escapeHtml(t.name)}</option>`).join("")}</select>
     </div>
     <p class="hint" id="entries-bulk-tag-error" style="color:var(--danger);"></p>
     <button type="button" class="primary" id="entries-bulk-tag-add">${escapeHtml(tr("entriesBulk.tagGoAdd", { n: checked.length }))}</button>
@@ -27316,6 +27335,7 @@ document.getElementById("entry-trip").addEventListener("change", (e) => {
 // Fills any trip/event <select> (the entry form's, the Programmed pop-up's) and keeps `keep` chosen.
 function fillTripOptions_(sel, keep, withNew) {
   sel.innerHTML = "";
+  if (sel._personShort) sel._personShort.optionFor = {};   // a trip deleted since must not come back from the old list
   const none = document.createElement("option");
   none.value = "";
   none.textContent = tr("trips.none");
@@ -27329,6 +27349,7 @@ function fillTripOptions_(sel, keep, withNew) {
     const o = document.createElement("option");
     o.value = t.id;
     o.textContent = tripLabel_(t);
+    o.dataset.trip = "1";
     sel.appendChild(o);
   });
   if (withNew) {
@@ -27339,6 +27360,7 @@ function fillTripOptions_(sel, keep, withNew) {
   }
   sel.value = keep || "";
   if (sel.value !== (keep || "")) sel.value = "";
+  if (sel.isConnected) tripShortList_(sel);   // (a review card's options are written as text: shortened once on screen)
 }
 
 // <option> HTML for a review card's trip picker, `selected` pre-chosen (same order as the entry form's).
