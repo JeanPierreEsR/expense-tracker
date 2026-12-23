@@ -71,10 +71,11 @@ function outlookAccess_() {
   throw outlookError_(/^(invalid_grant|interaction_required|consent_required)$/.test(String(r.data.error || '')) ? 'reconnect' : 'failed', r.code);
 }
 
-// Only a kind and a number: Microsoft's own words can carry an address.
+// The person's sentence; the log gets a kind and a number only (`outlook`, `status`): Microsoft's own words can carry an address.
 function outlookError_(kind, code) {
-  var err = new Error('Outlook: ' + kind + (code ? ' (' + code + ')' : ''));
+  var err = new Error(tr_('outlook.unreachable'));
   err.outlook = kind;
+  err.status = code || '';
   return err;
 }
 
@@ -204,12 +205,12 @@ function processOutlook_(handled, results, mc) {
         handled[id] = true;
       } catch (err) {
         problem = 'failed';
-        console.error('processOutlook_: ' + err);
+        console.error('processOutlook_: ' + (err.outlook ? err.outlook + ' ' + err.status : err));
       }
     });
   } catch (err) {
     problem = err.outlook || 'failed';
-    console.error('processOutlook_: ' + err);
+    console.error('processOutlook_: ' + (err.outlook ? err.outlook + ' ' + err.status : err));
   }
   var now = outlookProp_('OUTLOOK_STATE');
   if (!now || now.since !== state.since) return;   // disconnected (or connected again) meanwhile

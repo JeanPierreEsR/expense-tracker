@@ -18809,10 +18809,9 @@ function renderMailHealth_() {
   document.body.classList.toggle("bank-quiet", quiet);
   const card = document.getElementById("mail-health-card");
   if (card) {
-    const gmailBad = reading && mailHealthChecked_ && !!health.problem && !quiet;
-    // Outlook asking to sign in again shows even while getting started: only the person can fix it, and nothing arrives until then.
+    const gmailBad = reading && mailHealthChecked_ && !!health.problem;
     const outlookBad = !gmailBad && ((meta && meta.emailInfo && meta.emailInfo.outlook) || {}).problem === "reconnect";
-    card.hidden = !gmailBad && !outlookBad;
+    card.hidden = !(gmailBad || outlookBad) || quiet;
     if (!card.hidden) document.getElementById("mail-health-text").textContent = outlookBad ? tr("outlook.homeReconnect") : mailHealthProblemText_(health);
     document.getElementById("mail-health-check").hidden = outlookBad;   // checking again cannot fix that one
   }
@@ -35715,7 +35714,7 @@ const LINK_ICON_RULES_ = [
   [/^(send|enviar|envíalo|still doesn't add up|¿sigue sin cuadrar)/i, "send"],
   [/^(undo|deshacer|restore|restaurar|don't correct|no corregirlo)/i, "undo"],
   [/^(delete|eliminar|clear|borrar|forget|olvidar)\b/i, "trash"],
-  [/^(remove|quitar|don't repeat|no repetir|dismiss|descartar|stop it|detenerlo)\b/i, "cross"],
+  [/^(remove|quitar|disconnect|desconectar|don't repeat|no repetir|dismiss|descartar|stop it|detenerlo)\b/i, "cross"],
   [/^(hide|ocultar)\b/i, "eyeOff"],
   [/^(open my google|abrir las apps)/i, "external"],
   [/^(read|leer|volver a leer)\b.*(photo|foto|receipt|comprobante)/i, "camera"],
