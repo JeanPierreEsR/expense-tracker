@@ -79,14 +79,21 @@
   // (and logs once) rather than a blank, so a gap is visible, never silent.
   // A copy's own wording (owner, 2026-11-26): on a company copy, "key.co" stands in for "key" wherever it exists ("Split with
   // others" for "Split with friends", "contact" for "friend"). Set by the app once it knows the copy (setVariant("co")).
+  // A sector may add its own layer on top (dental practice, 2026-12-23): setVariant("dental co") tries "key.dental", then "key.co", then "key".
   let variant = "";
   function setVariant(v) { variant = v || ""; }
   function getVariant() { return variant; }
-  function hasVariant(key) { return !!(variant && strings()[key + "." + variant]); }
+  function variantEntry(key) {
+    if (!variant) return null;
+    const all = strings();
+    for (const v of variant.split(" ")) if (all[key + "." + v]) return all[key + "." + v];
+    return null;
+  }
+  function hasVariant(key) { return !!variantEntry(key); }
 
   function tr(key, params) {
     const all = strings();
-    const entry = (variant && all[key + "." + variant]) || all[key];
+    const entry = variantEntry(key) || all[key];
     let value = entry && (entry[lang] !== undefined ? entry[lang] : entry.en);
     if (value === undefined) {
       if (typeof console !== "undefined") console.warn("Missing text:", key);

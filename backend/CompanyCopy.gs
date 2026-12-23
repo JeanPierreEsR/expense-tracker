@@ -22,12 +22,18 @@ var COMPANY_COPY_PROPERTY_ = 'COMPANY_COPY';
 
 // The sectors, in the order the welcome shows them ("other" last). A new sector = one more entry here, its texts
 // (`sector.<id>` in docs/strings.js) and its category names in CATEGORY_TRANSLATIONS_ (Strings.gs).
-var SECTOR_ORDER_ = ['construction', 'other'];
+var SECTOR_ORDER_ = ['construction', 'dental', 'other'];
 var SECTOR_PACKS_ = {
   construction: {
     expense: [['Land', '🏞️'], ['Materials', '🧱'], ['Labor', '👷'], ['Design & permits', '📐'], ['Notary & registries', '📜'],
       ['Loan interest', '💸'], ['Bank fees', '🧾'], ['Other', '📦']],   // Land: the plot bought for a project is its cost (owner, 2026-11-26)
     income: [['Reservation deposits', '🔖'], ['Down payments', '🏷️'], ['Sale balances', '🔑'], ['Other', '📦']]
+  },
+  // A dental practice (owner, 2026-12-23): its projects are places of work, its units are treatments ("<key>.dental" texts).
+  dental: {
+    expense: [['Dental materials', '🦷'], ['Laboratory', '🔬'], ['Assistants & staff', '👥'], ['Rent', '🏢'], ['Services & utilities', '💡'],
+      ['Equipment & maintenance', '🛠️'], ['Courses & association fees', '🎓'], ['Loan interest', '💸'], ['Bank fees', '🧾'], ['Other', '📦']],
+    income: [['Consultations', '🩺'], ['Treatments', '😁'], ['Payments from clinics', '🏥'], ['Other', '📦']]
   },
   other: {
     expense: [['Supplies', '📦'], ['Salaries & fees', '👥'], ['Rent', '🏢'], ['Services & utilities', '💡'], ['Transport', '🚌'],
@@ -40,6 +46,19 @@ var COMPANY_HIDE_STARTERS_ = {
   expense: ['groceries', 'restaurants', 'home', 'transport', 'travel'],
   income: ['salary', 'business', 'gifts']
 };
+
+// The sector this copy speaks as: the one all its companies share (a company with none typed does not count), else ''. Two companies of
+// different sectors read as before, in the general company words, with nothing hidden. The phone works it out the same way (companySector_).
+function companyRowsExist_() {
+  return !!SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Companies') && getAllRowsCached_('Companies').length > 0;
+}
+function copySector_() {
+  if (!isCompanyCopy_() || !companyRowsExist_()) return '';
+  var seen = {};
+  getAllRowsCached_('Companies').forEach(function (c) { if (String(c.sector || '')) seen[String(c.sector)] = true; });
+  var list = Object.keys(seen);
+  return list.length === 1 ? list[0] : '';
+}
 
 function isCompanyCopy_() {
   if (!isFriendCopy_()) return false;   // never the owner's own copy, whatever a row says
@@ -54,7 +73,7 @@ function companyCopySeedRows_() {
 }
 
 /**
- * The welcome's company step. payload: { sector: 'construction' | 'other', name: 'Acme', projects: ['Obra Norte', …] }.
+ * The welcome's company step. payload: { sector: 'construction' | 'dental' | 'other', name: 'Acme', projects: ['Obra Norte', …] }.
  * Safe to send again (a retry after a lost reply): a company or project with the same name is reused, never doubled.
  * Returns { company, projects: [..], sector, added: [{ name, type }], hidden: n }.
  */
@@ -83,7 +102,7 @@ function saveCompanySetup(payload) {
     setCellByRow_(sheet, headers, findRowIndexById(sheet, headers, company.id), 'sector', sector);
     company.sector = sector;
   } else {
-    company = { id: Utilities.getUuid(), name: name, emoji: '🏢', sector: sector };
+    company = { id: Utilities.getUuid(), name: name, emoji: sector === 'dental' ? '🦷' : '🏢', sector: sector };
     appendRowObject('Companies', company);
   }
 
@@ -98,7 +117,7 @@ function saveCompanySetup(payload) {
   });
 
   var cats = applySectorPack_(sector);
-  ensureChequeAccount_();
+  if (sector !== 'dental') ensureChequeAccount_();   // a dental practice does not start with one (it can be added by hand)
   if (ROWS_MEMO_) { delete ROWS_MEMO_['Companies']; delete ROWS_MEMO_['Projects']; }
   bumpStructureVersion_();
   return { company: company, projects: projects, sector: sector, added: cats.added, hidden: cats.hidden };

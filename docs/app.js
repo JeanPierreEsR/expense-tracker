@@ -2393,18 +2393,20 @@ let metaReadAt_ = 0;   // when loadMeta last read the server itself (not the sav
 // "friend"; I18n.tr uses it while the variant is "co". The fixed texts of index.html that have one are written again here (only
 // those: the others may have been changed by the code since the page loaded).
 function syncTextVariant_() {
-  const want = companyCopyOn_() ? "co" : "";
+  // A dental practice adds its own layer on top (owner, 2026-12-23): "<key>.dental", then "<key>.co", then "<key>".
+  const want = dentalCopy_() ? "dental co" : companyCopyOn_() ? "co" : "";
   // A company copy has no investments (owner, 2026-11-26): the type tab, the Overview block and card, the search chip and the
   // platform account type go away (style.css § co-no-invest; the server refuses a new one too). Nothing is deleted.
-  document.body.classList.toggle("co-no-invest", want === "co");
-  if (want === "co" && selectedType === "investment" && !editingEntryId && !confirmingPendingId) {
+  document.body.classList.toggle("co-no-invest", want !== "");
+  if (want && selectedType === "investment" && !editingEntryId && !confirmingPendingId) {
     const tab = document.querySelector('#entry-type-tabs .type-tab[data-type="expense"]');
     if (tab) tab.click();
   }
   if (I18n.getVariant() === want) return;
   const was = I18n.getVariant();
   I18n.setVariant(want);
-  const affected = (key) => (window.STRINGS[key + ".co"] !== undefined) && (want === "co" || was === "co");
+  const layers = [...new Set(`${was} ${want}`.split(" ").filter(Boolean))];
+  const affected = (key) => layers.some((v) => window.STRINGS[key + "." + v] !== undefined);
   document.querySelectorAll("[data-i18n]").forEach((el) => { const k = el.getAttribute("data-i18n"); if (affected(k)) el.textContent = tr(k); });
   if (typeof sortMoreGroupsAz_ === "function") sortMoreGroupsAz_();
   ["placeholder", "title", "aria-label"].forEach((attr) => {
@@ -7019,7 +7021,7 @@ function normalizeSearchText_(text) {
 function searchCacheDb_() {
   return new Promise((resolve, reject) => {
     if (!window.indexedDB) return reject(new Error("no indexedDB"));
-    const req = indexedDB.open(companyDemoOn_() ? "expense-tracker-company-demo" : "expense-tracker", 1);
+    const req = indexedDB.open(companyDemoOn_() ? companyDemoSearchDb_() : "expense-tracker", 1);
     req.onupgradeneeded = () => req.result.createObjectStore("kv");
     req.onsuccess = () => resolve(req.result);
     req.onerror = () => reject(req.error);
@@ -15527,7 +15529,7 @@ let balancesHome_ = null;   // where the Balances card sits on every other copy
 function renderCompanyOverview_(company) {
   const show = companyCopyOn_() && !!company;
   document.getElementById("co-owed-card").hidden = !show;
-  document.getElementById("co-funding-card").hidden = !show;
+  document.getElementById("co-funding-card").hidden = !show || dentalCopy_();   // nothing to finance per place of work
   if (!show) return;
   const amounts = (lines) => lines.map((l) => `<span>${escapeHtml(formatAmount(l.amount, l.currency))}</span>`).join("");
   const owedBox = document.getElementById("co-owed-list");
@@ -15830,7 +15832,7 @@ function renderCompanyPartners_(company) {
   const card = document.getElementById("co-partners-card");
   const people = company.partners || [];
   const pending = company.partnersPending || [];
-  card.hidden = false;
+  card.hidden = dentalCopy_() && !people.length && !pending.length;   // a practice usually has one owner: the card comes with the first partner
   const fmt = (n, c) => escapeHtml(formatAmount(n, c));
   document.getElementById("co-partners-list").innerHTML = people.map((p) => {
     const rows = [];
@@ -20934,12 +20936,16 @@ function showWelcomeStep_(step) {
 // ---- Welcome step 2 on a COMPANY copy (backend/CompanyCopy.gs; Business 2, piece 1): the sector, the company's name, its projects ----
 // It replaces "What fits you?" (the personal questions are skipped). Nothing is saved until the end of the welcome, in ONE call
 // (saveCompanySetup): the company with its sector, its projects and the sector's categories. The sectors mirror SECTOR_ORDER_.
-const COMPANY_SECTORS_ = ["construction", "other"];
+const COMPANY_SECTORS_ = ["construction", "dental", "other"];
+// The sector is only picked here, not saved, so the copy does not speak its words yet: this step's own texts take them by hand.
+function welcomeCoKey_(key) { const k = `${key}.${welcome_.company.sector}`; return window.STRINGS[k] ? k : key; }
 const companyWelcome_ = () => !!(meta && meta.capabilities && meta.capabilities.companyCopy);
 function renderWelcomeCompany_() {
   const root = welcomeEl_("welcome-company");
   const co = welcome_.company;
   I18n.applyStatic(root);
+  root.querySelectorAll("[data-i18n]").forEach((el) => { const k = welcomeCoKey_(el.dataset.i18n); if (k !== el.dataset.i18n) el.textContent = tr(k); });
+  root.querySelectorAll("[data-i18n-placeholder]").forEach((el) => { const k = welcomeCoKey_(el.dataset.i18nPlaceholder); if (k !== el.dataset.i18nPlaceholder) el.placeholder = tr(k); });
   welcomeEl_("wc-step").textContent = tr("welcome.step", { n: 2, total: welcomeSteps_() });
   const sectors = welcomeEl_("wc-sectors");
   sectors.innerHTML = "";
@@ -20983,7 +20989,7 @@ welcomeEl_("wc-next-btn").addEventListener("click", () => {
   const co = welcome_.company;
   addWelcomeProject_();   // a project typed but not added yet still counts
   const err = !co.sector ? "co.errSector" : !co.name.trim() ? "co.errName" : "";
-  if (err) { welcomeEl_("wc-error").textContent = tr(err); return; }
+  if (err) { welcomeEl_("wc-error").textContent = tr(welcomeCoKey_(err)); return; }
   showWelcomeStep_(3);
 });
 
@@ -26657,10 +26663,12 @@ function unitsRefresh_() {
 let unitsForProject_ = "";
 function openUnits_(e, projectId) {
   unitsForProject_ = typeof projectId === "string" ? projectId : "";
-  document.querySelector('input[name="units-mode"][value="floors"]').checked = true;
+  const byName = dentalCopy_();   // treatments are typed by name: no floors, no numbering, nothing put before the name
+  document.querySelector(`input[name="units-mode"][value="${byName ? "list" : "floors"}"]`).checked = true;
+  document.getElementById("units-how-box").hidden = document.getElementById("units-prefix-box").hidden = byName;
   ["units-floor-to", "units-per-floor", "units-seq-count", "units-list"].forEach((id) => { document.getElementById(id).value = ""; });
   document.getElementById("units-floor-from").value = "1";
-  document.getElementById("units-prefix").value = "Depa";
+  document.getElementById("units-prefix").value = byName ? "" : "Depa";
   document.getElementById("units-error").textContent = "";
   unitsRefresh_();
   const backdrop = document.getElementById("units-modal-backdrop");
@@ -28677,12 +28685,13 @@ document.querySelectorAll(".business-period-select").forEach((sel) => sel.addEve
 
 function businessEmoji_(item, fallback) { return (item && item.emoji) || fallback; }
 function companyLabel_(c) { return `${businessEmoji_(c, "🏢")} ${c.name}`; }
-function projectLabel_(p) { return `${businessEmoji_(p, "🏗️")} ${p.name}`; }
+function projectLabel_(p) { return `${businessEmoji_(p, dentalCopy_() ? "📍" : "🏗️")} ${p.name}`; }
 function businessAmount_(cur, n) { return `${escapeHtml(cur)} ${moneyFmt(n)}`; }
 
 // Keeps the app's lists in step with what the server just said (the entry form's picker reads them).
 function rememberBusinessLists_(companies) {
-  meta.companies = companies.map((c) => ({ id: c.id, name: c.name, emoji: c.emoji, igv_enabled: c.igv_enabled || "", tax_id: c.tax_id || "", detraction_rate: c.detraction_rate || "" }));
+  const sectorOf = (c) => (c.sector !== undefined ? c.sector : ((meta.companies || []).find((x) => x.id === c.id) || {}).sector) || "";   // the copy's words and hidden parts hang on it
+  meta.companies = companies.map((c) => ({ id: c.id, name: c.name, emoji: c.emoji, igv_enabled: c.igv_enabled || "", tax_id: c.tax_id || "", detraction_rate: c.detraction_rate || "", sector: sectorOf(c) }));
   meta.projects = [];
   companies.forEach((c) => c.projects.forEach((p) => meta.projects.push({ id: p.id, company_id: c.id, name: p.name, emoji: p.emoji, status: p.status })));
   populateBusinessOptions_();
@@ -28783,6 +28792,11 @@ document.getElementById("business-invite-copy").addEventListener("click", async 
 // No request leaves the phone (companyDemoNetGuard_ above); the backend code comes from GitHub (the newest main), kept on the phone.
 const COMPANY_DEMO_API_ = "demo:company";
 function companyDemoOn_() { try { return localStorage.getItem("etCompanyDemo") === "on"; } catch (e) { return false; } }
+// Two test copies, each with its own data (owner, 2026-12-23): "construction" and "dental". Construction keeps the names it always had,
+// so a test copy already on a phone goes on as it was.
+function companyDemoKind_() { try { return localStorage.getItem("etCompanyDemoKind") === "dental" ? "dental" : "construction"; } catch (e) { return "construction"; } }
+const companyDemoName_ = (base, kind) => ((kind || companyDemoKind_()) === "dental" ? base + "-dental" : base);
+const companyDemoSearchDb_ = () => companyDemoName_("expense-tracker-company-demo");
 function companyDemoSwapDb_() {
   return new Promise((resolve, reject) => {
     const req = indexedDB.open("et-company-demo-swap", 1);
@@ -28807,20 +28821,24 @@ async function companyDemoSwap_(key, value) {
 const companyDemoDump_ = () => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o; };
 function companyDemoLoad_(o) { localStorage.clear(); Object.keys(o || {}).forEach((k) => localStorage.setItem(k, o[k])); }
 // What a new test copy starts with on the phone: signed in to the engine, the live screens, Spanish (the language picker still works).
-const companyDemoStart_ = () => ({ etCompanyDemo: "on", apiUrl: COMPANY_DEMO_API_, accessCode: "company-test-copy", etChannel: "live", lang: "es" });
+const companyDemoStart_ = (kind) => ({ etCompanyDemo: "on", etCompanyDemoKind: kind, apiUrl: COMPANY_DEMO_API_, accessCode: "company-test-copy", etChannel: "live", lang: "es" });
 const companyDemoReload_ = () => location.replace(location.pathname + "?cb=" + Date.now());
 
 async function companyDemoEnter_() {
   if (pendingSaveCount_()) { await showAppMessage_(tr("demo.waitSaves")); return; }
+  const pick = await askConfirmApp_(tr("demo.pick"), tr("demo.pickConstruction"), { plain: true, choices: [{ label: tr("demo.pickDental"), value: "dental" }] });
+  if (!pick) return;
+  const kind = pick === "dental" ? "dental" : "construction";
   const msg = document.getElementById("business-demo-msg");
   try {
     const real = companyDemoDump_();
     await companyDemoSwap_("real", real);
     const kept = await companyDemoSwap_("real");
     if (!kept || Object.keys(kept).length !== Object.keys(real).length) throw new Error("not kept");
-    const demo = await companyDemoSwap_("demo");
-    companyDemoLoad_(demo || companyDemoStart_());
+    const demo = await companyDemoSwap_(companyDemoName_("demo", kind));
+    companyDemoLoad_(demo || companyDemoStart_(kind));
     localStorage.setItem("etCompanyDemo", "on");
+    localStorage.setItem("etCompanyDemoKind", kind);
   } catch (e) { msg.textContent = tr("demo.cannotOpen"); return; }
   companyDemoReload_();
 }
@@ -28828,7 +28846,7 @@ async function companyDemoExit_() {
   const real = await companyDemoSwap_("real").catch(() => null);
   if (!real) { await showAppMessage_(tr("demo.noRealCopy")); return; }
   const demo = companyDemoDump_();
-  await companyDemoSwap_("demo", demo).catch(() => {});
+  await companyDemoSwap_(companyDemoName_("demo"), demo).catch(() => {});
   companyDemoLoad_(real);
   await companyDemoSwap_("real", null).catch(() => {});
   companyDemoReload_();
@@ -28836,12 +28854,13 @@ async function companyDemoExit_() {
 async function companyDemoReset_() {
   const start = await askConfirmApp_(tr("demo.resetAsk"), tr("demo.resetData"), { plain: true, choices: [{ label: tr("demo.resetEmpty"), value: "empty" }] });
   if (!start) return;
+  const kind = companyDemoKind_();
   showToast_(tr("demo.resetting"), true);
-  try { await companyDemoAsk_("reset", { start: start === true ? "data" : "empty" }); }
+  try { await companyDemoAsk_("reset", { kind, start: start === true ? "data" : "empty" }); }
   catch (e) { await showAppMessage_(tr("demo.bootFailed", { error: e.message })); return; }
   const keepLang = localStorage.getItem("lang");
-  companyDemoLoad_(Object.assign(companyDemoStart_(), keepLang ? { lang: keepLang } : {}));
-  try { indexedDB.deleteDatabase("expense-tracker-company-demo"); } catch (e) { /* only a search copy */ }
+  companyDemoLoad_(Object.assign(companyDemoStart_(kind), keepLang ? { lang: keepLang } : {}));
+  try { indexedDB.deleteDatabase(companyDemoSearchDb_()); } catch (e) { /* only a search copy */ }
   companyDemoReload_();
 }
 
@@ -28869,7 +28888,7 @@ function companyDemoAsk_(type, extra) {
 async function companyDemoFetch_(url, opts) {
   if (!companyDemoBoot_) {
     // The test server serves its own backend files (tests/harness/server.js); the real site takes them from GitHub.
-    companyDemoBoot_ = companyDemoAsk_("boot", { sourcesUrl: /\.github\.io$/.test(location.hostname) ? "" : "/company-demo-sources.json" });
+    companyDemoBoot_ = companyDemoAsk_("boot", { kind: companyDemoKind_(), sourcesUrl: /\.github\.io$/.test(location.hostname) ? "" : "/company-demo-sources.json" });
     companyDemoBoot_.catch(() => { companyDemoBoot_ = null; });
   }
   let text;
@@ -29091,6 +29110,9 @@ let unitsData_ = null;     // { project_id, units, unassigned_tags }
 let unitOpenId_ = null;    // the unit whose card is open
 const UNIT_STATUS_KEYS_ = ["sales.st.available", "sales.st.reserved", "sales.st.sold", "sales.st.delivered"];
 const UNIT_STAGE_KEYS_ = ["reservation", "down_payment", "balance", "bank_loan", "other"];
+// A treatment (dental practice) is quoted, in progress or finished; no bank pays for it. The backend's own keys stay the same.
+const unitStatusKeys_ = () => (dentalCopy_() ? UNIT_STATUS_KEYS_.filter((k) => k !== "sales.st.sold") : UNIT_STATUS_KEYS_);
+const unitStageKeys_ = () => (dentalCopy_() ? UNIT_STAGE_KEYS_.filter((k) => k !== "bank_loan") : UNIT_STAGE_KEYS_);
 function renderProjectUnits_(projectId, data) {
   const card = document.getElementById("business-units-card");
   unitsData_ = data ? Object.assign({ project_id: projectId }, data) : null;
@@ -29159,12 +29181,12 @@ function openUnit_(id) {
   cur.innerHTML = [...new Set([u.currency || homeCur(), homeCur(), ...getRecentCurrencies()])].slice(0, 5).map((c) => `<option value="${c}">${findCurrency(c).flag} ${c}</option>`).join("");
   cur.value = u.currency || homeCur();
   document.getElementById("unit-status").value = u.status || "";
-  document.getElementById("unit-status-list").innerHTML = UNIT_STATUS_KEYS_.map((k) => `<option value="${escapeHtml(tr(k))}">`).join("");
+  document.getElementById("unit-status-list").innerHTML = unitStatusKeys_().map((k) => `<option value="${escapeHtml(tr(k))}">`).join("");
   document.getElementById("unit-note").value = u.note || "";
   document.getElementById("unit-name").value = u.name || "";
   document.getElementById("unit-name").closest(".budget-modal-body").querySelector('label[for="unit-name"]').hidden = document.getElementById("unit-name").hidden = !unitsOwnOn_();
   document.getElementById("unit-error").textContent = "";
-  document.getElementById("unit-stage-kind").innerHTML = UNIT_STAGE_KEYS_.map((k) => `<option value="${k}">${escapeHtml(tr("sales.stage." + k))}</option>`).join("");
+  document.getElementById("unit-stage-kind").innerHTML = unitStageKeys_().map((k) => `<option value="${k}">${escapeHtml(tr("sales.stage." + k))}</option>`).join("");
   document.getElementById("unit-stage-amount").value = "";
   document.getElementById("unit-stage-date").value = todayLocalISO();
   renderUnitDetail_();
@@ -29829,7 +29851,7 @@ function openCompanyModal_(company) {
   const full = company ? ((meta.companies || []).find((c) => c.id === company.id) || company) : null;   // the phone's copy carries the IGV fields
   document.getElementById("company-igv").checked = !!full && full.igv_enabled === "yes";
   document.getElementById("company-tax-id").value = full ? String(full.tax_id || "") : "";
-  document.getElementById("company-detr-field").hidden = !companyCopyOn_();   // a company copy's usual detracción %
+  document.getElementById("company-detr-field").hidden = !companyCopyOn_() || dentalCopy_();   // a company copy's usual detracción %
   document.getElementById("company-detr-rate").value = full && Number(full.detraction_rate) > 0 ? String(full.detraction_rate) : "";
   document.getElementById("company-delete-btn").hidden = !company;
   const backdrop = document.getElementById("company-modal-backdrop");
@@ -31333,7 +31355,7 @@ function contractMoney_(n, cur) { return formatAmount(Number(n) || 0, cur); }
 function renderProjectContracts_(projectId, data) {
   const card = document.getElementById("business-contracts-card");
   contractsData_ = data ? { project_id: projectId, contracts: data.contracts || [] } : null;
-  card.hidden = !data;
+  card.hidden = !data || (dentalCopy_() && !contractsData_.contracts.length);   // a practice has no subcontractors
   if (!data) return;
   rememberContracts_(projectId, contractsData_.contracts);
   const list = document.getElementById("business-contracts-list");
@@ -31634,7 +31656,8 @@ function syncDetractionField_() {
   if (!field || !meta) return;
   const company = businessCompanyOfPick_();
   const toggle = document.getElementById("detraction-toggle");
-  const show = companyCopyOn_() && selectedType === "income" && !!company && !incomeWaitingOn_();
+  const show = companyCopyOn_() && selectedType === "income" && !!company && !incomeWaitingOn_() &&
+    (!dentalCopy_() || detrStored_ > 0);   // a practice's income has none; one already recorded can still be seen and changed
   field.hidden = !show;
   if (!show) { if (toggle.checked) detrUngross_(); toggle.checked = false; return; }
   const rateBox = document.getElementById("detraction-rate");
@@ -41811,6 +41834,14 @@ document.querySelectorAll('input[name="bank-opening-how"]').forEach((r) => r.add
 document.getElementById("bank-next-number").addEventListener("input", () => bankDraft_ && bankRenderRows_());
 
 // A company copy (Business 2, piece 3): a "bank loan" there is a loan from a lender to the company.
+// The sector this copy speaks as (the same rule as copySector_ in CompanyCopy.gs): the one all its companies share; two different ones,
+// or none typed, give "" and the general company words.
+function companySector_() {
+  if (!companyCopyOn_()) return "";
+  const seen = [...new Set((meta.companies || []).map((c) => String(c.sector || "")).filter(Boolean))];
+  return seen.length === 1 ? seen[0] : "";
+}
+function dentalCopy_() { return companySector_() === "dental"; }
 function companyCopyOn_() { return !!(meta && meta.capabilities && meta.capabilities.companyCopy) && businessOn(); }
 const BANK_CO_KEYS_ = ["bank.addButton", "bank.formTitle", "bank.lender", "bank.lenderPlaceholder", "bank.save"];
 function bankWordKey_(key) { return companyCopyOn_() && BANK_CO_KEYS_.includes(key) ? key.replace(/^bank\./, "bank.co.") : key; }

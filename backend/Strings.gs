@@ -60,6 +60,49 @@ var BACKEND_STRINGS_ = {
   "whatsapp.photoDownloadFailed": { en: "Couldn't download that photo from WhatsApp (it may be too old). Please send it again.", es: "No pude descargar esa foto de WhatsApp (puede que sea muy antigua). Env\u00edala de nuevo." },
   "bot.listExpired": { en: "This list expired. Tap Edit on the transaction's message again.", es: "Esta lista venci\u00f3. Toca Editar otra vez en el mensaje del movimiento." },
   // Business 2, piece 6 (ProjectSplits.gs): one entry shared between a company's projects.
+  // A dental practice's own words (owner, 2026-12-23): "<key>.dental", read by tr_ only on a company copy whose sector is dental.
+  "business.companyNotFound.dental": { en: "Practice not found", es: "No se encontró el consultorio" },
+  "statement.csv.company.dental": { en: "Practice", es: "Consultorio" },
+  "export.h.company.dental": { en: "Practice", es: "Consultorio" },
+  "pkg.h.receivedBills.dental": { en: "Of which: bills they paid for the practice", es: "De ello: cuentas que pagó por el consultorio" },
+  "psplit.onlyMoney.dental": { en: "Only an expense or an income can be split between places of work.", es: "Solo un gasto o un ingreso se puede repartir entre lugares de trabajo." },
+  "psplit.noFriends.dental": { en: "This one is split with contacts: it can't also be split between places of work.", es: "Este movimiento está repartido con contactos: no se puede repartir también entre lugares de trabajo." },
+  "psplit.oneCompany.dental": { en: "All the places of work must belong to the same practice.", es: "Todos los lugares de trabajo tienen que ser del mismo consultorio." },
+  "psplit.twoProjects.dental": { en: "Pick at least two places of work with an amount.", es: "Elige al menos dos lugares de trabajo con un monto." },
+  "coBot.client.dental": { en: "patient or clinic {name}", es: "paciente o clínica {name}" },
+  "coBot.clientNew.dental": { en: "patient or clinic {name} (new, added to Practice & places of work → People)", es: "paciente o clínica {name} (nuevo, agregado en Consultorio y lugares de trabajo → Personas)" },
+  "coBot.unknownUnit.dental": { en: "There is no treatment called \"{unit}\": it stays in the description. Treatments are added in the app (More → Practice & places of work → the place of work).", es: "No hay un tratamiento llamado \"{unit}\": queda en la descripción. Los tratamientos se agregan en la app (Más → Consultorio y lugares de trabajo → el lugar de trabajo)." },
+  "coBot.clientAdded.dental": { en: "{name} is new: added to Practice & places of work → People.", es: "{name} es nuevo en la lista: quedó en Consultorio y lugares de trabajo → Personas." },
+  "coBot.whichProject.dental": { en: "Which place of work is {unit} in? Send it again with the place's name: {list}.", es: "¿En qué lugar de trabajo está {unit}? Envíalo de nuevo con el nombre del lugar: {list}." },
+  "coBot.help.dental": { en: "• For the practice, in any order: \"income 200 treatments Braces A.R.\" (the type, the amount, the concept and the treatment). A treatment must already exist (More → Practice & places of work → the place of work).", es: "• Para el consultorio, en cualquier orden: \"ingreso 200 tratamientos Brackets A.R.\" (el tipo, el monto, el concepto y el tratamiento). El tratamiento tiene que existir (Más → Consultorio y lugares de trabajo → el lugar de trabajo)." },
+  "units.tooMany.dental": { en: "At most 300 treatments at once.", es: "Como máximo 300 tratamientos a la vez." },
+  "income.waitingNoBusiness.dental": { en: "The practice's income counts when the money arrives, so it can't be saved as not received.", es: "El ingreso del consultorio cuenta cuando llega el dinero, así que no se puede guardar como no recibido." },
+  "income.splitNoBusiness.dental": { en: "The practice's income stays whole, so it can't be split with contacts.", es: "El ingreso del consultorio se queda entero, así que no se puede repartir con contactos." },
+  "business.projectNotFound.dental": { en: "Place of work not found", es: "No se encontró el lugar de trabajo" },
+  "business.errCompanyExists.dental": { en: "You already have a practice with that name.", es: "Ya tienes un consultorio con ese nombre." },
+  "business.errProjectExists.dental": { en: "This practice already has a place of work with that name.", es: "Este consultorio ya tiene un lugar de trabajo con ese nombre." },
+  "business.errCompanyInUse.dental": { en: "This practice still has places of work or entries. Move or delete them first.", es: "Este consultorio todavía tiene lugares de trabajo o movimientos. Muévelos o elimínalos primero." },
+  "business.errProjectMove.dental": { en: "A place of work that already has entries can't move to another practice.", es: "Un lugar de trabajo que ya tiene movimientos no se puede pasar a otro consultorio." },
+  "business.errPersonClient.dental": { en: "This person is the client of a place of work or an expected payment. Change that client first.", es: "Esta persona es el cliente de un lugar de trabajo o de un pago esperado. Cambia ese cliente primero." },
+  "business.errOpeningScope.dental": { en: "Choose a place of work or a practice.", es: "Elige un lugar de trabajo o un consultorio." },
+  "business.errExpectedMove.dental": { en: "Income is already linked to this payment, so its place of work and currency can't change.", es: "Ya hay un ingreso vinculado a este pago, así que su lugar de trabajo y moneda no se pueden cambiar." },
+  "partner.pickCompany.dental": { en: "Choose the practice.", es: "Elige el consultorio." },
+  "invest.notInCompany.dental": { en: "A practice's app has no investments. Money put aside (a fixed-term deposit, a fund) is a transfer to an account of the practice.", es: "La app de un consultorio no tiene inversiones. El dinero que se aparta (un depósito a plazo, un fondo) es una transferencia a una cuenta del consultorio." },
+  "sales.unitGone.dental": { en: "That treatment no longer exists.", es: "Ese tratamiento ya no existe." },
+  "units.gone.dental": { en: "That treatment no longer exists.", es: "Ese tratamiento ya no existe." },
+  "units.otherProject.dental": { en: "That treatment belongs to another place of work. Pick one of this entry's place of work.", es: "Ese tratamiento es de otro lugar de trabajo. Elige uno del lugar de trabajo de este movimiento." },
+  "units.inUse.dental": { en: { one: "This treatment has 1 entry or collection: it cannot be removed.", other: "This treatment has {n} entries or collections: it cannot be removed." }, es: { one: "Este tratamiento tiene 1 movimiento o cobro: no se puede quitar.", other: "Este tratamiento tiene {n} movimientos o cobros: no se puede quitar." } },
+  "units.nameTaken.dental": { en: "This place of work already has a treatment called {name}.", es: "Este lugar de trabajo ya tiene un tratamiento llamado {name}." },
+  "sales.returnDesc.dental": { en: "Payment returned: {unit}", es: "Pago devuelto: {unit}" },
+  "sales.status.available.dental": { en: "Quoted", es: "Presupuestado" },
+  "sales.stage.reservation.dental": { en: "First payment", es: "Pago inicial" },
+  "sales.stage.down_payment.dental": { en: "Installment", es: "Cuota" },
+  "sales.stage.balance.dental": { en: "Final payment", es: "Pago final" },
+  "pkg.h.project.dental": { en: "Place of work", es: "Lugar de trabajo" },
+  "pkg.h.units.dental": { en: "Treatments / tags", es: "Tratamientos / etiquetas" },
+  "pkg.field.company_id.dental": { en: "Practice", es: "Consultorio" },
+  "pkg.field.project_id.dental": { en: "Place of work", es: "Lugar de trabajo" },
+  "export.h.project.dental": { en: "Place of work", es: "Lugar de trabajo" },
   "psplit.onlyMoney": { en: "Only an expense or an income can be split between projects.", es: "Solo un gasto o un ingreso se puede repartir entre proyectos." },
   "psplit.noFriends": { en: "This one is shared with friends: it can't also be split between projects.", es: "Este movimiento est\u00e1 compartido con amigos: no se puede repartir tambi\u00e9n entre proyectos." },
   "psplit.noFriends.co": { en: "This one is split with contacts: it can't also be split between projects.", es: "Este movimiento est\u00e1 repartido con contactos: no se puede repartir tambi\u00e9n entre proyectos." },
@@ -1475,6 +1518,14 @@ var CATEGORY_TRANSLATIONS_ = {
   reservation_deposits: { en: 'Reservation deposits', es: 'Separaciones' },
   down_payments: { en: 'Down payments', es: 'Cuotas iniciales' },
   sale_balances: { en: 'Sale balances', es: 'Saldos de venta' },
+  dental_materials: { en: 'Dental materials', es: 'Materiales dentales' },
+  laboratory: { en: 'Laboratory', es: 'Laboratorio' },
+  assistants_staff: { en: 'Assistants & staff', es: 'Asistentes y personal' },
+  equipment_maintenance: { en: 'Equipment & maintenance', es: 'Equipos y mantenimiento' },
+  courses_association_fees: { en: 'Courses & association fees', es: 'Cursos y colegiatura' },
+  consultations: { en: 'Consultations', es: 'Consultas' },
+  treatments: { en: 'Treatments', es: 'Tratamientos' },
+  payments_from_clinics: { en: 'Payments from clinics', es: 'Pagos de clínicas' },
   supplies: { en: 'Supplies', es: 'Compras e insumos' },
   salaries_fees: { en: 'Salaries & fees', es: 'Sueldos y honorarios' },
   rent: { en: 'Rent', es: 'Alquiler' },
@@ -1500,11 +1551,16 @@ function currentLang_() {
 function companyWording_() {
   try { return typeof isCompanyCopy_ === 'function' && isCompanyCopy_(); } catch (e) { return false; }
 }
+function dentalWording_() {
+  try { return companyWording_() && copySector_() === 'dental'; } catch (e) { return false; }
+}
 function tr_(key, params, langOverride) {
   var lang = langOverride || currentLang_();
   var entry = BACKEND_STRINGS_[key];
   // A company copy's own wording (owner, 2026-11-26): "<key>.co" stands in where it exists (contacts, not friends).
   if (BACKEND_STRINGS_[key + '.co'] && companyWording_()) entry = BACKEND_STRINGS_[key + '.co'];
+  // A dental practice's own words (owner, 2026-12-23): "<key>.dental" (place of work, treatment, patient) comes before both.
+  if (BACKEND_STRINGS_[key + '.dental'] && dentalWording_()) entry = BACKEND_STRINGS_[key + '.dental'];
   var value = entry ? (entry[lang] !== undefined ? entry[lang] : entry.en) : undefined;
   if (value === undefined) {
     Logger.log('Missing server text: ' + key);

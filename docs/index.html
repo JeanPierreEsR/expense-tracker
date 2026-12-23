@@ -5199,10 +5199,12 @@
       </div>
       <div class="budget-modal-body">
         <p class="hint" data-i18n="units.intro">Each unit (an apartment, a shop, a parking space) is a tag. Choose how they are numbered; you can add more later with another pattern.</p>
+        <div id="units-how-box">
         <strong data-i18n="units.how">Numbering</strong>
         <label class="settle-choose-row"><input type="radio" name="units-mode" value="floors" checked><span data-i18n="units.modeFloors">Floor + two-digit number (101, 102… 805)</span></label>
         <label class="settle-choose-row"><input type="radio" name="units-mode" value="seq"><span data-i18n="units.modeSeq">In order: 1, 2, 3…</span></label>
         <label class="settle-choose-row"><input type="radio" name="units-mode" value="list"><span data-i18n="units.modeList">A list I type</span></label>
+        </div>
         <div id="units-floors-box">
           <label for="units-floor-from" data-i18n="units.floorFrom">From floor</label>
           <input type="text" inputmode="numeric" id="units-floor-from" value="1">
@@ -5219,12 +5221,14 @@
           <label for="units-list" data-i18n="units.listLabel">One per line (or separated by commas)</label>
           <textarea id="units-list" rows="4" data-i18n-placeholder="units.listPh" placeholder="Shop 1, PH-1, Parking 12"></textarea>
         </div>
+        <div id="units-prefix-box">
         <label for="units-prefix" data-i18n="units.prefix">Before the number</label>
         <select id="units-prefix">
           <option value="Depa">Depa</option>
           <option value="Dpto">Dpto</option>
           <option value="" data-i18n="units.prefixNone">Nothing</option>
         </select>
+        </div>
         <p class="hint" id="units-preview"></p>
         <p class="hint error-text" role="alert" id="units-error"></p>
         <button type="button" class="primary" id="units-save" data-i18n="units.save">Create the units</button>
