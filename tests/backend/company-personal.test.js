@@ -148,6 +148,23 @@ for (const lang of ["en", "es"]) {
   });
 }
 
+for (const [lang, nature] of [["en", "Expense returned"], ["es", "Devolución de gasto"]]) test(`the package (${lang}): a company's refund is money in, and the balances add up`, () => {
+  for (const two of [false, true]) {   // the fix is for every company copy, not only those with one company
+    const rt = practice({ two });
+    rt.run(`setSetting_('language', '${lang}')`);
+    const e = month(rt);
+    rt.api("recordRefund", { entry_id: e.cost.id, date: day(9), amount: 500, payment_method_id: pms(rt)[0].id });
+    rt.api("recordRefund", { entry_id: e.school.id, date: day(9), amount: 100, payment_method_id: pms(rt)[0].id });
+    const pkg = rt.api("getAccountantPackage", { month: ym });
+    const [, ...mv] = file(pkg, "movements");
+    const back = mv.filter((r) => r[2] === nature);
+    assert.equal(back.length, two ? 2 : 1);
+    near(Number(back[0][7]), 500);
+    const [, bal] = file(pkg, "balances");
+    near(Number(bal[2]) + mv.reduce((s, r) => s + Number(r[7]), 0), Number(bal[3]), "opening + movements = closing");
+  }
+});
+
 test("a corrected package says personal money changed, never what", () => {
   const rt = practice();
   const e = month(rt);

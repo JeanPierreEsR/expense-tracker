@@ -514,6 +514,7 @@ var BACKEND_STRINGS_ = {
   "pkg.yes": { en: "yes", es: "sí" },
   "pkg.no": { en: "no", es: "no" },
   "pkg.n.expense": { en: "Expense", es: "Gasto" },
+  "pkg.n.expenseBack": { en: "Expense returned", es: "Devolución de gasto" },   // a same-month refund
   "pkg.n.income": { en: "Income", es: "Ingreso" },
   "pkg.n.refundOut": { en: "Income returned", es: "Devolución de ingreso" },
   "pkg.n.investment": { en: "Investment", es: "Inversión" },

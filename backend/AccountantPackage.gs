@@ -79,7 +79,7 @@ function pkgYesNo_(b) { return tr_(b ? 'pkg.yes' : 'pkg.no'); }
 // What an entry is, for the accountant (in the request's language).
 function pkgNature_(e, links, inbound, sunatId) {
   var link = links[e.id];
-  if (e.type === 'expense') return tr_('pkg.n.expense');
+  if (e.type === 'expense') return tr_(Number(e.amount) < 0 ? 'pkg.n.expenseBack' : 'pkg.n.expense');
   if (e.type === 'income') return tr_(Number(e.amount) < 0 ? 'pkg.n.refundOut' : 'pkg.n.income');
   if (e.type === 'investment') return tr_('pkg.n.investment');
   if (link && link.partner_id) return tr_('pkg.n.' + link.kind);
@@ -161,9 +161,10 @@ function buildAccountantPackage_(month) {
   var unsupported = [];
   entries.forEach(function (e) {
     var signed = e.type === 'transfer' ? (inbound[e.id] || (e.to_payment_method_id && !e.payment_method_id) ? 1 : -1) * Math.abs(Number(e.amount))
-      : (e.type === 'expense' || (e.type === 'investment' && Number(e.amount) > 0) ? -Math.abs(Number(e.amount)) : Math.abs(Number(e.amount)));
+      : (e.type === 'investment' && Number(e.amount) > 0 ? -Math.abs(Number(e.amount)) : Math.abs(Number(e.amount)));
+    if (e.type === 'expense') signed = -Number(e.amount);   // a refund is a negative expense: money that came IN (Refunds.gs)
     if (e.type === 'income' && Number(e.amount) < 0) signed = Number(e.amount);
-    if (apart && personalSide_(e)) { personalRows.push({ e: e, signed: e.type === 'expense' ? -Number(e.amount) : signed }); return; }
+    if (apart && personalSide_(e)) { personalRows.push({ e: e, signed: signed }); return; }
     var support = !!String(e.receipt_no || '').trim() || e.source === 'photo';
     if ((e.type === 'expense' || e.type === 'income') && !support) unsupported.push(e);
     var fx = '';
