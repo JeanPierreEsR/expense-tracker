@@ -126,6 +126,7 @@ function buildAccountantPackage_(month) {
   var r = pkgMonthRange_(month);
   var home = homeCurrency_();
   var all = getAllRows('Entries');
+  var apart = personalApartOn_(), personalRows = [];   // personal money: only its totals, never the entries (PersonalApart.gs)
   var entries = all.filter(function (e) { var d = d10_(e.date); return e.status === 'confirmed' && d >= r.start && d <= r.end; })
     .sort(function (a, b) { return d10_(a.date) < d10_(b.date) ? -1 : (d10_(a.date) > d10_(b.date) ? 1 : 0); });
   var cats = {}, pms = {}, projects = {}, tags = {}, tagsByEntry = {};
@@ -162,6 +163,7 @@ function buildAccountantPackage_(month) {
     var signed = e.type === 'transfer' ? (inbound[e.id] || (e.to_payment_method_id && !e.payment_method_id) ? 1 : -1) * Math.abs(Number(e.amount))
       : (e.type === 'expense' || (e.type === 'investment' && Number(e.amount) > 0) ? -Math.abs(Number(e.amount)) : Math.abs(Number(e.amount)));
     if (e.type === 'income' && Number(e.amount) < 0) signed = Number(e.amount);
+    if (apart && personalSide_(e)) { personalRows.push({ e: e, signed: e.type === 'expense' ? -Number(e.amount) : signed }); return; }
     var support = !!String(e.receipt_no || '').trim() || e.source === 'photo';
     if ((e.type === 'expense' || e.type === 'income') && !support) unsupported.push(e);
     var fx = '';
@@ -181,6 +183,15 @@ function buildAccountantPackage_(month) {
       // The client an income came from ("Received from"); an expense has no supplier on record yet, so it stays blank.
       e.type === 'income' && peopleById[e.paid_by] ? String(peopleById[e.paid_by].name || '') : '',
       e.type === 'income' && peopleById[e.paid_by] ? String(peopleById[e.paid_by].tax_id || '') : ''].concat(pkgDetrContractCells_(e, payByEntry, contractsById, peopleById)));
+  });
+  personalTotalsByAccount_(personalRows).forEach(function (t) {
+    var cells = mv[0].map(function () { return ''; });
+    cells[0] = cells[1] = r.end;
+    cells[2] = tr_('pkg.n.personal');
+    cells[7] = t.amount;
+    cells[8] = t.currency;
+    cells[10] = pms[t.payment_method_id] ? pkgAccountName_(pms[t.payment_method_id]) : '';
+    mv.push(cells);
   });
   files.push({ kind: 'movements', name: tr_('pkg.file.movements', { month: month }), rows: mv.length - 1, text: pkgCsv_(mv) });
 
@@ -228,7 +239,7 @@ function buildAccountantPackage_(month) {
 
   // 4. Pending: still in Needs review (that month), and expenses / income with no support
   var pen = [[tr_('pkg.h.what'), tr_('pkg.h.payDate'), tr_('pkg.h.description'), tr_('pkg.h.amount'), tr_('pkg.h.currency')]];
-  all.filter(function (e) { var d = d10_(e.date); return e.status === 'pending' && d >= r.start && d <= r.end; }).forEach(function (e) {
+  all.filter(function (e) { var d = d10_(e.date); return e.status === 'pending' && d >= r.start && d <= r.end && !(apart && personalSide_(e)); }).forEach(function (e) {
     pen.push([tr_('pkg.pendingReview'), d10_(e.date), String(e.description || ''), Math.abs(Number(e.amount)), String(e.currency || home)]);
   });
   unsupported.forEach(function (e) { pen.push([tr_('pkg.pendingSupport'), d10_(e.date), String(e.description || ''), Math.abs(Number(e.amount)), String(e.currency || home)]); });
@@ -302,6 +313,8 @@ function sendAccountantPackage(payload) {
   var changesText = '';
   if (corrected) {
     var lines = listChangeLog({ month: month, limit: 200 }).lines.filter(function (l) { return l.at > row.package_sent_at && l.table !== 'Month Closes'; });
+    var split = splitPersonalChanges_(lines);   // a change to a personal entry is said without its detail
+    lines = split.lines;
     // Each line starts with the ENTRY's date (the day of the change read as the transaction's date) and names the field in words
     // (testers 2.68.2, Carlos: "receipt_no"); the change's own day goes at the end.
     changesText = lines.map(function (l) {
@@ -309,7 +322,7 @@ function sendAccountantPackage(payload) {
       var fieldKey = 'pkg.field.' + l.field;
       var fieldName = l.field ? (tr_(fieldKey) !== fieldKey ? tr_(fieldKey) : l.field) : '';
       return '- ' + what + (l.field ? ': ' + fieldName + ' ' + l.before + ' → ' + l.after : ' (' + l.action + ')') + ' · ' + tr_('pkg.changedOn', { day: l.at.slice(0, 10) });
-    }).join('\n') || tr_('pkg.handEdited');
+    }).concat(split.personal ? ['- ' + tr_('pkg.personalChanged')] : []).join('\n') || tr_('pkg.handEdited');
   }
   var closeState = built.closed ? monthCloseState_(month) : null;
   // App changes AND rows edited by hand: the hand edits are said too (testers 2.69.2, Carlos: only the app's lines were listed).

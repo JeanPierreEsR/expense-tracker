@@ -95,6 +95,17 @@
     }
     entry("expense", office, 33, 350, "courses_association_fees", "Curso de ortodoncia", account.id);
 
+    // The dentist's own money, apart from the practice's (piece 2): paid from its accounts and marked Personal, what they moved to
+    // an account of their own that is not in the app, and once some of their own money put in.
+    const personal = { company_id: "", project_id: "" };
+    for (let m = 0; m < 3; m++) {
+      entry("expense", office, 6 + 30 * m, 480, "other", "Colegio de los niños", account.id, personal);
+      entry("expense", office, 12 + 30 * m, [142.5, 168.9, 121.3][m], "other", "Supermercado", yape.id, personal);
+      api("createEntry", { type: "transfer", date: daysAgo(2 + 30 * m), amount: 500, currency: "PEN", category_id: "", description: "Para uso personal",
+        payment_method_id: account.id, paid_by: "me", personal_use: "1" });
+    }
+    entry("income", office, 64, 400, "other", "Aporte de mis ahorros", account.id, personal);
+
     // Needs review: what the bank e-mails would have left waiting.
     [["expense", "Depósito Dental Demo", 215.5, "dental_materials", account.id, 1], ["expense", "Laboratorio Dental Demo", 320, "laboratory", yape.id, 0],
       ["income", "Yape de paciente", 150, "consultations", yape.id, 0], ["expense", "Recibo de luz", 96.4, "services_utilities", account.id, 2]]

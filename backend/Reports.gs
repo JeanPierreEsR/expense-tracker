@@ -25,6 +25,8 @@ function getPeriodSummary(payload) {
   var everyConfirmed = filterEntriesByScope_(entries.filter(function (e) { return e.type !== 'transfer'; }), payload && payload.scope);   // income that varies: the months before
   if (startDate) entries = entries.filter(function (e) { return e.date >= startDate; });
   if (endDate) entries = entries.filter(function (e) { return e.date <= endDate; });
+  var personal = personalApartOn_() && !(payload && payload.scope) ? { out: 0, in: 0 } : null;   // a one-company copy: personal money apart (PersonalApart.gs)
+  var personalUse = personal ? entries.filter(isPersonalUseTransfer_) : [];
   // Transfers between the owner's own accounts are never income/expense —
   // excluded from every figure this endpoint returns (see CLAUDE.md §5).
   entries = entries.filter(function (e) { return e.type !== 'transfer'; });
@@ -69,7 +71,7 @@ function getPeriodSummary(payload) {
     income: { category: {}, tag: {}, paymentMethod: {} }
   };
 
-  entries.forEach(function (e) {
+  entries.concat(personalUse).forEach(function (e) {
     if (e.type === 'investment') {
       var pk = e.to_payment_method_id || '';
       var cur = e.currency || homeCurrency_();
@@ -87,6 +89,8 @@ function getPeriodSummary(payload) {
     }
     var ownAmountPen = ownAmount * rate;
 
+    var side = personal ? personalSide_(e) : '';
+    if (side) { personal[side] += ownAmountPen; return; }   // not the company's: only its own line
     if (e.type === 'expense') totals.expense += ownAmountPen;
     else if (e.type === 'income') totals.income += ownAmountPen;
     else if (e.type === 'investment') {
@@ -121,6 +125,8 @@ function getPeriodSummary(payload) {
   totals.loans = loanFlows.netPen;
   excludedCount += loanFlows.excluded;
   var net = totals.income - totals.expense - totals.investment + totals.loans;
+  if (personal) net += personal.in - personal.out;   // What's left is the money there is: personal money still moves it
+  var companys = personal ? function (list) { return list.filter(function (e) { return !personalSide_(e); }); } : function (list) { return list; };
   var expenseByCategory = bucketToList_(acc.expense.category, totals.expense, tr_('report.uncategorized'));
   expenseByCategory.forEach(function (item) { if (annualByCategory[item.id] > 0.005) item.annual_pen = annualByCategory[item.id]; });
 
@@ -132,13 +138,14 @@ function getPeriodSummary(payload) {
       loans: totals.loans,
       net: net
     },
+    personal: personal,   // { out, in } in the main currency on a one-company copy, else null
     excludedCount: excludedCount,
     estimated: Object.keys(estimated).map(function (k) { return estimated[k]; }),
     investmentsByPlatform: investmentFlowsToList_(investmentFlows, pmById),
     loans: { people: loanFlows.people, totals: loanFlows.totals },
     owed: owedNow_(payload && payload.scope),
     company: isCompanyCopy_() ? companyOverview_(startDate, endDate) : null,   // a company copy's two cards (CompanyCopy.gs, Business 2 piece 4)
-    incomeVaries: incomeVariesSummary_(entries, everyConfirmed, categoryById, startDate, endDate),   // null when no income category varies
+    incomeVaries: incomeVariesSummary_(companys(entries), companys(everyConfirmed), categoryById, startDate, endDate),   // null when no income category varies
     breakdowns: {
       expense: {
         byCategory: expenseByCategory,
@@ -275,7 +282,8 @@ function loanMoveRows_(moves, friendById) {
 
 // Overview's summary blocks open ONE list of what is behind them (owner, 2026-11-11): the period's income, expenses and investments
 // (entries, the same ones the totals count) and the loan movements behind the Loans block, newest first, mixed, 100 at a time.
-// filter: 'all' (What's left) | 'income' | 'expense' | 'investment' | 'loans'. Entries come decorated exactly as listEntries sends them.
+// filter: 'all' (What's left) | 'income' | 'expense' | 'investment' | 'loans'; on a one-company copy (PersonalApart.gs) income and expense
+// are the company's alone, and there are also 'personal_out' and 'personal_in'. Entries come decorated exactly as listEntries sends them.
 // Returns { items: [{ entry } | { loan: { kind, origin, entry_type, friend_id, friend_name, amount, currency, date, loan_id, signed } }], more }.
 function listPeriodFlows(payload) {
   payload = payload || {};
@@ -285,10 +293,18 @@ function listPeriodFlows(payload) {
   var limit = Math.max(1, Math.min(500, Number(payload.limit) || 100));
   var types = filter === 'all' ? { income: true, expense: true, investment: true } : {};
   if (filter === 'income' || filter === 'expense' || filter === 'investment') types[filter] = true;
+  var apart = !scope && personalApartOn_(), wantedSide = apart ? { personal_out: 'out', personal_in: 'in' }[filter] : '';
+  if (wantedSide) types = { income: true, expense: true, transfer: true };
+  if (apart && filter === 'all') types.transfer = true;   // only the ones for personal use
+  var belongs = function (e) {
+    if (!apart) return true;
+    if (e.type === 'transfer' && !isPersonalUseTransfer_(e)) return false;
+    return filter === 'all' || personalSide_(e) === (wantedSide || '');
+  };
   var entries = [];
   if (Object.keys(types).length) {
     entries = getAllRows('Entries').filter(function (e) {
-      return e.status === 'confirmed' && types[e.type] && (!startDate || e.date >= startDate) && (!endDate || e.date <= endDate);
+      return e.status === 'confirmed' && types[e.type] && belongs(e) && (!startDate || e.date >= startDate) && (!endDate || e.date <= endDate);
     });
     entries = filterEntriesByScope_(entries, scope);
     entries.sort(compareEntriesRecency_);

@@ -1535,6 +1535,11 @@ function createEntry(payload) {
     ensureEntriesToPaymentMethodColumn_();
     entry.to_payment_method_id = payload.to_payment_method_id;
   }
+  // "For personal use": money sent to an account outside the app (one-company copies; PersonalApart.gs).
+  if (cleanPersonalUse_(entry.type, entry.payment_method_id, entry.to_payment_method_id, payload.personal_use)) {
+    ensureColumn_('Entries', 'personal_use');
+    entry.personal_use = '1';
+  }
   if (entry.type === 'investment' && needsInvestmentCategory_(entry.category_id)) {
     entry.category_id = defaultInvestmentCategoryId_();
   }
@@ -2084,6 +2089,8 @@ function listEntries(payload) {
   }
   // Overview's "Showing" filter (personal / one company / one project), so a drill-down adds up to the totals it came from.
   if (payload && payload.scope) entries = filterEntriesByScope_(entries, payload.scope);
+  // The company's alone (a one-company copy's Overview, Budgets and Projections lists; PersonalApart.gs). Ignored everywhere else.
+  if (payload && payload.noPersonal) entries = withoutPersonal_(entries);
   // The entries one statement upload created ("See what it added" on the Statements screen).
   if (payload && payload.importBatchId) {
     // …and, when asked, the entries it changed (getStatementBatchDetails says what changed in each).
@@ -2545,6 +2552,7 @@ function updateEntryFields(entryId, fields) {
   fields = businessFieldsForUpdate_(entryId, fields);   // Business pack link cleaned (Business.gs); untouched when it is not involved
   fields = receiptFieldsForUpdate_(fields);   // a company copy's payment method and receipt (AccountantPackage.gs); dropped elsewhere
   fields = unitFieldsForUpdate_(entryId, fields);   // the unit checked against the entry's project (Units.gs)
+  fields = personalUseForUpdate_(entryId, fields);   // the "For personal use" mark of a transfer (PersonalApart.gs)
   // A payment linked for another month (an early salary for August) whose date is moved 2 or more months away from that month: the month
   // is dropped quietly and it counts for its own month again (owner, 2026-11-18).
   if (fields && fields.date) {

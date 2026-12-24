@@ -527,6 +527,8 @@ var BACKEND_STRINGS_ = {
   "pkg.n.repaymentIn": { en: "Repayment received", es: "Repago recibido" },
   "pkg.n.exchange": { en: "Currency exchange", es: "Cambio de moneda" },
   "pkg.n.transfer": { en: "Transfer between accounts", es: "Transferencia entre cuentas" },
+  "pkg.n.personal": { en: "Personal use", es: "Uso personal" },   // a one-company copy: only its total per account (PersonalApart.gs)
+  "pkg.personalChanged": { en: "Personal use: its total changed (its detail is not sent)", es: "Uso personal: cambió su total (no se envía el detalle)" },
   "pkg.pm.transfer": { en: "Transfer", es: "Transferencia" },
   "pkg.pm.cash": { en: "Cash", es: "Efectivo" },
   "pkg.pm.wallet": { en: "Yape / Plin", es: "Yape / Plin" },

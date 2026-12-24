@@ -3028,6 +3028,7 @@ function updateAutoTransferDescription_() {
     if (from) text = to ? tr("transfer.autoFromTo", { from, to }) : tr("transfer.autoFrom", { from });
     else if (to) text = tr("transfer.autoInto", { to });
   }
+  if (!editingEntryId && !confirmingPendingId && personalUseKindOn_()) text = tr("transfer.kind.personalUse");
   desc.value = text;
   lastAutoDescription = text;
 }
@@ -3327,12 +3328,13 @@ function updateRepaymentUi_() {
   syncUnloanKindOption_(kindSelect);
   syncExchangeLegKindOptions_(kindSelect);
   syncPartnerKindOptions_(kindSelect);
+  syncPersonalUseKind_(kindSelect);
   const kind = transferKind_();
   syncExchangeInline_();
   applyExchangeLegLayout_(kind);
   syncPartnerEntryBlock_();
   if (partnerEntryKind_()) { document.getElementById("repayment-detail").hidden = true; syncEntryOpening_(false); syncRepayOverpayBlock_(); return; }
-  const plain = kind === "between" || kind === "exchange" || kind === "unloan" || kind === "xleg" || kind === "unexchange";
+  const plain = kind === "between" || kind === "exchange" || kind === "unloan" || kind === "xleg" || kind === "unexchange" || kind === "personal_use";
   document.getElementById("repayment-detail").hidden = plain;
   if (plain) { syncEntryOpening_(false); syncRepayOverpayBlock_(); return; }
 
@@ -5292,6 +5294,10 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     // One side of a currency exchange: kept as an exchange it keeps only its own account; made "my own transfer" it needs both.
     const legKind = selectedType === "transfer" && editingExchangeLeg_ ? transferKind_() : "";
     if (legKind === "xleg") { if (editingExchangeLeg_ === "in") paymentMethodId = ""; else toPaymentMethodId = ""; }
+    const personalUse = selectedType === "transfer" && personalUseKindOn_();   // "For personal use": it only leaves an account of the app
+    if (personalUse) toPaymentMethodId = "";
+    if (personalUse && !paymentMethodId) throw boxError_(tr("error.pickPaymentMethod"), "payment_method");
+    const personalField = selectedType === "transfer" && personalApartOn_() ? { personal_use: personalUse ? "1" : "" } : {};
     if (legKind === "unexchange" && (!paymentMethodId || !toPaymentMethodId)) throw boxError_(tr("xleg.pickBoth"), !paymentMethodId && "payment_method", !toPaymentMethodId && "to_payment_method");
     if (selectedType === "transfer" && toPaymentMethodId && toPaymentMethodId === paymentMethodId) {
       throw boxError_(tr("error.sameAccount"), "payment_method", "to_payment_method");
@@ -5321,7 +5327,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     }
     // From and To both start on "Pick the account…" (owner, 2026-12-04; To since testers 2.94.2, Rosa): a side left there would
     // quietly read "outside my accounts", so on a new transfer it is asked. "Outside my accounts" picked on purpose is not asked.
-    const betweenNew = selectedType === "transfer" && !isRepayment && !legKind && entryFormIsNewEntry_();
+    const betweenNew = selectedType === "transfer" && !isRepayment && !legKind && !personalUse && entryFormIsNewEntry_();
     if (betweenNew && !paymentMethodId && toPaymentMethodId && !accountOutsidePicked_("payment_method") &&
         !await askConfirmApp_(tr("transfer.confirmFromOutside"), tr("confirmBtn.yes"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
       throw pickAccountAsked_("payment_method");
@@ -5680,7 +5686,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         trip_id: tripId,
         ...charge.fields,
         ...businessLink,
-        ...waitingFields
+        ...waitingFields,
+        ...personalField
       }, confirmingPendingId), {
         splits: (selectedType === "expense" && (paidBy !== "me" || (splits && splits.length))) || (selectedType === "income" && splits && splits.length) ? (charge.splits || []) : null,
         tagIds,
@@ -5857,6 +5864,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         ...charge.fields,
         ...businessLink,
         ...waitingFields,
+        ...personalField,
         // "Not an exchange": the marker goes, and a description that still starts with "Currency exchange" would make it one again.
         ...(legKind === "unexchange" ? { exchange: "", description: description.replace(/^(Currency exchange|Cambio de moneda)/i, tr("xleg.transferWord")) } : {})
       }, id);
@@ -5961,7 +5969,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         trip_id: tripId,
         ...charge.fields,
         ...businessLink,
-        ...waitingFields
+        ...waitingFields,
+        ...personalField
       }, charge.splits || [], tagIds, billApplied && splits && splits.length ? billToJSON_() : undefined,
       { kind: "create", linkRecurringId: payingRecurringId_ || "", repeat, groupSize, ...(parts ? { parts: parts.slice(1) } : {}) });
       backgroundSaved = { kind: "create", id: newId };
@@ -5981,7 +5990,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         tag_ids: tagIds,
         trip_id: tripId,
         ...businessLink,
-        ...waitingFields
+        ...waitingFields,
+        ...personalField
       });
       tipNoteSavedEntry_(created.id, description);
       if (created.guessed_category_name) {
@@ -6198,6 +6208,10 @@ function exchangeLegSide_(entry) {
 // "in" = cash inflow (green, "+"), "out" = expense or cash disbursement ("−"), "" = a move between the owner's
 // own accounts (no sign). A transfer with a friend is a flow: a loan I give or a repayment I make is out; a loan
 // I receive or a repayment I get back is in.
+// Money sent to an account outside the app for personal use (one-company copies; backend isPersonalUseTransfer_).
+function personalUseTransfer_(entry) {
+  return entry.type === "transfer" && String(entry.personal_use || "") === "1" && !!entry.payment_method_id && !entry.to_payment_method_id && personalApartOn_();
+}
 function entryFlowDirection_(entry) {
   if (entry.type === "income") return Number(entry.amount) < 0 ? "out" : "in";   // a returned deposit (piece 11) is a negative income
   if (entry.type === "expense") return Number(entry.amount) < 0 ? "in" : "out";   // a refund in its purchase's month is a minus expense: money back
@@ -6207,6 +6221,7 @@ function entryFlowDirection_(entry) {
     return (entry.link.kind === "repayment" ? !paidThem : paidThem) ? "in" : "out";
   }
   if (entry.type === "transfer" && entry.link && entry.link.partner_id) return entry.link.kind === "distribution" ? "out" : "in";   // a partner's money (piece 7)
+  if (personalUseTransfer_(entry)) return "out";
   return "";
 }
 
@@ -6347,6 +6362,9 @@ function entryHeadline_(entry) {
   if (exchangeLegSide_(entry)) {   // grey transfer dot, named for what it is instead of "Between Accounts"
     return { title: `<span class="type-dot" data-type="transfer"></span>${escapeHtml(tr("transfer.kind.exchange"))}`, meta: entryAccountMeta_(entry) };
   }
+  if (personalUseTransfer_(entry)) {
+    return { title: `<span class="type-dot" data-type="transfer"></span>${escapeHtml(tr("transfer.kind.personalUse"))}`, meta: entryAccountMeta_(entry) };
+  }
   if (entry.type !== "investment") {
     const cat = findCategory(entry.category_id);
     const marker = cat && cat.icon
@@ -6380,8 +6398,9 @@ function entryDescShown_(entry) {
   // A partner's money (piece 7): the text the server wrote (Partners.gs, both languages) repeats the title.
   if (d && entry.type === "transfer" && entry.link && entry.link.partner_id &&
       /^(Aporte de capital de |Capital contribution from |(Plata|Dinero) de .+ \(por definir\)$|Money from .+ \(to be decided\)$|Distribución de utilidades a |Profit distribution to |Préstamo de |Loan from )/.test(d)) return "";
-  if (!d || entry.type !== "transfer" || !entry.link || !entry.link.friend) return d;
   const S = window.STRINGS || {};
+  if (personalUseTransfer_(entry) && Object.values(S["transfer.kind.personalUse"] || {}).includes(d)) return "";   // the automatic text repeats the title
+  if (!d || entry.type !== "transfer" || !entry.link || !entry.link.friend) return d;
   const own = ["desc.repaymentFrom", "desc.repaymentTo", "desc.loanTo", "desc.loanFrom"].some((k) => S[k] && ["en", "es"].some((l) => S[k][l] && S[k][l].replace("{name}", entry.link.friend) === d));
   return own ? "" : d;
 }
@@ -9540,6 +9559,7 @@ async function startEditEntry(entry) {
   setIncomeWaitingForm_(entry);
   presetDebtKind_(entry);   // a repayment / loan opens as one (its person, its direction), not as "Between my accounts"
   togglePaymentMethodVisibility();
+  if (personalUseTransfer_(entry)) { document.getElementById("transfer-kind").value = "personal_use"; togglePaymentMethodVisibility(); }   // (its choice exists by now)
   if (entry.type === "income" || entry.paid_by === "me") {
     keepHiddenAccountOption_("payment_method", entry.payment_method_id);
     document.getElementById("payment_method").value = entry.payment_method_id || "";
@@ -13827,9 +13847,16 @@ function homeMainCard_(g) {
       <span aria-hidden="true">${escapeHtml(I18n.monthShort(mi, true))}</span></button>`;
   }).join("");
 
+  // A company copy with one company: the personal money of the month, and What's left after it (as Overview; PersonalApart.gs).
+  const pOut = m.personalOut || 0, pIn = m.personalIn || 0;
+  const personalLine = pOut > 0.004 || pIn > 0.004 ? `<div class="home-personal-line">${[
+    pOut > 0.004 ? `${tr("summary.personalOut")} ${homeWholeSigned_(-pOut)}` : "", pIn > 0.004 ? `${tr("summary.personalIn")} ${homeWholeSigned_(pIn)}` : "",
+    `${tr("summary.whatsLeft")} ${homeWholeSigned_(net - pOut + pIn)}`].filter(Boolean).map((x) => `<div>${escapeHtml(x)}</div>`).join("")}</div>` : "";
+
   const el = homeCardEl_("home-card-main", `
     <div class="home-card-label home-card-label-info"><span>${escapeHtml(label)}</span>${infoBtnHtml_("result")}</div>
     <div class="home-big">${escapeHtml(homeWholeSigned_(net))}</div>
+    ${personalLine}
     ${waitLine}
     ${four}
     <div class="home-bars-title">${escapeHtml(tr("home.barsTitle"))}</div>
@@ -15450,6 +15477,22 @@ let overviewReqToken_ = 0;
 const overviewCache_ = {};
 const overviewKey_ = (b) => `${periodType}|${b.startDate || ""}|${b.endDate || ""}|${overviewScopeParam_() || ""}`;
 
+// A company copy with ONE company (backend PersonalApart.gs): entries marked Personal are not in the company's figures. Under its Result,
+// what was taken for personal use (always there, so the person knows where it went), the personal money put in (only when some), and
+// What's left, the same number the Result showed before personal money was set apart.
+function personalApartOn_() { return companyCopyOn_() && !!((meta && meta.capabilities) || {}).personalApart; }
+function renderPersonalApart_(data) {
+  const p = personalApartOn_() && data.personal;
+  document.getElementById("ov-personal").hidden = !p;
+  if (!p) return;
+  document.getElementById("ov-personal-out-amt").textContent = formatPenSigned_(-p.out);
+  document.getElementById("ov-personal-in").hidden = !(Math.abs(p.in) > 0.004);
+  document.getElementById("ov-personal-in-amt").textContent = formatPenSigned_(p.in);
+  document.getElementById("ov-personal-left-amt").textContent = formatPenSigned_(data.totals.income - data.totals.expense - p.out + p.in);
+}
+document.getElementById("ov-personal-out").addEventListener("click", () => openSummaryFlows_("personal_out"));
+document.getElementById("ov-personal-in").addEventListener("click", () => openSummaryFlows_("personal_in"));
+
 function paintOverviewSummary_(data) {
   lastOverviewData = data;
 
@@ -15477,6 +15520,7 @@ function paintOverviewSummary_(data) {
   ];
   document.getElementById("summary-net-eq").textContent = (coResult ? eqParts.slice(0, 2) : eqParts).map(([s, label], i) => (i === 0 ? label : `${s} ${label}`)).join(" ");
   markSummaryTappable_();
+  renderPersonalApart_(data);
   if (flowsState_) renderFlowChips_();
   // Investments always read purple and What's left in the normal text colour (owner, 2026-10-27).
 
@@ -15493,7 +15537,7 @@ function paintOverviewSummary_(data) {
   estNote.hidden = !est.length;
   estNote.textContent = est.map((x) => tr("overview.estimated", { n: x.n, cur: x.currency, month: paceMonthName_(x.from, true) })).join(" ");
 
-  const hasAny = data.totals.income !== 0 || data.totals.expense !== 0 || data.totals.investment !== 0 || !!(data.loans && data.loans.people.length);
+  const hasAny = data.totals.income !== 0 || data.totals.expense !== 0 || data.totals.investment !== 0 || !!(data.loans && data.loans.people.length) || !!(data.personal && (data.personal.out || data.personal.in));
   document.getElementById("overview-empty-note").hidden = hasAny;
   // Investments and Loans always keep their own boxes, even at zero (owner, 2026-11-08: never folded).
   // Money went out but nothing came in: say so, or a big negative What's left reads as bad news (Marta, 2026-11-07).
@@ -16075,6 +16119,31 @@ function partnerEntryKind_() {
   const k = transferKind_();
   return PARTNER_ENTRY_KINDS_.includes(k) ? k : "";
 }
+// "For personal use" (owner, 2026-12-24; a company copy with one company): money sent to an account that is not in the app. It has only a
+// "From"; it adds to Overview's "Taken for personal use" and the accountant sees only its total. Also when editing a plain transfer.
+let personalUseOption_ = null;
+function syncPersonalUseKind_(kindSelect) {
+  const want = personalApartOn_() && !editingLoanMovement_ && !editingRepayment_ && !editingExchangeLeg_;
+  const has = !!kindSelect.querySelector('option[value="personal_use"]');
+  if (want && !has) {
+    if (!personalUseOption_) {
+      personalUseOption_ = document.createElement("option");
+      personalUseOption_.value = "personal_use";
+      personalUseOption_.setAttribute("data-i18n", "transfer.kind.personalUse");
+    }
+    personalUseOption_.textContent = tr("transfer.kind.personalUse");
+    const after = kindSelect.querySelector('option[value="between"]');
+    kindSelect.insertBefore(personalUseOption_, after ? after.nextSibling : null);
+  } else if (!want && has) {
+    if (kindSelect.value === "personal_use") kindSelect.value = "between";
+    personalUseOption_.remove();
+  }
+  const on = personalUseKindOn_();
+  document.getElementById("personal-use-hint").hidden = !on;
+  if (on) document.getElementById("to-payment-method-field").hidden = true;
+}
+function personalUseKindOn_() { return transferKind_() === "personal_use"; }
+
 let partnerEntryOptions_ = null;
 function syncPartnerKindOptions_(kindSelect) {
   const want = companyCopyOn_() && !!((meta && meta.capabilities) || {}).partnerFromEntry && entryFormIsNewEntry_() && moneyBackground_();
@@ -16967,6 +17036,9 @@ async function openDrilldownWithPayload_(payload, titleText, subtitleText, rende
   }
 }
 
+// Lists that must add up to the company's figures leave personal entries out (backend listEntries noPersonal). {} on every other copy.
+function companysOnly_() { return personalApartOn_() ? { noPersonal: true } : {}; }
+
 async function openBreakdownDrilldown(kind, item) {
   currentDrilldown = { refetch: () => openBreakdownDrilldown(kind, item) };
   drilldownBudget = null;
@@ -16983,7 +17055,7 @@ async function openBreakdownDrilldown(kind, item) {
 
   const bounds = getPeriodBounds();
 
-  const payload = { startDate: bounds.startDate, endDate: bounds.endDate, type: overviewType, scope: overviewScopeParam_() };
+  const payload = { startDate: bounds.startDate, endDate: bounds.endDate, type: overviewType, scope: overviewScopeParam_(), ...companysOnly_() };
   if (kind === "category") {
     payload.categoryId = item.id;
     // "Annual as one line" / "Only annual": the list behind the row shown (Api.gs listEntries excludeAnnual / onlyAnnual).
@@ -17066,15 +17138,22 @@ function flowChipAmount_(f) {
   if (f === "expense") return formatPenSigned_(-(t.expense || 0));
   if (f === "investment") return formatPenSigned_(-(t.investment || 0));
   if (f === "loans") return formatPenSigned_(t.loans || 0);
+  const p = (lastOverviewData && lastOverviewData.personal) || {};
+  if (f === "personal_out") return formatPenSigned_(-(p.out || 0));
+  if (f === "personal_in") return formatPenSigned_(p.in || 0);
   return formatPenSigned_(t.net || 0);
 }
-const flowLabel_ = (f) => tr(f === "all" ? "summary.net" : f === "income" ? "summary.income" : f === "expense" ? "summary.expenses" : f === "investment" ? "summary.investments" : "summary.loans");
+// With personal money apart the Result is the company's alone, so the whole list is just "All".
+const flowLabel_ = (f) => tr(f === "personal_out" ? "summary.personalOut" : f === "personal_in" ? "summary.personalIn" : f === "all" ? (personalApartOn_() ? "flows.all" : "summary.net") : f === "income" ? "summary.income" : f === "expense" ? "summary.expenses" : f === "investment" ? "summary.investments" : "summary.loans");
 
 function renderFlowChips_() {
   const box = document.getElementById("drilldown-chips");
   if (!flowsState_) { box.hidden = true; return; }
   box.hidden = false;
-  box.innerHTML = FLOW_FILTERS_.filter((f) => f !== "investment" || !companyCopyOn_()).map((f) => `<button type="button" class="flow-chip flow-${f}${f === flowsState_.filter ? " active" : ""}" data-flow="${f}" aria-pressed="${f === flowsState_.filter}">` +
+  const personal = personalApartOn_() && lastOverviewData && lastOverviewData.personal;
+  const filters = FLOW_FILTERS_.filter((f) => f !== "investment" || !companyCopyOn_())
+    .concat(personal ? ["personal_out"] : [], personal && (Math.abs(personal.in) > 0.004 || flowsState_.filter === "personal_in") ? ["personal_in"] : []);
+  box.innerHTML = filters.map((f) => `<button type="button" class="flow-chip flow-${f}${f === flowsState_.filter ? " active" : ""}" data-flow="${f}" aria-pressed="${f === flowsState_.filter}">` +
     `<span class="flow-chip-label">${escapeHtml(f === "all" ? tr("flows.all") : flowLabel_(f))}</span><span class="flow-chip-amt">${escapeHtml(flowChipAmount_(f))}</span></button>`).join("");
   document.getElementById("drilldown-title").textContent = flowLabel_(flowsState_.filter);
 }
@@ -17243,7 +17322,7 @@ async function openBudgetDrilldown(budget) {
   // budget.category_ids is null for an "All expense categories" budget —
   // omitting categoryIds entirely then matches every category, same as
   // no filter at all.
-  const payload = { startDate: p.startDate, endDate: p.endDate, type: "expense" };
+  const payload = { startDate: p.startDate, endDate: p.endDate, type: "expense", ...companysOnly_() };
   // A monthly budget shown by year lists only the months it existed in (it started or ended inside that year).
   if (p.countFrom && p.countFrom + "-01" > payload.startDate) payload.startDate = p.countFrom + "-01";
   if (p.countTo && p.monthsCounted < 12) { const [cy, cm] = p.countTo.split("-").map(Number); const last = `${p.countTo}-${String(new Date(cy, cm, 0).getDate()).padStart(2, "0")}`; if (last < payload.endDate) payload.endDate = last; }
@@ -23357,7 +23436,7 @@ function showSavedWithUndo_(edit, note) {
   const parts = Array.isArray(edit.parts) && edit.parts.length ? edit.parts : null;
   const total = parts ? Math.round((Number(f.amount) || 0) * 100 + parts.reduce((n, p) => n + Math.round((Number(p.amount) || 0) * 100), 0)) / 100 : Number(f.amount) || 0;
   const what = [formatAmount(total, f.currency || homeCur(), sign),
-    parts ? tr("entry.savedCategories", { n: parts.length + 1 }) : f.category_id ? categoryName(f.category_id) : (f.description || "")].filter(Boolean).join(" · ");
+    parts ? tr("entry.savedCategories", { n: parts.length + 1 }) : f.personal_use === "1" ? tr("transfer.kind.personalUse") : f.category_id ? categoryName(f.category_id) : (f.description || "")].filter(Boolean).join(" · ");
   const text = tr("entry.savedWhat", { what }) + (note ? ". " + note : "");   // note: e.g. "Counted as this month's “Rent”"
   if (!plain) { showToast_(text); return; }
   showUndoToast_(text, async () => {
@@ -34613,7 +34692,8 @@ async function openCategoryProjectionDrilldown_(categoryProjection) {
     startDate: bounds.startDate,
     endDate: bounds.endDate,
     type: categoryProjection.category_type,
-    categoryId: categoryProjection.category_id
+    categoryId: categoryProjection.category_id,
+    ...companysOnly_()
   };
 
   // Both requests start together (the chart/detail one is not awaited), so the
@@ -37699,7 +37779,9 @@ function startTransferReal_(kind) {
   lastOpeningDebt_ = false;
   if (kind) markTaught_(TRANSFER_FEATURE_[kind], "real");
   const el = (id) => document.getElementById(id);
-  const kindNow = () => chosen || el("transfer-kind").value;   // once saved the form goes back to "between": the steps left still follow the kind chosen
+  // "For personal use" is taught as a plain transfer without its "To".
+  const personalUse = () => el("transfer-kind").value === "personal_use";
+  const kindNow = () => chosen || (personalUse() ? "between" : el("transfer-kind").value);   // once saved the form goes back to "between": the steps left still follow the kind chosen
   const is = (...k) => () => k.includes(kindNow());
   const shownNow = (id) => { const e = el(id); return !!e && !e.hidden && e.getClientRects().length > 0; };
   const isNew = (f) => !fieldsKnown_().includes(f);
@@ -37725,7 +37807,7 @@ function startTransferReal_(kind) {
   const steps = [];
   if (!kind) steps.push({ key: "kind", target: "#transfer-kind", text: () => tr("rt.transfer.pick"), visit: "#transfer-kind", button: next, after: () => markTaught_(TRANSFER_FEATURE_[kindNow()], "real") });
   // Between my accounts
-  steps.push(only(is("between"), { target: "#transfer-kind", text: () => tr("rt.transfer.kind"), button: next }));
+  steps.push(only(() => is("between")() && !personalUse(), { target: "#transfer-kind", text: () => tr("rt.transfer.kind"), button: next }));
   // Repayment / new loan: who and which way
   steps.push(only(debt, { target: "#repayment-direction-tabs", text: () => tr(is("loan")() ? "rt.loan.direction" : "rt.repay.direction"), tap: "#repayment-direction-tabs", button: next }));
   steps.push(only(debt, { key: "friend", target: () => [el("repayment-friend"), el("repayment-hint")], text: (fix) => tr(fix ? "rt.transfer.friendFix" : is("loan")() ? "rt.loan.friend" : "rt.repay.friend"), visit: "#repayment-friend", button: next, ok: () => submitted || !debt() || friendOk(), holdsUntil: "save" }));
@@ -37750,7 +37832,7 @@ function startTransferReal_(kind) {
     until: () => el("entry-opening").checked && !el("entry-opening").dataset.autoTicked }));
   steps.push(only(() => is("loan")() && !entryOpeningOn_(), { target: "#loan-due-block", text: () => tr("rt.loan.due"), visit: "#loan-due-date", button: next }));
   steps.push(only(is("between"), { target: "#payment-method-field", text: () => tr("spot.g.accFrom"), visit: "#payment_method", button: next }));
-  steps.push(only(is("between"), { target: "#to-payment-method-field", text: () => tr("rt.transfer.to"), visit: "#to_payment_method", button: next }));
+  steps.push(only(() => is("between")() && !personalUse(), { target: "#to-payment-method-field", text: () => tr("rt.transfer.to"), visit: "#to_payment_method", button: next }));
   steps.push(only(() => debt() && !entryOpeningOn_(), { target: "#payment-method-field", text: () => tr(is("loan")() ? "rt.loan.account" : "rt.transfer.account"), visit: "#payment_method", button: next }));
   steps.push(only(partner, { target: "#payment-method-field", text: () => tr(is("distribution")() ? "rt.distribution.account" : "rt.partner.account"), visit: "#payment_method", button: next }));
   // Which loans it pays (owner's plan, 2026-11-24): only where the list is offered (two or more open loans in that direction and currency).

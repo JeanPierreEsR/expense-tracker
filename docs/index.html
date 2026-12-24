@@ -207,6 +207,7 @@
               </div>
             </div>
             <p class="hint" id="exchange-leg-hint" hidden></p>
+            <p class="hint" id="personal-use-hint" data-i18n="transfer.personalUseHint" hidden>Money you sent to an account that is not in the app.</p>
             <button type="button" class="add-inline" id="exchange-link-btn" data-i18n="xlink.btn" hidden>Link to the other side</button>
             <div id="repayment-detail" hidden>
               <div class="type-tabs budget-period-tabs" id="repayment-direction-tabs">
@@ -771,6 +772,12 @@
           <span class="ov-sum-net-head"><span class="ov-sum-net-label" data-i18n="summary.net">Result</span><button type="button" class="info-btn" data-info="result" data-i18n-aria-label="info.result.name" aria-label="About Result" aria-expanded="false"></button></span>
           <span class="ov-sum-net-value" id="summary-net">0.00</span>
           <span class="ov-sum-net-eq" id="summary-net-eq"></span>
+        </div>
+        <!-- A company copy with one company: personal money apart, under the company's result (2026-12-24). -->
+        <div id="ov-personal" hidden>
+          <button type="button" class="ov-personal-row" id="ov-personal-out"><span><span data-i18n="summary.personalOut">Taken for personal use</span> ›</span><b class="ov-personal-amt" id="ov-personal-out-amt"></b></button>
+          <button type="button" class="ov-personal-row" id="ov-personal-in" hidden><span><span data-i18n="summary.personalIn">Personal money put in</span> ›</span><b class="ov-personal-amt pos-green" id="ov-personal-in-amt"></b></button>
+          <div class="ov-personal-row ov-personal-left"><span data-i18n="summary.whatsLeft">What's left</span><b class="ov-personal-amt" id="ov-personal-left-amt"></b></div>
         </div>
         <p class="hint ov-sum-zero-line" id="summary-zero-line" hidden></p>
         <p class="hint" id="overview-noincome-note" hidden data-i18n="overview.noIncome">No income recorded in this period yet: the result only counts what went out.</p>
