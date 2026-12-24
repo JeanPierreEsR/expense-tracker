@@ -2,13 +2,15 @@
 // (engine-core.js), answers the app's requests one at a time, and keeps the test copy's Sheet in this phone's IndexedDB between two
 // openings. The backend code comes from GitHub (the newest commit on main, the same files the installer uses) and is kept on the
 // phone, so later openings are fast and work offline. It never calls Google: the "Google" in here is the in-memory fake.
-/* global importScripts, DemoEngineCore, DemoSeed */
+/* global importScripts, DemoEngineCore, DemoSeed, DemoSeedDental */
 const V = self.location.search;   // the app's version (?v=…), so a new deploy never runs with an old engine kept by the browser
-importScripts("engine-core.js" + V, "seed.js" + V);
+importScripts("engine-core.js" + V, "seed.js" + V, "seed-dental.js" + V);
 
 const REPO = "JeanPierreEsR/expense-tracker";
 const DB_NAME = "company-test-copy", STORE = "kv";
 let engine = null;
+let kind = "construction";   // which test copy: "construction" or "dental" (owner, 2026-12-23), each with its own Sheet on the phone
+const snapKey_ = () => (kind === "dental" ? "snapshot-dental" : "snapshot");
 let sourcesUrl = "";   // the test server gives its own local files instead of GitHub's (see tests/harness/server.js)
 
 function db_() {
@@ -70,16 +72,16 @@ async function sources_() {
 
 let saving = Promise.resolve();
 function persist_() {
-  const snap = engine.snapshot();
-  saving = saving.then(() => put_("snapshot", snap)).catch(() => { /* a full phone: the next save tries again */ });
+  const snap = engine.snapshot(), key = snapKey_();
+  saving = saving.then(() => put_(key, snap)).catch(() => { /* a full phone: the next save tries again */ });
   return saving;
 }
 
-// A new test copy: "empty" = a brand-new company copy (its welcome by sector runs); "data" = the made-up company of seed.js.
+// A new test copy: "empty" = a brand-new company copy (its welcome by sector runs); "data" = the made-up company of seed.js (or the practice of seed-dental.js).
 async function fresh_(start) {
   const src = await sources_();
   engine = DemoEngineCore.create(src);
-  if (start === "data") DemoSeed.seed(engine);
+  if (start === "data") (kind === "dental" ? DemoSeedDental : DemoSeed).seed(engine);
   await persist_();
   return src.sha || "";
 }
@@ -87,8 +89,9 @@ async function fresh_(start) {
 const handlers = {
   async boot(m) {
     sourcesUrl = m.sourcesUrl || "";
+    kind = m.kind === "dental" ? "dental" : "construction";
     const t0 = Date.now();
-    const snap = await get_("snapshot");
+    const snap = await get_(snapKey_());
     if (snap) {
       const src = await sources_();
       engine = DemoEngineCore.create(src, snap);
@@ -105,14 +108,15 @@ const handlers = {
   },
   async reset(m) {
     await saving;
-    await put_("snapshot", undefined);
+    kind = m.kind === "dental" ? "dental" : "construction";
+    await put_(snapKey_(), undefined);
     const sha = await fresh_(m.start || "data");
     return { fresh: true, sha };
   },
   // "Remove the test copy": its Sheet goes; the downloaded backend stays (it is only code, and saves the next download).
   async wipe() {
     await saving;
-    await put_("snapshot", undefined);
+    await put_(snapKey_(), undefined);
     engine = null;
     return {};
   }

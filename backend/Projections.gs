@@ -895,7 +895,7 @@ function saleStagesExpectedByCategory_(bounds, todayStr, categories) {
     var due = String(v.due_date).slice(0, 10);
     var inPeriod = due >= bounds.startDate && due <= bounds.endDate;
     if (!inPeriod && !(holdsToday && due < bounds.startDate)) return;
-    var catId = byKey[SALE_STAGE_CATEGORY_KEYS_[v.stage]];
+    var catId = byKey[SALE_STAGE_CATEGORY_KEYS_[v.stage]] || byKey.treatments;   // a dental practice's stages are all Treatments
     if (!catId) return;
     var pen = computeAmountPen(v.remaining, v.currency, due < todayStr ? todayStr : due);
     if (pen != null) out[catId] = (out[catId] || 0) + pen;

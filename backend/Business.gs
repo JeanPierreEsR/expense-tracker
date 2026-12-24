@@ -770,7 +770,7 @@ function listCompaniesAndProjects(payload) {
     var mine = rows.filter(function (r) { return String(r.entry.company_id || '') === String(c.id); });
     var t = businessTotals_(mine, null, openingsInPeriod_(openings.filter(function (o) { return o.company_id === String(c.id); }), payload.startDate, payload.endDate));
     return {
-      id: c.id, name: c.name, emoji: c.emoji, igv_enabled: String(c.igv_enabled || ''), tax_id: String(c.tax_id || ''), detraction_rate: String(c.detraction_rate || ''),
+      id: c.id, name: c.name, emoji: c.emoji, igv_enabled: String(c.igv_enabled || ''), tax_id: String(c.tax_id || ''), detraction_rate: String(c.detraction_rate || ''), sector: String(c.sector || ''),
       currencies: t.currencies, approx: t.approx, entryCount: t.entryCount,
       projects: projects.filter(function (p) { return String(p.company_id) === String(c.id); }).map(function (p) {
         var pr = mine.filter(function (r) { return String(r.entry.project_id || '') === String(p.id); });

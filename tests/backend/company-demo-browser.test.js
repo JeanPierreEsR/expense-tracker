@@ -45,7 +45,10 @@ test("the test copy never reaches the real server, and Exit gives the real copy 
       await page.waitForTimeout(1000);
     }
     await page.waitForTimeout(600);
-    await Promise.all([page.waitForNavigation(), page.click("#business-demo-open")]);
+    await page.click("#business-demo-open");
+    await page.waitForSelector("#app-confirm-ok", { state: "visible" });   // which one: a construction company or a dental practice
+    await page.waitForTimeout(600);
+    await Promise.all([page.waitForNavigation(), page.click("#app-confirm-ok")]);
     calls.length = 0;   // from here on: the test copy
 
     await page.waitForFunction(() => typeof meta !== "undefined" && meta && meta.capabilities && meta.capabilities.companyCopy === true, null, { timeout: 60000 });

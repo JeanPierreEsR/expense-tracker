@@ -75,7 +75,8 @@ test("the app keeps the test copy away from the real one", () => {
   assert.match(app, /function companyDemoNetGuard_\(\) \{\n  if \(!companyDemoOn_\(\) \|\| !window\.fetch\) return;/);
   assert.ok(app.includes("/script\\.google(usercontent)?\\.com|googleapis\\.com|workers\\.dev|"), "Google and the relay are refused");
   // Its own saved search copy, no update offers, no sharing question.
-  assert.match(app, /indexedDB\.open\(companyDemoOn_\(\) \? "expense-tracker-company-demo" : "expense-tracker", 1\)/);
+  assert.match(app, /indexedDB\.open\(companyDemoOn_\(\) \? companyDemoSearchDb_\(\) : "expense-tracker", 1\)/);
+  assert.match(app, /const companyDemoSearchDb_ = \(\) => companyDemoName_\("expense-tracker-company-demo"\);/);
   assert.match(app, /function setUpdateAvailable_\(on\) \{\n  if \(companyDemoOn_\(\)\) on = false;/);
   assert.match(app, /if \(companyDemoOn_\(\)\) return;   \/\/ the company test copy always runs the newest backend/);
   assert.match(app, /if \(companyDemoOn_\(\)\) return;   \/\/ the company test copy sends nothing to anyone/);
