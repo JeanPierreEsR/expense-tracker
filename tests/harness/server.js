@@ -134,6 +134,9 @@ function boot() {
   if (process.env.AUDIT_STATES) require("../speed-audit/round2/states").after(rt, process.env.AUDIT_STATES);
   // Bank e-mails at a chosen moment and the Telegram / WhatsApp bots as a chat (channels.js); Telegram's and Meta's servers are imitated.
   world = channels.attach(rt);
+  // OUTLOOK=1: More → Bank emails offers "Connect Outlook", against a made-up Microsoft that says yes at the second question.
+  // OUTLOOK=expired | declined | noperm answers that instead. One made-up purchase waits in that mailbox.
+  if (process.env.OUTLOOK) require("./fake-outlook").attach(rt, process.env.OUTLOOK);
 }
 boot();
 

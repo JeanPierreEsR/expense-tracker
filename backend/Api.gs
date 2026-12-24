@@ -797,6 +797,9 @@ function routeActionSwitch_(action, payload) {
     case 'listSupportedSenders': return listSupportedSenders();
     case 'setRulePack': return setRulePack(payload);
     case 'setForwardAddresses': return setForwardAddresses(payload);
+    case 'outlookConnectStart': return outlookConnectStart();
+    case 'outlookConnectCheck': return outlookConnectCheck();
+    case 'outlookDisconnect': return outlookDisconnect();
     case 'confirmEntry': return confirmEntryFromApp_(payload);
     case 'unconfirmEntry': return unconfirmEntry_(payload);
     case 'unconfirmEntries': return unconfirmEntries(payload);

@@ -18830,8 +18830,11 @@ function renderMailHealth_() {
   document.body.classList.toggle("bank-quiet", quiet);
   const card = document.getElementById("mail-health-card");
   if (card) {
-    card.hidden = !(reading && mailHealthChecked_ && health.problem) || quiet;
-    if (!card.hidden) document.getElementById("mail-health-text").textContent = mailHealthProblemText_(health);
+    const gmailBad = reading && mailHealthChecked_ && !!health.problem;
+    const outlookBad = !gmailBad && ((meta && meta.emailInfo && meta.emailInfo.outlook) || {}).problem === "reconnect";
+    card.hidden = !(gmailBad || outlookBad) || quiet;
+    if (!card.hidden) document.getElementById("mail-health-text").textContent = outlookBad ? tr("outlook.homeReconnect") : mailHealthProblemText_(health);
+    document.getElementById("mail-health-check").hidden = outlookBad;   // checking again cannot fix that one
   }
   // The welcome pop-up and the Bank emails screen each carry a status line and a Check now button.
   [["bm-health", "bm-check-btn"], ["be-health", "be-check-btn"]].forEach(([lineId, btnId]) => {
@@ -24438,8 +24441,8 @@ function renderBankEmails_() {
 const MAIL_ROUTES_ = [
   { id: "this" },
   { id: "gmail", steps: 5, url: "https://mail.google.com/" },
-  { id: "outlook", steps: 3, url: "https://outlook.live.com/mail/" },
-  { id: "icloud", steps: 3, url: "https://www.icloud.com/mail/" },
+  { id: "outlook", steps: 4, url: "https://outlook.live.com/mail/" },
+  { id: "icloud", steps: 4, url: "https://www.icloud.com/mail/" },
   { id: "other", steps: 3 }
 ];
 const MAIL_ROUTE_LATE_DAYS_ = 7;   // nothing in this many days: say where to look
@@ -24477,7 +24480,8 @@ function drawMailRoutePanel_(p) {
   const canList = !!mailRouteCaps_().forwardedEmails;
   const steps = [];
   for (let i = 1; i <= picked.steps; i++) steps.push(`<li>${escapeHtml(tr(`mailRoute.${picked.id}.${i}`))}</li>`);
-  panel.innerHTML = `
+  const connect = picked.id === "outlook" && !!mailRouteCaps_().outlookMail;
+  const forward = `
     ${canList ? `<label class="mail-route-label" for="${p}-fwd-input">${escapeHtml(tr("mailRoute.yourAddress"))}</label>
     <div class="be-fwd-add">
       <input type="email" id="${p}-fwd-input" autocomplete="email" inputmode="email" placeholder="${escapeHtml(tr("bankMail.fwdPlaceholder"))}">
@@ -24492,8 +24496,13 @@ function drawMailRoutePanel_(p) {
     </div>
     <p class="hint" id="${p}-msg" role="status"></p>
     <ol class="bm-steps mail-route-steps">${steps.join("")}</ol>
-    ${picked.url ? `<p class="hint">${escapeHtml(tr(picked.id === "gmail" ? "mailRoute.computer" : "bankMail.o4"))}</p>` : ""}
+    ${picked.url ? `<p class="hint">${escapeHtml(tr(picked.id === "gmail" ? "mailRoute.computer" : "mailRoute.onlyBank"))}</p>` : ""}
     ${canList ? "" : `<p class="hint">${escapeHtml(tr("bankMail.w3"))}</p>`}`;
+  // Outlook can be connected (backend OutlookMail.gs): that comes first, and forwarding is the folded second choice.
+  panel.innerHTML = connect
+    ? `<div id="${p}-outlook"></div><details class="bm-more"><summary>${escapeHtml(tr("outlook.orForward"))}</summary>${forward}</details>`
+    : forward;
+  if (connect) drawOutlookConnect_(p);
   const copy = document.getElementById(p + "-copy-btn");
   if (copy) copy.addEventListener("click", async () => {
     const msg = document.getElementById(p + "-msg");
@@ -24505,6 +24514,95 @@ function drawMailRoutePanel_(p) {
   document.getElementById(p + "-fwd-add-btn").addEventListener("click", () => addMailRouteAddress_(p));
   // Enter in the address box presses Add (testers, 2026-11-22).
   document.getElementById(p + "-fwd-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addMailRouteAddress_(p); } });
+}
+
+// ---- Connect Outlook: a code to type on Microsoft's page (backend OutlookMail.gs, 2026-12-23) ----
+const outlookLogin_ = { code: "", url: "", until: 0, timer: 0, note: "", approval: false };
+function outlookInfo_() { return ((meta && meta.emailInfo) || {}).outlook || null; }
+
+function drawOutlookConnect_(p) {
+  const box = document.getElementById(p + "-outlook");
+  if (!box) return;
+  const info = outlookInfo_(), L = outlookLogin_;
+  const button = (id, key, cls) => `<button type="button" class="${cls || "add-inline"}" id="${p}-${id}">${escapeHtml(tr(key))}</button>`;
+  if (L.code) {
+    box.innerHTML = `<p class="mail-route-label">${escapeHtml(tr("outlook.codeLabel"))}</p>
+      <p class="outlook-code">${escapeHtml(L.code)}</p>
+      <div class="mail-route-btns">${button("outlook-copy", "outlook.copyCode")}${button("outlook-open", "outlook.openMs")}</div>
+      <p class="hint" role="status">${escapeHtml(L.note || tr("outlook.waiting"))}</p>`;
+    document.getElementById(p + "-outlook-copy").addEventListener("click", async () => {
+      try { await navigator.clipboard.writeText(L.code); L.note = tr("outlook.codeCopied"); } catch (err) { L.note = tr("outlook.codeCopyFail"); }
+      drawOutlookConnect_(p);
+    });
+    document.getElementById(p + "-outlook-open").addEventListener("click", () => window.open(L.url, "_blank", "noopener"));
+    return;
+  }
+  if (info && info.problem !== "reconnect") { box.innerHTML = `<p class="hint">${escapeHtml(tr("outlook.already"))}</p>`; return; }
+  box.innerHTML = `<p class="mail-route-lead">${escapeHtml(tr("outlook.lead"))}</p>
+    <p class="hint">${escapeHtml(tr("outlook.honest"))}</p>
+    ${button("outlook-go", info ? "outlook.again" : "outlook.connect", "primary")}
+    <p class="hint" role="status">${escapeHtml(L.note)}</p>
+    ${L.approval ? button("outlook-extras", "outlook.openExtras") : ""}`;
+  document.getElementById(p + "-outlook-go").addEventListener("click", (e) => startOutlook_(e.currentTarget));
+  if (L.approval) document.getElementById(p + "-outlook-extras").addEventListener("click", () => document.getElementById("fp-extras-btn").click());
+}
+function drawOutlookEverywhere_() {
+  ["bm", "be"].forEach((p) => { drawOutlookConnect_(p); if (document.getElementById(p + "-fwd-list")) drawMailRouteList_(p); });
+}
+
+async function startOutlook_(btn) {
+  const L = outlookLogin_;
+  btn.disabled = true;
+  L.note = ""; L.approval = false;
+  btn.textContent = tr("common.loading");
+  try {
+    const r = await callApi("outlookConnectStart", {});
+    if (r.needsApproval) { L.approval = true; L.note = tr("outlook.needsApproval"); }
+    else {
+      Object.assign(L, { code: r.code, url: /^https:\/\/(www\.)?(microsoft\.com|login\.microsoftonline\.com)\//.test(r.url) ? r.url : "https://www.microsoft.com/link", until: Date.now() + r.seconds * 1000 });
+      clearTimeout(L.timer);
+      L.timer = setTimeout(() => pollOutlook_(Math.max(5, r.wait) * 1000), Math.max(5, r.wait) * 1000);
+    }
+  } catch (err) { L.note = err.message || String(err); }
+  drawOutlookEverywhere_();
+}
+
+// Asks until the person finishes, says no, or the code runs out. Quiet while the app is in the background (they are on Microsoft's page).
+async function pollOutlook_(every) {
+  const L = outlookLogin_, code = L.code;
+  if (!code) return;
+  const again = () => { if (L.code === code) L.timer = setTimeout(() => pollOutlook_(every), every); };
+  if (document.hidden) return again();
+  let r;
+  try { r = await callApi("outlookConnectCheck", {}); }
+  catch (err) { r = { state: Date.now() > L.until ? "expired" : "waiting" }; }   // no connection for a moment: ask again
+  if (L.code !== code) return;
+  if (r.state === "waiting") return again();
+  L.code = "";
+  L.note = r.state === "connected" ? "" : tr("outlook." + r.state);
+  if (r.state === "connected") {
+    if (meta) meta.emailInfo = Object.assign({}, meta.emailInfo || {}, { outlook: r.outlook });
+    renderMailHealth_();
+    showToast_("✓ " + tr("outlook.connected"));
+  }
+  drawOutlookEverywhere_();
+}
+
+async function disconnectOutlook_() {
+  if (!(await askConfirmApp_(tr("outlook.disconnectAsk"), tr("outlook.disconnect")))) return;
+  const before = outlookInfo_();
+  const put = (outlook) => { if (meta) meta.emailInfo = Object.assign({}, meta.emailInfo || {}, { outlook }); renderMailHealth_(); drawOutlookEverywhere_(); };
+  outlookLogin_.note = tr("outlook.disconnected");
+  put(null);
+  saveBehindScreen_(async () => {
+    try { await callApi("outlookDisconnect", {}); } catch (err) { outlookLogin_.note = ""; put(before); throw err; }
+  }, drawOutlookEverywhere_, { what: nsWhat_("mailAddress", (before && before.address) || "Outlook"), at: "bank-emails" });
+}
+
+function outlookStatus_(o) {
+  if (o.problem === "reconnect") return { cls: "wait", text: tr("outlook.reconnect") };
+  if (o.problem) return { cls: "wait", text: tr("outlook.failed") };
+  return { cls: "ok", text: o.lastOk ? tr("outlook.lastOk", { date: I18n.fmtDateTime(new Date(o.lastOk)) }) : tr("outlook.firstCheck") };
 }
 
 function addMailRouteAddress_(p) {
@@ -24535,9 +24633,17 @@ function mailRouteStatus_(addr) {
 
 function drawMailRouteList_(p) {
   const list = ((meta && meta.emailInfo) || {}).forwardFrom || [];
-  document.getElementById(p + "-fwd-mine").hidden = !mailRouteCaps_().forwardedEmails || !list.length;
+  const outlook = mailRouteCaps_().outlookMail ? outlookInfo_() : null;
+  document.getElementById(p + "-fwd-mine").hidden = !outlook && (!mailRouteCaps_().forwardedEmails || !list.length);
   const box = document.getElementById(p + "-fwd-list");
   box.innerHTML = "";
+  if (outlook) {
+    const row = document.createElement("div"), st = outlookStatus_(outlook);
+    row.className = "be-fwd-row";
+    row.innerHTML = `<div class="be-fwd-who"><span class="bm-status-addr">${escapeHtml(outlook.address || "Outlook")}</span><span class="mail-route-status ${st.cls}">${escapeHtml(st.text)}</span></div><button type="button" class="add-inline">${escapeHtml(tr("outlook.disconnect"))}</button>`;
+    row.querySelector("button").addEventListener("click", disconnectOutlook_);
+    box.appendChild(row);
+  }
   list.forEach((addr) => {
     const row = document.createElement("div");
     const st = mailRouteStatus_(addr);
@@ -35653,7 +35759,7 @@ const LINK_ICON_RULES_ = [
   [/^(send|enviar|envíalo|still doesn't add up|¿sigue sin cuadrar)/i, "send"],
   [/^(undo|deshacer|restore|restaurar|don't correct|no corregirlo)/i, "undo"],
   [/^(delete|eliminar|clear|borrar|forget|olvidar)\b/i, "trash"],
-  [/^(remove|quitar|don't repeat|no repetir|dismiss|descartar|stop it|detenerlo)\b/i, "cross"],
+  [/^(remove|quitar|disconnect|desconectar|don't repeat|no repetir|dismiss|descartar|stop it|detenerlo)\b/i, "cross"],
   [/^(hide|ocultar)\b/i, "eyeOff"],
   [/^(open my google|abrir las apps)/i, "external"],
   [/^(read|leer|volver a leer)\b.*(photo|foto|receipt|comprobante)/i, "camera"],
