@@ -42,6 +42,11 @@ function newTypedEntry_(payload, source) {
     first.text = (loan.incoming ? 'ingreso ' : '') + parts[0];
   }
   var r = saveTypedEntry_(first, source);
+  // A question about the amount (CompanyBot.gs) stays open: the whole message is kept, its comma words included. Busy: kept too, to answer again.
+  if (r.askAmount || (r.busy && payload.answer)) {
+    botAmountAskKeep_(payload, source, parts[0], (r.askAmount && r.askAmount.list) || null);
+    r.askingAmount = true;
+  }
   r.editMessage = r.coNote || '';   // a company copy's notes under the card (CompanyBot.gs)
   if (loan && r.saved && r.entry) return typedLoanFinish_(r, loan, parts.slice(1));
   if (!r.saved || !r.entry || parts.length < 2) return r;
@@ -273,8 +278,11 @@ function saveTypedEntry_(payload, source) {
   var home = homeCurrency_();
   var read = typedReadByRules_(text);
   // A company copy reads a line in parts, in any order: unit, amount, concept, client (CompanyBot.gs, Business 2 piece 5).
-  var co = !read && isCompanyCopy_() ? companyReadLine_(text, companyBotContext_()) : null;
-  if (co && co.ask) return { saved: false, reply: tr_('coBot.whichAmount', { list: co.ask.join(tr_('coBot.or')) }) };
+  var coCtx = !read && isCompanyCopy_() ? companyBotContext_() : null;
+  if (coCtx) coCtx.answer = payload.answer;   // the amount, asked for and answered in a later message
+  var co = coCtx ? companyReadLine_(text, coCtx) : null;
+  if (co && co.ask) return { saved: false, askAmount: { list: co.ask }, reply: botAmountAskText_('', co.ask) };
+  if (co && co.askAmount) return { saved: false, askAmount: {}, reply: botAmountAskText_(text.replace(/\s+/g, ' ').trim().slice(0, 120), null) };
   if (co && co.askUnit) return { saved: false, reply: tr_('coBot.whichProject', { unit: co.askUnit.unit, list: co.askUnit.projects.join(tr_('coBot.or')) }) };
   var fields = read ? read.fields : (co || typedReadLine_(text, home));
   if (!fields) return { saved: false, reply: tr_('whatsapp.unreadable') };

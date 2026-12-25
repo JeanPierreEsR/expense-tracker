@@ -1011,6 +1011,7 @@ function handleTelegramMessage_(msg) {
       /^(?:(?:mark\s+as|marcar\s+como)\s+)?(?:repayment|repago)\b|^(?:(?:convert\s+to|convertir\s+en)\s+)?(?:loan|pr[eé]stamo)\b/i.test(text);
     if (lastTg) targetMessageId = lastTg;
     else if (isCommand) targetMessageId = lastPendingCardMessageId_();
+    else if (companyAsksAmount_(text)) { telegramNewTypedEntry_(msg, text); return; }   // a company's unit with no amount: it asks (CompanyBot.gs)
     else {
       telegramApi_('sendMessage', { chat_id: msg.chat.id, text: tr_('whatsapp.unreadable'), reply_to_message_id: msg.message_id, allow_sending_without_reply: true });
       return;
@@ -1110,11 +1111,11 @@ function telegramNewTypedEntry_(msg, text) {
 }
 function telegramNewTypedEntryNow_(msg, text) {
   telegramTagAskAfter_ = '';
-  var r = newTypedEntry_({ id: 'tg:' + msg.chat.id + ':' + msg.message_id, text: text, timestamp: msg.date }, 'telegram');
+  var r = newTypedEntry_({ id: 'tg:' + msg.chat.id + ':' + msg.message_id, text: text, timestamp: msg.date, answer: msg.answer }, 'telegram');
   botActionNoteNew_(r);
   if (!r.saved || !r.entry) {
     telegramTagAskAfter_ = '';
-    telegramApi_('sendMessage', { chat_id: msg.chat.id, text: r.reply, reply_to_message_id: msg.message_id, allow_sending_without_reply: true });
+    botAmountAskSent_(r, telegramApi_('sendMessage', { chat_id: msg.chat.id, text: r.reply, reply_to_message_id: msg.message_id, allow_sending_without_reply: true }));
     return;
   }
   var card = sendTelegramEntryNotification_(r.entry, r.categoryName);
