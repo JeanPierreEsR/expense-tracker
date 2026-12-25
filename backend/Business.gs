@@ -841,9 +841,15 @@ function syncEntryLoanProject_(entryId) {
   ensureBusinessSheets_();
   var entry = getEntryById_(entryId);
   var projectId = entry ? String(entry.project_id || '') : '';
+  var onCompanyCopy = isCompanyCopy_() && !!entry && entry.type === 'expense';
+  var companyId = onCompanyCopy ? companyIdForLoan_(entry.company_id, entry.project_id) : '';
   getAllRows('Loans').forEach(function (l) {
     if (l.origin === 'entry' && String(l.entry_id) === String(entryId) && String(l.project_id || '') !== projectId) {
       updateRowFields_('Loans', l.id, { project_id: projectId });
+    }
+    // A company copy: its company too, or a purchase moved to Personal kept a debt that still said the company (2026-12-25).
+    if (onCompanyCopy && l.origin === 'entry' && String(l.entry_id) === String(entryId) && String(l.company_id || '') !== companyId) {
+      updateRowFields_('Loans', l.id, { company_id: companyId });
     }
   });
 }

@@ -73,8 +73,10 @@ function getHomeGlance() {
   });
 
   var dayExpense = {};   // 'yyyy-mm-dd' -> expenses, this month and last month only
+  var apart = personalApartOn_();   // a one-company copy: personal money is not the company's income, expenses, pace or budgets (PersonalApart.gs)
   getAllRows('Entries').forEach(function (e) {
-    if (e.status !== 'confirmed' || e.type === 'transfer' || e.date < firstDate) return;
+    var side = apart ? personalSide_(e) : '';
+    if (e.status !== 'confirmed' || (e.type === 'transfer' && !side) || e.date < firstDate) return;
     var key = String(e.date).substring(0, 7);
     var bucket = perMonth[key];
     if (!bucket) return;
@@ -83,6 +85,7 @@ function getHomeGlance() {
     var own = Number(e.amount);
     if (typeCanSplit_(e.type)) own = ownShareOf_(own, splitSum[e.id]);
     var pen = own * rate;
+    if (side) { bucket['personal_' + side] = (bucket['personal_' + side] || 0) + pen; return; }
     if (e.type === 'expense') {
       bucket.expense += pen;
       if (key === curKey || key === prevKey) dayExpense[e.date] = (dayExpense[e.date] || 0) + pen;
@@ -99,7 +102,8 @@ function getHomeGlance() {
   var months = keys.map(function (k) {
     var b = perMonth[k];
     var loans = loanFlowsForPeriod_(k + '-01', k + '-' + pad2_(homeDaysInMonth_(k)), 'all').netPen;
-    return { month: k, income: b.income, expense: b.expense, investment: b.investment, loans: loans, net: b.income - b.expense - b.investment + loans };
+    var row = { month: k, income: b.income, expense: b.expense, investment: b.investment, loans: loans, net: b.income - b.expense - b.investment + loans };
+    return apart ? personalMonth_(row, b) : row;
   });
 
   var curDay = Number(today.substring(8, 10));
@@ -129,11 +133,19 @@ function getHomeGlance() {
     exchangeLinks: exchangeLinkSuggestionCount_() };
 }
 
+// One month of a one-company copy: its personal money beside the company's figures. `net` (What's left) counts it, as before.
+function personalMonth_(row, bucket) {
+  row.personalOut = bucket.personal_out || 0;
+  row.personalIn = bucket.personal_in || 0;
+  row.net += row.personalIn - row.personalOut;
+  return row;
+}
+
 // "Restaurants was your biggest spending last month: set a limit?" — only while the person has no budget at all, once their entries
 // span 30 days or more: last month's biggest expense category (own share, main currency). Null otherwise.
 function homeBudgetHint_(prevKey) {
   if (getAllRows('Budgets').length) return null;
-  var entries = getAllRows('Entries').filter(function (e) { return e.status === 'confirmed' && e.type === 'expense'; });
+  var entries = withoutPersonal_(getAllRows('Entries').filter(function (e) { return e.status === 'confirmed' && e.type === 'expense'; }));
   if (!entries.length) return null;
   var first = entries.reduce(function (m, e) { return String(e.date) < m ? String(e.date) : m; }, '9999');
   if (Math.abs(daysBetweenDates_(first, formatCalendarDate_(new Date()))) < 30) return null;
@@ -245,8 +257,11 @@ function getMonthlyHistory(payload) {
   var perMonth = {};
   var dayExpense = {};
   var firstKey = curKey;
+  var apart = personalApartOn_();   // a one-company copy (PersonalApart.gs)
   getAllRows('Entries').forEach(function (e) {
-    if (e.status !== 'confirmed' || e.type === 'transfer') return;
+    var side = apart ? personalSide_(e) : '';
+    if (e.status !== 'confirmed' || (e.type === 'transfer' && !side)) return;
+    if (side && onlyCats) return;
     if (onlyCats && (e.type !== 'expense' || onlyCats.indexOf(String(e.category_id)) < 0)) return;
     var key = String(e.date).substring(0, 7);
     if (key > curKey) return;
@@ -257,6 +272,7 @@ function getMonthlyHistory(payload) {
     var pen = own * rate;
     var bucket = perMonth[key] || (perMonth[key] = { income: 0, expense: 0, investment: 0 });
     if (key < firstKey) firstKey = key;
+    if (side) { bucket['personal_' + side] = (bucket['personal_' + side] || 0) + pen; return; }
     if (e.type === 'expense') {
       bucket.expense += pen;
       dayExpense[e.date] = (dayExpense[e.date] || 0) + pen;
@@ -273,13 +289,14 @@ function getMonthlyHistory(payload) {
   var months = keys.map(function (k) {
     var b = perMonth[k] || { income: 0, expense: 0, investment: 0 };
     var days = homeDaysInMonth_(k);
-    return {
+    var row = {
       month: k,
       income: b.income, expense: b.expense, investment: b.investment,
       net: b.income - b.expense - b.investment,
       days: days,
       cum: homeCumulativeByDay_(dayExpense, k, k === curKey ? curDay : days)
     };
+    return apart ? personalMonth_(row, b) : row;
   });
   return { months: months, curDay: curDay };
 }
@@ -298,7 +315,7 @@ function getSpendingPace(payload) {
   var dayExpense = {};
   if (ranges.length) {
     getAllRows('Entry Splits').forEach(function (s) { splitSum[s.entry_id] = (splitSum[s.entry_id] || 0) + Number(s.amount); });
-    getAllRows('Entries').forEach(function (e) {
+    withoutPersonal_(getAllRows('Entries')).forEach(function (e) {
       if (e.status !== 'confirmed' || e.type !== 'expense') return;
       var d = String(e.date).substring(0, 10);
       if (d < lo || d > hi) return;

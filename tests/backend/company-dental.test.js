@@ -134,6 +134,10 @@ test("the made-up practice: treatments paid in parts, one overdue, the chair's l
   const rows = JSON.parse(e.run(`JSON.stringify(expectedViews_(getExpectedRows_(), "${today}"))`));
   assert.equal(rows.filter((x) => x.state === "open" && x.due_date < today).length, 1, "one installment past its date");
   assert.equal(e.rows("Entries").filter((x) => x.status === "pending").length, 4);
+  // some personal money (piece 2): spending marked Personal, transfers for personal use, once some put in
+  const all = e.api("getPeriodSummary", {});
+  assert.ok(all.personal.out > 2000 && all.personal.in === 400, JSON.stringify(all.personal));
+  assert.equal(e.rows("Entries").filter((x) => String(x.personal_use) === "1").length, 3);
   assert.equal(e.rows("Payment Methods").filter((p) => p.type === "cheque").length, 0);
   e.rows("Friends").forEach((f) => assert.match(f.name, /Demo$/, f.name));
   // What is still to come from treatments is projected under Treatments (the stages have no categories of their own here).

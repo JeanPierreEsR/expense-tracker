@@ -288,12 +288,12 @@ function recordInstallment(payload) {
   var extra = bankRound_(interest + fees);
   var extraId = '';
   if (extra > 0.004) {
-    var extraEntry = createOverpaymentEntry_('expense', {
+    var extraEntry = createOverpaymentEntry_('expense', Object.assign({
       friend_id: loan.friend_id, amount: extra, currency: loan.currency, date: payload.date, payment_method_id: payload.payment_method_id,
       category_id: payload.category_id || '', pending: !payload.category_id,
       description: words('bank.extraDesc'),
       project_id: loan.project_id || '', company_id: loan.company_id || ''   // a company's loan: its interest is the company's expense
-    });
+    }, companyOfLoans_([loan])));
     extraId = extraEntry.id;
   }
   if (transfer) {
@@ -375,10 +375,10 @@ function recordEarlyPayment(payload) {
   });
   var feeId = '';
   if (fee > 0.004) {
-    feeId = createOverpaymentEntry_('expense', {
+    feeId = createOverpaymentEntry_('expense', Object.assign({
       friend_id: loan.friend_id, amount: fee, currency: loan.currency, date: payload.date, payment_method_id: payload.payment_method_id,
       category_id: payload.category_id || '', pending: !payload.category_id, description: tr_('bank.earlyFeeDesc', { what: what })
-    }).id;
+    }, companyOfLoans_([loan]))).id;   // (a company copy: a company loan's fee is the company's)
   }
   recordSettlementRow_(loan.id, payload.date, principal, payload.payment_method_id || '', '', transfer.id, true, feeId);
   if (loan.company_id) markLoanPayment_([transfer.id, feeId], payload.pay_id || newLoanPayId_(false));

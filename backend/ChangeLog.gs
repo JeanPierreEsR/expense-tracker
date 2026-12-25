@@ -20,7 +20,7 @@ var CHANGE_LOG_TABLES_ = {
   'Contract Payments': true   // testers 2.80.0: a valuation corrected after a month close read as "edited by hand"
 };
 var CHANGE_LOG_HEADERS_ = ['id', 'at', 'source', 'action', 'table', 'row_id', 'field', 'before', 'after', 'month'];
-var CHANGE_LOG_SKIP_FIELDS_ = { updated_at: true };
+var CHANGE_LOG_SKIP_FIELDS_ = { updated_at: true, personal_kept: true };   // (personal_kept: the app's own mark, CompanyCopy.gs)
 var CHANGE_ON_ = null;        // per request: is this a company copy?
 var CHANGE_BUF_ = [];         // lines waiting to be written at the end of the request
 var CHANGE_SOURCE_ = 'other'; // 'app' | 'whatsapp' | 'telegram' | 'email' | 'applepay' | 'other'

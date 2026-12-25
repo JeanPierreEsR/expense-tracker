@@ -58,9 +58,9 @@ function getBudgetPeriodBounds_(periodType, refDate) {
 // opts.skipPractice: leave out the first-use practices' own entries (the alert check; see Practice.gs).
 function buildBudgetContext_(opts) {
   var skipPractice = !!(opts && opts.skipPractice);
-  var entries = getAllRows('Entries').filter(function (e) {
+  var entries = withoutPersonal_(getAllRows('Entries').filter(function (e) {   // a one-company copy: the company's alone (PersonalApart.gs)
     return e.status === 'confirmed' && e.type === 'expense' && !(skipPractice && isPracticeEntry_(e));
-  });
+  }));
 
   var splitSumByEntry = {};
   getAllRows('Entry Splits').forEach(function (s) {
@@ -1107,9 +1107,9 @@ function syncBudgetNotices_(nowByBudget) {
 // one in progress — a partial month would understate the average and skew
 // which categories rank highest.
 function computeCategoryMonthlyAverages_(startDate, endDate, monthCount) {
-  var entries = getAllRows('Entries').filter(function (e) {
+  var entries = withoutPersonal_(getAllRows('Entries').filter(function (e) {
     return e.status === 'confirmed' && e.type === 'expense' && e.date >= startDate && e.date <= endDate;
-  });
+  }));
 
   var splitSumByEntry = {};
   getAllRows('Entry Splits').forEach(function (s) {

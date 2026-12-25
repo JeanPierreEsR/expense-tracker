@@ -233,9 +233,57 @@ function companyDefaultForNewEntry_(obj, headers) {
 // chose "Personal" on the card or in the form (`personal`).
 function companyDefaultOnConfirm_(entry, personal) {
   if (personal || !entry || (entry.type !== 'expense' && entry.type !== 'income')) return;
-  if (entry.company_id || entry.project_id || String(entry.income_waiting || '') !== '') return;
+  if (entry.company_id || entry.project_id || String(entry.income_waiting || '') !== '' || String(entry.personal_kept || '') === '1') return;
   var id = defaultCompanyId_();
   if (id) setEntryField_(entry.id, 'company_id', id);
+}
+
+// ---- The extra of a repayment and a forgiven debt follow the original money (owner, 2026-12-25) ----
+// Company copies only (any number of companies). `loans` = the loans the repayment paid, or the one forgiven, or a loan's fee. Answers
+// { company_id, project_id, personal_kept } to spread into createOverpaymentEntry_'s payload, or null where the rule does not apply (not a
+// company copy, or no loan at all): the caller then does what it always did.
+//  - a loan's company: its own, else that of the entry that made it; an income "Not received yet" can carry none and is the company's on a
+//    one-company copy (PersonalApart.gs), so its extra is too;
+//  - company and personal loans paid together: the company's; loans of two different companies: nothing is guessed (blank);
+//  - the project only when every loan paid is on the same one.
+// personal_kept = '1': its blank company means Personal, so a Confirm (and the card) must not put the company there.
+function companyOfLoans_(loans) {
+  if (!loans || !loans.length || !isCompanyCopy_() || !businessOn_()) return null;
+  var made = getEntriesByIds_(loans.filter(function (l) { return l.origin === 'entry' && l.entry_id && !(l.company_id && l.project_id); }).map(function (l) { return l.entry_id; }));
+  var companies = {}, projects = {};
+  loans.forEach(function (l) {
+    var e = made[String(l.entry_id)] || {};
+    var company = companyIdForLoan_(l.company_id, l.project_id) || companyIdForLoan_(e.company_id, e.project_id);
+    if (!company && String(l.pending_income || '') === '1') company = defaultCompanyId_();
+    if (company) companies[company] = true;
+    projects[projectIdForLoan_(l.project_id) || projectIdForLoan_(e.project_id)] = true;
+  });
+  var ids = Object.keys(companies), pids = Object.keys(projects);
+  if (ids.length !== 1) return { company_id: '', project_id: '', personal_kept: ids.length ? '' : '1' };
+  return { company_id: ids[0], project_id: pids.length === 1 ? pids[0] : '', personal_kept: '' };
+}
+
+function loansByIds_(ids) {
+  var want = {};
+  ids.forEach(function (id) { want[String(id)] = true; });
+  return getAllRows('Loans').filter(function (l) { return want[String(l.id)] === true; });
+}
+
+// A repayment changed to pay other loans: its extra follows, unless the person had chosen something else than the default (an extra saved
+// before this rule reads as chosen, so it stays as it is). Answers the fields to write, {} for none.
+function extraFollowsLoans_(extra, before, after) {
+  var was = companyOfLoans_(before), now = companyOfLoans_(after);
+  if (!was || !now) return {};
+  if (String(extra.company_id || '') !== was.company_id || String(extra.project_id || '') !== was.project_id) return {};
+  if (now.company_id === was.company_id && now.project_id === was.project_id) return {};
+  return Object.assign({ company_id: now.company_id, project_id: now.project_id }, personalKeptField_(extra.status === 'pending' && now.personal_kept));
+}
+
+// The mark as fields to write: only a one-company copy needs it (nowhere else does Confirm give a company), and its column is made on first use.
+function personalKeptField_(on) {
+  if (!defaultCompanyId_()) return {};
+  if (on) ensureColumn_('Entries', 'personal_kept');
+  return { personal_kept: on ? '1' : '' };
 }
 
 // ---- Piece 4: the company's Overview (Business 2 plan, 2026-11-22) ----

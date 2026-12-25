@@ -80,6 +80,8 @@ function monthRowTexts_(month) {
     // 2.69.2, Carlos). Added only when the row has one, so rows without a receipt keep the code they were closed with.
     var receipt = RECEIPT_COLUMNS_.map(function (k) { return changeText_(e[k]); });
     if (receipt.join('')) out['Entries:' + e.id] += '|r:' + receipt.join('|');
+    // The same for "For personal use" (PersonalApart.gs): only a marked transfer adds to its text.
+    if (changeText_(e.personal_use) === '1') out['Entries:' + e.id] += '|p:1';
   });
   var ss = SpreadsheetApp.getActiveSpreadsheet();
   ['Entry Splits', 'Project Splits', 'Contributions', 'Distributions', 'Contract Payments'].forEach(function (t) {
@@ -173,7 +175,7 @@ function monthFigures_(month) {
   var totals = {};
   var cats = {};
   getAllRows('Categories').forEach(function (c) { cats[c.id] = c; });
-  confirmedEntries_().forEach(function (e) {
+  withoutPersonal_(confirmedEntries_()).forEach(function (e) {   // the company's figures (PersonalApart.gs); never compared with a later reading
     if (String(e.date).slice(0, 7) !== month || (e.type !== 'expense' && e.type !== 'income')) return;
     var k = e.type + '|' + (e.category_id || '') + '|' + e.currency;
     totals[k] = round2_((totals[k] || 0) + Number(e.amount));
