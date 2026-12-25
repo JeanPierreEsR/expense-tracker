@@ -1380,6 +1380,10 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     var byCci = fields.toCci ? pmByCci_(notFrom, fields.toCci) : null;
     var dests = byCci ? [byCci] : pmsWithLast4_(notFrom, fields.toLast4,
       destBank ? { bankId: destBank.id } : {});   // (a replaced card's old digits too, same bank only: AccountMove.gs)
+    if (!dests.length && fields.toOwnAlways && fields.toCci) {   // a bank whose CCI ends with the account number itself (AhorraMás)
+      var byEnding = pmByCciEnding_(notFrom, fields.toCci, fields.currency);
+      if (byEnding) dests = [byEnding];
+    }
     if (dests.length === 1) { ensureEntriesToPaymentMethodColumn_(); entry.to_payment_method_id = dests[0].id; }
     else if (fields.toOwnAlways) { /* always one of the person's own accounts: stays a transfer, To left blank for review */ }
     else { entry.type = 'expense'; entry.description = 'Pago de tarjeta …' + fields.toLast4; }
