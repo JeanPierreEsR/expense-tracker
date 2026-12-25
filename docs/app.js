@@ -9655,7 +9655,7 @@ async function startEditEntry(entry) {
   editingSplitEntry_ = entry && entry.id ? { id: entry.id, amount: Number(entry.amount), currency: entry.currency, company_id: entry.company_id || "" } : null;
   editingProjectParts_ = (entry && entry.project_parts) || [];
   // Confirming a waiting item that has no company yet, on a company copy: the form shows the company Confirm would give it.
-  if (confirmingPendingId && !businessPickValue_(entry)) resetBusinessPick_();
+  if (confirmingPendingId && !businessPickValue_(entry) && String(entry.personal_kept || "") !== "1") resetBusinessPick_();   // ("Personal" picked on the card stays)
   else setBusinessPick_(businessPickValue_(entry));
   if (entry.expected_payment_id) setExpectedPick_(entry.expected_payment_id);
   setIgvState_(Number(entry.igv_amount) > 0, entry.igv_amount, true);   // the stored figure is kept exactly until the person changes it
@@ -12561,7 +12561,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           repay_intent: entry.repay_intent,   // the list's reading of the mark (friend, whether the choice matters), not the stored text
           payment_method_id: rowAccount && rowAccount !== (entry.payment_method_id || "") ? rowAccount : (fresh.payment_method_id || ""),
           trip_id: rowTripEl ? rowTripEl.value : (fresh.trip_id || ""),
-          ...(item.querySelector(".review-business") ? reviewBusinessFields_(item.querySelector(".review-business").value) : {}),
+          ...(item.querySelector(".review-business") ? { ...reviewBusinessFields_(item.querySelector(".review-business").value), personal_kept: item.querySelector(".review-business").value ? "" : "1" } : {}),
           ...reviewUnitFields_(item),
           category_id: rowCategory && rowCategory !== (entry.category_id || "") ? rowCategory : (fresh.category_id || rowCategory),
           description: rowDescription !== (entry.description || "") ? rowDescription : (fresh.description || ""),
@@ -31311,7 +31311,7 @@ function reviewBusinessFits_(entry) {
 function fillReviewBusiness_(item, entry) {
   const sel = item.querySelector(".review-business");
   if (!sel) return;
-  fillBusinessOptions_(sel, businessPickValue_(entry) || companyDefaultPick_());
+  fillBusinessOptions_(sel, businessPickValue_(entry) || (String(entry.personal_kept || "") === "1" ? "" : companyDefaultPick_()));   // (Personal on purpose stays)
   fillReviewUnit_(item, entry.unit_id || "");
   sel.addEventListener("change", () => fillReviewUnit_(item));
 }
