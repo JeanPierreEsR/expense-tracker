@@ -6,7 +6,7 @@
  *    Sheet). Column `cci_last_4` = "PEN:7845,USD:1290" (a code of an account with no currency known: ":7845"). Read where an e-mail
  *    names an account by its CCI (SIP and Interbank transfers to the person's own account, a rule-pack rule of kind `cci`): an account
  *    whose CCI ends that way wins; the old guess (four digits from the middle of the code = the account number's last 4) stays for
- *    accounts with no CCI typed.
+ *    accounts with no CCI typed; last, an account whose own number IS the code's last 4 (pmByCciEnding_).
  *
  * 2. Numbers learned from Needs review (column `also_last_4` = "1234,5678"): a bank e-mail whose digits matched no account keeps them on
  *    the waiting entry (Entries `email_digits` = "1234|<bank id>"); when the person picks the account and Confirms with "From now on,
@@ -64,6 +64,21 @@ function cciLast4_(body, label) {
 function pmByCci_(pms, digits) {
   if (!digits) return null;
   var hits = (pms || []).filter(function (pm) { return !isPracticeAccount_(pm) && pmHasCci_(pm, digits); });
+  return hits.length === 1 ? hits[0] : null;
+}
+
+// Some banks end the CCI with the account number itself, not with two check digits (AhorraMás; owner, 2026-12-24: his transfers there
+// arrived with To blank). The last resort, when neither a typed CCI nor the digits in the middle of the code found an account: the one
+// bank account whose OWN number in the transfer's currency is the code's last 4, or null (none or several). Only for a transfer the
+// e-mail says is to the person themselves.
+function pmByCciEnding_(pms, digits, currency) {
+  var k = covKey_(digits), cur = String(currency || '').toUpperCase();
+  if (!/^\d{4}$/.test(k)) return null;
+  var hits = (pms || []).filter(function (pm) {
+    if (isPracticeAccount_(pm) || pm.type === 'credit' || pm.type === 'investment' || pm.type === 'cash') return false;
+    var own = pmDigitsByCurrency_(pm);
+    return own[cur] === k || own[''] === k;
+  });
   return hits.length === 1 ? hits[0] : null;
 }
 
