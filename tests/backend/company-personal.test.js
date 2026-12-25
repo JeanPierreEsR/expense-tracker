@@ -148,20 +148,28 @@ for (const lang of ["en", "es"]) {
   });
 }
 
-for (const [lang, nature] of [["en", "Expense returned"], ["es", "Devolución de gasto"]]) test(`the package (${lang}): a company's refund is money in, and the balances add up`, () => {
+for (const [lang, nature] of [["en", "Expense returned"], ["es", "Devolución de gasto"]]) test(`the package (${lang}): a company's refund is money in, in soles and in dollars, and the balances add up`, () => {
   for (const two of [false, true]) {   // the fix is for every company copy, not only those with one company
     const rt = practice({ two });
     rt.run(`setSetting_('language', '${lang}')`);
     const e = month(rt);
-    rt.api("recordRefund", { entry_id: e.cost.id, date: day(9), amount: 500, payment_method_id: pms(rt)[0].id });
-    rt.api("recordRefund", { entry_id: e.school.id, date: day(9), amount: 100, payment_method_id: pms(rt)[0].id });
+    const pm = pms(rt)[0].id;
+    rt.api("setPaymentMethodOpeningBalance", { id: pm, balances: [{ currency: "PEN", amount: 1000, date: day(1) }, { currency: "USD", amount: 600, date: day(1) }] });
+    const usd = rt.api("createEntry", { type: "expense", date: day(6), amount: 300, currency: "USD", category_id: cat(rt, "expense"), description: "Equipo", payment_method_id: pm, paid_by: "me", company_id: companyId(rt), project_id: "" });
+    rt.api("recordRefund", { entry_id: e.cost.id, date: day(9), amount: 500, payment_method_id: pm });
+    rt.api("recordRefund", { entry_id: usd.id, date: day(10), amount: 120, payment_method_id: pm });
+    rt.api("recordRefund", { entry_id: e.school.id, date: day(9), amount: 100, payment_method_id: pm });   // a personal one: only in the total
     const pkg = rt.api("getAccountantPackage", { month: ym });
     const [, ...mv] = file(pkg, "movements");
-    const back = mv.filter((r) => r[2] === nature);
-    assert.equal(back.length, two ? 2 : 1);
-    near(Number(back[0][7]), 500);
-    const [, bal] = file(pkg, "balances");
-    near(Number(bal[2]) + mv.reduce((s, r) => s + Number(r[7]), 0), Number(bal[3]), "opening + movements = closing");
+    const [, ...bal] = file(pkg, "balances");
+    const back = (cur) => mv.filter((r) => r[2] === nature && r[8] === cur).map((r) => Number(r[7])).sort((x, y) => y - x);
+    assert.deepEqual(back("PEN"), two ? [500, 100] : [500]);
+    assert.deepEqual(back("USD"), [120]);
+    for (const [cur, closing] of [["PEN", 4900], ["USD", 420]]) {
+      const b = bal.find((r) => r[1] === cur);
+      near(Number(b[3]), closing, `closing ${cur}`);
+      near(Number(b[2]) + mv.filter((r) => r[8] === cur).reduce((t, r) => t + Number(r[7]), 0), Number(b[3]), `opening + movements = closing, ${cur}`);
+    }
   }
 });
 
