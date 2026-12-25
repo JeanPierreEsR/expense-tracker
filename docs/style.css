@@ -3970,6 +3970,7 @@ label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; 
   background: var(--warn-bg); color: var(--warn-text); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
 .period-pending-line[hidden] { display: none; }
 /* Home's month card: what waits in Needs review is not in its numbers (journeys run, 2026-11-17); same look as the period line. */
+.home-personal-line { font-size: 0.8125rem; line-height: 1.4; color: var(--muted); margin: 2px 0 6px; }
 .home-wait-line { display: block; width: 100%; margin: 6px 0 10px; padding: 10px 12px; min-height: 44px; border: none; border-radius: var(--r-md);
   background: var(--warn-bg); color: var(--warn-text); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
 .ov-sum-grid.folded .ov-sum-tile.investment, .ov-sum-grid.folded .ov-sum-tile.loans { display: none; }
@@ -4216,7 +4217,7 @@ body:has(.currency-modal-backdrop:not([hidden])):has(#app-undo-toast:not([hidden
    second lines under an amount ("Total …", the original currency, .original-amt / .hint). Amounts inside a sentence stay plain.
    A new amount on its own gets one of these classes (or is added here). Kept last so it wins over the older per-screen sizes. */
 .entry-amount .primary-amt, .day-head .day-total, .expected-recurring-amount .primary-amt, .expected-recurring-item-amount,
-.summary-value, .ov-sum-tile .summary-value, .loans-ov-owed-row b, .home-pace-lines .pace-col > b,
+.summary-value, .ov-sum-tile .summary-value, .loans-ov-owed-row b, .ov-personal-amt, .home-pace-lines .pace-col > b,
 .balance-row-amount, .balances-totals-line, .budgets-summary-value, .loan-total-values, .loan-row-amount, .loan-detail-row-amount,
 .recurring-row-amount, .review-item-amount, .drilldown-projection-amount, .tidy-group-total, .trip-phase-value, .notyet-amount,
 .inproc-total, .charge-line-amount, .tidy-samples .tidy-amt {
@@ -4515,6 +4516,13 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 #screen-overview.company-ov #months-card,
 #screen-overview.company-ov #ov-annual-views,
 #screen-overview.company-ov #loans-ov-card { display: none; }
+/* Personal money apart, under the company's result (one-company copies, 2026-12-24). */
+#ov-personal { margin-top: 10px; }
+.ov-personal-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 0; margin: 0; box-sizing: border-box; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text); font: inherit; font-size: 0.875rem; text-align: left; }
+button.ov-personal-row { cursor: pointer; }
+.ov-personal-row[hidden] { display: none; }
+.ov-personal-amt { flex: none; white-space: nowrap; }
+.ov-personal-left { border-bottom: 0; }
 .co-ov-total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
 .co-funding-row { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--border); padding: 10px 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .co-funding-row:last-child { border-bottom: 0; }

@@ -108,7 +108,7 @@ function buildMonthlySeries_(categoryIds, excludeRecurringIds) {
     wanted[c.id] = c;
   });
   var byCategory = {};
-  getAllRows('Entries').forEach(function (e) {
+  withoutPersonal_(getAllRows('Entries')).forEach(function (e) {   // a one-company copy: the company's alone (PersonalApart.gs)
     if (e.status !== 'confirmed' || !wanted[e.category_id]) return;
     (byCategory[e.category_id] = byCategory[e.category_id] || []).push(e);
   });

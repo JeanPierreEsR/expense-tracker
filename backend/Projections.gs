@@ -220,7 +220,9 @@ function computeAllCategoryProjections_(bounds, onlyCategoryId) {
     if (e.type !== 'investment' || investmentCategoryById[e.category_id] || !fallbackInvestmentCategoryId) return e;
     return Object.assign({}, e, { category_id: fallbackInvestmentCategoryId });
   });
-  var entriesInPeriod = allEntries.filter(function (e) { return e.date >= bounds.startDate && e.date <= bounds.endDate; });
+  // What was really spent and earned: on a one-company copy, the company's alone (PersonalApart.gs). Matching a Programmed item to what
+  // paid it (below) still looks at every entry, so an item is never expected again because its payment was marked Personal.
+  var entriesInPeriod = withoutPersonal_(allEntries.filter(function (e) { return e.date >= bounds.startDate && e.date <= bounds.endDate; }));
   var entriesInPeriodByCategory = {};
   entriesInPeriod.forEach(function (e) {
     if (!entriesInPeriodByCategory[e.category_id]) entriesInPeriodByCategory[e.category_id] = [];
@@ -568,11 +570,11 @@ function getCategoryProjectionDetail(payload) {
   var dailyActualPen = {};
   var annualLeftOut = bounds.periodType === 'monthly' && category && category.type !== 'income';
   var annualIdsInDetail = annualLeftOut ? annualMarkedIdSet_() : {};
-  getAllRows('Entries')
+  withoutPersonal_(getAllRows('Entries')
     .filter(function (e) {
       return e.status === 'confirmed' && e.category_id === payload.categoryId &&
         e.date >= bounds.startDate && e.date <= bounds.endDate;
-    })
+    }))
     .forEach(function (e) {
       // Same rule as Actual: a Month view leaves Annual-tagged expenses out.
       if (annualLeftOut && annualIdsInDetail[e.id]) return;

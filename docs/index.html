@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="app-release" content="2.118.1"><!-- ship.sh writes the release number here -->
+  <meta name="app-release" content="2.119.0"><!-- ship.sh writes the release number here -->
   <meta name="app-channel" content="live"><!-- "live" here; ship.sh --promote writes "stable" in docs/stable/index.html -->
   <script>
   // Two channels (specs/review-telegram-email.md § Stable and live): the owner uses "live" (this file at the site root); friends use a frozen copy
@@ -46,7 +46,7 @@
   })();
   </script>
   <title data-i18n="app.title">Expense Tracker</title>
-  <link rel="stylesheet" href="style.css?v=2026-12-24T01:47:08Z">
+  <link rel="stylesheet" href="style.css?v=2026-12-25T06:29:32Z">
   <link rel="manifest" href="manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Expenses">
@@ -207,6 +207,7 @@
               </div>
             </div>
             <p class="hint" id="exchange-leg-hint" hidden></p>
+            <p class="hint" id="personal-use-hint" data-i18n="transfer.personalUseHint" hidden>Money you sent to an account that is not in the app.</p>
             <button type="button" class="add-inline" id="exchange-link-btn" data-i18n="xlink.btn" hidden>Link to the other side</button>
             <div id="repayment-detail" hidden>
               <div class="type-tabs budget-period-tabs" id="repayment-direction-tabs">
@@ -771,6 +772,12 @@
           <span class="ov-sum-net-head"><span class="ov-sum-net-label" data-i18n="summary.net">Result</span><button type="button" class="info-btn" data-info="result" data-i18n-aria-label="info.result.name" aria-label="About Result" aria-expanded="false"></button></span>
           <span class="ov-sum-net-value" id="summary-net">0.00</span>
           <span class="ov-sum-net-eq" id="summary-net-eq"></span>
+        </div>
+        <!-- A company copy with one company: personal money apart, under the company's result (2026-12-24). -->
+        <div id="ov-personal" hidden>
+          <button type="button" class="ov-personal-row" id="ov-personal-out"><span><span data-i18n="summary.personalOut">Taken for personal use</span> ›</span><b class="ov-personal-amt" id="ov-personal-out-amt"></b></button>
+          <button type="button" class="ov-personal-row" id="ov-personal-in" hidden><span><span data-i18n="summary.personalIn">Personal money put in</span> ›</span><b class="ov-personal-amt pos-green" id="ov-personal-in-amt"></b></button>
+          <div class="ov-personal-row ov-personal-left"><span data-i18n="summary.whatsLeft">What's left</span><b class="ov-personal-amt" id="ov-personal-left-amt"></b></div>
         </div>
         <p class="hint ov-sum-zero-line" id="summary-zero-line" hidden></p>
         <p class="hint" id="overview-noincome-note" hidden data-i18n="overview.noIncome">No income recorded in this period yet: the result only counts what went out.</p>
@@ -5404,26 +5411,26 @@
     </div>
   </div>
 
-  <script src="strings.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="i18n.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="tour-scenes.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="signin-link.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="country-guess.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="rate-quotes.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="bank-sample.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="perf-share.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="spotlight.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="receipt-parse.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="receipt-fields.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="in-process.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="bill-split.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="loan-reminder.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="whats-new.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="company-invite.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="app.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="statement-sample.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="statement-table.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="statement-parsers.js?v=2026-12-24T01:47:08Z"></script>
-  <script src="statements.js?v=2026-12-24T01:47:08Z"></script>
+  <script src="strings.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="i18n.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="tour-scenes.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="signin-link.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="country-guess.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="rate-quotes.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="bank-sample.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="perf-share.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="spotlight.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="receipt-parse.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="receipt-fields.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="in-process.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="bill-split.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="loan-reminder.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="whats-new.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="company-invite.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="app.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="statement-sample.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="statement-table.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="statement-parsers.js?v=2026-12-25T06:29:32Z"></script>
+  <script src="statements.js?v=2026-12-25T06:29:32Z"></script>
 </body>
 </html>

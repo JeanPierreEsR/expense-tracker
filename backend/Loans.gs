@@ -317,14 +317,17 @@ function moveToRepaymentExtra_(loan, transferEntryId, amount) {
   var gap = gapEntryOfRows_(group);
   if (amount > 0) {
     if (gap) {
-      updateEntryFields(gap.id, { amount: round2_(Number(gap.amount) + amount), status: 'pending' });
+      // Back in Needs review: one that was confirmed as Personal stays Personal there.
+      updateEntryFields(gap.id, Object.assign({ amount: round2_(Number(gap.amount) + amount), status: 'pending' },
+        gap.status !== 'pending' && !gap.company_id && !gap.project_id ? personalKeptField_(true) : {}));
     } else {
-      gap = createOverpaymentEntry_(loan.direction === 'they_owe_me' ? 'income' : 'expense', {
+      var follows = companyOfLoans_(loansByIds_(group.map(function (s) { return s.loan_id; }).concat([loan.id])));
+      gap = createOverpaymentEntry_(loan.direction === 'they_owe_me' ? 'income' : 'expense', Object.assign({
         friend_id: loan.friend_id, amount: round2_(amount), currency: loan.currency,
         date: te ? String(te.date) : Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd'),
         payment_method_id: te ? te.payment_method_id : '', pending: true
-      });
-      if (loan.project_id) linkEntryToProject_(gap.id, String(loan.project_id));
+      }, follows));
+      if (!follows && loan.project_id) linkEntryToProject_(gap.id, String(loan.project_id));
       group.forEach(function (s) { updateRowFields_('Settlements', s.id, { gap_entry_id: gap.id }); });
     }
   } else if (gap) {
@@ -1393,7 +1396,9 @@ function recordRepayment(payload) {
   var overpaid = cashLeft > 0.004 ? cashLeft : 0;
   var overpaymentEntry = null;
   if (overpaid > 0) {
-    overpaymentEntry = createOverpaymentEntry_(payload.direction === 'they_owe_me' ? 'income' : 'expense', {
+    // A company copy: the extra follows the loans this payment paid (or cancelled out).
+    var follows = companyOfLoans_(primary.filter(function (l) { return touchedLoanIds[l.id]; }));
+    overpaymentEntry = createOverpaymentEntry_(payload.direction === 'they_owe_me' ? 'income' : 'expense', Object.assign({
       friend_id: payload.friend_id,
       amount: Math.round(overpaid * 100) / 100,
       currency: currency,
@@ -1405,7 +1410,7 @@ function recordRepayment(payload) {
       // so it reads as what it is ("Money to Ana"), or as the person's own description.
       description: payload.nothing_owed_entry && !transferEntryId ? (payload.description || tr_(payload.direction === 'they_owe_me' ? 'desc.moneyFrom' : 'desc.moneyTo', { name: friend.name })) : undefined,
       client_id: transferEntryId ? '' : clientId   // the payment's own entry already carries the id
-    });
+    }, follows));
     // The owner paid a trip's group more than was owed: that leftover is his share of what others paid, so it
     // belongs to that trip (every way of recording the repayment lands here — the trip screen, the Entries tab,
     // the Loans tab, Telegram). Income (the group paid him more) is never linked.
@@ -1414,7 +1419,7 @@ function recordRepayment(payload) {
       setEntryField_(overpaymentEntry.id, 'trip_id', friend.trip_id);
     }
     // Business pack: what a client paid beyond the debt is income of THAT project (and what the owner paid beyond, its cost).
-    if (projectScope) linkEntryToProject_(overpaymentEntry.id, projectScope);
+    if (!follows && projectScope) linkEntryToProject_(overpaymentEntry.id, projectScope);
     // The extra belongs to this repayment: remember it, so the history shows one total and the sheet edits it as one.
     if (transferEntryId) {
       ensureSettlementsGapColumn_();
@@ -1592,11 +1597,14 @@ function createOverpaymentEntry_(type, payload) {
     import_batch_id: '',
     created_at: nowTimestamp_()
   };
-  // A company's loan (a lender's installment interest, Business 2 piece 3) puts it on the loan's company / project; otherwise money with
-  // a friend stays personal, also on a company copy (CompanyCopy.gs).
+  // A company's loan (a lender's installment interest, Business 2 piece 3) puts it on the loan's company / project; so does the
+  // extra of a repayment or a forgiven debt (companyOfLoans_, CompanyCopy.gs); otherwise money with a friend stays personal.
   var link = payload.company_id || payload.project_id ? businessLinkFor_(type, payload.project_id, payload.company_id) : null;
   if (link && link.company_id) { ensureBusinessSheets_(); entry.company_id = link.company_id; entry.project_id = link.project_id; }
-  else if (defaultCompanyId_()) { entry.company_id = ''; entry.project_id = ''; }
+  else if (defaultCompanyId_()) {
+    entry.company_id = ''; entry.project_id = '';
+    if (payload.pending && payload.personal_kept) Object.assign(entry, personalKeptField_(true));   // waiting, and Personal on purpose
+  }
   appendRowObject('Entries', entry);
   return entry;
 }
@@ -2954,7 +2962,8 @@ function forgiveLoan(payload) {
       ? tr_('desc.forgave', { name: friendName })
       : tr_('desc.forgaveMe', { name: friendName });
 
-    entry = createOverpaymentEntry_(type, {
+    var follows = companyOfLoans_([loan]);   // a company copy: a forgiven debt is whose the debt was
+    entry = createOverpaymentEntry_(type, Object.assign({
       friend_id: loan.friend_id,
       amount: partial ? wanted : remaining,
       currency: loan.currency,
@@ -2963,11 +2972,11 @@ function forgiveLoan(payload) {
       payment_method_id: '',
       description: description,
       client_id: forgiveClientId   // the entry's id, so a repeat is recognised above
-    });
+    }, follows));
   }
 
   // Business pack: forgiving a debt of a project books its expense (or income) on that project.
-  if (entry && loan.project_id) linkEntryToProject_(entry.id, String(loan.project_id));
+  if (entry && !follows && loan.project_id) linkEntryToProject_(entry.id, String(loan.project_id));
   if (partial) {
     // Only part of it: remember the part (its entry, amount and date) and leave the loan open for what is still owed.
     ensureLoansForgivenPartsColumn_();
@@ -3539,13 +3548,16 @@ function reassignRepayment(payload) {
   var gapEntryId = '';
   if (gap > 0.004) {
     var gapType = anchorLoan.direction === 'they_owe_me' ? 'income' : 'expense';
+    var paidNow = loansByIds_(plan.map(function (p) { return p.loan_id; }));
     if (oldGapEntry) {
       var gapFields = { amount: gap, date: newDate, payment_method_id: newPm };
       if (payload.overpay_category_id) { gapFields.category_id = payload.overpay_category_id; gapFields.status = 'confirmed'; }
+      Object.assign(gapFields, extraFollowsLoans_(oldGapEntry, loansByIds_(group.map(function (s) { return s.loan_id; })), paidNow));
       updateEntryFields(oldGapEntry.id, gapFields);
       gapEntryId = oldGapEntry.id;
     } else {
-      var gapEntry = createOverpaymentEntry_(gapType, {
+      var follows = companyOfLoans_(paidNow);
+      var gapEntry = createOverpaymentEntry_(gapType, Object.assign({
         friend_id: anchorLoan.friend_id,
         amount: gap,
         currency: anchorLoan.currency,
@@ -3553,13 +3565,13 @@ function reassignRepayment(payload) {
         payment_method_id: newPm,
         category_id: payload.overpay_category_id || '',
         pending: !payload.overpay_category_id
-      });
+      }, follows));
       var gapFriend = getAllRows('Friends').find(function (f) { return f.id === anchorLoan.friend_id; });
       if (anchorLoan.direction === 'i_owe_them' && gapFriend && gapFriend.trip_id && tripById_(gapFriend.trip_id)) {
         ensureEntriesTripColumn_();
         setEntryField_(gapEntry.id, 'trip_id', gapFriend.trip_id);
       }
-      if (anchorLoan.project_id) linkEntryToProject_(gapEntry.id, anchorLoan.project_id);
+      if (!follows && anchorLoan.project_id) linkEntryToProject_(gapEntry.id, anchorLoan.project_id);
       gapEntryId = gapEntry.id;
     }
   } else if (oldGapEntry) {
