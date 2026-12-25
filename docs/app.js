@@ -5399,7 +5399,8 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
     // The same for a Needs review item in the full form (owner, 2026-11-19), after a question (below, before its confirm).
     const pendingFuture = !!confirmingPendingId && date > todayLocalISO() && !!(meta.capabilities || {}).programPending &&
       selectedType !== "transfer" && !isWithdrawal && selectedType !== "investment" && (selectedType === "income" || paidBy === "me") &&
-      (!splits || !!(meta.capabilities || {}).programSplits) && !waitingOn;
+      (!splits || !!(meta.capabilities || {}).programSplits) && !waitingOn &&
+      !(lastConfirmPendingEntry_ && lastConfirmPendingEntry_.id === confirmingPendingId && extraAskMarked_(lastConfirmPendingEntry_));   // that money has moved: it is asked about and confirmed
     const canProgram = isFutureDate && selectedType !== "transfer" && !isWithdrawal &&
       (selectedType === "income" || paidBy === "me") && (!splits || !!(meta.capabilities || {}).programSplits) &&
       !payingRecurringId_ && !waitingOn;
@@ -5615,7 +5616,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         const isIncome = direction === "they_owe_me";
         const limited = entryRepayLimitSent_;
         const noteKey = (overpayCategoryId ? (limited ? "repay.limitedRecorded" : "repay.overpaidRecorded") : (limited ? "repay.limitedPending" : "repay.overpaidPending")) + (isIncome ? "Income" : "Expense");
-        extraNote = tr(noteKey, { cur: currency, amount: moneyFmt(result.overpaid) });
+        extraNote = overpayCategoryId && extraWaits_(result) ? " " + extraWaitsText_(currency, result.overpaid) : tr(noteKey, { cur: currency, amount: moneyFmt(result.overpaid) });
         refreshReviewQueue().catch(() => {});
       }
       refreshLoans().catch(() => {});
@@ -5670,6 +5671,9 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // can't reach.
       // The server refuses to confirm an expense / income without a category; say so here, while the form is still open.
       if ((selectedType === "expense" || selectedType === "income") && !categoryId) throw new Error(tr("error.pickCategory"));
+      const waitingEntry = lastConfirmPendingEntry_ && lastConfirmPendingEntry_.id === confirmingPendingId ? lastConfirmPendingEntry_ : null;
+      const extraAnswer = await extraPersonalAsk_(waitingEntry, selectedType, businessLink, amount, currency);
+      if (extraAnswer === "change") return;   // the form stays open, nothing saved
       await ensureExchangeRate(charge.currency, date);
       // Sent in the background (2026-10-28), through the same queue as a plain Confirm tap: it is written to this phone first
       // and retried until the server has it (see sendPendingConfirmInBackground_).
@@ -5692,6 +5696,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         splits: (selectedType === "expense" && (paidBy !== "me" || (splits && splits.length))) || (selectedType === "income" && splits && splits.length) ? (charge.splits || []) : null,
         tagIds,
         planId: (reviewPlanFor_(confirmingPendingId) || {}).recurring_id || null,   // the card's "This is my Salary for August", left ticked
+        personalYes: extraAnswer === "yes",   // the extra of company and personal debts, said to be personal
         repeat,   // "Repeat…": the confirmed entry becomes the first payment of a new Programmed item (saveEntryAll)
         parts: parts ? parts.slice(1) : null   // split by category: the other parts, made when it is confirmed (PurchaseParts.gs)
       });
@@ -10149,7 +10154,7 @@ function queueReviewAction_(id, action, fields, extra) {
   const actions = getQueuedReviewActions_().filter((a) => a.id !== id);
   const shown = (reviewEntries_ || []).find((e) => e.id === id);
   dropReviewNotSaved_(id);   // confirmed or discarded again: an earlier "Not saved" note for it is done with
-  actions.push({ id, action, fields: fields || null, what: shown ? reviewWhat_(shown, fields) : null, practice: !!(shown && isPracticeReviewEntry_(shown)), splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, learn: !!(extra && extra.learn), repeat: extra && extra.repeat ? extra.repeat : null,
+  actions.push({ id, action, fields: fields || null, what: shown ? reviewWhat_(shown, fields) : null, practice: !!(shown && isPracticeReviewEntry_(shown)), splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, learn: !!(extra && extra.learn), personalYes: !!(extra && extra.personalYes), repeat: extra && extra.repeat ? extra.repeat : null,
     split: extra && extra.split ? extra.split : null,   // split: a project split's percentages (Business 2, piece 6)
     parts: extra && extra.parts ? extra.parts : null,   // split by category: the other parts of the purchase
     copy: saveCopy_() });   // the copy of the app it is for
@@ -10260,7 +10265,7 @@ function reviewBatch_(queue) {
 
 function reviewConfirmPayload_(a) {
   return { id: a.id, fields: a.fields, splits: a.splits || undefined, tag_ids: a.tagIds || undefined, link_recurring_id: a.planId || undefined, repeat: a.repeat || undefined,
-    project_split: a.split || undefined, parts: a.parts || undefined, learn_digits: a.learn || undefined };
+    project_split: a.split || undefined, personal_yes: a.personalYes || undefined, parts: a.parts || undefined, learn_digits: a.learn || undefined };
 }
 
 // What a Confirm brings back: Home's list and its totals (testers 2.105.0, Valeria: on a slow connection the totals stayed old until
@@ -10322,7 +10327,7 @@ async function sendReviewOne_(a) {
   }
   if (a.action === "confirm") {
     await callApi("updateEntry", { id: a.id, fields: a.fields });
-    const res = await callApi("confirmEntry", { id: a.id, personal: !!(a.fields && a.fields.company_id === "" && a.fields.project_id === "") });
+    const res = await callApi("confirmEntry", { id: a.id, personal: !!(a.fields && a.fields.company_id === "" && a.fields.project_id === ""), personal_yes: a.personalYes || undefined });
     if (a.splits) await callApi("saveEntrySplits", { entryId: a.id, splits: a.splits });
     if (a.tagIds) await callApi("saveEntryTags", { entryId: a.id, tagIds: a.tagIds });
     return res;
@@ -11075,7 +11080,7 @@ async function flushMoneyQueue_() {
         const pl = item.payload || {};
         const cat = pl.overpay_category_id && (meta.categories || []).find((c) => c.id === pl.overpay_category_id);
         item.overpaid = (result && result.overpaid) || 0;
-        item.overpaidInfo = { cur: (result && result.currency) || pl.currency, category: cat ? cat.name : "", income: pl.direction === "they_owe_me" };
+        item.overpaidInfo = { cur: (result && result.currency) || pl.currency, category: cat && !extraWaits_(result) ? cat.name : "", income: pl.direction === "they_owe_me" };
       }
       // "Saving…" stays until the refresh after the save is done too (CLAUDE.md § Saving standard; testers 2.68.2: "Saved" came
       // ~4 s before the friend's screen caught up). A friend's screen that closes because all is settled says its own toast.
@@ -11085,7 +11090,8 @@ async function flushMoneyQueue_() {
       if (loanDetailAutoClosed_ !== settledBefore && loanDetailAutoClosed_) { /* its "All settled" toast stands */ }
       else if (item.action === "recordRepayment" && result && result.overpaid > 0.004) {
         const extraCat = item.payload && item.payload.overpay_category_id && (meta.categories || []).find((c) => c.id === item.payload.overpay_category_id);
-        showToast_(extraCat ? tr("money.repaidExtraRecorded", { cur: result.currency, amount: moneyFmt(result.overpaid), category: extraCat.name })
+        showToast_(extraCat && extraWaits_(result) ? extraWaitsText_(result.currency, result.overpaid)
+          : extraCat ? tr("money.repaidExtraRecorded", { cur: result.currency, amount: moneyFmt(result.overpaid), category: extraCat.name })
           : tr(item.payload && item.payload.limit ? "money.repaidLimited" : "money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
       } else if (item.action === "recordRepayment" && result && result.forgiven && result.forgiven.length) {
         showToast_(tr("repay.forgivenRest", { cur: result.currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
@@ -11616,6 +11622,7 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   if (entry.type !== "investment" && !entry.category_id) return "needsCategory";
   if (entry.type === "investment" && !entry.to_payment_method_id) return "needsPlatform";
   if (!(Math.abs(Number(entry.amount)) > 0)) return "badAmount";
+  if (String(entry.extra_ask || "") === "1" && !entry.company_id && !entry.project_id) return "extraAsk";   // its own card asks "Save it as personal?" (the server keeps it too)
   if ((entry.twins || []).length) return "duplicate";
   // An Apple Pay payment whose amount or currency is to check (backend ApplePay.gs, owner 2026-11-29): only its own card confirms it;
   // the server keeps it too (confirmEntries, reason "applePayCheck").
@@ -11646,7 +11653,7 @@ function compactReviewRow_(entry) {
   row.dataset.entryId = entry.id;
   const category = meta.categories.find((c) => c.id === entry.category_id);
   const issue = reviewIssue_(entry);
-  const chip = issue === "duplicate" || issue === "waiting" || issue === "applePayCheck" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "duplicate" ? "reviewBulk.why.duplicate" : `reviewBulk.chip.${issue}`))}</span>`
+  const chip = issue === "duplicate" || issue === "waiting" || issue === "applePayCheck" || issue === "extraAsk" ? `<span class="review-compact-chip">${escapeHtml(tr(issue === "duplicate" ? "reviewBulk.why.duplicate" : `reviewBulk.chip.${issue}`))}</span>`
     : issue ? `<span class="review-compact-chip">${escapeHtml(tr(`reviewBulk.why.${issue}`))}</span>`
     : category ? `<span class="review-compact-chip ok">${escapeHtml(category.icon ? `${category.icon} ${category.name}` : category.name)}</span>` : "";
   const part = reviewIsRepaymentPart_(entry) ? `<span class="review-compact-chip">${escapeHtml(tr("reviewBulk.why.repayment"))}</span>` : "";
@@ -12459,6 +12466,12 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         return;
       }
       if (accountEl && accountEl.value !== (entry.payment_method_id || "")) fields.payment_method_id = accountEl.value;
+      const extraAnswer = await extraPersonalAsk_(entry, entry.type, fields, amount, entry.currency);
+      if (extraAnswer === "change") {   // back to the card, nothing saved
+        item.classList.remove("review-collapsed");
+        if (bizEl) bizEl.focus();
+        return;
+      }
       if (!isPracticeReviewEntry_(entry)) betaRecordEvents_(PerfShare.queueEvents(entry, fields, betaEntryPlace_(entry)));   // (the practice's entries are not counted)
       // "This is my Salary for August", left ticked: the confirm links it to that Programmed item (owner's plan, 2026-11-17).
       const planCheck = item.querySelector(".review-plan-check");
@@ -12468,7 +12481,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       const split = splitCheck && splitCheck.checked && entry.split_match && (!bizBox || bizBox.value.startsWith("c:")) ? entry.split_match.parts : null;
       const learnCheck = item.querySelector(".review-learn-check");
       const learn = !!(learnCheck && learnCheck.checked && !learnCheck.closest(".review-learn").hidden);
-      const extra = Object.assign({}, planCheck && planCheck.checked && entry.plan_match ? { planId: entry.plan_match.recurring_id } : {}, split ? { split } : {}, learn ? { learn: true } : {});
+      const extra = Object.assign({}, planCheck && planCheck.checked && entry.plan_match ? { planId: entry.plan_match.recurring_id } : {}, split ? { split } : {}, learn ? { learn: true } : {}, extraAnswer === "yes" ? { personalYes: true } : {});
       queueReviewAction_(entry.id, "confirm", fields, Object.keys(extra).length ? extra : null);
       if (noConnection_()) noteSaveWaiting_();   // said at once, and retried by itself when the connection is back
       reviewItemLeaves_(item, list);
@@ -28105,7 +28118,7 @@ function renderTripGroupForm_(form, d) {
       let note = tr(dir === "borrowed" || dir === "lent" ? "trips.groupCashSaved" : "trips.groupSaved");
       if (result.overpaid > 0.004) {
         const isIncome = dir === "received";
-        note += tr((categoryId ? "repay.overpaidRecorded" : "repay.overpaidPending") + (isIncome ? "Income" : "Expense"), { cur: result.currency, amount: moneyFmt(result.overpaid) });
+        note += categoryId && extraWaits_(result) ? " " + extraWaitsText_(result.currency, result.overpaid) : tr((categoryId ? "repay.overpaidRecorded" : "repay.overpaidPending") + (isIncome ? "Income" : "Expense"), { cur: result.currency, amount: moneyFmt(result.overpaid) });
         refreshReviewQueue().catch(() => {});
       }
       await allRefreshed_(refreshLoans(), refreshTripDetail_());
@@ -31308,6 +31321,17 @@ function reviewBusinessFits_(entry) {
   return !!(meta && meta.capabilities && meta.capabilities.companyCopy) && businessOn() && (meta.companies || []).length > 0 &&
     (entry.type === "expense" || entry.type === "income") && !String(entry.income_waiting || "");
 }
+// The extra of a repayment that paid company AND personal debts (backend CompanyCopy.gs extraAsks_; owner, 2026-12-25): it waits on
+// Personal, and saving it that way is asked first, from its card and from the full form. `fields` = the company / project about to be
+// saved. Answers "no" (nothing to ask), "yes" (it is personal) or "change" (back, nothing saved).
+const extraAskMarked_ = (entry) => !!entry && String(entry.extra_ask || "") === "1";
+async function extraPersonalAsk_(entry, type, fields, amount, currency) {
+  if (!extraAskMarked_(entry) || (type !== "expense" && type !== "income") || fields.company_id || fields.project_id) return "no";
+  return await askConfirmApp_(tr("extra.ask", { amount: `${currency} ${moneyFmt(amount)}` }), tr("extra.yes"), { plain: true, cancel: tr("extra.change") }) ? "yes" : "change";
+}
+// The answer of a repayment saved with a category for its extra, when that extra waits all the same (the same rule).
+const extraWaits_ = (result) => !!(result && result.overpayment_entry && result.overpayment_entry.status === "pending" && String(result.overpayment_entry.extra_ask || "") === "1");
+const extraWaitsText_ = (cur, amount) => tr("extra.waits", { amount: `${cur} ${moneyFmt(amount)}` });
 function fillReviewBusiness_(item, entry) {
   const sel = item.querySelector(".review-business");
   if (!sel) return;
@@ -44605,7 +44629,7 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
     if (!(result.overpaid > 0.004)) closeLoanDetailIfSettled_(friendId, friendName);   // an extra asks its category on this screen first
 
     if (result.overpaid > 0.004 && overpayCat) {
-      showToast_(tr("money.repaidExtraRecorded", { cur: result.currency, amount: moneyFmt(result.overpaid), category: overpayCat.name }));
+      showToast_(extraWaits_(result) ? extraWaitsText_(result.currency, result.overpaid) : tr("money.repaidExtraRecorded", { cur: result.currency, amount: moneyFmt(result.overpaid), category: overpayCat.name }));
     } else if (result.overpaid > 0.004) {
       // Mirror images: they overpaying YOU is your income; YOU overpaying
       // them is your expense (paid_by: "me", no split — see
@@ -45247,6 +45271,7 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
       if (result.overpaid > 0.004) {
         convDebtOutcome_ = "over";
         const cat = overpayCategoryId && (meta.categories || []).find((c) => c.id === overpayCategoryId);
+        if (cat && extraWaits_(result)) { showAppMessage_(extraWaitsText_(currency, result.overpaid)); return; }
         const key = cat ? (incoming ? "review.extraRecordedIncoming" : "review.extraRecordedOutgoing")
           : limit ? (incoming ? "review.limitedExtraIncoming" : "review.limitedExtraOutgoing") : (incoming ? "review.overpaidIncoming" : "review.overpaidOutgoing");
         showAppMessage_(tr(key, { name: friendName, cur: currency, amount: moneyFmt(result.overpaid), category: cat ? cat.name : "" }));

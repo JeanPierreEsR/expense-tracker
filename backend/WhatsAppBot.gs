@@ -362,7 +362,7 @@ function whatsappTap_(id, p) {
   var action = parts[0], entryId = parts[1] || '';
   // Any tap cancels an open "send the new …" question (a field tap asks again), except the question that holds it (TypedEntry.gs).
   if (!/^gl(?:new|desc)$/.test(action)) whatsappClearAwaiting_();
-  if (/^(?:confirm|discard|waitpay|ptags|ptagsno|plink|plinkno|delrep|unrshow|unrsend|unrno)$/.test(action)) {
+  if (/^(?:confirm|discard|waitpay|xpers|xpersno|ptags|ptagsno|plink|plinkno|delrep|unrshow|unrsend|unrno)$/.test(action)) {
     var cardId = p.context_id || whatsappCardFor_(entryId);
     return handleTelegramCallback_({ id: 'whatsapp', data: id, message: { chat: { id: WA_CHAT_ID_ }, message_id: cardId } });
   }

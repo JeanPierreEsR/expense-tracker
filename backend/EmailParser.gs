@@ -911,6 +911,8 @@ function confirmEntryWithLearning_(entryId, opts) {
   if (entry && entry.type !== 'investment' && !entry.category_id) {
     throw new Error(tr_('err.pickCategoryFirst'));
   }
+  // The extra of a repayment of company and personal debts, still Personal: only after the person said so (CompanyCopy.gs).
+  if (extraAsks_(entry) && !(opts && opts.personalYes)) throw new Error(tr_('extra.askFirst'));
   if (entry && entry.type === 'investment' && needsInvestmentCategory_(entry.category_id)) {
     setEntryField_(entryId, 'category_id', defaultInvestmentCategoryId_());
   }
@@ -929,7 +931,8 @@ function confirmEntryWithLearning_(entryId, opts) {
   if (entry && entry.trip_id === TRIP_DECLINED_) setEntryField_(entryId, 'trip_id', '');   // see Trips.gs
   // A company copy: an expense or income confirmed with no company gets its one company (CompanyCopy.gs). Every Confirm comes
   // through here (one, several, Telegram), so no source escapes.
-  companyDefaultOnConfirm_(entry, opts && opts.personal);
+  companyDefaultOnConfirm_(entry, opts && (opts.personal || opts.personalYes));
+  if (entry && String(entry.extra_ask || '') === '1') setEntryField_(entryId, 'extra_ask', 'done');   // the choice is made
   clearRepayIntent_(entry);   // confirmed as what it is: no longer a repayment waiting for its loans (RepayIntent.gs)
   markChargeWaitingOnConfirm_(entry);   // in a currency its card does not charge in: it joins "Charges to fill in" (Charges.gs)
   setEntryField_(entryId, 'status', 'confirmed');

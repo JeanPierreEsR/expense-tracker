@@ -244,21 +244,24 @@ function companyDefaultOnConfirm_(entry, personal) {
 // company copy, or no loan at all): the caller then does what it always did.
 //  - a loan's company: its own, else that of the entry that made it; an income "Not received yet" can carry none and is the company's on a
 //    one-company copy (PersonalApart.gs), so its extra is too;
-//  - company and personal loans paid together: the company's; loans of two different companies: nothing is guessed (blank);
+//  - company and personal loans paid together (`extra_ask`): it always waits in Needs review, starting on Personal, and saving it as
+//    Personal asks first (extraAsks_, below); loans of two different companies: nothing is guessed (blank);
 //  - the project only when every loan paid is on the same one.
 // personal_kept = '1': its blank company means Personal, so a Confirm (and the card) must not put the company there.
 function companyOfLoans_(loans) {
   if (!loans || !loans.length || !isCompanyCopy_() || !businessOn_()) return null;
   var made = getEntriesByIds_(loans.filter(function (l) { return l.origin === 'entry' && l.entry_id && !(l.company_id && l.project_id); }).map(function (l) { return l.entry_id; }));
-  var companies = {}, projects = {};
+  var companies = {}, projects = {}, personal = false;
   loans.forEach(function (l) {
     var e = made[String(l.entry_id)] || {};
     var company = companyIdForLoan_(l.company_id, l.project_id) || companyIdForLoan_(e.company_id, e.project_id);
     if (!company && String(l.pending_income || '') === '1') company = defaultCompanyId_();
     if (company) companies[company] = true;
+    else if (String(l.pending_income || '') !== '1') personal = true;   // (two companies: an income not received yet does not say whose it is)
     projects[projectIdForLoan_(l.project_id) || projectIdForLoan_(e.project_id)] = true;
   });
   var ids = Object.keys(companies), pids = Object.keys(projects);
+  if (ids.length && personal) return { company_id: '', project_id: '', personal_kept: '1', extra_ask: '1' };
   if (ids.length !== 1) return { company_id: '', project_id: '', personal_kept: ids.length ? '' : '1' };
   return { company_id: ids[0], project_id: pids.length === 1 ? pids[0] : '', personal_kept: '' };
 }
@@ -270,13 +273,30 @@ function loansByIds_(ids) {
 }
 
 // A repayment changed to pay other loans: its extra follows, unless the person had chosen something else than the default (an extra saved
-// before this rule reads as chosen, so it stays as it is). Answers the fields to write, {} for none.
+// before this rule reads as chosen, so it stays as it is). Company and personal loans now: back to Needs review as Personal, to be asked
+// about. Answers the fields to write, {} for none.
 function extraFollowsLoans_(extra, before, after) {
   var was = companyOfLoans_(before), now = companyOfLoans_(after);
   if (!was || !now) return {};
   if (String(extra.company_id || '') !== was.company_id || String(extra.project_id || '') !== was.project_id) return {};
-  if (now.company_id === was.company_id && now.project_id === was.project_id) return {};
-  return Object.assign({ company_id: now.company_id, project_id: now.project_id }, personalKeptField_(extra.status === 'pending' && now.personal_kept));
+  var mark = String(extra.extra_ask || '');
+  if (mark === 'done' || (was.extra_ask && mark !== '1')) return {};   // answered "Yes, it's personal", or made Personal by hand before the question existed
+  if (now.extra_ask) return Object.assign({ company_id: '', project_id: '', status: 'pending' }, personalKeptField_(true), extraAskField_());
+  if (!mark && now.company_id === was.company_id && now.project_id === was.project_id) return {};
+  return Object.assign({ company_id: now.company_id, project_id: now.project_id }, personalKeptField_(extra.status === 'pending' && now.personal_kept), mark ? { extra_ask: '' } : {});
+}
+
+// ---- The extra of ONE repayment that paid company AND personal loans (owner, 2026-12-25) ----
+// Entries.extra_ask: '1' = saving it as Personal must be asked first; 'done' = confirmed, so the person's choice is never asked again or
+// changed by a later change to the repayment. The column is made on first use, so only company copies ever have it.
+function extraAskField_() {
+  ensureColumn_('Entries', 'extra_ask');
+  return { extra_ask: '1' };
+}
+// Must this waiting entry be asked about before it is confirmed? Not once a company or project is picked. Every way of confirming looks
+// here: the app's Confirm needs `personal_yes`, "Confirm all" (app and bots) leaves it waiting, the bots' Confirm asks with two buttons.
+function extraAsks_(entry) {
+  return !!entry && String(entry.extra_ask || '') === '1' && !entry.company_id && !entry.project_id && (entry.type === 'expense' || entry.type === 'income');
 }
 
 // The mark as fields to write: only a one-company copy needs it (nowhere else does Confirm give a company), and its column is made on first use.

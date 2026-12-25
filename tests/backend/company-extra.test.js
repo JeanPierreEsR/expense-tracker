@@ -60,7 +60,7 @@ for (const cur of ["PEN", "USD"]) {
     }
   });
 
-  test(`${cur}: the project only when every loan paid is on it; company and personal together: the company's`, () => {
+  test(`${cur}: the project only when every loan paid is on it; company and personal together: Personal, to be asked about`, () => {
     let a = copy(cur);
     a.owed(a.inP1); a.owed(a.inP1);
     assert.deepEqual(a.link(a.repay(230).overpayment_entry.id), [a.co, a.p1], "same project");
@@ -69,7 +69,9 @@ for (const cur of ["PEN", "USD"]) {
     assert.deepEqual(a.link(a.repay(230).overpayment_entry.id), [a.co, ""], "two projects");
     a = copy(cur);
     a.owed(a.inP1); a.owed({});
-    assert.deepEqual(a.link(a.repay(230).overpayment_entry.id), [a.co, ""], "company and personal");
+    const mixed = a.repay(230).overpayment_entry.id;   // (company-extra-mixed.test.js has the rest of this rule)
+    assert.deepEqual(a.link(mixed), PERSONAL, "company and personal");
+    assert.equal(a.entry(mixed).status, "pending"); assert.equal(a.entry(mixed).extra_ask, "1");
     a = copy(cur);
     const mine = a.owed({}); a.owed(a.inP1);
     const only = a.repay(130, { allocations: [{ loan_id: a.loanOf(mine).id, amount: 100 }], limit: true }).overpayment_entry;

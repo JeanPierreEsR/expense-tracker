@@ -1545,6 +1545,7 @@ function cleanRepaymentAllocations_(list, primary, paymentAmount) {
 // review queue. A later non-pending call with the same figures (the app's
 // "pick a category" step, which still calls recordOverpaymentIncome/Expense)
 // COMPLETES that pending entry instead of adding a second one.
+// `payload.extra_ask` (the repayment paid company AND personal loans, companyOfLoans_): it always waits, with the category picked.
 function createOverpaymentEntry_(type, payload) {
   var clientId = clientSaveId_(payload);
   if (clientId) {
@@ -1566,7 +1567,8 @@ function createOverpaymentEntry_(type, payload) {
   var amount = Number(payload.amount);
   var currency = payload.currency || homeCurrency_();
 
-  if (!payload.pending) {
+  var waits = !!(payload.pending || payload.extra_ask);
+  if (!waits) {
     var waiting = getAllRows('Entries').find(function (e) {
       return e.status === 'pending' && e.source === 'manual' && e.type === type && e.description === description &&
         e.currency === currency && e.date === payload.date && Math.abs(Number(e.amount) - amount) < 0.005;
@@ -1575,7 +1577,7 @@ function createOverpaymentEntry_(type, payload) {
       updateEntryFields(waiting.id, {
         category_id: payload.category_id,
         payment_method_id: payload.payment_method_id || waiting.payment_method_id || '',
-        status: 'confirmed'
+        status: extraAsks_(waiting) ? 'pending' : 'confirmed'   // (asked about on its card first)
       });
       return getEntryById_(waiting.id);
     }
@@ -1587,11 +1589,11 @@ function createOverpaymentEntry_(type, payload) {
     date: payload.date,
     amount: amount,
     currency: currency,
-    category_id: payload.pending ? '' : payload.category_id,
+    category_id: payload.pending ? '' : (payload.category_id || ''),
     description: description,
     payment_method_id: payload.payment_method_id || '',
     paid_by: type === 'income' ? findOrCreatePayorByName_(friend.name).id : 'me',
-    status: payload.pending ? 'pending' : 'confirmed',
+    status: waits ? 'pending' : 'confirmed',
     source: 'manual',
     external_id: '',
     import_batch_id: '',
@@ -1603,8 +1605,9 @@ function createOverpaymentEntry_(type, payload) {
   if (link && link.company_id) { ensureBusinessSheets_(); entry.company_id = link.company_id; entry.project_id = link.project_id; }
   else if (defaultCompanyId_()) {
     entry.company_id = ''; entry.project_id = '';
-    if (payload.pending && payload.personal_kept) Object.assign(entry, personalKeptField_(true));   // waiting, and Personal on purpose
+    if (waits && payload.personal_kept) Object.assign(entry, personalKeptField_(true));   // waiting, and Personal on purpose
   }
+  if (payload.extra_ask) Object.assign(entry, extraAskField_());
   appendRowObject('Entries', entry);
   return entry;
 }
@@ -3067,6 +3070,8 @@ function updateSettlement(payload) {
       throw new Error(tr_('repay.moveBad'));
     }
   }
+  var group = getAllRows('Settlements').filter(function (s) { return existing.transfer_entry_id && s.transfer_entry_id === existing.transfer_entry_id && !s.offset_loan_id; });
+  var paidBefore = group.map(function (s) { return s.loan_id; });
   var settledOthers = getAllRows('Settlements')
     .filter(function (s) { return s.loan_id === target.id && s.id !== payload.id; })
     .reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
@@ -3085,7 +3090,13 @@ function updateSettlement(payload) {
   if (target.id !== existing.loan_id) setCellByRow_(sheet, headers, rowIndex, 'loan_id', target.id);
 
   updateLoanStatusFromSettlements_(existing.loan_id);
-  if (target.id !== existing.loan_id) updateLoanStatusFromSettlements_(target.id);
+  if (target.id !== existing.loan_id) {
+    updateLoanStatusFromSettlements_(target.id);
+    // A company copy: the repayment's extra follows the loans it pays now (CompanyCopy.gs).
+    var gap = gapEntryOfRows_(group);
+    var follow = gap ? extraFollowsLoans_(gap, loansByIds_(paidBefore), loansByIds_(group.map(function (s) { return s.id === existing.id ? target.id : s.loan_id; }))) : {};
+    if (Object.keys(follow).length) updateEntryFields(gap.id, follow);
+  }
   recalculateRepaymentTransferEntry_(existing.transfer_entry_id);
   return getAllRows('Settlements').find(function (s) { return s.id === payload.id; });
 }
