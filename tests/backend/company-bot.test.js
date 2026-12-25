@@ -169,3 +169,24 @@ test("the same unit in two projects: the project's name decides, or the bot asks
   const n = say(rt, "500 cemento depa 101 norte");
   assert.equal(n.entry.project_id, rt.rows("Projects")[0].id);
 });
+
+// The number after "depa" / "dpto" is a unit's even when that unit is not registered (owner, 2026-12-25): "depa 999 5000" was saved as 999.
+test("an unregistered unit's number is never taken as the amount when the line has another one", () => {
+  const rt = companyCopy("es");
+  for (const [text, amount, currency, type] of [
+    ["depa 999 5000", 5000, "PEN", "expense"], ["5000 depa 999", 5000, "PEN", "expense"], ["depa 999 cemento 5000", 5000, "PEN", "expense"],
+    ["depa 999 $5000", 5000, "USD", "expense"], ["dpto 999 4,500.50", 4500.5, "PEN", "expense"], ["depa 999 5 mil", 5000, "PEN", "expense"],
+    ["ingreso depa 999 5000", 5000, "PEN", "income"], ["depa 999 805 5000", 5000, "PEN", "expense"], ["depa 805 5000", 5000, "PEN", "expense"],
+  ]) {
+    const s = say(rt, text);
+    assert.equal(s.r.saved, true, text);
+    assert.equal(Number(s.entry.amount), amount, text);
+    assert.equal(s.entry.currency, currency, text);
+    assert.equal(s.entry.type, type, text);
+    assert.equal(s.entry.status, "pending", text);
+    if (/999/.test(text) && !/805/.test(text)) {
+      assert.match(s.entry.description, /(depa|dpto) 999/i, text);
+      assert.match(s.r.reply, /No hay una unidad llamada "(depa|dpto) 999"/, text);
+    }
+  }
+});
