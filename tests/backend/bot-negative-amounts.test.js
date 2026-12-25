@@ -131,6 +131,12 @@ test("a company copy refuses it too; a basement unit's number is not an amount",
     assert.equal(r.saved, false, t);
     assert.equal(r.reply, LONG.es, t);
   }
+  // A unit that is not registered yet: its number is still a unit's, never the amount.
+  for (const t of ["depa 999 -5000", "-$5000 depa 999", "dpto 999 -5 mil", "ingreso -5000 depa 999"]) {
+    const r = say(t);
+    assert.equal(r.saved, false, t);
+    assert.equal(r.reply, LONG.es, t);
+  }
   const ok = say("sótano -1 5000 cemento");
   assert.equal(ok.saved, true);
   assert.equal(Number(ok.entry.amount), 5000);
