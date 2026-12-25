@@ -1610,7 +1610,7 @@ function createEntry(payload) {
 }
 
 function confirmEntryFromApp_(payload) {
-  confirmEntryWithLearning_(payload.id, { personal: !!payload.personal });
+  confirmEntryWithLearning_(payload.id, { personal: !!payload.personal, personalYes: payload.personal_yes === true });
   syncDetraction_(payload.id);   // a waiting income given a detracción gets its Banco de la Nación transfer once confirmed
   // Confirming gives the entry its category for good: the blank look-alikes (imports waiting in Tidy my history) follow, with Undo.
   var followed = null;
@@ -1639,7 +1639,7 @@ function unconfirmEntry_(payload) {
 // Each is judged by the SAME rules as the row's own Confirm / Discard, in ONE call, never throwing for a single entry.
 // confirmEntries({ items: [{ id, trip_id? }] }): an entry is confirmed only if it is still pending and READY — it has a category (an investment: a platform) and
 // an amount; `trip_id` is the trip the card suggested (a trip is linked only by the owner's Confirm, as in the single path). Answers
-// { confirmed: [ids], kept: [{ id, reason: missing|notPending|needsCategory|needsPlatform|badAmount|applePayCheck|waiting|exchangeHalf|refused, message? }] }. The "blank look-alikes follow" learning
+// { confirmed: [ids], kept: [{ id, reason: missing|notPending|needsCategory|needsPlatform|badAmount|extraAsk|applePayCheck|waiting|exchangeHalf|refused, message? }] }. The "blank look-alikes follow" learning
 // (categoryFollowAfterEdit_) is NOT run here — it belongs to the single Confirm; Telegram's Confirm does not run it either.
 function confirmEntries(payload) {
   return withSaveMemo_(function () { return confirmEntriesInner_(payload); });   // where each row sits, read once for all (Batch 3)
@@ -1682,6 +1682,7 @@ function confirmEntriesInner_(payload) {
     if (entry.type !== 'investment' && !entry.category_id) return why('needsCategory');
     if (entry.type === 'investment' && !entry.to_payment_method_id) return why('needsPlatform');
     if (!(Math.abs(Number(entry.amount)) > 0)) return why('badAmount');
+    if (extraAsks_(entry)) return why('extraAsk');   // company and personal debts paid together: its own card asks (CompanyCopy.gs)
     // An Apple Pay payment whose amount or currency is to check (ApplePay.gs, owner 2026-11-29): only its own card confirms it.
     if (String(entry[APPLE_PAY_COLUMN_] || '') === 'check') return why('applePayCheck');
     // The payment of an income saved as "Not received yet": confirmed as new income it would count twice (security review,
@@ -1862,7 +1863,7 @@ function saveEntryAllInner_(payload) {
     out = updateEntryFromApp_({ id: id, fields: payload.fields === undefined ? null : payload.fields });
     // "Personal" chosen on the card or in the form arrives as a blank company AND project: Confirm then gives no company.
     var chosePersonal = !!payload.personal || !!(payload.fields && payload.fields.company_id === '' && payload.fields.project_id === '');
-    if (kind === 'confirm') out = confirmEntryFromApp_({ id: id, personal: chosePersonal });
+    if (kind === 'confirm') out = confirmEntryFromApp_({ id: id, personal: chosePersonal, personal_yes: payload.personal_yes });
     // "As last month" left ticked on the card: the split, from the percentages, on the confirmed amount (ProjectSplits.gs, piece 6).
     if (kind === 'confirm' && payload.project_split && payload.project_split.length) {
       try { saveProjectSplit({ entry_id: id, percents: payload.project_split }); }

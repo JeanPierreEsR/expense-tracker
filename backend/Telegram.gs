@@ -685,7 +685,7 @@ function handleTelegramCallback_(cb) {
   var entryId = parts[1];
   botTourNote_('touched', entryId);
   // Every tap that changes something is recorded for "deshacer" (BotUndo.gs); a tap that changes nothing records nothing.
-  var undoKind = { confirm: 'confirm', discard: 'discard', waitpay: 'waitpay', ptags: 'edit', plink: 'edit', delrep: 'delrep' }[action] || '';
+  var undoKind = { confirm: 'confirm', discard: 'discard', waitpay: 'waitpay', xpers: 'confirm', ptags: 'edit', plink: 'edit', delrep: 'delrep' }[action] || '';
   var recording = undoKind ? botActionBegin_(undoKind, entryId, [cb.message.message_id]) : false;   // Confirm / Discard on the tour's transaction: the tour checks what came of it
 
   // Once handled, take the buttons off the card so a second tap (easy when
@@ -720,6 +720,11 @@ function handleTelegramCallback_(cb) {
       // Not confirmed, and the buttons stay on the card (see below) so the
       // owner can set the platform and tap Confirm again.
       reply = tr_('bot.needPlatformFirst');
+      keepButtons = true;
+    } else if (extraAsks_(entry)) {
+      // A repayment of company and personal debts left this extra, still Personal: asked first, as the app does (CompanyCopy.gs).
+      reply = botExtraAskText_(entry);
+      replyMarkup = botExtraAskButtons_(entryId);
       keepButtons = true;
     } else {
       var xConfirm = pendingExchangePair_(entry);   // a currency exchange's card is both sides: both are confirmed
@@ -771,6 +776,23 @@ function handleTelegramCallback_(cb) {
         keepButtons = true;
       }
     }
+  } else if (action === 'xpersno') {
+    reply = tr_('extra.changeInApp');
+  } else if (action === 'xpers') {
+    // "Yes, it's personal". Looked at again: an old question never confirms something that changed since.
+    var extra = getEntryById_(entryId);
+    if (!extra) reply = tr_('bot.entryGone');
+    else if (extra.status === 'confirmed') reply = tr_('bot.alreadyConfirmed');
+    else if (!extraAsks_(extra)) reply = tr_('whatsapp.optionGone');
+    else if (!extra.category_id) { reply = tr_('bot.needCategoryFirst'); keepButtons = true; }
+    else {
+      linkSuggestedTripOnTelegramConfirm_(entryId);
+      confirmEntryWithLearning_(entryId, { personalYes: true });
+      reply = tr_('bot.confirmed');
+      telegramTagAskAfter_ = entryId;
+      var cardOfExtra = whatsappCardFor_(entryId);   // its card's Confirm / Discard are done with too
+      if (cardOfExtra && cardOfExtra !== String(cb.message.message_id)) removeCardButtons_(cb.message.chat.id, cardOfExtra);
+    }
   } else if (action === 'ptags' || action === 'ptagsno') {
     // The answer to "Add its tags?" (owner, 2026-11-16): worked out again from today's data, so an old message adds only what is still
     // missing. Only adds tags.
@@ -818,6 +840,18 @@ function handleTelegramCallback_(cb) {
   if (recording) botActionEnd_(undoKind);
 
   telegramApi_('answerCallbackQuery', { callback_query_id: cb.id });
+}
+
+// ---- "Save the extra as personal?" (owner, 2026-12-25; the app asks the same in a window, CompanyCopy.gs extraAsks_) ----
+var botExtraAskAfter_ = '';   // a reply in words would have confirmed it: asked under the refreshed card
+function botExtraAskText_(entry) {
+  return tr_('extra.ask', { amount: entry.currency + ' ' + moneyFmt_(Math.abs(Number(entry.amount))) });
+}
+function botExtraAskButtons_(entryId) {
+  return { inline_keyboard: [[
+    { text: tr_('extra.yes'), callback_data: 'xpers:' + entryId },
+    { text: tr_('extra.change'), callback_data: 'xpersno:' + entryId }
+  ]] };
 }
 
 // ---- "Add its tags?" after a confirm (owner, 2026-11-16; the app asks the same, specs/recurring.md § Tags) ----
@@ -1027,6 +1061,7 @@ function handleTelegramMessage_(msg) {
     text.match(/^(?:(?:convert\s+to|convertir\s+en)\s+)?(?:loan|pr[eé]stamo)(?:[\s,]+(.+))?$/i);
   var undoKind = !terminalMatch ? 'edit' : /^(?:(?:mark\s+as|marcar\s+como)\s+)?(?:repayment|repago)/i.test(text) ? 'repayment' : 'loan';
   var recording = botActionBegin_(undoKind, mapping.entry_id, [msg.message_id, targetMessageId]);   // for "deshacer" (BotUndo.gs)
+  botExtraAskAfter_ = '';
   var result = terminalMatch
     ? applyDebtWords_(mapping.entry_id, text, terminalMatch[1] || '')
     : applyEditCommand_(mapping.entry_id, text);
@@ -1049,6 +1084,11 @@ function handleTelegramMessage_(msg) {
     // Kept waiting for its loans (RepayIntent.gs): the loans to tap, under the fresh card.
     if (result.repayList) botRepayLoanList_(result.entry.id, freshCard && freshCard.ok && freshCard.result ? freshCard.result.message_id : null);
   }
+  if (botExtraAskAfter_ && result.entry && !result.removed) {
+    telegramApi_('sendMessage', { chat_id: msg.chat.id, text: botExtraAskText_(result.entry), reply_to_message_id: msg.message_id,
+      allow_sending_without_reply: true, reply_markup: botExtraAskButtons_(botExtraAskAfter_) });
+  }
+  botExtraAskAfter_ = '';
   if (telegramTagAskAfter_ && result.entry && !result.removed) { sendTelegramTagAsk_(msg.chat.id, telegramTagAskAfter_, msg.message_id); sendTelegramPlanAsk_(msg.chat.id, telegramTagAskAfter_, msg.message_id); }
   telegramTagAskAfter_ = '';
 
@@ -1352,6 +1392,7 @@ function finishTelegramEdit_(entryId, statusBefore, allApplied) {
     var blocker = telegramConfirmBlocker_(entry);
     if (!allApplied) return tr_('bot.notConfirmedPartial');
     if (blocker) return tr_('bot.notConfirmedBlocker', { blocker: blocker });
+    if (extraAsks_(entry)) { botExtraAskAfter_ = entryId; return ''; }   // asked under the refreshed card (handleTelegramMessage_)
     var xFinish = pendingExchangePair_(entry);   // one message for a currency exchange: its other side is confirmed with it
     linkSuggestedTripOnTelegramConfirm_(entryId);
     confirmEntryWithLearning_(entryId);
