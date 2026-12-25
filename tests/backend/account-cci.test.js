@@ -134,3 +134,68 @@ test("a CCI row is never dropped silently: the same currency twice, no currency 
   const card = rt.api("savePaymentMethod", { nickname: "Made-up card two", type: "credit", last_4: "3434", cci_last_4: [{ currency: "PEN", digits: "0001" }, { currency: "PEN", digits: "0002" }] });
   assert.equal(String(card.cci_last_4 || ""), "");
 });
+
+// AhorraMás (owner, 2026-12-24): its CCI ends with the account number itself, so the digits in the middle of the code match nothing.
+const IBK = "servicioalcliente@netinterbank.com.pe";
+const ibkBody = (cci, op, amount, name) => ["Hola EVA, te enviamos tu", "Constancia de transferencia", "Código de operación", op, "Fecha y hora", "01 Feb 2026 10:33 AM",
+  "Cuenta a cargo", "Cuenta Simple", "898 1234567111", "Cuenta destino", name || "Eva Carla Ramos Torres", cci,
+  "Tipo de operación", "Transferencia inmediata", "Monto y moneda", amount || "S/ 500.00", "Comisión", "S/ 0.00", "Monto total", amount || "S/ 500.00"].join("\n");
+const CCI_END = "09900131000299998760";   // middle digits 9987, last four 8760
+
+function endingApp() {
+  const { rt } = freshApp({ small: true });
+  rt.run(`setSetting_('owner_names', 'Eva Carla Ramos Torres')`);
+  const add = (nickname, extra) => rt.api("savePaymentMethod", { nickname, type: "debit", currencies: ["PEN"], ...extra });
+  const read = (op, ...rest) => {
+    rt.svc.gmail.addEmail({ from: IBK, subject: "Constancia de transferencia", body: ibkBody(rest[0], op, rest[1], rest[2]) });
+    rt.run("processEmails()");
+    const e = rt.rows("Entries").find((x) => x.source === "email" && String(x.external_id) === op);
+    assert.ok(e, "read");
+    return e;
+  };
+  return { rt, add, read };
+}
+
+test("a CCI that ends with the account number itself finds the account with no CCI typed, in the transfer's currency", () => {
+  const { add, read } = endingApp();
+  const dest = add("Ahorro prueba", { last_4: "8760", currencies: ["PEN", "USD"], last_4_more: [{ currency: "USD", digits: "8763" }] });
+  const soles = read("920001", CCI_END);
+  assert.equal(soles.type, "transfer");
+  assert.equal(soles.status, "pending");
+  assert.equal(soles.to_payment_method_id, dest.id);
+  assert.equal(read("920002", "09900131000299998763", "US$ 20.00").to_payment_method_id, dest.id, "the dollar number, for dollars");
+  assert.ok(!read("920003", CCI_END, "US$ 21.00").to_payment_method_id, "the soles number does not answer for dollars");
+});
+
+test("the ending is only a last resort: a typed CCI and the middle digits win; a card, two accounts or another person never match", () => {
+  let a = endingApp();
+  a.add("Final", { last_4: "8760" });
+  const middle = a.add("Medio", { last_4: "9987" });
+  const viaMiddle = a.read("930001", CCI_END).to_payment_method_id;
+  assert.equal(viaMiddle, middle.id);
+  const typed = a.add("Con CCI", { last_4: "1212", cci_last_4: [{ currency: "PEN", digits: "8760" }] });
+  assert.equal(a.read("930002", CCI_END, "S/ 31.00").to_payment_method_id, typed.id);
+
+  a = endingApp();
+  a.rt.api("savePaymentMethod", { nickname: "Tarjeta prueba", type: "credit", last_4: "8760", currencies: ["PEN"] });
+  assert.ok(!a.read("930003", CCI_END).to_payment_method_id, "a card has no CCI");
+  a.add("Uno", { last_4: "8760" });
+  a.add("Dos", { last_4: "8760" });
+  const two = a.read("930004", CCI_END, "S/ 32.00");
+  assert.equal(two.type, "transfer");
+  assert.ok(!two.to_payment_method_id, "several: left blank");
+  a = endingApp();
+  a.add("Uno", { last_4: "8760" });
+  const other = a.read("930005", CCI_END, "S/ 33.00", "Persona Inventada Prueba");
+  assert.equal(other.type, "expense");
+  assert.ok(!other.to_payment_method_id);
+});
+
+test("the same through the rule pack, which reads this e-mail first", () => {
+  const { rt, add, read } = endingApp();
+  const pack = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../docs/rules/email-rules.json"), "utf8");
+  rt.api("setRulePack", { text: pack });
+  assert.ok(run(rt, `rulePackLoad_().rules.length`) > 0, "the pack is loaded");
+  const dest = add("Ahorro prueba", { last_4: "8760" });
+  assert.equal(read("940001", CCI_END).to_payment_method_id, dest.id);
+});
