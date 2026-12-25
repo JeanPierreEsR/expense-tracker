@@ -281,6 +281,8 @@ function botAwaitingText_(text, p) {
       botTourNote_('edited', w.entryId);
       return true;
     }
+    // A negative number: said why, and the question stays open for the number without its minus.
+    if (w.word === 'amount' && typedOnlyNegative_(text)) { botText_(tr_('typed.negativeEdit'), p.id); return true; }
     // Not a value: re-ask, unless it is a message of its own (then it is handled and the question stays open).
     if (!whatsappIsOtherMessage_(text)) { botText_(whatsappAskText_(w.word), p.id); return true; }
     return false;

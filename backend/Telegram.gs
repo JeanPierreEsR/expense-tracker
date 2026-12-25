@@ -1452,6 +1452,7 @@ function applyEditCommand_(entryId, text, opts) {
 
   var appliedFields = [];
   var failedSegments = [];
+  var negativeAmount = false;   // "amount -7": answered in its own words, never as "didn't recognize that" (owner, 2026-12-25)
   var entryBefore = getEntryById_(entryId) || {};
   var statusBefore = entryBefore.status;
 
@@ -1467,6 +1468,8 @@ function applyEditCommand_(entryId, text, opts) {
     var isSplit = function (s) { return /^(?:split|repartir|dividir)\s/i.test(String(s).trim()); };
     segments = segments.filter(function (s) { return !isSplit(s); }).concat(segments.filter(isSplit));
     segments.forEach(function (segment) {
+      var asAmount = /^(?:amount|monto)\s+(.+)$/i.exec(String(segment).trim());
+      if (asAmount && typedOnlyNegative_(asAmount[1])) { negativeAmount = true; previousField = null; return; }
       var field = applyOneEditSegment_(sheet, headers, rowIndex, entryId, segment);
       if (field) {
         appliedFields.push(field);
@@ -1504,15 +1507,17 @@ function applyEditCommand_(entryId, text, opts) {
 
   if (!appliedFields.length) {
     noteReplyHintStuck_();
-    return { message: tr_('bot.notRecognized') + '\n\n' + helpText, failed: true };
+    if (negativeAmount && !failedSegments.length) return { message: tr_('typed.negativeEdit'), failed: true };
+    return { message: (negativeAmount ? tr_('typed.negativeEdit') + '\n\n' : '') + tr_('bot.notRecognized') + '\n\n' + helpText, failed: true };
   }
-  if (failedSegments.length) noteReplyHintStuck_();
+  if (failedSegments.length || negativeAmount) noteReplyHintStuck_();
   else noteReplyHintEdit_();
 
   var messageParts = [tr_('bot.updated', { fields: appliedFields.map(function (f) { return tr_('bot.field.' + String(f).replace(/ /g, '_')); }).join(', ') })];
-  var statusNote = opts && opts.keepWaiting && statusBefore === 'pending' ? '' : finishTelegramEdit_(entryId, statusBefore, !failedSegments.length);
+  var statusNote = opts && opts.keepWaiting && statusBefore === 'pending' ? '' : finishTelegramEdit_(entryId, statusBefore, !failedSegments.length && !negativeAmount);
   if (statusNote) messageParts.push(statusNote);
   if (loanRefusal) messageParts.push(loanRefusal);
+  if (negativeAmount) messageParts.push(tr_('typed.negativeEdit'));
   if (failedSegments.length) {
     messageParts.push(tr_('bot.couldntApply', { list: failedSegments.map(function (s) { return '"' + s + '"'; }).join(', ') }) + '\n\n' + helpText);
   }
@@ -1526,8 +1531,8 @@ function applyEditCommand_(entryId, text, opts) {
 
   // Everything applied and nothing to warn about: the refreshed card that
   // follows shows the result, so a separate "Updated X." bubble is noise.
-  var quiet = !failedSegments.length && !statusNote && !loanRefusal;
-  return { message: quiet ? '' : messageParts.join(' '), entry: updated, categoryName: categoryName, failed: failedSegments.length > 0 };
+  var quiet = !failedSegments.length && !negativeAmount && !statusNote && !loanRefusal;
+  return { message: quiet ? '' : messageParts.join(' '), entry: updated, categoryName: categoryName, failed: failedSegments.length > 0 || negativeAmount };
 }
 
 // Keywords whose value must have a strict shape. Only these are folded back into
