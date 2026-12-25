@@ -178,6 +178,7 @@ function typedReadLine_(text, home) {
   var amount = parseTypedAmount_(token);
   if (!(amount > 0)) return null;
   var before = s.slice(0, num.index), after = s.slice(num.index + num[0].length);
+  if (typedNegative_(before, after)) return { odd: true, negative: true };   // "-5 taxi": refused in plain words, nothing saved
   // No number on its own and the only one is part of a word ("x2 rifas Alondra, category donations"; owner, 2026-12-19): words,
   // not a purchase, so they go to the last transaction like any other text. A currency code glued before it ("USD10") still counts.
   if (glued) {
@@ -218,6 +219,22 @@ function typedReadLine_(text, home) {
 
 // "About" right before an amount: "~85", "≈ 45", "aprox. 120", "approx 30", "about 20", "unos 50".
 var TYPED_ABOUT_RE_ = /(?:~|≈|(?<=^|[\s(])(?:aprox(?:\.|imadamente)?|approx(?:\.|imately)?|about|around|unos|unas))\s*$/i;
+
+// A minus sign on the amount (owner, 2026-12-25: "-5 taxi" was saved as 5.00 without a word): right before the number ("-5", "S/ -5") or
+// before its currency ("-S/ 5", "-USD 5"), at the start or after a space. A dash with a space after it ("taxi - 5") only separates, a long
+// dash ("—") too, and one inside a word or between numbers ("covid-19", "2-5") is no sign. A percentage ("-20%") is not an amount.
+var TYPED_MINUS_ = '[-\\u2010-\\u2013\\u2212\\uFE63\\uFF0D]';
+var TYPED_MINUS_BEFORE_RE_ = new RegExp('(?:^|[\\s(])(?:(?:S\\/\\.?|US\\$|\\$|€|£)\\s?)?' + TYPED_MINUS_ + '(?:(S\\/\\.?|US\\$|\\$|€|£|[A-Za-z]{3})\\s?)?$', 'i');
+function typedNegative_(before, after) {
+  var m = TYPED_MINUS_BEFORE_RE_.exec(before);
+  if (!m || /^\s*%/.test(after)) return false;
+  return !m[1] || !/^[A-Za-z]{3}$/.test(m[1]) || KNOWN_CURRENCY_CODES_.indexOf(m[1].toUpperCase()) >= 0;
+}
+
+// A message that is only a negative number ("-7", "- 7", "S/ -7"): the answer to an open "send the new amount" question.
+function typedOnlyNegative_(text) {
+  return new RegExp('^(?:S\\/\\.?|US\\$|\\$|€|£)?' + TYPED_MINUS_ + '(?:S\\/\\.?|US\\$|\\$|€|£)?\\d[\\d.,]*$', 'i').test(String(text || '').replace(/\s/g, ''));
+}
 
 // The amount is not a plain number (testers 2.94.2: "loan Zed 1e12" saved PEN 1.00, "1e12" read as 1): letters glued to it
 // ("1e12", "12abc") that are not a currency ("10usd", "25soles"), or more than the app's largest amount (MAX_AMOUNT_, Api.gs).
@@ -261,6 +278,7 @@ function saveTypedEntry_(payload, source) {
   if (co && co.askUnit) return { saved: false, reply: tr_('coBot.whichProject', { unit: co.askUnit.unit, list: co.askUnit.projects.join(tr_('coBot.or')) }) };
   var fields = read ? read.fields : (co || typedReadLine_(text, home));
   if (!fields) return { saved: false, reply: tr_('whatsapp.unreadable') };
+  if (fields.negative) return { saved: false, reply: tr_('typed.negative') };
   if (fields.odd) return { saved: false, reply: tr_('typed.oddAmount') };
 
   var lock = LockService.getScriptLock();

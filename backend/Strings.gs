@@ -130,6 +130,8 @@ var BACKEND_STRINGS_ = {
   "whatsapp.repeat": { en: "This one was already in the app.", es: "Esto ya estaba en la app." },
   "whatsapp.unreadable": { en: "I couldn't find an amount. Send something like \"25 {exLunch}\" or \"{exCur} 12.50 taxi\", or paste the message your bank sends when you pay.", es: "No encontré un monto. Envía algo como \"25 {exLunch}\" o \"{exCur} 12.50 taxi\", o pega el mensaje que te manda tu banco cuando pagas." },
   "typed.oddAmount": { en: "That amount doesn't look right: write it like 36.60. Nothing was saved.", es: "Ese monto no parece correcto: escríbelo así: 36.60. No se guardó nada." },
+  "typed.negative": { en: "An amount can't be negative. Send it again without the minus sign. If you received the money, start with \"income\".", es: "Un monto no puede ser negativo. Envíalo de nuevo sin el signo menos. Si recibiste el dinero, empieza con \"ingreso\"." },
+  "typed.negativeEdit": { en: "An amount can't be negative. Send it again without the minus sign.", es: "Un monto no puede ser negativo. Envíalo de nuevo sin el signo menos." },
   "whatsapp.onlyText": { en: "I can only read text messages for now.", es: "Por ahora solo puedo leer mensajes de texto." },
   "whatsapp.noDesc": { en: "Added on WhatsApp", es: "Agregado por WhatsApp" },
   "whatsapp.failed": { en: "That was NOT saved. Try again, or add it in the app.", es: "Eso NO se guardó. Inténtalo de nuevo o agrégalo en la app." },
