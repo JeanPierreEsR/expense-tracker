@@ -92,6 +92,16 @@ function companyReadLine_(text, ctx) {
     if (!(value > 0)) return;
     nums.push({ tok: t, value: Math.round(value * mult * 100) / 100, sure: sure || !!currency, digits: m[1] });
   });
+  // A minus sign on the amount ("depa 805 -5000", "-$ 5000"): refused like on any copy (TypedEntry.gs typedNegative_), unless another
+  // number is the amount ("sótano -1 5000").
+  var minus = new RegExp('^(?:US\\$|\\$|S\\/\\.?)?' + TYPED_MINUS_ + '(?:US\\$|\\$|S\\/\\.?)?\\d[\\d.,]*(?:k|mil)?$', 'i');
+  var minusSign = new RegExp('^' + TYPED_MINUS_ + '(?:US\\$|\\$|S\\/\\.?)$', 'i');
+  var signApart = toks.some(function (t, i) { return !t.used && minusSign.test(t.raw) && toks[i + 1] && /^\d/.test(toks[i + 1].raw); });
+  // The number after "depa" / "dpto" is a unit's, registered or not ("depa 999 5000" is 5000, "depa 999 -5000" is a negative amount).
+  var afterPrefix = function (n) { var prev = toks[toks.indexOf(n.tok) - 1]; return !!prev && CO_UNIT_PREFIX_.test(coNorm_(prev.raw)); };
+  var other = nums.some(function (n) { return !unitByKey[n.digits] && !afterPrefix(n); });
+  if (signApart || (!other && toks.some(function (t) { return !t.used && minus.test(t.raw); }))) return { negative: true };
+  if (other) nums = nums.filter(function (n) { return !afterPrefix(n); });
   if (!nums.length) return null;
   var amountTok = null;
   var sure = nums.filter(function (n) { return n.sure && !(unitByKey[n.digits] && nums.length > 1 && !unit); });
