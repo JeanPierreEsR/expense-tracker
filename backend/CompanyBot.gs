@@ -28,6 +28,24 @@ function coUnitKey_(name) {
   return words.join(' ');
 }
 
+// The run of unused pieces of the text that spells `name` in full, or null. Dots and dashes don't count, and initials match with or
+// without them ("Brackets A.R." = "brackets a r" = "Brackets AR").
+function coNameSpan_(toks, name) {
+  var noDots = function (s) { return coNorm_(String(s || '').replace(/([A-Za-zÀ-ÿ])\.(?=[A-Za-zÀ-ÿ])/g, '$1')); };
+  var full = coNorm_(name), short = noDots(name);
+  for (var s = 0; s < toks.length; s++) {
+    if (toks[s].used || !coNorm_(toks[s].raw)) continue;
+    var a = '', b = '';
+    for (var e = s; e < toks.length && !toks[e].used; e++) {
+      a = (a + ' ' + coNorm_(toks[e].raw)).trim();
+      b = (b + ' ' + noDots(toks[e].raw)).trim();
+      if (a === full || b === short) return toks.slice(s, e + 1);
+      if (a.length > full.length && b.length > short.length) break;
+    }
+  }
+  return null;
+}
+
 // Pure: reads `text` with what this copy knows. ctx = { home, units: [{id, name, project_id, project_name, company_id}], incomeCats:
 // [{id, name}], clients: [{id, name}], answer: { amount, currency } when the person already answered the question about
 // the amount }. Returns null (not a company line: read it the usual way), { ask } / { askUnit } / { askAmount } (a question back), or
@@ -65,18 +83,15 @@ function companyReadLine_(text, ctx) {
     else if (!unknownUnit) unknownUnit = toks[i].raw + ' ' + toks[i + 1].raw;
   }
   if (!unit) {
-    var normText = ' ' + toks.filter(function (t) { return !t.used; }).map(function (t) { return coNorm_(t.raw); }).join(' ') + ' ';
+    // Compared by their words, not piece by piece: "A.R." is one piece of the text and two words of the name (2026-12-25).
     (ctx.units || []).slice().sort(function (a, b) { return coNorm_(b.name).length - coNorm_(a.name).length; }).some(function (u) {
       var n = coNorm_(u.name);
       if (!/[a-z]/.test(n) || n.indexOf(' ') < 0 && !/\d/.test(n)) return false;   // a word-only tag ("Annual") is never a unit
-      if (normText.indexOf(' ' + n + ' ') < 0) return false;
-      var parts = n.split(' ');
-      for (var s = 0; s + parts.length <= toks.length; s++) {
-        var ok = true;
-        for (var k = 0; k < parts.length; k++) if (toks[s + k].used || coNorm_(toks[s + k].raw) !== parts[k]) { ok = false; break; }
-        if (ok) { for (var k2 = 0; k2 < parts.length; k2++) toks[s + k2].used = true; unit = u; return true; }
-      }
-      return false;
+      var span = coNameSpan_(toks, u.name);
+      if (!span) return false;
+      span.forEach(function (t) { t.used = true; });
+      unit = u;
+      return true;
     });
   }
   if (unit && unknownUnit) unknownUnit = '';
@@ -121,7 +136,8 @@ function companyReadLine_(text, ctx) {
     if (answer) amountTok = { value: answer.amount, tok: {} };
   } else if (sure.length === 1) amountTok = sure[0];
   else if (notUnits.length === 1) amountTok = notUnits[0];
-  else if (notUnits.length === 0 && nums.length >= 2 && !unit) {
+  else if (unit && nums.every(function (n) { return n.value === nums[0].value; })) amountTok = nums[0];   // the same number twice
+  else if (notUnits.length === 0 && nums.length >= 2) {   // also with the unit already named ("Brackets A.R. 805 300"; it crashed)
     amountTok = answer ? nums.find(function (n) { return n.value === answer.amount || parseTypedAmount_(n.digits) === answer.amount; }) : null;
     if (!amountTok) return { ask: nums.map(function (n) { return n.digits; }) };
   } else if (notUnits.length === 0 && nums.length === 1) {
@@ -180,7 +196,7 @@ function companyReadLine_(text, ctx) {
     }
     if (client) {
       var cn = coNorm_(client.name).split(' ');
-      toks.forEach(function (t) { if (!t.used && cn.indexOf(coNorm_(t.raw)) >= 0) t.used = true; });
+      toks.forEach(function (t) { if (!t.used && coNorm_(t.raw).split(' ').every(function (w) { return cn.indexOf(w) >= 0; })) t.used = true; });
     } else {
       // What is left of an income, 1 to 3 words of letters (no filler, no number), is a new client.
       var left = toks.filter(function (t) { return !t.used && !CO_FILLER_.test(coNorm_(t.raw)); });
