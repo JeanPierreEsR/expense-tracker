@@ -269,6 +269,14 @@ function whatsappValueFor_(field, text) {
 // The answer to an open "send the new amount / description / date" question (both bots). True when this message was it (or was
 // asked again); false when it is a message of its own, to be handled normally.
 function botAwaitingText_(text, p) {
+  // A company copy's "what is the amount?" (CompanyBot.gs): the number completes the first message.
+  var a = botAmountAnswer_(text, p, botIsWa_() ? 'whatsapp' : 'telegram');
+  if (a) {
+    if (a.reply) { if (BOT_TOUR_EV_) BOT_TOUR_EV_.skip = true; botText_(a.reply, p.id); }
+    else if (botIsWa_()) whatsappNewPurchase_(a.payload.text, a.payload);
+    else telegramNewTypedEntry_({ chat: { id: getOwnerTelegramChatId_() }, message_id: p.id, date: a.payload.timestamp, answer: a.payload.answer }, a.payload.text);
+    return true;
+  }
   var w = whatsappAwaitingRaw_();
   // A reply counts only to the message that holds the question ("new purchase or description?" folds it in, TypedEntry.gs).
   if (!w || (p.context_id && (!w.via || String(p.context_id) !== String(w.via)))) return false;
@@ -333,8 +341,10 @@ function whatsappTextIn_(text, p) {
 
 // Telegram is the review bot: WhatsApp only adds (the shared block, TypedEntry.gs); the relay sends the one reply.
 function whatsappCaptureOnly_(p) {
+  var a = botAmountAnswer_(String(p.text || '').trim(), p, 'whatsapp');   // the answer to "what is the amount?" (CompanyBot.gs)
+  if (a && a.reply) return { saved: false, reply: a.reply };
   telegramTagAskAfter_ = '';
-  var r = newTypedEntry_(p, 'whatsapp');
+  var r = newTypedEntry_(a ? a.payload : p, 'whatsapp');
   telegramTagAskAfter_ = '';
   return r;
 }
@@ -349,7 +359,7 @@ function whatsappNewPurchaseNow_(text, p) {
   telegramTagAskAfter_ = '';
   var r = newTypedEntry_(p, 'whatsapp');
   botActionNoteNew_(r);
-  if (!r.saved || !r.entry) { telegramTagAskAfter_ = ''; return botText_(r.reply, p.id); }
+  if (!r.saved || !r.entry) { telegramTagAskAfter_ = ''; return botAmountAskSent_(r, botText_(r.reply, p.id)); }
   var card = sendTelegramEntryNotification_(r.entry, r.categoryName);
   botTourNote_('newEntry', r.entry.id);
   var cardId = card && card.ok ? card.result.message_id : '';
@@ -586,7 +596,11 @@ function whatsappAwaitingRaw_() {
   if (!raw) return null;
   try { var w = JSON.parse(raw); return w && w.entryId ? w : null; } catch (err) { return null; }
 }
-function whatsappClearAwaiting_() { PropertiesService.getScriptProperties().deleteProperty('WA_AWAIT'); }
+function whatsappClearAwaiting_() {
+  var props = PropertiesService.getScriptProperties();
+  props.deleteProperty('WA_AWAIT');
+  if (props.getProperty('BOT_AMOUNT_ASK')) props.deleteProperty('BOT_AMOUNT_ASK');   // a company copy's "what is the amount?" (CompanyBot.gs)
+}
 
 function waHidden_(row) { var h = String(row.hidden || '').toLowerCase(); return h === 'yes' || h === 'true'; }
 
