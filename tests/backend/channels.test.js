@@ -133,6 +133,7 @@ function makeRepo() {
   fs.mkdirSync(work);
   git(work, "init", "-q", "-b", "main");
   for (const f of ["ship.sh", "promote.sh"]) { fs.copyFileSync(path.join(ROOT, f), path.join(work, f)); fs.chmodSync(path.join(work, f), 0o755); }
+  write(work, "tools/backend-bundle.py", fs.readFileSync(path.join(ROOT, "tools", "backend-bundle.py"), "utf8"));
   const release = (rel, ver, extra) => {
     write(work, "docs/index.html", `<html><head><meta name="app-release" content="${rel}"><meta name="app-channel" content="live"><script>window.etSiteUrl=1</script><link href="style.css?v=${ver}"></head></html>\n`);
     write(work, "docs/app.js", `// app ${rel}\n`);
@@ -161,6 +162,8 @@ function promote(work, ...args) {
   catch (e) { return { ok: false, out: String(e.stdout) + String(e.stderr) }; }
 }
 
+const bundle = (r) => JSON.parse(fs.readFileSync(path.join(r.work, "docs", "setup", "backend.json"), "utf8"));
+
 test("promote copies the chosen release's screens into stable/, marks them stable, leaves setup/ and vendor/ out, and moves the pin with them", () => {
   const r = makeRepo();
   const res = promote(r.work);
@@ -172,6 +175,8 @@ test("promote copies the chosen release's screens into stable/, marks them stabl
   assert.deepEqual(ver, { version: "2026-01-02T00:00:00Z", release: "0.1.1" });
   for (const gone of ["setup", "setup-test", "vendor", "stable"]) assert.ok(!fs.existsSync(st(gone)), `${gone} is not copied into stable/`);
   assert.equal(JSON.parse(fs.readFileSync(path.join(r.work, "docs", "setup", "pin.json"), "utf8")).pin, r.backendTwo, "the pin is the release's last backend commit");
+  assert.deepEqual(bundle(r), { ref: r.backendTwo, count: 1, files: [{ name: "Main", source: "// two\n" }] }, "the setup page's copy of that backend");
+  assert.equal(git(r.work, "status", "--porcelain", "--untracked-files=no"), "", "and it is committed");
   assert.match(fs.readFileSync(path.join(r.work, "docs", "index.html"), "utf8"), /app-channel" content="live"/, "live is untouched");
   assert.match(git(r.origin, "tag", "-l", "stable-v0.1.1"), /stable-v0\.1\.1/, "tagged and pushed");
   assert.equal(git(r.origin, "rev-parse", "main"), git(r.work, "rev-parse", "HEAD"), "pushed");
@@ -187,6 +192,8 @@ test("promoting an older release is a rollback: older screens and the older back
   assert.ok(back.ok, back.out);
   assert.match(fs.readFileSync(path.join(r.work, "docs", "stable", "index.html"), "utf8"), /content="0\.1\.0"/);
   assert.equal(JSON.parse(fs.readFileSync(path.join(r.work, "docs", "setup", "pin.json"), "utf8")).pin, r.backendOne);
+  assert.equal(bundle(r).ref, r.backendOne);
+  assert.equal(bundle(r).files[0].source, "// one\n", "the older code, not what is on disk");
   assert.match(back.out, /pin moved/);
 });
 
