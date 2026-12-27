@@ -23,7 +23,8 @@
 #   3. copies its screens into docs/stable/ (not setup/, setup-test/, vendor/, nor sw.js, one for the whole site) and marks them "stable"; if the backend pin moves, the screens
 #      friends had until now are first kept as docs/stable-<pin>/ ("paired screens": a friend whose backend is not updated yet keeps the screens tested with it)
 #   4. sets docs/setup/pin.json to the last commit that changed backend/ at that release, and copies that release's e-mail rule pack
-#      (docs/rules/email-rules.json) to docs/setup/rules.json — the only way a friend's phone gets a rule you have not approved
+#      (docs/rules/email-rules.json) to docs/setup/rules.json — the only way a friend's phone gets a rule you have not approved;
+#      writes that backend's code to docs/setup/backend.json (tools/backend-bundle.py), which the setup page installs and updates from
 #   5. commits, pushes, tags stable-vX.Y.Z and adds a line to ../FRIENDS_VERSIONS.md
 set -euo pipefail
 
@@ -319,6 +320,9 @@ $WN_MSG"
 
   # ------------------------------------------------- 4. the matching backend
   printf '{ "pin": "%s" }\n' "$PIN" > "$W/docs/setup/pin.json"
+  # That backend's code, whole, on our own site: the setup page installs and updates from it instead of GitHub's API (limited per connection).
+  say "Backend code for the setup page: $(python3 "$HERE/tools/backend-bundle.py" "$W" "$PIN" "$W/docs/setup/backend.json")." \
+    && [ -s "$W/docs/setup/backend.json" ] && grep -q "\"ref\": \"$PIN\"" "$W/docs/setup/backend.json" || die "Could not write docs/setup/backend.json — nothing was published."
   # The e-mail rule pack (backend/RulePack.gs): the phones of friends read THIS copy, never the live docs/rules/ file. A release from before the
   # pack existed has none, and then the copy friends already have stays as it is.
   if [ -f "$SRC/docs/rules/email-rules.json" ]; then
@@ -328,7 +332,7 @@ $WN_MSG"
 
   # 'docs/stable-*' (a pattern, not a list of folders) also stages the copies kept_pairs just pruned: a folder that no longer exists cannot be
   # listed by name, and without this the removal stayed on disk as loose changes in the main folder after every promote (found 2026-10-24).
-  PATHS=(docs/stable docs/setup/pin.json)
+  PATHS=(docs/stable docs/setup/pin.json docs/setup/backend.json)
   [ -f "$W/docs/setup/rules.json" ] && PATHS+=(docs/setup/rules.json)
   # (git refuses a pattern that matches nothing at all, e.g. the very first promote, so it is added only when some copy exists or existed.)
   if [ -n "$(G ls-files -- 'docs/stable-*')" ] || ls -d "$W"/docs/stable-*/ >/dev/null 2>&1; then PATHS+=('docs/stable-*'); fi
