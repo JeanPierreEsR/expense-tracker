@@ -3185,8 +3185,17 @@
         <p class="hint" id="reassign-info"></p>
         <p class="hint" id="reassign-hint" data-i18n="reassign.hint">Select the loans this repayment is for. They are paid oldest first, until the repayment runs out. Whatever is left goes to the oldest of the others.</p>
         <div id="reassign-fields">
-          <label for="reassign-amount" data-i18n="field.amount">Amount</label>
+          <label for="reassign-amount" id="reassign-amount-label" data-i18n="field.amount">Amount</label>
           <input type="text" inputmode="decimal" id="reassign-amount" placeholder="0.00">
+          <div id="reassign-rate-field" hidden>
+            <label for="reassign-rate" data-i18n="paidOther.rate">Exchange rate you agreed</label>
+            <div class="rate-equation">
+              <span class="rate-equation-label" id="reassign-rate-left"></span>
+              <span class="rate-equation-eq">=</span>
+              <span class="rate-equation-label" id="reassign-rate-right"></span>
+              <input type="text" inputmode="decimal" id="reassign-rate" data-amount-kind="rate" placeholder="0.00">
+            </div>
+          </div>
           <label for="reassign-date" data-i18n="field.date">Date</label>
           <input type="date" id="reassign-date">
           <label for="reassign-pm" data-i18n="field.paymentMethod">Payment method</label>
@@ -3562,6 +3571,61 @@
     </div>
   </div>
 
+  <!-- A debt repaid in another currency (owner, 2026-12-28): the rate agreed, what it pays, and which loans (askPaidOther_). -->
+  <div id="paid-other-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
+    <div class="currency-modal">
+      <div class="currency-modal-header">
+        <span id="paid-other-title"></span>
+        <button type="button" id="paid-other-close" class="currency-modal-close">✕</button>
+      </div>
+      <div class="budget-modal-body">
+        <div class="status-msg" id="paid-other-loading" hidden></div>
+        <div id="paid-other-content">
+          <p id="paid-other-text"></p>
+          <label for="paid-other-rate" data-i18n="paidOther.rate">Exchange rate you agreed</label>
+          <div class="rate-equation">
+            <span class="rate-equation-label" id="paid-other-rate-left"></span>
+            <span class="rate-equation-eq">=</span>
+            <span class="rate-equation-label" id="paid-other-rate-right"></span>
+            <input type="text" inputmode="decimal" id="paid-other-rate" data-amount-kind="rate" placeholder="0.00">
+          </div>
+          <p class="hint" id="paid-other-rate-hint"></p>
+          <p class="paid-other-result" id="paid-other-result" aria-live="polite"></p>
+          <div id="paid-other-choose" hidden>
+            <button type="button" class="add-inline" id="paid-other-choose-btn" data-i18n="settle.chooseLoans">Choose which loans this pays</button>
+            <div id="paid-other-choose-panel" hidden>
+              <p class="hint" id="paid-other-choose-hint" data-i18n="settle.chooseHint">Select the loans this payment is for. They are paid oldest first, until the payment runs out. Whatever is left goes to the oldest of the others.</p>
+              <div id="paid-other-choose-list"></div>
+              <div class="reassign-limit-box" id="paid-other-choose-limit-row" hidden>
+                <label class="reassign-limit-label">
+                  <input type="checkbox" id="paid-other-choose-limit">
+                  <span data-i18n="reassign.limit">Pay only the selected loans</span>
+                </label>
+              </div>
+              <p class="hint" id="paid-other-choose-summary" aria-live="polite"></p>
+              <div class="reassign-limit-box" id="paid-other-choose-forgive-row" hidden>
+                <label class="reassign-limit-label">
+                  <input type="checkbox" id="paid-other-choose-forgive" checked>
+                  <span id="paid-other-choose-forgive-text"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="reassign-limit-box" id="paid-other-one-forgive-row" hidden>
+            <label class="reassign-limit-label">
+              <input type="checkbox" id="paid-other-one-forgive" checked>
+              <span id="paid-other-one-forgive-text"></span>
+            </label>
+          </div>
+          <p class="hint error-text" role="alert" id="paid-other-error"></p>
+          <button type="button" class="primary" id="paid-other-yes"></button>
+          <button type="button" class="secondary-choice" id="paid-other-no" data-i18n="paidOther.no">No, it is something else</button>
+          <button type="button" class="cancel-edit-btn" id="paid-other-back" data-i18n="owed.back">Go back and change it</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="settlement-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
@@ -3577,8 +3641,9 @@
         <p class="hint" id="settlement-list-empty-note" hidden data-i18n="settle.empty">No repayments recorded yet.</p>
 
         <div id="settlement-form">
-          <label for="settlement-amount" data-i18n="field.amount">Amount</label>
+          <label for="settlement-amount" id="settlement-amount-label" data-i18n="field.amount">Amount</label>
           <input type="text" inputmode="decimal" id="settlement-amount" placeholder="0.00">
+          <button type="button" class="add-inline" id="settlement-other-cur-btn" hidden></button>
           <p class="hint" id="settlement-overpay-note" hidden></p>
           <div id="settlement-overpay-block" hidden>
             <label for="settlement-overpay-pick" id="settlement-overpay-pick-label"></label>

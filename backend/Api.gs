@@ -890,6 +890,7 @@ function routeActionSwitch_(action, payload) {
     case 'setCardStatementDue': return setCardStatementDue(payload);
     case 'listLoanBalances': return listLoanBalances(payload);
     case 'getFriendLoanDetail': return getFriendLoanDetail(payload.friendId);
+    case 'getRepayOtherCurrency': return getRepayOtherCurrency(payload);
     case 'getFriendRepaymentHistory': return getFriendRepaymentHistory(payload);
     case 'reassignRepayment': return reassignRepayment(payload);
     case 'recordRepaymentEntry': return recordRepaymentEntry(payload);

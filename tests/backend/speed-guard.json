@@ -31,6 +31,7 @@
  "getProjectionMethodSettings": 1,
  "getProjections": 13,
  "getRecurringExpenseSplits": 1,
+ "getRepayOtherCurrency": 4,
  "getSpendingPace": 0,
  "getStartupBundle": 17,
  "getStatementFormat": 0,

@@ -4274,6 +4274,7 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .loan-forgive-pick .loan-forgive-choice > span:first-child { display: flex; flex-direction: column; min-width: 0; }
 
 /* "+" → Repayment: what is owed, under the person (design review batch 3). */
+.paid-other-result { font-weight: 600; margin: 14px 0; }
 .repayment-nothing-owed.owed-some { color: var(--text); font-weight: 600; }
 
 /* The "+" form's Save stays at the bottom of the sheet while it scrolls (design review batch 4). */

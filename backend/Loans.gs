@@ -290,8 +290,11 @@ function fitRepaymentsToShare_(loan, newAmount) {
         updateRowFields_('Settlements', s.id, { amount: round2_(Number(s.amount) - cut) });
         if (pair) { updateRowFields_('Settlements', pair.id, { amount: round2_(Number(pair.amount) - cut) }); updateLoanStatusFromSettlements_(pair.loan_id); }
       } else if (s.transfer_entry_id) {
-        updateRowFields_('Settlements', s.id, { amount: round2_(Number(s.amount) - cut), moved_out: round2_((Number(s.moved_out) || 0) + cut) });
-        transfers[s.transfer_entry_id] = round2_((transfers[s.transfer_entry_id] || 0) + cut);
+        var less = settlementAmountFields_(s, round2_(Number(s.amount) - cut));
+        // (paid in another currency: what goes to the extra is the money that moved, not the debt's amount)
+        var out = s.paid_currency ? round2_(Number(s.paid_amount) - less.paid_amount) : cut;
+        updateRowFields_('Settlements', s.id, Object.assign(less, { moved_out: round2_((Number(s.moved_out) || 0) + cut) }));
+        transfers[s.transfer_entry_id] = round2_((transfers[s.transfer_entry_id] || 0) + out);
       } else return;
       left = round2_(left - cut);
     });
@@ -301,8 +304,10 @@ function fitRepaymentsToShare_(loan, newAmount) {
     rows.forEach(function (s) {
       if (need <= 0.004 || !s.transfer_entry_id || !(Number(s.moved_out) > 0.004)) return;
       var back = round2_(Math.min(need, Number(s.moved_out)));
-      updateRowFields_('Settlements', s.id, { amount: round2_(Number(s.amount) + back), moved_out: round2_(Number(s.moved_out) - back) || '' });
-      transfers[s.transfer_entry_id] = round2_((transfers[s.transfer_entry_id] || 0) + back);
+      var more = settlementAmountFields_(s, round2_(Number(s.amount) + back));
+      var inn = s.paid_currency ? round2_(more.paid_amount - Number(s.paid_amount)) : back;
+      updateRowFields_('Settlements', s.id, Object.assign(more, { moved_out: round2_(Number(s.moved_out) - back) || '' }));
+      transfers[s.transfer_entry_id] = round2_((transfers[s.transfer_entry_id] || 0) + inn);
       need = round2_(need - back);
     });
     Object.keys(transfers).forEach(function (teId) { moveToRepaymentExtra_(loanRow, teId, -transfers[teId]); });
@@ -323,7 +328,7 @@ function moveToRepaymentExtra_(loan, transferEntryId, amount) {
     } else {
       var follows = companyOfLoans_(loansByIds_(group.map(function (s) { return s.loan_id; }).concat([loan.id])));
       gap = createOverpaymentEntry_(loan.direction === 'they_owe_me' ? 'income' : 'expense', Object.assign({
-        friend_id: loan.friend_id, amount: round2_(amount), currency: loan.currency,
+        friend_id: loan.friend_id, amount: round2_(amount), currency: (paidOfRows_(group) || loan).currency,
         date: te ? String(te.date) : Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd'),
         payment_method_id: te ? te.payment_method_id : '', pending: true
       }, follows));
@@ -409,7 +414,13 @@ function refundAndDeleteRepaidLoan_(loan) {
     // Which repayments (money movements) this came from, so "Apply to a loan" can attach it to them again later.
     var sources = {};
     mine.forEach(function (s) {
-      if (!s.offset_loan_id && s.transfer_entry_id) sources[s.transfer_entry_id] = (sources[s.transfer_entry_id] || 0) + Number(s.amount);
+      if (s.offset_loan_id || !s.transfer_entry_id) return;
+      if (!s.paid_currency) { sources[s.transfer_entry_id] = (sources[s.transfer_entry_id] || 0) + Number(s.amount); return; }
+      // Paid in another currency: its rate and the money are kept too, for the rows "Apply to a loan" writes.
+      var kept = sources[s.transfer_entry_id] || { amount: 0, paid: { currency: s.paid_currency, amount: 0, rate: Number(s.paid_rate), rate_base: s.paid_rate_base } };
+      kept.amount = round2_(kept.amount + Number(s.amount));
+      kept.paid.amount = round2_(kept.paid.amount + Number(s.paid_amount));
+      sources[s.transfer_entry_id] = kept;
     });
     var friendPaid = loan.direction === 'they_owe_me';   // the friend had paid the owner (else the owner had paid the friend)
     var refund = {
@@ -531,8 +542,8 @@ function applyUnappliedPayment(payload) {
   var sourceMap = {};
   try { sourceMap = JSON.parse(loan.unapplied_sources || '{}') || {}; } catch (err) { sourceMap = {}; }
   var sources = Object.keys(sourceMap).map(function (tid) {
-    var te = getEntryById_(tid);
-    return { tid: tid, amt: Number(sourceMap[tid]), date: te ? te.date : '', pm: te ? (te.payment_method_id || '') : '' };
+    var te = getEntryById_(tid), kept = sourceMap[tid], paid = kept && kept.paid ? kept.paid : null;
+    return { tid: tid, paid: paid, amt: Number(paid ? kept.amount : kept), date: te ? te.date : '', pm: te ? (te.payment_method_id || '') : '' };
   }).filter(function (x) { return x.amt > 0.004; }).sort(function (a, b) { return a.date < b.date ? -1 : (a.date > b.date ? 1 : 0); });
   var today = Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd');
 
@@ -542,7 +553,12 @@ function applyUnappliedPayment(payload) {
     while (need > 0.004 && sources.length) {
       var src = sources[0];
       var chunk = Math.round(Math.min(need, src.amt) * 100) / 100;
-      recordSettlementRow_(item.loan_id, src.date || today, chunk, src.pm, '', src.tid);
+      var share = null;
+      if (src.paid) {   // the last piece takes what is left of the money, so nothing is lost to rounding
+        share = src.amt - chunk <= 0.004 ? Object.assign({}, src.paid) : paidShares_([chunk, 0], src.paid.amount, src.paid)[0];
+        src.paid = Object.assign({}, src.paid, { amount: round2_(src.paid.amount - share.amount) });
+      }
+      recordSettlementRow_(item.loan_id, src.date || today, chunk, src.pm, '', src.tid, false, '', '', share);
       src.amt = Math.round((src.amt - chunk) * 100) / 100;
       need = Math.round((need - chunk) * 100) / 100;
       if (src.amt <= 0.004) sources.shift();
@@ -557,7 +573,7 @@ function applyUnappliedPayment(payload) {
     deleteRowsWhere_('Loans', function (row) { return row.id === loan.id; });
   } else {
     var rest = {};
-    sources.forEach(function (x) { rest[x.tid] = x.amt; });
+    sources.forEach(function (x) { rest[x.tid] = x.paid ? { amount: x.amt, paid: x.paid } : x.amt; });
     updateRowFields_('Loans', loan.id, { amount: left, unapplied_sources: JSON.stringify(rest) });
   }
   return { done: true, applied: applied, left: left };
@@ -1177,8 +1193,14 @@ function updateLoanStatusFromSettlements_(loanId) {
   if (String(loan.pending_income) === '1') syncWaitingIncomeMarker_(loan, status);
 }
 
-function recordSettlementRow_(loanId, date, amount, paymentMethodId, offsetLoanId, transferEntryId, limited, gapEntryId, gapLoanId) {
+// `paid` = this row's share of money that came in another currency ({ currency, amount, rate, rate_base }, RepayOtherCurrency.gs).
+function recordSettlementRow_(loanId, date, amount, paymentMethodId, offsetLoanId, transferEntryId, limited, gapEntryId, gapLoanId, paid) {
+  if (paid) ensureSettlementsPaidColumns_();
   appendRowObject('Settlements', {
+    paid_currency: paid ? paid.currency : '',
+    paid_amount: paid ? paid.amount : '',
+    paid_rate: paid ? paid.rate : '',
+    paid_rate_base: paid ? paid.rate_base : '',
     limited: limited ? 1 : '',
     gap_entry_id: gapEntryId || '',
     gap_loan_id: gapLoanId || '',
@@ -1210,11 +1232,11 @@ function recalculateRepaymentTransferEntry_(transferEntryId) {
   if (!transferEntryId) return;
   var total = getAllRows('Settlements')
     .filter(function (s) { return s.transfer_entry_id === transferEntryId; })
-    .reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
+    .reduce(function (sum, s) { return sum + Number(s.paid_currency ? s.paid_amount : s.amount); }, 0);   // (the money that moved, in its own currency)
   if (total <= 0.004) {
     deleteEntry_(transferEntryId);
   } else {
-    setEntryField_(transferEntryId, 'amount', total);
+    setEntryField_(transferEntryId, 'amount', round2_(total));
   }
 }
 
@@ -1249,6 +1271,9 @@ function recordRepayment(payload) {
   if (payload.direction !== 'they_owe_me' && payload.direction !== 'i_owe_them') {
     throw new Error(tr_('err.invalidDirection'));
   }
+  // Paid in another currency at an agreed rate (RepayOtherCurrency.gs): from here on `payload.amount` is the debt's side of it.
+  var paid = paidWith_(payload.paid_with, payload.currency || homeCurrency_());
+  if (paid) payload = Object.assign({}, payload, { amount: round2_(paid.amount * paidPer_(paid)) });
   checkMoneyFields_(payload);
   var currency = payload.currency || homeCurrency_();
   // Business pack: from a project screen only THAT project's loans are paid down and offset. Blank = today's behaviour
@@ -1305,7 +1330,7 @@ function recordRepayment(payload) {
   if (payload.ask_if_nothing_owed && !primary.length) return { nothing_owed: true, overpaid: 0, currency: currency };
 
   // The person chose which loans this pays (optional): { loan_id, amount } rows. Checked before anything is written.
-  var allocations = cleanRepaymentAllocations_(payload.allocations, primary, Number(payload.amount));
+  var allocations = cleanRepaymentAllocations_(payload.allocations, primary, Number(payload.amount) + (paid ? paidTolerance_(paid) : 0));
   // "Pay only the selected loans" (owner, 2026-11-28; as reassignRepayment): nothing spills onto the other loans; what the chosen
   // loans cannot take is the extra (income / expense), as when more than everything owed is paid. Ignored with no loans chosen.
   var limit = payload.limit === true && allocations.length > 0;
@@ -1344,13 +1369,22 @@ function recordRepayment(payload) {
   var appliedAmount = limit
     ? Math.round(allocations.reduce(function (n, a) { return n + a.amount; }, 0) * 100) / 100
     : Math.min(Number(payload.amount), primaryRemainingAfterPhase1);
+  // The other currency's cents cannot always hit the debt exactly: a difference that is only that rounding settles it whole.
+  var extraMoney = 0, moneyApplied = appliedAmount;
+  if (paid) {
+    var due = limit ? appliedAmount : primaryRemainingAfterPhase1;
+    if (due > 0.004 && Math.abs(Number(payload.amount) - due) <= paidTolerance_(paid)) payload.amount = appliedAmount = round2_(due);
+    extraMoney = appliedAmount > 0.004 ? Math.max(0, round2_(paid.amount - appliedAmount / paidPer_(paid))) : paid.amount;
+    if (Number(payload.amount) - appliedAmount <= 0.004) extraMoney = 0;
+    moneyApplied = round2_(paid.amount - extraMoney);
+  }
   var transferEntryId = '';
   if (appliedAmount > 0.004) {
     var repaymentTransferEntry = createTransferEntry_({
       id: clientId,
       date: payload.date,
-      amount: appliedAmount,
-      currency: currency,
+      amount: moneyApplied,
+      currency: paid ? paid.currency : currency,
       payment_method_id: payload.payment_method_id,
       description: payload.description || (payload.direction === 'they_owe_me'
         ? tr_('desc.repaymentFrom', { name: friend.name })
@@ -1363,9 +1397,10 @@ function recordRepayment(payload) {
   // phase 1 left off. The loans the person chose are paid first, by the amounts assigned; whatever is left of the
   // payment continues FIFO over the others.
   var cashLeft = Number(payload.amount);
+  var rowsToWrite = [];   // written together below: a payment in another currency is shared over all of them
   allocations.forEach(function (a) {
     var idx = primary.findIndex(function (l) { return l.id === a.loan_id; });
-    recordSettlementRow_(a.loan_id, payload.date, a.amount, payload.payment_method_id || '', '', transferEntryId, limit);
+    rowsToWrite.push({ loan_id: a.loan_id, amount: a.amount, limited: limit });
     primaryLeft[idx] -= a.amount;
     cashLeft -= a.amount;
     touchedLoanIds[a.loan_id] = true;
@@ -1374,13 +1409,17 @@ function recordRepayment(payload) {
     var loan = primary[pi];
     var applyAmt = Math.min(cashLeft, primaryLeft[pi]);
     if (applyAmt > 0.004) {
-      recordSettlementRow_(loan.id, payload.date, applyAmt, payload.payment_method_id || '', '', transferEntryId);
+      rowsToWrite.push({ loan_id: loan.id, amount: applyAmt });
       primaryLeft[pi] -= applyAmt;
       cashLeft -= applyAmt;
       touchedLoanIds[loan.id] = true;
     }
     if (primaryLeft[pi] <= 0.004) pi++;
   }
+  var shares = paid ? paidShares_(rowsToWrite.map(function (w) { return w.amount; }), moneyApplied, paid) : [];
+  rowsToWrite.forEach(function (w, i) {
+    recordSettlementRow_(w.loan_id, payload.date, w.amount, payload.payment_method_id || '', '', transferEntryId, w.limited, '', '', shares[i]);
+  });
 
   Object.keys(touchedLoanIds).forEach(updateLoanStatusFromSettlements_);
 
@@ -1393,7 +1432,8 @@ function recordRepayment(payload) {
   // confirmed when the caller already has a category (overpay_category_id),
   // otherwise as a PENDING entry in the review queue to categorise later. It
   // used to depend on a second screen the owner could simply close.
-  var overpaid = cashLeft > 0.004 ? cashLeft : 0;
+  var overpaid = paid ? extraMoney : cashLeft > 0.004 ? cashLeft : 0;
+  var extraCurrency = paid ? paid.currency : currency;   // the extra is money that moved, never the debt
   var overpaymentEntry = null;
   if (overpaid > 0) {
     // A company copy: the extra follows the loans this payment paid (or cancelled out).
@@ -1401,7 +1441,7 @@ function recordRepayment(payload) {
     overpaymentEntry = createOverpaymentEntry_(payload.direction === 'they_owe_me' ? 'income' : 'expense', Object.assign({
       friend_id: payload.friend_id,
       amount: Math.round(overpaid * 100) / 100,
-      currency: currency,
+      currency: extraCurrency,
       date: payload.date,
       payment_method_id: payload.payment_method_id,
       category_id: payload.overpay_category_id || '',
@@ -1431,7 +1471,8 @@ function recordRepayment(payload) {
     }
   }
 
-  return { overpaid: overpaid, currency: currency, overpayment_entry: overpaymentEntry, forgiven: forgiven };
+  // `currency` goes with `overpaid`, `debt_currency` with `forgiven` (the same one unless it was paid in another currency).
+  return { overpaid: overpaid, currency: extraCurrency, debt_currency: currency, overpayment_entry: overpaymentEntry, forgiven: forgiven };
 }
 
 // What counts as a rounding difference left on a loan (owner, 2026-11-28): less than 1.00 of its currency.
@@ -2272,10 +2313,11 @@ function convertEntryInto_(payload, kind) {
       require_owed: payload.require_owed,                 // Telegram: income with nothing owed stays income
       allocations: payload.allocations,                   // the loans the person chose (Home, owner 2026-11-23); none = oldest first
       limit: payload.limit,                               // only those loans; the rest is the extra (owner, 2026-11-28)
-      forgive_rest: payload.forgive_rest                  // a rounding difference left on them is forgiven
+      forgive_rest: payload.forgive_rest,                 // a rounding difference left on them is forgiven
+      paid_with: payload.paid_with                        // the money came in another currency, at the rate agreed
     });
     rememberPayeeHabit_(entry, 'repayment', payload);
-    return { overpaid: result.overpaid, currency: result.currency, overpayment_entry: result.overpayment_entry, forgiven: result.forgiven };
+    return { overpaid: result.overpaid, currency: result.currency, debt_currency: result.debt_currency, overpayment_entry: result.overpayment_entry, forgiven: result.forgiven };
   } catch (err) {
     // Undo: remove whatever was written, put the original back exactly as
     // it was.
@@ -2747,6 +2789,7 @@ function getEntryRepaymentLinksBase_(payload, read) {
   // The repayment's extra (income / expense) entry, if it has one: turning the repayment into something else replaces the
   // WHOLE repayment (loans + extra), so the phone needs its amount (see repaymentExtraEntries_).
   var extraEntry = repaymentExtraEntries_(linked)[0] || null;
+  var paidIn = paidOfRows_(linked);
   return {
     loan: false,
     refunds: refunds,
@@ -2755,8 +2798,8 @@ function getEntryRepaymentLinksBase_(payload, read) {
       friend_id: first ? first.friend_id : '',
       entry_id: id,
       direction: first ? first.direction : '',
-      currency: first ? first.currency : '',
-      total: linked.reduce(function (sum, s) { return sum + Number(s.amount); }, 0),
+      currency: paidIn ? paidIn.currency : first ? first.currency : '',   // the entry's own: the money that moved
+      total: paidIn ? paidIn.amount : linked.reduce(function (sum, s) { return sum + Number(s.amount); }, 0),
       extra: extraEntry ? { id: extraEntry.id, type: extraEntry.type, amount: Number(extraEntry.amount) } : null
     }
   };
@@ -3095,7 +3138,8 @@ function updateSettlement(payload) {
   var rowIndex = findRowIndexById(sheet, headers, payload.id);
   if (rowIndex === -1) throw new Error(tr_('err.repaymentNotFound'));
   setCellByRow_(sheet, headers, rowIndex, 'date', payload.date);
-  setCellByRow_(sheet, headers, rowIndex, 'amount', Number(payload.amount));
+  var amountCells = settlementAmountFields_(existing, Number(payload.amount));
+  Object.keys(amountCells).forEach(function (name) { setCellByRow_(sheet, headers, rowIndex, name, amountCells[name]); });
   setCellByRow_(sheet, headers, rowIndex, 'payment_method_id', payload.payment_method_id || '');
   if (target.id !== existing.loan_id) setCellByRow_(sheet, headers, rowIndex, 'loan_id', target.id);
 
@@ -3363,6 +3407,7 @@ function getFriendRepaymentHistory(payload) {
     if (!s.offset_loan_id && s.transfer_entry_id && groups[s.transfer_entry_id]) {
       var g = groups[s.transfer_entry_id];
       g.amount += part.amount;
+      g.rows.push(s);
       if (s.limited) g.limited = true;
       if (s.gap_entry_id && !g.gap_entry_id) g.gap_entry_id = s.gap_entry_id;
       if (s.gap_loan_id && !g.gap_loan_id) g.gap_loan_id = s.gap_loan_id;
@@ -3376,7 +3421,7 @@ function getFriendRepaymentHistory(payload) {
       is_offset: !!s.offset_loan_id, loan_description: label(loan), loan_date: loan.date,
       offset_loan_description: s.offset_loan_id ? label(loanById[s.offset_loan_id]) : '',
       payment_method_id: s.payment_method_id || '', has_transfer_entry: !!s.transfer_entry_id, transfer_entry_id: s.transfer_entry_id || '',
-      parts: s.offset_loan_id ? [] : [part],
+      parts: s.offset_loan_id ? [] : [part], rows: [s],
       limited: !!s.limited && !s.offset_loan_id,
       gap_entry_id: (!s.offset_loan_id && s.gap_entry_id) || '',
       gap_loan_id: (!s.offset_loan_id && s.gap_loan_id) || ''   // its extra was turned into a loan: never linked to another entry
@@ -3394,10 +3439,15 @@ function getFriendRepaymentHistory(payload) {
   lines.forEach(function (l) {
     l.applied = Math.round(l.amount * 100) / 100;
     l.unapplied = 0;
+    var paid = paidOfRows_(l.rows);   // the money came in another currency: `paid_in` is what moved, the rest of the line is the debt's side
+    delete l.rows;
+    if (paid) l.paid_in = { currency: paid.currency, amount: paid.amount, rate: paid.rate, rate_base: paid.rate_base, per: paidPer_(paid) };
     if (!l.is_offset && l.transfer_entry_id) {
       var te = getEntryById_(l.transfer_entry_id);
       var teAmount = te ? Math.round(Number(te.amount) * 100) / 100 : 0;
-      if (teAmount - l.applied > 0.004) l.unapplied = Math.round((teAmount - l.applied) * 100) / 100;
+      if (paid) {
+        if (teAmount - paid.amount > 0.004) { l.unapplied = round2_((teAmount - paid.amount) * paidPer_(paid)); l.paid_in.amount = teAmount; }
+      } else if (teAmount - l.applied > 0.004) l.unapplied = Math.round((teAmount - l.applied) * 100) / 100;
     }
     var held = !l.is_offset && l.transfer_entry_id ? withholdingsOfEntry_(l.transfer_entry_id) : [];
     if (held.length) l.withheld = withheldTotal_(held);   // the tax kept for SUNAT: deleting this repayment takes it too
@@ -3405,9 +3455,10 @@ function getFriendRepaymentHistory(payload) {
     l.gap = null;
     if (!l.is_offset && l.gap_entry_id) {
       var ge = getEntryById_(l.gap_entry_id);
-      if (ge) l.gap = { entry_id: ge.id, amount: Math.round(Number(ge.amount) * 100) / 100, type: ge.type, status: ge.status };
+      if (ge) l.gap = { entry_id: ge.id, amount: Math.round(Number(ge.amount) * 100) / 100, type: ge.type, status: ge.status, currency: ge.currency };
     }
-    l.amount = Math.round((l.applied + l.unapplied + (l.gap ? l.gap.amount : 0)) * 100) / 100;
+    if (paid && l.gap) l.paid_in.amount = round2_(l.paid_in.amount + l.gap.amount);
+    l.amount = Math.round((l.applied + l.unapplied + (l.gap && !paid ? l.gap.amount : 0)) * 100) / 100;
   });
   lines.sort(function (a, b) { return a.date < b.date ? 1 : (a.date > b.date ? -1 : 0); });
 
@@ -3447,7 +3498,7 @@ function unlinkCrossCurrencyGapEntries_() {
   getAllRows('Entries').forEach(function (e) { entryCur[e.id] = String(e.currency || '').trim(); });
   var sh = null, h = null, n = 0;
   getAllRows('Settlements').forEach(function (st) {
-    if (!st.gap_entry_id || !entryCur[st.gap_entry_id] || !loanCur[st.loan_id] || sameCurrency_(entryCur[st.gap_entry_id], loanCur[st.loan_id])) return;
+    if (!st.gap_entry_id || !entryCur[st.gap_entry_id] || !loanCur[st.loan_id] || sameCurrency_(entryCur[st.gap_entry_id], st.paid_currency || loanCur[st.loan_id])) return;   // (paid in another currency: its extra is in that one)
     if (!sh) { sh = getSheet('Settlements'); h = getHeaders(sh); }
     setCellByRow_(sh, h, findRowIndexById(sh, h, st.id), 'gap_entry_id', '');
     n++;
@@ -3465,7 +3516,7 @@ function linkEarlierGapEntries_(lines, loans) {
   var gapSheet = null, gapHeaders = null;
   var claimed = {};
   getAllRows('Settlements').forEach(function (st) { if (st.gap_entry_id) claimed[st.gap_entry_id] = true; });
-  var candidates = lines.filter(function (l) { return !l.is_offset && !l.gap_entry_id && !l.gap_loan_id && l.transfer_entry_id; });
+  var candidates = lines.filter(function (l) { return !l.is_offset && !l.gap_entry_id && !l.gap_loan_id && l.transfer_entry_id && !l.rows.some(function (s) { return s.paid_currency; }); });
   if (!candidates.length) return;
   var entries = getAllRows('Entries');
   candidates.forEach(function (line) {
@@ -3516,7 +3567,10 @@ function reassignRepayment(payload) {
   var anchorLoan = getAllRows('Loans').find(function (l) { return l.id === first.loan_id; });
   if (!anchorLoan) throw new Error(tr_('err.loanNotFound'));
 
-  var oldTotal = Math.round(group.reduce(function (sum, s) { return sum + Number(s.amount); }, 0) * 100) / 100;
+  // Paid in another currency: every total here (and `payload.amount`) is the money that moved; only the loans take the debt's side.
+  var paid = paidOfRows_(group);
+  var oldTotal = paid ? paid.amount : Math.round(group.reduce(function (sum, s) { return sum + Number(s.amount); }, 0) * 100) / 100;
+  if (paid && payload.rate) paid = paidWith_({ currency: paid.currency, amount: paid.amount, rate: payload.rate, rate_base: paid.rate_base }, anchorLoan.currency);
   // An extra already turned into a loan stays remembered on the rewritten rows (bank statements: one line for both).
   var gapLoanId = (group.find(function (s) { return s.gap_loan_id; }) || {}).gap_loan_id || '';
   // The total that arrived = what sits on loans + the part held in its income/expense entry (if any).
@@ -3552,7 +3606,13 @@ function reassignRepayment(payload) {
   if (!limit) ordered = ordered.concat(candidates.filter(function (c) { return !chosen[c.loan.id]; }));
 
   var plan = [];
-  var left = total;
+  var left = total, slack = 0.01;
+  if (paid) {
+    slack = paidTolerance_(paid);
+    left = round2_(total * paidPer_(paid));
+    var rooms = round2_(ordered.reduce(function (n, c) { return n + c.room; }, 0));
+    if (Math.abs(left - rooms) <= slack) left = rooms;   // only the other currency's cents: the loans are settled whole
+  }
   ordered.forEach(function (c) {
     if (left <= 0.004) return;
     var take = Math.round(Math.min(c.room, left) * 100) / 100;
@@ -3561,8 +3621,8 @@ function reassignRepayment(payload) {
   var gap = 0;
   if (limit) {
     if (!plan.length) throw new Error(tr_('repay.applyNoRoom'));
-    gap = left > 0.004 ? Math.round(left * 100) / 100 : 0;
-  } else if (left > 0.01) {
+    gap = left > 0.004 ? Math.round((paid ? left / paidPer_(paid) : left) * 100) / 100 : 0;
+  } else if (left > slack) {
     throw new Error(tr_('repay.reassignNoRoom'));
   }
 
@@ -3583,7 +3643,7 @@ function reassignRepayment(payload) {
       var gapEntry = createOverpaymentEntry_(gapType, Object.assign({
         friend_id: anchorLoan.friend_id,
         amount: gap,
-        currency: anchorLoan.currency,
+        currency: paid ? paid.currency : anchorLoan.currency,
         date: newDate,
         payment_method_id: newPm,
         category_id: payload.overpay_category_id || '',
@@ -3606,8 +3666,9 @@ function reassignRepayment(payload) {
   var ids = {};
   group.forEach(function (s) { ids[s.id] = true; });
   deleteRowsWhere_('Settlements', function (s) { return ids[s.id]; });
-  plan.forEach(function (item) {
-    recordSettlementRow_(item.loan_id, newDate, item.amount, newPm, '', first.transfer_entry_id || '', limit, gapEntryId, gapLoanId);
+  var shares = paid ? paidShares_(plan.map(function (x) { return x.amount; }), round2_(total - gap), paid) : [];
+  plan.forEach(function (item, i) {
+    recordSettlementRow_(item.loan_id, newDate, item.amount, newPm, '', first.transfer_entry_id || '', limit, gapEntryId, gapLoanId, shares[i]);
     touched[item.loan_id] = true;
   });
   Object.keys(touched).forEach(updateLoanStatusFromSettlements_);

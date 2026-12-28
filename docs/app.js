@@ -5465,6 +5465,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       if (businessOn()) fields.project_id = businessPickProjectId_();   // the debt (or the repayment's scope) belongs to this project
       let result;
       let extraNote = "";
+      let debtCur = currency;   // the debt's own currency when it was paid in another one
       let nothingOwedChoice = null;   // "before" | "entry" when nothing was owed and the person said what the money is
       lastNothingOwedChoice_ = null;
       lastOpeningDebt_ = openingDebt;
@@ -5546,6 +5547,13 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           }
           if (!await askConfirmApp_(repaymentCancelText_(true) + noDebtsInCurrencyText_(friendId, direction, currency), tr("confirmBtn.yes"), { plain: true })) return;
         }
+        // Money in another currency than the debt (owner, 2026-12-28): asked while the form is still open.
+        let paidOther = null;
+        if (!isLoanKind && !loanToRepayment && !rerecordRepayment && onlyOtherOwedBy_(friendId, direction, currency)) {
+          paidOther = await askPaidOther_({ friendId, friendName, direction, paidCur: currency, amount, date, projectId: fields.project_id, canBeOther: true });
+          if (!paidOther) return;   // back to the form, nothing changed
+          if (paidOther === "no") paidOther = null; else debtCur = paidOther.currency;
+        }
         // From the edit pop-up: it closes now while the server works ("💾 Saving…" says so, saving standard), and comes back
         // with what was typed and the reason if the conversion is refused (owner, 2026-11-10) — the form itself is the message,
         // so no extra alert on top of it.
@@ -5573,6 +5581,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           const one = !(chosen && chosen.length) ? oneForgiveAlloc_(CHOOSE_ENTRY_) : null;
           if (one) Object.assign(conversionPayload, { allocations: [one], limit: true, forgive_rest: true });   // one loan, its small rest forgiven
         }
+        if (paidOther) Object.assign(conversionPayload, paidOther);
         // "Saving…" stays until the lists have caught up (refreshAfterPopupEdit below; loading sweep 2026-12-18: it went at the
         // server's answer and the lists changed seconds later); a refusal takes it away at once.
         try {
@@ -5598,13 +5607,22 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         if (repayPayload.limit && chooseForgiveOn_(CHOOSE_ENTRY_)) repayPayload.forgive_rest = true;   // and a small rest on them forgiven
         const one = !(chosen && chosen.length) ? oneForgiveAlloc_(CHOOSE_ENTRY_) : null;
         if (one) Object.assign(repayPayload, { allocations: [one], limit: true, forgive_rest: true });   // one loan, its small rest forgiven
+        // Owed in another currency only: "Does this pay the PEN debt?" with the rate agreed (owner, 2026-12-28).
+        let otherAsked = false;
+        const askOther = async () => {
+          otherAsked = true;
+          const other = await askPaidOther_({ friendId, friendName, direction, paidCur: currency, amount, date, projectId: fields.project_id, canBeOther: true });
+          if (other && other !== "no") { Object.assign(repayPayload, other); debtCur = other.currency; }
+          return other;
+        };
+        if (!noConnection_() && onlyOtherOwedBy_(friendId, direction, currency) && !(await askOther())) return;   // back to the form, nothing saved
         // This save waits for the server's answer (it may ask what the money is). With no connection the form used to sit still with a
         // greyed Save and no word (testers 2.68.2): now it says it is waiting, and goes on by itself once the connection is back.
         // Something owed this way, by the phone's copy of the Loans list (owner, 2026-12-16: the form waited for the server): the
         // form closes at once and the repayment goes through the money queue like one saved from a friend's screen. The question
         // "nothing is owed — what is this money?" needs the server's answer, so only that case still waits. A list out of date
         // means at worst the extra lands in Needs review, and the toast says so.
-        if (moneyBackground_() && !fields.project_id && (owedOnPhone_(friendId, direction, currency) || 0) > 0.004) {
+        if (moneyBackground_() && !fields.project_id && (repayPayload.paid_with || (owedOnPhone_(friendId, direction, currency) || 0) > 0.004)) {
           queueMoneyAction_("recordRepayment", repayPayload, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`,
             { friendId, friendName, sayIfSettled: true });
           backgroundSaved = { kind: "money" };
@@ -5620,6 +5638,11 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         if (noConnection_()) showToast_(tr("repay.waitingNet"), false, 20000);
         if (((meta && meta.capabilities) || {}).repayNothingOwed) {
           result = await callApi("recordRepayment", { ...repayPayload, ask_if_nothing_owed: true });
+          if (result && result.nothing_owed && !otherAsked && paysOtherOn_()) {   // the phone's list of debts was not here yet
+            const other = await askOther();
+            if (!other) return;
+            if (other !== "no") result = await callApi("recordRepayment", repayPayload);
+          }
           if (result && result.nothing_owed) {
             nothingOwedChoice = await askNothingOwed_({ friendName, direction, currency, amount, categoryName: overpayCatName_() });
             lastNothingOwedChoice_ = nothingOwedChoice;
@@ -5653,7 +5676,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       }
       refreshLoans().catch(() => {});
       if (!isLoanKind && result && result.forgiven && result.forgiven.length) {
-        extraNote += tr("repay.forgivenRestNote", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) });
+        extraNote += tr("repay.forgivenRestNote", { cur: debtCur, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) });
       }
       showFormNotice_(nothingOwedChoice === "entry" ? extraNote
         : openingDebt ? tr(direction === "they_owe_me" ? "owed.openingSavedTheyOwe" : "owed.openingSavedIOwe", { name: friendName })
@@ -11130,7 +11153,7 @@ async function flushMoneyQueue_() {
           : extraCat ? tr("money.repaidExtraRecorded", { cur: result.currency, amount: moneyFmt(result.overpaid), category: extraCat.name })
           : tr(item.payload && item.payload.limit ? "money.repaidLimited" : "money.repaidExtra", { cur: result.currency, amount: moneyFmt(result.overpaid) }));
       } else if (item.action === "recordRepayment" && result && result.forgiven && result.forgiven.length) {
-        showToast_(tr("repay.forgivenRest", { cur: result.currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
+        showToast_(tr("repay.forgivenRest", { cur: result.debt_currency || result.currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       } else if (moneyStillSaving_()) {
         showToast_(tr("common.savingToast"), true);   // the next one is on its way: "Saved" waits for it
       } else {
@@ -41389,10 +41412,11 @@ async function openRepaymentHistory_(friendId, friendName, projectId, netText) {
         : [tr("history.on", { loan: escapeHtml(r.loan_description), date: listDate_(r.loan_date) })];
     // One total, split in what sits on loans and what is its own income/expense entry.
     const split = r.gap ? [tr("history.splitLoans", { amount: money(r.currency, r.applied) })] : [];
-    const metaLines = (acct ? [acct] : []).concat(split);
+    const paidIn = r.paid_in ? [tr("history.paidIn", { money: money(r.paid_in.currency, r.paid_in.amount), rate: strongRateLine_(r.paid_in.currency, r.currency, r.paid_in.per) })] : [];
+    const metaLines = (acct ? [acct] : []).concat(paidIn, split);
     // The loans it paid sit right under "On loans", slightly indented, as its detail; the income/expense part comes last.
     const whereHtml = where.map((m) => (r.gap ? `<div class="loan-detail-row-meta history-sub">${m}</div>` : `<div class="loan-detail-row-meta">${m}</div>`)).join("");
-    const gapHtml = r.gap ? `<div class="loan-detail-row-meta">${tr(r.gap.type === "income" ? "history.splitIncome" : "history.splitExpense", { amount: money(r.currency, r.gap.amount) })}</div>` : "";
+    const gapHtml = r.gap ? `<div class="loan-detail-row-meta">${tr(r.gap.type === "income" ? "history.splitIncome" : "history.splitExpense", { amount: money(r.paid_in ? r.paid_in.currency : r.currency, r.gap.amount) })}</div>` : "";
     const unappliedHtml = r.unapplied > 0.004 ? `<div class="loan-detail-row-meta"><em>${tr("history.unapplied", { amount: money(r.currency, r.unapplied) })}</em></div>` : "";
     row.innerHTML = `
       <div class="loan-detail-row-top">
@@ -41488,6 +41512,13 @@ async function undoCancelOut_(r) {
 // does the real work all-or-nothing.
 let reassignRepayment_ = null;
 
+// A repayment paid in another currency (`paidIn`): the amount box is the money that moved, the loans take the debt's side at the rate typed.
+function reassignPer_() {
+  const p = reassignRepayment_ && reassignRepayment_.paidIn;
+  if (!p) return 1;
+  const rate = parseFloat(sanitizeAmountInputValue(document.getElementById("reassign-rate").value)) || 0;
+  return !(rate > 0) ? 0 : p.rate_base === p.currency ? rate : 1 / rate;
+}
 function reassignPlan_() {
   const r = reassignRepayment_;
   const checked = new Set([...document.querySelectorAll("#reassign-list input[data-loan]")].filter((i) => i.checked).map((i) => i.dataset.loan));
@@ -41496,6 +41527,7 @@ function reassignPlan_() {
   const plan = [];
   const typed = r.mode === "apply" ? NaN : parseFloat(String(document.getElementById("reassign-amount").value).replace(/,/g, ""));
   let left = typed > 0 ? Math.round(typed * 100) / 100 : r.amount;
+  if (r.paidIn) left = paidDebtSide_(left, reassignPer_(), [Math.round(ordered.reduce((n, c) => n + c.room, 0) * 100) / 100]);
   ordered.forEach((c) => {
     if (left <= 0.004) return;
     const take = Math.round(Math.min(c.room, left) * 100) / 100;
@@ -41507,6 +41539,7 @@ function reassignPlan_() {
 function renderReassign_() {
   const r = reassignRepayment_;
   const { plan, left } = reassignPlan_();
+  const extraText = r.paidIn && reassignPer_() > 0 ? `${r.paidIn.currency} ${moneyFmt(left / reassignPer_())}` : `${r.currency} ${moneyFmt(left)}`;   // the extra is money that moved
   document.querySelectorAll("#reassign-list input[data-loan]").forEach((input) => {
     const item = plan.find((x) => x.id === input.dataset.loan);
     input.closest("label").querySelector(".settle-choose-assigned").textContent = item ? `${r.currency} ${moneyFmt(item.take)}` : "";
@@ -41528,7 +41561,7 @@ function renderReassign_() {
   gapEl.hidden = !(limit && left > 0.004 && plan.length);
   if (limit) {
     const income = r.direction === "they_owe_me";
-    if (left > 0.004 && plan.length) parts.push(tr(income ? "reassign.limitGapIncome" : "reassign.limitGapExpense", { amount: `${r.currency} ${moneyFmt(left)}` }));
+    if (left > 0.004 && plan.length) parts.push(tr(income ? "reassign.limitGapIncome" : "reassign.limitGapExpense", { amount: extraText }));
     document.getElementById("reassign-summary").textContent = plan.length ? parts.join(" · ") : tr("reassign.limitNone");
     document.getElementById("reassign-error").textContent = "";
     document.getElementById("reassign-save").disabled = !plan.length;
@@ -41548,7 +41581,17 @@ function openReassignRepayment_(r) {
     .filter((l) => l.direction === r.direction && l.currency === r.currency && l.status !== "forgiven" && l.remaining + (current[l.id] || 0) > 0.004)
     .map((l) => ({ id: l.id, date: l.date, description: l.description, room: l.remaining + (current[l.id] || 0) }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-  reassignRepayment_ = { id: r.id, amount: r.applied + (r.gap ? r.gap.amount : 0), currency: r.currency, direction: r.direction, candidates };
+  // The money that arrived: the loans' part plus the extra; paid in another currency, what moved in that one (less any part no longer on a loan).
+  const moved = r.paid_in ? Math.round((r.paid_in.amount - (r.unapplied || 0) / r.paid_in.per) * 100) / 100 : r.applied + (r.gap ? r.gap.amount : 0);
+  const movedCur = r.paid_in ? r.paid_in.currency : r.currency;
+  reassignRepayment_ = { id: r.id, amount: moved, currency: r.currency, direction: r.direction, candidates, paidIn: r.paid_in || null };
+  document.getElementById("reassign-rate-field").hidden = !r.paid_in;
+  if (r.paid_in) {
+    document.getElementById("reassign-rate-left").textContent = `${r.paid_in.rate_base} 1`;
+    document.getElementById("reassign-rate-right").textContent = r.paid_in.rate_base === r.currency ? r.paid_in.currency : r.currency;
+    document.getElementById("reassign-rate").value = String(r.paid_in.rate);
+  }
+  document.getElementById("reassign-amount-label").textContent = r.paid_in ? tr("paidOther.amountIn", { cur: r.paid_in.currency }) : tr("field.amount");
   document.getElementById("reassign-limit-row").hidden = false;
   document.getElementById("reassign-limit").checked = !!r.limited || !!r.gap;   // remembered; a repayment with its own income/expense entry is by nature limited
   const gapIncome = r.direction === "they_owe_me";
@@ -41582,19 +41625,20 @@ function openReassignRepayment_(r) {
   selectValue_.set.call(pmSel, ownPm);
   accountShortList_(pmSel);   // the five used most recently (its own account included), then More…
   document.getElementById("reassign-record").hidden = !(r.id && !r.is_offset && !r.has_transfer_entry);
-  document.getElementById("reassign-amount").value = (r.applied + (r.gap ? r.gap.amount : 0)).toFixed(2);   // the total that arrived
+  document.getElementById("reassign-amount").value = moved.toFixed(2);   // the total that arrived
   document.getElementById("reassign-date").value = r.date;
 
   // A real repayment (not an automatic cancel-out) can be deleted here, as a whole: loans part, money entry and extra together.
   reassignRepayment_.gapAmount = r.gap ? r.gap.amount : 0;
   reassignRepayment_.withheld = r.withheld || 0;
-  reassignRepayment_.applied = r.applied;
+  reassignRepayment_.applied = r.paid_in ? Math.round((moved - (r.gap ? r.gap.amount : 0)) * 100) / 100 : r.applied;
+  reassignRepayment_.movedCur = movedCur;
   document.getElementById("reassign-delete").hidden = !!r.is_offset;
 
   document.getElementById("reassign-modal-backdrop").classList.remove("reassign-loading");
   document.getElementById("reassign-title").textContent = tr("reassign.title");
   document.getElementById("reassign-hint").textContent = tr("reassign.hint");
-  document.getElementById("reassign-info").textContent = tr("reassign.info", { amount: `${r.currency} ${moneyFmt(r.applied + (r.gap ? r.gap.amount : 0))}`, date: listDate_(r.date) });
+  document.getElementById("reassign-info").textContent = tr("reassign.info", { amount: `${movedCur} ${moneyFmt(moved)}`, date: listDate_(r.date) });
   const list = document.getElementById("reassign-list");
   list.innerHTML = "";
   candidates.forEach((c) => {
@@ -41693,6 +41737,7 @@ document.getElementById("reassign-record-btn").addEventListener("click", () => {
   });
 });
 document.getElementById("reassign-amount").addEventListener("input", renderReassign_);
+document.getElementById("reassign-rate").addEventListener("input", renderReassign_);
 document.getElementById("reassign-limit").addEventListener("change", renderReassign_);
 document.getElementById("reassign-close").addEventListener("click", closeReassign_);
 document.getElementById("reassign-cancel").addEventListener("click", closeReassign_);
@@ -41703,8 +41748,8 @@ document.getElementById("reassign-delete").addEventListener("click", async () =>
   if (!r || r.mode === "apply") return;
   const total = moneyFmt((Number(r.applied) || 0) + (Number(r.gapAmount) || 0));
   const text = r.gapAmount > 0.004
-    ? tr("reassign.confirmDeleteWithExtra", { friend: ctx.friendName, cur: r.currency, total, loans: moneyFmt(r.applied), extra: moneyFmt(r.gapAmount) })
-    : tr("reassign.confirmDelete", { friend: ctx.friendName, cur: r.currency, total });
+    ? tr("reassign.confirmDeleteWithExtra", { friend: ctx.friendName, cur: r.movedCur, total, loans: moneyFmt(r.applied), extra: moneyFmt(r.gapAmount) })
+    : tr("reassign.confirmDelete", { friend: ctx.friendName, cur: r.movedCur, total });
   const heldNote = r.withheld ? "\n\n" + tr("delete.withholdingToo", { amount: formatAmount(r.withheld, r.currency) }) : "";
   if (!await askConfirmApp_(text + heldNote, tr("confirmBtn.delete"))) return;
   const repaymentId = r.id;
@@ -41726,6 +41771,10 @@ document.getElementById("reassign-save").addEventListener("click", () => {
   const body = { id: reassignRepayment_.id, loan_ids: [...checked] };
   if (!applying) {
     body.amount = parseFloat(String(document.getElementById("reassign-amount").value).replace(/,/g, ""));
+    if (reassignRepayment_.paidIn) {
+      body.rate = parseFloat(sanitizeAmountInputValue(document.getElementById("reassign-rate").value)) || 0;
+      if (!(body.rate > 0)) { document.getElementById("reassign-error").textContent = tr("paidOther.rateBad"); return; }
+    }
     body.date = document.getElementById("reassign-date").value;
     body.payment_method_id = document.getElementById("reassign-pm").value;
     body.limit = document.getElementById("reassign-limit").checked;
@@ -43912,6 +43961,7 @@ function updateRepaySaveLabel_() {
   const v = parseFloat(document.getElementById("settlement-amount").value);
   // The whole debt: the button says so before the tap, and one tap records it (owner, 2026-11-24, after the testers: the old second
   // "Tap again…" read as if the first tap had failed).
+  if (settlementPaidCur_) { btn.textContent = v > 0 ? tr("settle.recordAmount", { amount: formatAmount(v, settlementPaidCur_) }) : tr("settle.save"); return; }
   const owed = Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0);
   // "and settle everything" only while nothing is limited: with "Pay only the selected loans" on, the other loans stay owed
   // (testers 2.89, #3: the line said the rest becomes income while the button still promised to settle everything).
@@ -43933,6 +43983,8 @@ function repayTooQuick_() { return false; }   // one tap since 2.69 (owner, 2026
 // and where "Cancel edit" returns it to without closing the whole modal.
 function resetSettlementForm_() {
   editingSettlementId = null;
+  settlementPaidCur_ = "";
+  syncSettlementPaidCur_();
   document.getElementById("settlement-save-btn").textContent = tr("settle.save");
   document.getElementById("settlement-cancel-edit-btn").hidden = true;
   document.getElementById("settlement-delete-btn").hidden = true;
@@ -43993,6 +44045,7 @@ function renderSettlementLoanField_(s) {
 // says where its fields are and where the loans, the amount, the currency and the direction come from.
 
 function settlementChoosableLoans_() {
+  if (settlementPaidCur_) return [];   // paid in another currency: the loans are chosen in its own window (askPaidOther_)
   return repaymentLoans_
     .filter((l) => l.direction === repaymentDirection && l.currency === repaymentCurrency && l.status !== "forgiven" && l.remaining > 0.004)
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -44337,7 +44390,7 @@ function entryRepayEditLine_() {
   if (!entryRepayEditOn_()) return null;
   const h = entryRepayHistory_.get(editingRepayment_.friend_id);
   const line = h && h.repayments.find((r) => r.transfer_entry_id === editingRepayment_.entry_id && !r.is_offset);
-  return line && !line.limited && !line.gap && !(line.unapplied > 0.004) && line.parts.length ? line : null;
+  return line && !line.paid_in && !line.limited && !line.gap && !(line.unapplied > 0.004) && line.parts.length ? line : null;
 }
 function entryRepayEditLoans_(line) {
   const h = entryRepayHistory_.get(editingRepayment_.friend_id);
@@ -44500,7 +44553,7 @@ function updateSettlementOverpayNote_() {
   const owed = Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0);
   const paid = parseFloat(sanitizeAmountInputValue(document.getElementById("settlement-amount").value)) || 0;
   const extra = paid - owed;
-  note.hidden = !!editingSettlementId || extra <= 0.004;
+  note.hidden = !!editingSettlementId || !!settlementPaidCur_ || extra <= 0.004;
   syncSettlementOverpayBlock_(paid);
   if (note.hidden) return;
   const cat = settlementOverpayCat_();
@@ -44537,8 +44590,176 @@ function settlementOverpayCat_() {
 }
 document.getElementById("settlement-overpay-pick").addEventListener("change", updateSettlementOverpayNote_);
 
+// ---- A debt repaid in another currency (owner, 2026-12-28) ----
+// Someone who owes in ONE currency pays in another: before saving, one window asks "Does this pay the PEN debt?" with the rate the two
+// agreed (the month's is filled in), says what it pays, and offers the loans to choose. The debt drops in its own currency, the account
+// moves in the money that really came. Used by Loans → Record repayment, the "+" form and Needs review → Mark as repayment.
+const paysOtherOn_ = () => !!((meta && meta.capabilities) || {}).repayOtherCurrency;
+// The one other currency owed this way, or "" (nothing, several, or the paid currency itself is owed). `open` = owedOpenFrom…'s shape.
+function onlyOtherOwed_(open, dir, cur) {
+  const list = Object.keys((open && open[dir]) || {}).filter((c) => Number(open[dir][c]) > 0.004);
+  return list.length === 1 && list[0] !== cur ? list[0] : "";
+}
+function onlyOtherOwedBy_(friendId, dir, cur) {
+  if (!paysOtherOn_()) return "";
+  const loans = entryRepayLoans_.get(friendId);
+  if (Array.isArray(loans)) return onlyOtherOwed_(owedOpenFromLoans_(loans), dir, cur);
+  const b = (loansLastBalances_ || []).find((x) => x.friend_id === friendId);
+  return b ? onlyOtherOwed_(owedOpenFromBalances_(b.balances), dir, cur) : "";
+}
+// The money's cents cannot always hit a debt exactly: within half a cent of it, the debt counts as paid whole (as the server's paidTolerance_).
+function paidDebtSide_(money, per, targets) {
+  const v = Math.round(money * per * 100) / 100;
+  const hit = targets.find((x) => x > 0.004 && Math.abs(v - x) <= 0.005 * per + 0.0051);
+  return hit === undefined ? v : hit;
+}
+let paidOther_ = null;   // { friendName, direction, paidCur, amount, debtCur, loans, monthPer, base } while its window is open
+const paidOtherRate_ = () => parseFloat(sanitizeAmountInputValue(document.getElementById("paid-other-rate").value)) || 0;
+function paidOtherPer_() {
+  const rate = paidOtherRate_();
+  return !(rate > 0) || !paidOther_ ? 0 : paidOther_.base === paidOther_.paidCur ? rate : 1 / rate;
+}
+const CHOOSE_OTHER_ = {
+  id: "paid-other",
+  loans: () => (!paidOther_ || !paidOther_.debtCur ? [] : paidOther_.loans
+    .filter((l) => l.direction === paidOther_.direction && String(l.currency).toUpperCase() === paidOther_.debtCur && l.status !== "forgiven" && l.remaining > 0.004)
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))),
+  amount: () => (paidOther_ ? paidDebtSide_(paidOther_.amount, paidOtherPer_(), [chooseTickedTotal_(CHOOSE_OTHER_), paidOtherOwed_()]) : 0),
+  cur: () => (paidOther_ ? paidOther_.debtCur : ""),
+  dir: () => (paidOther_ ? paidOther_.direction : ""),
+  pool: () => (paidOther_ ? paidOther_.loans : [])
+};
+const paidOtherOwed_ = () => Math.round(CHOOSE_OTHER_.loans().reduce((n, l) => n + Number(l.remaining), 0) * 100) / 100;
+function renderPaidOther_() {
+  const p = paidOther_;
+  if (!p || !p.debtCur) return;
+  const per = paidOtherPer_(), income = p.direction === "they_owe_me";
+  const hint = document.getElementById("paid-other-rate-hint");
+  const far = per > 0 && p.monthPer > 0 && Math.abs(per / p.monthPer - 1) > 0.2;
+  hint.textContent = far ? tr("paidOther.rateFar", { rate: strongRateLine_(p.paidCur, p.debtCur, p.monthPer) }) : tr(p.monthPer > 0 ? "paidOther.rateHint" : "paidOther.rateHintNone");
+  const result = document.getElementById("paid-other-result");
+  if (!(per > 0)) result.textContent = "";
+  else {
+    // Debts the other way are canceled out first (as for any repayment with no loans chosen), so what is left to pay is the net.
+    const rev = Math.round(p.loans.filter((l) => l.direction !== p.direction && String(l.currency).toUpperCase() === p.debtCur && l.status !== "forgiven" && l.remaining > 0.004)
+      .reduce((n, l) => n + Number(l.remaining), 0) * 100) / 100;
+    const ticked = chooseLimitOn_(CHOOSE_OTHER_) ? chooseTickedTotal_(CHOOSE_OTHER_) : 0;
+    const due = ticked > 0.004 ? ticked : Math.max(0, Math.round((paidOtherOwed_() - rev) * 100) / 100);
+    const debt = paidDebtSide_(p.amount, per, [due]);
+    const extra = debt - due > 0.004 ? Math.round((debt - due) / per * 100) / 100 : 0;
+    const money = Math.round((p.amount - extra) * 100) / 100;
+    const parts = due > 0.004 ? [tr(debt >= due - 0.004 ? "paidOther.paysAll" : "paidOther.pays", { money: formatAmount(money, p.paidCur), debt: formatAmount(Math.min(debt, due), p.debtCur) })] : [];
+    if (due - debt > 0.004) parts.push(tr("paidOther.left", { amount: formatAmount(Math.round((due - debt) * 100) / 100, p.debtCur) }));
+    if (extra > 0.004) parts.push(tr(income ? "paidOther.extraIn" : "paidOther.extraOut", { amount: formatAmount(extra, p.paidCur) }));
+    result.textContent = parts.join(" ");
+  }
+  if (!document.getElementById("paid-other-choose-panel").hidden) {
+    renderChooseSummary_(CHOOSE_OTHER_);
+    document.getElementById("paid-other-choose-summary").textContent = "";   // the line above says it, with the extra in the money that came
+  }
+  syncOneForgive_(CHOOSE_OTHER_);
+}
+// Resolves { currency, amount, paid_with, allocations?, limit?, forgive_rest? } to put over a repayment's payload, "no" (it is something
+// else, or it no longer applies) or null (back to the form, nothing saved). `canBeOther`: whether "No, it is something else" is offered.
+function askPaidOther_({ friendId, friendName, direction, paidCur, amount, date, projectId, canBeOther }) {
+  return new Promise((resolve) => {
+    const $ = (id) => document.getElementById("paid-other-" + id);
+    const backdrop = $("backdrop");
+    const mine = paidOther_ = { friendName, direction, paidCur, amount, debtCur: "", loans: [], monthPer: 0, base: paidCur };
+    let openedAt = Date.now();   // the second tap of a double tap on Save must not answer
+    const done = (value) => {
+      if (paidOther_ !== mine) return;
+      backdrop.hidden = true;
+      ["yes", "no", "back", "close"].forEach((id) => { $(id).onclick = null; });
+      paidOther_ = null;
+      resolve(value);
+    };
+    const tapped = (value) => () => { if (Date.now() - openedAt >= APP_CONFIRM_SETTLE_MS_) done(value); };
+    $("back").onclick = tapped(null);
+    $("close").onclick = tapped(null);
+    $("no").onclick = tapped("no");
+    $("no").hidden = !canBeOther;
+    $("error").textContent = "";
+    $("title").textContent = "";
+    $("content").hidden = true;
+    $("loading").textContent = tr("common.loading");
+    $("loading").hidden = false;
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();   // the keyboard would cover it
+    bringModalToFront_(backdrop);
+    if (typeof Spotlight !== "undefined" && Spotlight.isRunning()) backdrop.style.zIndex = 100002;   // above a running tutorial
+    backdrop.hidden = false;
+    callApi("getRepayOtherCurrency", { friend_id: friendId, direction, currency: paidCur, date, project_id: projectId || undefined }).then((res) => {
+      if (paidOther_ !== mine) return;
+      if (!res.currency) { done("no"); return; }   // the phone's copy was out of date
+      Object.assign(mine, { debtCur: res.currency, loans: res.loans || [], monthPer: Number(res.per) || 0 });
+      const rough = CURRENCY_PER_USD_[paidCur] && CURRENCY_PER_USD_[mine.debtCur] ? CURRENCY_PER_USD_[mine.debtCur] / CURRENCY_PER_USD_[paidCur] : 1;
+      const strong = strongRate_(paidCur, mine.debtCur, mine.monthPer || rough);
+      mine.base = strong.one;
+      $("title").textContent = tr("paidOther.title", { cur: mine.debtCur });
+      $("text").textContent = tr(direction === "they_owe_me" ? "paidOther.textIn" : "paidOther.textOut",
+        { friend: friendName, owed: formatAmount(paidOtherOwed_(), mine.debtCur), money: formatAmount(amount, paidCur) });
+      $("rate-left").textContent = `${strong.one} 1`;
+      $("rate-right").textContent = strong.other;
+      $("rate").value = mine.monthPer > 0 ? String(Number(strong.rate.toFixed(4))) : "";
+      $("yes").textContent = tr("paidOther.yes", { cur: mine.debtCur });
+      resetChoose_(CHOOSE_OTHER_, CHOOSE_OTHER_.loans().length >= 2);
+      chooseOneOn_(CHOOSE_OTHER_);
+      renderPaidOther_();
+      $("loading").hidden = true;
+      $("content").hidden = false;
+      openedAt = Date.now();
+      $("yes").onclick = async () => {
+        if (Date.now() - openedAt < APP_CONFIRM_SETTLE_MS_) return;
+        if (!(paidOtherPer_() > 0)) { $("error").textContent = tr("paidOther.rateBad"); return; }
+        $("error").textContent = "";
+        if (!(await askRepayLoansFirst_(CHOOSE_OTHER_)) || paidOther_ !== mine) return;   // the window stays open
+        const out = { currency: mine.debtCur, amount: CHOOSE_OTHER_.amount(), paid_with: { currency: paidCur, amount, rate: paidOtherRate_(), rate_base: mine.base } };
+        const chosen = $("choose").hidden || $("choose-panel").hidden ? [] : chooseAssignments_(CHOOSE_OTHER_);
+        const one = chosen.length ? null : oneForgiveAlloc_(CHOOSE_OTHER_);
+        if (one) Object.assign(out, { allocations: [one], limit: true, forgive_rest: true });
+        else if (chosen.length) {
+          out.allocations = chosen;
+          if (chooseLimitOn_(CHOOSE_OTHER_)) out.limit = true;
+          if (out.limit && chooseForgiveOn_(CHOOSE_OTHER_)) out.forgive_rest = true;
+        }
+        done(out);
+      };
+    }).catch((err) => { if (paidOther_ === mine) $("loading").textContent = loadFailedText_(err); });
+  });
+}
+document.getElementById("paid-other-rate").addEventListener("input", renderPaidOther_);
+document.getElementById("paid-other-choose-btn").addEventListener("click", () => { chooseOpenOrClose_(CHOOSE_OTHER_); renderPaidOther_(); });
+document.getElementById("paid-other-choose-panel").addEventListener("change", renderPaidOther_);
+
+// Loans → Record repayment: "Paid in another currency" (only when the person's debts are in one currency). The amount is then the money
+// that really moved, and Save asks the rate (askPaidOther_).
+let settlementPaidCur_ = "";
+function syncSettlementPaidCur_() {
+  const btn = document.getElementById("settlement-other-cur-btn");
+  btn.hidden = !!editingSettlementId || !paysOtherOn_() || Object.keys(repaymentNetByCurrency || {}).length !== 1;
+  btn.textContent = settlementPaidCur_ ? tr("paidOther.undo", { cur: repaymentCurrency }) : tr("paidOther.open");
+  document.getElementById("settlement-amount-label").textContent = settlementPaidCur_ ? tr("paidOther.amountIn", { cur: settlementPaidCur_ }) : tr("field.amount");
+}
+function setSettlementPaidCur_(cur) {
+  settlementPaidCur_ = cur && cur !== repaymentCurrency ? cur : "";
+  const box = document.getElementById("settlement-amount");
+  box.value = settlementPaidCur_ ? "" : Math.abs(repaymentNetByCurrency[repaymentCurrency] || 0).toFixed(2);
+  CHOOSE_SHEET_.typed = false;
+  document.getElementById("settlement-form-error").textContent = "";
+  syncSettlementPaidCur_();
+  renderSettlementChoose_();
+  updateRepaySaveLabel_();
+  updateSettlementOverpayNote_();
+}
+document.getElementById("settlement-other-cur-btn").addEventListener("click", () => {
+  if (settlementPaidCur_) { setSettlementPaidCur_(""); return; }
+  openCurrencyScreen_({ current: "", top: true, onPick: (code) => { closeCurrencyModal(); setSettlementPaidCur_(code); document.getElementById("settlement-amount").focus(); } });
+});
+
 function loadSettlementIntoForm_(s) {
   editingSettlementId = s.id;
+  settlementPaidCur_ = "";
+  syncSettlementPaidCur_();
   renderSettlementChoose_();
   document.getElementById("settlement-save-btn").textContent = tr("settle.saveChanges");
   document.getElementById("settlement-cancel-edit-btn").hidden = false;
@@ -44693,10 +44914,19 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   const one = !editingSettlementId && !allocations.length ? oneForgiveAlloc_(CHOOSE_SHEET_) : null;
   if (one) allocations = [one];
   if (repaymentTargetLoan_ && !editingSettlementId && !allocations.length && amount <= repaymentTargetLoan_.remaining + 0.004) allocations = [{ loan_id: repaymentTargetLoan_.loan_id, amount }];
+  if (settlementPaidCur_) allocations = [];
   if (allocations.reduce((n, a) => n + a.amount, 0) > amount + 0.004) { errorEl.textContent = tr("settle.chooseTooMuch"); return; }
   // Only the loans ticked (nothing ticked = oldest first, asked about below); a small rest on them forgiven when that line is ticked.
   const limit = !!one || (!editingSettlementId && !document.getElementById("settlement-choose-panel").hidden && chooseLimitOn_(CHOOSE_SHEET_) && settlementAssignments_().length > 0);
   const forgiveRest = !!one || (limit && chooseForgiveOn_(CHOOSE_SHEET_));
+  let paidOther = null;
+  if (settlementPaidCur_ && !editingSettlementId) {
+    if (noConnection_()) { errorEl.textContent = tr("common.noConnectionRetry"); return; }
+    const askedFor = repaymentFriendId;
+    paidOther = await askPaidOther_({ friendId: repaymentFriendId, friendName: repaymentFriendName, direction: repaymentDirection, paidCur: settlementPaidCur_, amount, date, projectId: repaymentProjectId_ });
+    if (!paidOther || repaymentFriendId !== askedFor) return;   // back to the form, nothing saved
+    if (paidOther === "no") { errorEl.textContent = tr("paidOther.gone"); return; }
+  }
   if (!editingSettlementId && !allocations.length && !(await askRepayLoansFirst_(CHOOSE_SHEET_))) return;   // the sheet stays open
   // Moving a recorded repayment to another loan: checked here too, so the message shows in the open sheet.
   const newLoanId = editingSettlementId && !document.getElementById("settlement-loan-field").hidden ? document.getElementById("settlement-loan").value : "";
@@ -44718,6 +44948,7 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   const friendName = repaymentFriendName;
   const direction = repaymentDirection;
   const currency = repaymentCurrency;
+  const paidLabel = `${paidOther ? paidOther.paid_with.currency : currency} ${moneyFmt(amount)}`;
   closeSettlementModal();
 
   try {
@@ -44752,8 +44983,9 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
         allocations: allocations.length ? allocations : undefined,
         limit: limit || undefined,   // only the loans ticked; the rest is the extra
         forgive_rest: forgiveRest || undefined,
-        overpay_category_id: overpayCat ? overpayCat.id : undefined   // the extra, saved in this category (else it waits in Needs review)
-      }, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`, { friendId, friendName, closedScreen: closeFriendScreenNow_(friendId) });
+        overpay_category_id: overpayCat ? overpayCat.id : undefined,   // the extra, saved in this category (else it waits in Needs review)
+        ...(paidOther || {})   // the debt's currency and amount, the money that moved and the rate, the loans chosen there
+      }, `${tr("money.labelRepayment")} · ${friendName} ${paidLabel}`, { friendId, friendName, closedScreen: closeFriendScreenNow_(friendId) });
       return;
     }
 
@@ -44769,7 +45001,8 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
       allocations: allocations.length ? allocations : undefined,   // the loans the person chose; none = oldest first
       limit: limit || undefined,
       forgive_rest: forgiveRest || undefined,
-      overpay_category_id: overpayCat ? overpayCat.id : undefined
+      overpay_category_id: overpayCat ? overpayCat.id : undefined,
+      ...(paidOther || {})
     });
 
     refreshEntriesInBackground_();
@@ -45189,16 +45422,21 @@ const CHOOSE_REVIEW_ = {
 // Nothing this person can be repaid for in this currency and direction (no open loan that way): the line under the person says so and
 // names what IS owed, and Save stays off until something can be repaid (testers 2.94.2: nothing showed, Save was on, and the save
 // came back refused in the "Not saved" list). Only once their loans are here; a loan (mode "loan") never.
+function reviewPaysOther_() {
+  const loans = reviewRepayLoans_.get(document.getElementById("review-transfer-friend").value);
+  return paysOtherOn_() && Array.isArray(loans) ? onlyOtherOwed_(owedOpenFromLoans_(loans), CHOOSE_REVIEW_.dir(), CHOOSE_REVIEW_.cur()) : "";
+}
 function syncReviewOwedNote_(friendId) {
   const note = document.getElementById("review-transfer-owed-note");
   const save = document.getElementById("review-transfer-save-btn");
   const loans = friendId ? reviewRepayLoans_.get(friendId) : null;
   const none = reviewTransferMode === "repay" && !!reviewTransferEntry && Array.isArray(loans) && !CHOOSE_REVIEW_.loans().length;
   note.hidden = !none;
-  save.disabled = none;
+  const other = none && reviewPaysOther_();   // owed in one other currency: Save asks if this pays it, at the rate agreed (askPaidOther_)
+  save.disabled = none && !other;
   if (!none) { note.textContent = ""; return; }
   const f = (meta.friends || []).find((x) => x.id === friendId);
-  note.textContent = owedElsewhereText_(f ? f.name : "", CHOOSE_REVIEW_.cur(), CHOOSE_REVIEW_.dir(), owedOpenFromLoans_(loans));
+  note.textContent = owedElsewhereText_(f ? f.name : "", CHOOSE_REVIEW_.cur(), CHOOSE_REVIEW_.dir(), owedOpenFromLoans_(loans)) + (other ? " " + tr("paidOther.saveAsks") : "");
 }
 function syncReviewRepayChoose_() {
   const friendId = document.getElementById("review-transfer-friend").value;
@@ -45260,7 +45498,7 @@ document.getElementById("review-transfer-choose-btn").addEventListener("click", 
 document.getElementById("review-transfer-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_REVIEW_));
 document.getElementById("settlement-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_SHEET_));
 document.getElementById("entry-repay-choose-limit").addEventListener("change", () => renderChooseSummary_(CHOOSE_ENTRY_));
-[CHOOSE_SHEET_, CHOOSE_ENTRY_, CHOOSE_REVIEW_].forEach((ctx) => {
+[CHOOSE_SHEET_, CHOOSE_ENTRY_, CHOOSE_REVIEW_, CHOOSE_OTHER_].forEach((ctx) => {
   chooseEl_(ctx, "forgive").addEventListener("change", (e) => { ctx.forgiveOff = !e.target.checked; renderChooseSummary_(ctx); });
   document.getElementById(`${ctx.id}-one-forgive`).addEventListener("change", (e) => { ctx.oneForgiveOff = !e.target.checked; });
 });
@@ -45390,6 +45628,12 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
   // One loan, a small rest left on it and "Forgive the … left" ticked: that loan only, the rest forgiven.
   const one = mode === "repay" && !chosen.length ? oneForgiveAlloc_(CHOOSE_REVIEW_) : null;
   if (one) chosen.push(one);
+  let paidOther = null;
+  if (mode === "repay" && reviewPaysOther_()) {
+    paidOther = await askPaidOther_({ friendId, friendName, direction: incoming ? "they_owe_me" : "i_owe_them", paidCur: String(currency).toUpperCase(), amount, date });
+    if (!paidOther) return;   // the window stays open, nothing saved
+    if (paidOther === "no") { errorEl.textContent = tr("paidOther.gone"); return; }
+  }
   closeReviewTransferModal();
   dropReviewCard_(entryId);   // gone at once; a refusal's refresh below brings it back
   convDebtOutcome_ = "";
@@ -45414,9 +45658,10 @@ document.getElementById("review-transfer-save-btn").addEventListener("click", as
         ...(overpayCategoryId ? { overpay_category_id: overpayCategoryId } : {}),
         ...(chosen.length ? { allocations: chosen } : {}),
         ...(limit || one ? { limit: true } : {}),
-        ...(forgiveRest || one ? { forgive_rest: true } : {})
+        ...(forgiveRest || one ? { forgive_rest: true } : {}),
+        ...(paidOther || {})
       }, [["listPendingEntries", {}]]));
-      if (result.forgiven && result.forgiven.length) showToast_(tr("repay.forgivenRest", { cur: currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
+      if (result.forgiven && result.forgiven.length) showToast_(tr("repay.forgivenRest", { cur: result.debt_currency || currency, amount: moneyFmt(result.forgiven.reduce((n, f) => n + f.amount, 0)) }));
       if (result.overpaid > 0.004) {
         convDebtOutcome_ = "over";
         const cat = overpayCategoryId && (meta.categories || []).find((c) => c.id === overpayCategoryId);

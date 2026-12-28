@@ -734,6 +734,7 @@ var BACKEND_STRINGS_ = {
   "repay.allocUnreadable": { en: "One of the loans could not be read, so nothing was saved. Choose the loans again.", es: "No se pudo leer uno de los préstamos, así que no se guardó nada. Vuelve a elegir los préstamos." },
   "repay.allocBad": { en: "Choose each loan once, with an amount above 0.", es: "Elige cada préstamo una sola vez, con un monto mayor que 0." },
   "repay.allocTooMuch": { en: "That's more than this loan still owes ({cur} {amount}).", es: "Eso es más de lo que aún debe este préstamo ({cur} {amount})." },
+  "repay.rateBad": { en: "Type the exchange rate you agreed, for example 3.70.", es: "Escribe el tipo de cambio que acordaron, por ejemplo 3.70." },
   "repay.allocOverPayment": { en: "The amounts you chose add up to more than the payment.", es: "Los montos que elegiste suman más que el pago." },
   "repay.openingAfter": { en: "The debt from before the app must start on or before the repayment's date.", es: "La deuda de antes de la app debe empezar en la fecha del repago o antes." },
   "repay.noDebt": { en: "You have no {cur} debt to {friend} on record, so there is nothing for this to repay.", es: "No tienes una deuda en {cur} con {friend} registrada, así que no hay nada que repagar." },
