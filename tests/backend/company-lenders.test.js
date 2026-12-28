@@ -126,3 +126,40 @@ test("the phone: the loan form, the installment window and People know lenders; 
   const html = fs.readFileSync(path.join(__dirname, "../../docs/index.html"), "utf8");
   for (const id of ["bank-business", "bank-record-withholding", "bank-record-net", "people-hint", "bank-lender-label"]) assert.match(html, new RegExp(`id="${id}"`), id);
 });
+
+// Testers 2.119.2: deleting an interest payment left the debt with SUNAT (and its money) behind.
+test("deleting an interest payment takes the tax kept for SUNAT with it, and the question can say so", () => {
+  const rt = companyCopy();
+  const list = rows(); list[0] = { due_date: list[0].due_date, principal: 0, interest: 1000, fees: 0 }; list[1].principal = 2000;
+  const out = lenderLoan(rt, { installments: list });
+  const account = pm(rt), before = balanceOf(rt, account), loans = rt.rows("Loans").length;
+  const res = rt.api("recordInstallment", { id: out.installments[0].id, date: today(), payment_method_id: account, withholding: 50, category_id: interestCat(rt) });
+  assert.equal(Math.round(before - balanceOf(rt, account)), 950);
+  assert.deepEqual(JSON.parse(JSON.stringify(rt.api("getEntryRepaymentLinks", { id: res.extra_entry_id }).withholding)), { amount: 50, currency: "PEN" });
+  assert.equal(rt.api("previewEntriesDelete", { ids: [res.extra_entry_id] }).items[0].reason, "repaymentExtra", "never in a bulk delete");
+  rt.api("discardEntry", { id: res.extra_entry_id });
+  assert.equal(rt.rows("Loans").length, loans, "no debt with SUNAT is left");
+  assert.equal(balanceOf(rt, account), before);
+  assert.equal(rt.api("getLoanSchedule", { loan_id: out.loan.id }).installments[0].paid, false);
+});
+
+test("deleting the repayment of an installment takes its withholding too; once SUNAT was paid it is refused and nothing changes", () => {
+  const rt = companyCopy();
+  const out = lenderLoan(rt);
+  const account = pm(rt), before = balanceOf(rt, account);
+  const pay = () => rt.api("recordInstallment", { id: out.installments[0].id, date: today(), payment_method_id: account, interest: 100, withholding: 5, category_id: interestCat(rt) });
+  let res = pay();
+  const lender = rt.rows("Friends").find((f) => f.name === "Prestamista Prueba").id;
+  const line = rt.api("getFriendRepaymentHistory", { friendId: lender }).repayments[0];
+  assert.equal(line.withheld, 5);
+  rt.api("deleteRepayment", { id: line.id });
+  assert.equal(balanceOf(rt, account), before);
+  assert.ok(!rt.rows("Loans").some((l) => l.id === res.withholding_loan_id));
+  res = pay();
+  const sunat = rt.rows("Friends").find((f) => f.name === "SUNAT").id;
+  rt.api("recordRepayment", { friend_id: sunat, amount: 5, currency: "PEN", direction: "i_owe_them", date: today(), payment_method_id: account });
+  const after = balanceOf(rt, account);
+  const again = rt.api("getFriendRepaymentHistory", { friendId: lender }).repayments[0];
+  assert.throws(() => rt.api("deleteRepayment", { id: again.id }), /SUNAT/);
+  assert.equal(balanceOf(rt, account), after);
+});

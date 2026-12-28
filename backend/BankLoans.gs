@@ -198,6 +198,31 @@ function withholdingPersonId_() {
   return addFriend({ name: name, role: 'lender' }).id;
 }
 
+// The withholding debts of the payment an entry belongs to (its interest expense, or the money movement of its capital): [loan].
+// Deleting that payment takes them along (testers 2.119.2, Andrés: the debt with SUNAT and its money stayed behind).
+function withholdingsOfEntry_(entryId) {
+  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Loan Installments')) return [];
+  var rows = getAllRows('Loan Installments').filter(function (r) { return r.withholding_loan_id; });
+  if (!rows.length) return [];
+  var backing = {};
+  backing[String(entryId)] = true;
+  getAllRows('Settlements').forEach(function (s) { if (String(s.gap_entry_id || '') === String(entryId) && s.transfer_entry_id) backing[String(s.transfer_entry_id)] = true; });
+  var held = {};
+  rows.forEach(function (r) { if (backing[String(r.transfer_entry_id)]) held[String(r.withholding_loan_id)] = true; });
+  return Object.keys(held).length ? getAllRows('Loans').filter(function (l) { return held[String(l.id)] === true; }) : [];
+}
+// Already paid to SUNAT (even in part): the payment cannot go until that one does.
+function refuseWithholdingPaid_(held) {
+  if (!held.length) return;
+  var ids = {};
+  held.forEach(function (l) { ids[l.id] = true; });
+  if (getAllRows('Settlements').some(function (s) { return ids[s.loan_id]; })) throw new Error(tr_('bank.withholdingAlreadyPaid'));
+}
+function dropWithholdings_(held) {
+  held.forEach(function (l) { if (getAllRows('Loans').some(function (x) { return x.id === l.id; })) deleteLoan(l.id); });
+}
+function withheldTotal_(held) { return bankRound_(held.reduce(function (n, l) { return n + Number(l.amount); }, 0)); }
+
 function getLoanSchedule(payload) {
   var loan = getAllRows('Loans').find(function (l) { return l.id === payload.loan_id; });
   if (!loan) throw new Error(tr_('err.loanNotFound'));

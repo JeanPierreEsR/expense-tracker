@@ -2102,6 +2102,8 @@ function deleteRepaymentInto_(payload) {
   rows.forEach(function (s) { rowIds[s.id] = true; });
   var entrySnap = first.transfer_entry_id ? getEntryById_(first.transfer_entry_id) : null;
   var extraSnaps = repaymentExtraEntries_(rows);
+  var held = first.transfer_entry_id ? withholdingsOfEntry_(first.transfer_entry_id) : [];
+  refuseWithholdingPaid_(held);
   var loanIds = {};
   rows.forEach(function (s) { loanIds[s.loan_id] = true; });
   try {
@@ -2123,6 +2125,7 @@ function deleteRepaymentInto_(payload) {
     }
     throw new Error(tr_('convert.nothingChanged', { error: err.message }));
   }
+  dropWithholdings_(held);
   return { done: true };
 }
 
@@ -2678,6 +2681,8 @@ function getEntryRepaymentLinks(payload) {
   var out = getEntryRepaymentLinksBase_(payload);
   var refundsOf = out ? purchaseRefundSummary_(payload.id) : null;   // a purchase with refunds: Delete asks what happens to them (Refunds.gs)
   if (refundsOf) out.purchaseRefunds = refundsOf;
+  var held = out && !out.loan ? withholdingsOfEntry_(payload.id) : [];   // the tax kept on this interest goes with it: the question says so
+  if (held.length) out.withholding = { amount: withheldTotal_(held), currency: held[0].currency };
   // A split purchase is deleted whole: what friends repaid on ANY part is asked about at once (PurchaseParts.gs).
   if (out && !out.loan && !out.repayment && !out.repaymentExtra && !out.forgiveness) {
     var siblings = purchaseSiblings_(getEntryById_(payload.id));
@@ -2767,6 +2772,8 @@ function getEntryRepaymentLinksBase_(payload) {
 // deleting the loan is what the Loans tab is for.
 function discardEntryWithRepayments_(entryId, repayments) {
   var links = getEntryRepaymentLinks({ id: entryId });
+  var held = links.withholding ? withholdingsOfEntry_(entryId) : [];
+  refuseWithholdingPaid_(held);
   // 'cancel': the repayments made on this expense's loans are cancelled with it. Any other
   // value keeps them (as refund loans, see refundAndDeleteRepaidLoan_).
   if (repayments === 'cancel') {
@@ -2802,6 +2809,7 @@ function discardEntryWithRepayments_(entryId, repayments) {
   var asPart = getEntryById_(entryId);
   deleteEntry_(entryId);
   deletePurchaseSiblings_(asPart, repayments);   // a split purchase goes whole (PurchaseParts.gs)
+  dropWithholdings_(held);
   return { done: true, undone_repayment: !!links.repayment, undone_forgiveness: !!links.forgiveness };
 }
 
@@ -3389,6 +3397,8 @@ function getFriendRepaymentHistory(payload) {
       var teAmount = te ? Math.round(Number(te.amount) * 100) / 100 : 0;
       if (teAmount - l.applied > 0.004) l.unapplied = Math.round((teAmount - l.applied) * 100) / 100;
     }
+    var held = !l.is_offset && l.transfer_entry_id ? withholdingsOfEntry_(l.transfer_entry_id) : [];
+    if (held.length) l.withheld = withheldTotal_(held);   // the tax kept for SUNAT: deleting this repayment takes it too
     // the part of the money that is not on a loan but in its own income/expense entry
     l.gap = null;
     if (!l.is_offset && l.gap_entry_id) {

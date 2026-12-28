@@ -184,6 +184,14 @@ function buildAccountantPackage_(month) {
       // The client an income came from ("Received from"); an expense has no supplier on record yet, so it stays blank.
       e.type === 'income' && peopleById[e.paid_by] ? String(peopleById[e.paid_by].name || '') : '',
       e.type === 'income' && peopleById[e.paid_by] ? String(peopleById[e.paid_by].tax_id || '') : ''].concat(pkgDetrContractCells_(e, payByEntry, contractsById, peopleById)));
+    // Between two of the company's own accounts (a cheque deposited too): a second line for the account that received the money, so each
+    // account's opening + its lines = its closing (testers 2.119.2, Carlos).
+    if (e.type === 'transfer' && e.payment_method_id && e.to_payment_method_id && String(e.payment_method_id) !== String(e.to_payment_method_id)) {
+      var other = mv[mv.length - 1].slice();
+      other[7] = -signed;
+      other[10] = pms[e.to_payment_method_id] ? pkgAccountName_(pms[e.to_payment_method_id]) : '';
+      mv.push(other);
+    }
   });
   personalTotalsByAccount_(personalRows).forEach(function (t) {
     var cells = mv[0].map(function () { return ''; });

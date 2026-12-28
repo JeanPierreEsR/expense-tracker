@@ -9817,12 +9817,14 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
   let confirmText = tr("confirm.deleteEntry", { what: summary || tr("confirm.thisEntry") });
   let repaymentsChoice;   // set when the expense's loans were repaid: the choice sheet then replaces the OK / Cancel box
   let exchangePartner = null;   // the other side of a currency exchange, when this entry is one side
+  let heldTax = null;   // interest with tax kept for SUNAT: that debt goes with it
   let refundsChoice = "";   // a purchase with refunds: "delete" (with it) or "keep" (as Refunds income)
   if (["transfer", "expense", "income"].includes(originalType)) {
     const pre = entryLinksPrefetch_;
     const links = (pre && pre.id === id && Date.now() - pre.at < 120000 && await pre.p) || await callApi("getEntryRepaymentLinks", { id });
     if (stillHere && !stillHere()) return false;   // the person left this entry while the server answered: no question out of nowhere
     exchangePartner = links.exchangePartner || null;
+    heldTax = links.withholding || null;
     if (links.forgiveness) {
       const f = links.forgiveness;
       confirmText = tr(f.direction === "they_owe_me" ? "delete.forgivenessTheyOweMe" : "delete.forgivenessIOweThem", { friend: f.friend });
@@ -9864,6 +9866,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
       confirmText = tr(r.direction === "they_owe_me" ? "delete.repaymentFrom" : "delete.repaymentTo", { friend: r.friend, cur: r.currency, total: moneyFmt(r.total) });
     }
   }
+  if (heldTax) confirmText += "\n\n" + tr("delete.withholdingToo", { amount: formatAmount(heldTax.amount, heldTax.currency) });
   if (!repaymentsChoice && !refundsChoice && !await askConfirmApp_(confirmText, tr("confirmBtn.delete"))) return false;
   // One side of a currency exchange: the other side is a separate entry. Offer to delete it too, so half an exchange
   // (and a balance that is off) is never left behind (owner, 2026-11-02). OK = both, Cancel = only this one.
@@ -29258,6 +29261,8 @@ document.getElementById("business-delete-selected-btn").addEventListener("click"
     const side = await callApi("previewBusinessDelete", { company_ids: companies.map((c) => c.id), project_ids: projects.map((p) => p.id) });
     const parts = [];
     if (side.expected.count) parts.push(tr("bizBulk.sideExpected", { n: side.expected.count, amounts: side.expected.byCurrency.map((x) => `${x.currency} ${moneyFmt(x.amount)}`).join(", ") || "-" }));
+    if (side.units && side.units.count) parts.push(tr("bizBulk.sideUnits", { n: side.units.count }));
+    if (side.contracts && side.contracts.count) parts.push(tr("bizBulk.sideContracts", { n: side.contracts.count }));
     if (side.igv.count) parts.push(tr("bizBulk.sideIgv", { n: side.igv.count }));
     if (parts.length) notes.push(tr("bizBulk.sideNote", { parts: parts.join("; ") }));
   } catch (err) { /* an older backend has no preview: the question is asked without the extra line */ }
@@ -30726,7 +30731,18 @@ document.getElementById("project-save-btn").addEventListener("click", async () =
 document.getElementById("project-delete-btn").addEventListener("click", async () => {
   if (!editingProjectId_) return;
   const project = (meta.projects || []).find((p) => p.id === editingProjectId_);
-  if (!project || !await askConfirmApp_(tr("business.confirmDeleteProject", { name: project.name }), tr("confirmBtn.delete"))) return;
+  if (!project) return;
+  let what = tr("business.confirmDeleteProject", { name: project.name });
+  try {
+    // Its units, contracts and expected payments go with it: the question names them (testers 2.119.2).
+    const side = await callApi("previewBusinessDelete", { company_ids: [], project_ids: [project.id] });
+    const parts = [];
+    if (side.units && side.units.count) parts.push(tr("bizBulk.sideUnits", { n: side.units.count }));
+    if (side.contracts && side.contracts.count) parts.push(tr("bizBulk.sideContracts", { n: side.contracts.count }));
+    if (side.expected.count) parts.push(tr("bizBulk.sideExpected", { n: side.expected.count, amounts: side.expected.byCurrency.map((x) => `${x.currency} ${moneyFmt(x.amount)}`).join(", ") || "-" }));
+    if (parts.length) what += "\n\n" + tr("bizBulk.sideNoteOne", { parts: parts.join("; ") });
+  } catch (err) { document.getElementById("project-form-error").textContent = err.message; return; }
+  if (editingProjectId_ !== project.id || !await askConfirmApp_(what, tr("confirmBtn.delete"))) return;
   try {
     await callApi("deleteProject", { id: project.id });
     closeProjectModal_();
@@ -41443,6 +41459,7 @@ function openReassignRepayment_(r) {
 
   // A real repayment (not an automatic cancel-out) can be deleted here, as a whole: loans part, money entry and extra together.
   reassignRepayment_.gapAmount = r.gap ? r.gap.amount : 0;
+  reassignRepayment_.withheld = r.withheld || 0;
   reassignRepayment_.applied = r.applied;
   document.getElementById("reassign-delete").hidden = !!r.is_offset;
 
@@ -41560,7 +41577,8 @@ document.getElementById("reassign-delete").addEventListener("click", async () =>
   const text = r.gapAmount > 0.004
     ? tr("reassign.confirmDeleteWithExtra", { friend: ctx.friendName, cur: r.currency, total, loans: moneyFmt(r.applied), extra: moneyFmt(r.gapAmount) })
     : tr("reassign.confirmDelete", { friend: ctx.friendName, cur: r.currency, total });
-  if (!await askConfirmApp_(text, tr("confirmBtn.delete"))) return;
+  const heldNote = r.withheld ? "\n\n" + tr("delete.withholdingToo", { amount: formatAmount(r.withheld, r.currency) }) : "";
+  if (!await askConfirmApp_(text + heldNote, tr("confirmBtn.delete"))) return;
   const repaymentId = r.id;
   document.getElementById("reassign-error").textContent = "";
   closeReassign_();
