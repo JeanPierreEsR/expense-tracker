@@ -11,7 +11,7 @@
  * Script Properties (never the Sheet, never sent to the app): OUTLOOK_PENDING (a sign-in under way), OUTLOOK_KEY {refresh, access, until},
  * OUTLOOK_STATE {address, since, lastOk, problem}. Erased by "Delete everything", "Take back all permissions" and Disconnect.
  */
-var OUTLOOK_CLIENT_ID_ = '';
+var OUTLOOK_CLIENT_ID_ = '226b6584-1d3a-4f3a-ba40-db54ded28a77';
 var OUTLOOK_LOGIN_ = 'https://login.microsoftonline.com/consumers/oauth2/v2.0/';
 var OUTLOOK_GRAPH_ = 'https://graph.microsoft.com/v1.0/me';
 var OUTLOOK_SCOPES_ = 'offline_access User.Read Mail.Read';
