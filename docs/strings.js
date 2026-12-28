@@ -5211,7 +5211,7 @@
     "mailHealth.checking": { en: "Checking…", es: "Revisando…" },
     "bankMail.copyFail": { en: "Could not copy. Select the address and copy it by hand.", es: "No se pudo copiar. Selecciona la dirección y cópiala a mano." },
     "bankMail.fwdTitle": { en: "Bank emails that already went to another address", es: "Correos del banco que ya llegaron a otra dirección" },
-    "bankMail.fwdLead": { en: "Forward them to the address above, as they are. The app reads them like your bank's own emails, with the date of the purchase, and they wait in Needs review.", es: "Reenvíalos a la dirección de arriba, tal como están. La app los lee como los correos de tu banco, con la fecha de la compra, y esperan en Por revisar." },
+    "bankMail.fwdLead": { en: "Forward them to the Gmail the app reads, as they are. The app reads them like your bank's own emails, with the date of the purchase, and they wait in Needs review.", es: "Reenvíalos al Gmail que lee la app, tal como están. La app los lee como los correos de tu banco, con la fecha de la compra, y esperan en Por revisar." },
     "bankMail.fwdMany": { en: "Many at once: in Gmail on a computer, select them, then click ⋮ and Forward as attachment.", es: "Varios a la vez: en Gmail en una computadora, márcalos, haz clic en ⋮ y Reenviar como archivo adjunto." },
     "bankMail.fwdMineTitle": { en: "My other addresses", es: "Mis otras direcciones" },
     "bankMail.fwdPlaceholder": { en: "name@example.com", es: "nombre@ejemplo.com" },
