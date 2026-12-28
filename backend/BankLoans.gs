@@ -200,7 +200,10 @@ function withholdingPersonId_() {
 
 // The withholding debts of the payment an entry belongs to (its interest expense, or the money movement of its capital): [loan].
 // Deleting that payment takes them along (testers 2.119.2, Andrés: the debt with SUNAT and its money stayed behind).
-function withholdingsOfEntry_(entryId) {
+// `loans` (when the caller already holds them): with no debt of a company or project among them there is nothing to look for, and the
+// installments are not read at all (every delete of a plain entry passes here).
+function withholdingsOfEntry_(entryId, loans) {
+  if (loans && !loans.some(function (l) { return l.direction === 'i_owe_them' && (l.company_id || l.project_id); })) return [];
   if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Loan Installments')) return [];
   var rows = getAllRows('Loan Installments').filter(function (r) { return r.withholding_loan_id; });
   if (!rows.length) return [];
@@ -292,6 +295,9 @@ function recordInstallment(payload) {
   var interest = payload.interest !== undefined && payload.interest !== '' ? bankRound_(payload.interest) : live.interest;
   var fees = payload.fees !== undefined && payload.fees !== '' ? bankRound_(payload.fees) : live.fees;
   if (principal < 0 || interest < 0 || fees < 0 || !(principal + interest + fees > 0)) throw new Error(tr_('err.validAmount'));
+  // An installment is never paid in part (testers 2.119.2: the capital left over had no row to pay it, and Projections left it out).
+  // Another agreed amount is changed in the schedule first; the interest and fees can be whatever was really charged.
+  if (!toCome && live.principal - principal > 0.004) throw new Error(tr_('pay.installmentShort', { cur: loan.currency, amount: moneyFmt_(bankRound_(live.principal - principal)) }));
   // The part of the interest the company keeps for the tax office (a lender's loan only; never more than the interest).
   var withholding = businessOn_() && loanCompanyOf_(row.loan_id) && Number(payload.withholding) > 0 ? bankRound_(payload.withholding) : 0;
   if (withholding - interest > 0.004) throw new Error(tr_('bank.withholdingTooBig'));

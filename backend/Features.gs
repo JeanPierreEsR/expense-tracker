@@ -240,6 +240,7 @@ function getCapabilities_() {
     companyCopy: isCompanyCopy_(),
     personalApart: personalApartOn_(),   // a company copy with one company: personal money apart (PersonalApart.gs)
     payLoan: true,   // getLoansToPay + payLoan: one payment to a partner or lender from the "+" or Needs review (LoanPayments.gs)
+    reviewBusiness: true,   // the company / project picked on a Needs review card is kept at once (CompanyCopy.gs setReviewBusiness)
     loanInterest: true,   // a company's loan that pays interest only (LoanInterest.gs): saveLoanInterest, stopLoanInterest, `interest` on the saves that make a loan
     partnerFromEntry: true,   // addPartnerMoney: a partner's money and profit distributions from the "+" (Partners.gs)
     // The app shows its welcome questions once, on a copy the installer made, until they are answered (Onboarding.gs).
@@ -340,6 +341,13 @@ function takeBackPermissions(payload) {
   var props = PropertiesService.getScriptProperties();
   props.setProperty('FEATURES', 'base');
   outlookForget_();   // the Outlook key too (OutlookMail.gs)
+  // The bots answer through this copy: off as well (owner, 2026-12-28). The relay's key stays the same, so turning it on again is one tap.
+  if (!getTelegramToken_()) {
+    if (props.getProperty('TELEGRAM_FRIEND_BOT') === 'on') props.setProperty('TELEGRAM_FRIEND_BOT', 'off');
+    props.deleteProperty('TELEGRAM_CHAT_ID');
+    props.deleteProperty('TG_SEND_TICKET');
+  }
+  if (props.getProperty('WHATSAPP_BOT') === 'on') props.setProperty('WHATSAPP_BOT', 'off');
   props.setProperty('FEATURES_OFF', OPT_OUT_EXTRAS_.join(','));
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   var revoked = false;

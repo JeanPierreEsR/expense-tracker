@@ -299,6 +299,21 @@ function extraAsks_(entry) {
   return !!entry && String(entry.extra_ask || '') === '1' && !entry.company_id && !entry.project_id && (entry.type === 'expense' || entry.type === 'income');
 }
 
+// Personal, a company or a project picked on a Needs review card is kept as soon as it is picked (testers 2.119.2, Nico: reopening the app
+// put the card back on the company, and the bots' Confirm never knew). The entry stays waiting; only a waiting one is touched.
+// payload: { id, company_id, project_id }.
+function setReviewBusiness(payload) {
+  requireBusiness_();
+  if (!isCompanyCopy_()) return { kept: false };
+  return withScriptLockOnce_(function () {
+    var entry = getEntryById_(String((payload && payload.id) || ''));
+    if (!entry || entry.status !== 'pending' || (entry.type !== 'expense' && entry.type !== 'income')) return { kept: false };
+    var fields = { company_id: String(payload.company_id || ''), project_id: String(payload.project_id || '') };
+    updateEntryFields(entry.id, Object.assign(fields, personalKeptField_(!fields.company_id && !fields.project_id)));
+    return { kept: true };
+  });
+}
+
 // The mark as fields to write: only a one-company copy needs it (nowhere else does Confirm give a company), and its column is made on first use.
 function personalKeptField_(on) {
   if (!defaultCompanyId_()) return {};

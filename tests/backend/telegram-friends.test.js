@@ -238,6 +238,18 @@ test("relay: /send only with the copy's key, a valid ticket, its own chat and an
   assert.equal((await send(KEY, { method: "answerCallbackQuery", payload: { callback_query_id: "c" }, chat: "555", ticket: ticket(LINK, "555") })).status, 200);
 });
 
+test("relay: without RELAY_SECRET the friends' side stays shut (testers 2.119.2: anyone could have posted as Telegram)", async () => {
+  const worker = await loadWorker();
+  const e = env({ RELAY_SECRET: "" });
+  const urls = [];
+  global.fetch = async (url) => { urls.push(String(url)); return new Response('{"ok":true}'); };
+  await worker.fetch(new Request("https://relay.example/", { method: "POST", body: JSON.stringify({ update_id: 1, message: { message_id: 1, chat: { id: 555 }, text: "/start " + LINK } }) }), e);
+  assert.ok(!urls.includes(FRIEND_URL), "a made-up Start never reaches the friend's copy");
+  assert.equal(await e.TG_LINKS.get("chat:555"), null);
+  const res = await worker.fetch(new Request("https://relay.example/send", { method: "POST", body: JSON.stringify({ method: "sendMessage", payload: { chat_id: 555, text: "hi" }, chat: "555", ticket: ticket(LINK, "555") }), headers: { "X-Relay-Secret": KEY } }), e);
+  assert.equal(res.status, 403);
+});
+
 test("relay: with no BOT_TOKEN / TG_ROUTES it behaves exactly as before (safe to paste first)", async () => {
   const worker = await loadWorker();
   let sentBody = null;

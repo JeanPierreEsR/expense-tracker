@@ -144,6 +144,8 @@ function handRowLabel_(r) {
   }
   var e = entryId ? getEntryById_(entryId) : null;
   if (!e) return '';
+  // Personal money on a company copy: that something changed, never what it was (owner, 2026-12-28).
+  if (personalApartOn_() && personalSide_(e)) return [String(e.date).slice(0, 10), tr_('close.personalRow')].join(' · ');
   return [String(e.date).slice(0, 10), String(e.description || ''), formatAmountText_(Math.abs(Number(e.amount) || 0), e.currency)].filter(Boolean).join(' · ');
 }
 
@@ -197,13 +199,25 @@ function monthPendingCount_(month) {
   return getAllRows('Entries').filter(function (e) { return e.status === 'pending' && String(e.date).slice(0, 7) === month; }).length;
 }
 
+// The first month worth closing (owner, 2026-12-28): the month of the opening balances (a company started here in December was offered
+// January to November too). The openings the app makes by itself are not counted: the Banco de la Nación
+// account's (the day before its first movement) and the Cheques account's (two years back).
+// With no opening at all, the month of the first entry; '' when there is neither.
+function firstMonthToClose_() {
+  var pms = getAllRows('Payment Methods'), openings = buildOpeningsByPm_(pms), first = '', taxAccount = String(getSettingsMap().detraction_account_id || '');
+  var earlier = function (d) { var m = String(d || '').slice(0, 7); if (/^\d{4}-\d{2}$/.test(m) && (!first || m < first)) first = m; };
+  pms.forEach(function (pm) { if (String(pm.id) !== taxAccount && pm.type !== 'cheque') (openings[pm.id] || []).forEach(function (o) { earlier(o.date); }); });
+  if (!first) confirmedEntries_().forEach(function (e) { earlier(e.date); });
+  return first;
+}
+
 function monthsOpenInYear_(year) {
   var closed = {};
   monthCloseRows_().forEach(function (r) { if (r.status === 'closed') closed[r.month] = true; });
-  var thisMonth = businessToday_().slice(0, 7), out = [];
+  var thisMonth = businessToday_().slice(0, 7), first = firstMonthToClose_(), out = [];
   for (var m = 1; m <= 12; m++) {
     var ym = year + '-' + (m < 10 ? '0' : '') + m;
-    if (ym < thisMonth && !closed[ym]) out.push(ym);
+    if (ym < thisMonth && ym >= first && !closed[ym]) out.push(ym);
   }
   return out;
 }

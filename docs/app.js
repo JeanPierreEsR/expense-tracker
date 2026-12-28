@@ -7962,7 +7962,7 @@ document.getElementById("entries-delete-selected-btn").addEventListener("click",
     <p class="hint">${escapeHtml(tr(meta && meta.capabilities && meta.capabilities.entriesRestore ? "entriesBulk.undoHint" : "entriesBulk.cantUndo"))}</p>`;
   document.getElementById("entries-bulk-go").addEventListener("click", async () => {
     const dateOf = (id) => ((lastRenderedEntries_ || []).find((x) => x.id === id) || (searchIndex || []).find((x) => x.id === id) || {}).date;
-    if (!(await closedMonthOk_(deletable.map((i) => i.date || dateOf(i.id))))) return;   // piece 8
+    if (!(await closedMonthOk_(deletable.map((i) => i.date || dateOf(i.id)), true))) return;   // piece 8
     closeEntriesBulkSheet_();
     const sendIds = deletable.map((i) => i.id);
     setEntriesEditing_(false, false);
@@ -9896,7 +9896,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
 document.getElementById("delete-entry-btn").addEventListener("click", async () => {
   if (!editingEntryId) return;
   const id = editingEntryId;
-  if (!(await closedMonthOk_([editingEntryOriginalDate_]))) return;   // piece 8: a closed month asks first
+  if (!(await closedMonthOk_([editingEntryOriginalDate_], true))) return;   // piece 8: a closed month asks first
   const wasPopup = editingViaPopup;
   const refundOf = editingRefundEntry_ && editingRefundEntry_.id === id ? String(editingRefundEntry_.refund_of || "") : "";
   let ok;
@@ -15621,12 +15621,12 @@ function renderCompanyOverview_(company) {
 
 // ---- Change log and month close (Business 2, piece 8) ----
 // A change in a closed month asks first ("November is closed. Change it anyway?"); the server never refuses (reopening is allowed).
-async function closedMonthOk_(dates) {
+async function closedMonthOk_(dates, deleting) {
   const closed = (meta && meta.closedMonths) || [];
   if (!closed.length || !companyCopyOn_()) return true;
   const months = [...new Set((dates || []).filter(Boolean).map((d) => String(d).slice(0, 7)))].filter((m) => closed.includes(m));
   if (!months.length) return true;
-  return askConfirmApp_(tr("close.askEdit", { month: months.map((m) => paceMonthName_(m)).join(", ") }), tr("close.editAnyway"), { plain: true });
+  return askConfirmApp_(tr(deleting ? "close.askDelete" : "close.askEdit", { month: months.map((m) => paceMonthName_(m)).join(", ") }), tr(deleting ? "close.deleteAnyway" : "close.editAnyway"), { plain: !deleting });
 }
 
 let closeState_ = null;
@@ -15646,6 +15646,7 @@ function renderCompanyClose_(state) {
     const checked = (c.bank_check || []).filter((b) => b.difference !== null);
     if (checked.length) parts.push(`<p class="hint">${escapeHtml(diffs.length ? tr("close.bankDiffs", { list: diffs.map((b) => `${b.nickname} ${formatAmount(Math.abs(b.difference), b.currency, b.difference > 0 ? "+" : "−")}`).join(" · ") }) : tr("close.bankOk"))}</p>`);
     if (c.note) parts.push(`<p class="hint">${escapeHtml(tr("close.noteShown", { note: c.note }))}</p>`);
+    if (state.pending_count) parts.push(`<p class="hint">${escapeHtml(tr("close.pendingN", { n: state.pending_count }))}</p>`);   // a closed month can still have some waiting (Carlos, 2.119.2)
     if (state.changed) {
       // A hand edit is said even when the app also changed things (testers 2.68.2: one app edit used to hide it).
       const said = [state.changes.length ? tr("close.changedN", { n: state.changes.length }) : "", state.hand_edited ? tr("close.handEdited") : ""].filter(Boolean).join(" ");
@@ -19621,6 +19622,14 @@ function renderFirstSteps_() {
     steps.push({ done: anyEntry, text: tr("firstSteps.firstEntry"), hint: tr("firstSteps.firstEntryHint"), go: () => openNewEntrySheet_() });
   }
   steps.push({ done: ownAccounts.length > 0, text: tr("firstSteps.accounts"), go: () => document.getElementById("more-accounts-btn").click() });
+  // A company copy (testers 2.119.2, Sol and Lucía: nothing said where the opening balances are typed, nor that partners and lenders exist).
+  if (companyCopyOn_()) {
+    if (ownAccounts.length) steps.push({ done: fsFlag_("etFirstOpening"), text: tr("firstSteps.openings"), hint: tr("firstSteps.openingsHint"),
+      go: () => { showScreen("overview"); openBalanceModal(null); } });
+    const hasPartner = (meta.friends || []).some((f) => ["partner", "lender"].includes(String(f.role || "")));
+    steps.push({ done: hasPartner || fsFlag_("etFirstPartner"), text: tr("firstSteps.partners"), hint: tr("firstSteps.partnersHint"),
+      go: () => { fsSetFlag_("etFirstPartner"); renderFirstSteps_(); openNewEntrySheet_(); } });
+  }
   // Bank e-mail steps only when one of the person's banks has e-mails the app can read (journeys run, 2026-11-17: a Scotiabank person was
   // told "No bank email in 89 days" for months, a step that could never be done). An older backend (no list) keeps the old behaviour.
   const bankNameOf = (p) => { const b = (meta.banks || []).find((x) => String(x.id) === String(p.bank_id)); return b ? b.name : ""; };
@@ -20743,8 +20752,10 @@ const WELCOME_SENT_WAIT_MS_ = 10 * 60 * 1000;
 async function welcomeAwaitSent_() {
   ["welcome-questions", "welcome-fits", "welcome-company", "welcome-accounts", "welcome-platforms"].forEach((id) => { welcomeEl_(id).hidden = true; });
   welcomeEl_("welcome-saving").hidden = false;
-  for (let i = 0; i < 12; i++) {
-    await sleep(5000);
+  // A company copy sends its answers one call at a time, so nothing more can arrive once the app was closed: only the call on its way is
+  // waited for (Nico, testers 2.119.2: 90 to 180 s on this screen). Every answer can be sent twice without making a second copy.
+  for (let i = 0; i < (companyWelcome_() ? 3 : 12); i++) {
+    await sleep(i ? 5000 : 1500);
     try {
       const m = await callApi("getMeta", { tz: phoneTz_() });
       if (m && m.capabilities && !m.capabilities.onboarding) { welcomeSaved_(); return; }
@@ -31353,7 +31364,15 @@ function fillReviewBusiness_(item, entry) {
   if (!sel) return;
   fillBusinessOptions_(sel, businessPickValue_(entry) || (String(entry.personal_kept || "") === "1" ? "" : companyDefaultPick_()));   // (Personal on purpose stays)
   fillReviewUnit_(item, entry.unit_id || "");
-  sel.addEventListener("change", () => fillReviewUnit_(item));
+  sel.addEventListener("change", () => { fillReviewUnit_(item); keepReviewBusiness_(entry, sel.value); });
+}
+// The pick is kept at once, so reopening the app or confirming from a bot finds it (testers 2.119.2). Quiet: a pick that could not be sent
+// is not lost here, the card's own Confirm sends it again.
+function keepReviewBusiness_(entry, value) {
+  const fields = reviewBusinessFields_(value);
+  Object.assign(entry, fields, { personal_kept: value ? "" : "1" });
+  if (!((meta && meta.capabilities) || {}).reviewBusiness || isPracticeReviewEntry_(entry)) return;
+  callApi("setReviewBusiness", { id: entry.id, ...fields }).catch(() => {});
 }
 // The card's Unit box (Units.gs): the units of the project picked just above, shown only when it has some; keeps its choice while
 // the project stays the same.
@@ -42784,6 +42803,9 @@ document.getElementById("bank-record-save").addEventListener("click", () => {
   if (!document.getElementById("bank-record-short-box").hidden && document.getElementById("bank-record-settled").checked) payload.settled = true;
   // checked here, while the window is open: the withholding is part of the interest
   if (payload.withholding > 0 && payload.withholding - payload.interest > 0.004) { document.getElementById("bank-record-error").textContent = tr("bank.withholdingTooBig"); return; }
+  // never paid in part: the capital left over would have no installment of its own (the server refuses it too)
+  const missing = ctx.sched.interest ? 0 : bankR2_(Number(ctx.inst.principal) - payload.principal);
+  if (missing > 0.004) { document.getElementById("bank-record-error").textContent = tr("pay.installmentShort", { amount: formatAmount(missing, ctx.sched.loan.currency) }); return; }
   const friend = bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name };
   document.getElementById("bank-record-modal-backdrop").hidden = true;
   bankLoanDetailUpdating_(friend);
@@ -45505,6 +45527,8 @@ function balancesKept_() {
 }
 function renderBalances_(rows) {
   balancesPainted_ = true;
+  // Getting started's "opening balances" step (company copies): an account of the person's own has one. The two the app opens by itself don't count.
+  if (!fsFlag_("etFirstOpening") && rows.some((r) => (r.openings || []).length && r.type !== "cheque" && !isDetractionAccount_(r.id))) { fsSetFlag_("etFirstOpening"); renderFirstSteps_(); }
   const list = document.getElementById("balances-list");
   const emptyNote = document.getElementById("balances-empty-note");
   list.innerHTML = "";

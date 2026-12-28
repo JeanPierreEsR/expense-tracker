@@ -139,9 +139,9 @@ for (const lang of ["en", "es"]) {
     const names = pms(rt).map((p) => (lang === "es" && p.nickname === "Cash" ? "Efectivo" : p.nickname));
     assert.deepEqual(lines.map((r) => [r[acc], r[cur], Number(r[amt])]).sort(), [[names[0], "PEN", -1300], [names[0], "USD", -25], [names[1], "PEN", -60]].sort());
     assert.ok(lines.every((r) => r[0] === lastDay));
-    // opening + movements = closing (a transfer between two accounts is one row, on the account it leaves)
+    // opening + movements = closing (a transfer between two accounts has a line on each of them, since 2.119.2)
     file(pkg, "balances").slice(1).forEach((b) => {
-      let sum = Number(b[2]) + (b[0] === names[1] && b[1] === "PEN" ? 40 : 0);
+      let sum = Number(b[2]);
       mv.slice(1).forEach((r) => { if (r[acc] === b[0] && r[cur] === b[1]) sum += Number(r[amt]); });
       near(sum, Number(b[3]), b[0] + " " + b[1]);
     });
@@ -285,4 +285,24 @@ test("nothing changes on a copy with two companies, on the owner's copy and on a
   }
   near(two.api("getPeriodSummary", period).totals.expense, 4700);
   assert.match(two.api("getAccountantPackage", { month: ym }).files[0].text, /Colegio Secreto/);
+});
+
+test("Personal or a company picked on a Needs review card is kept at once, and a Confirm that says nothing (a bot's) respects it", () => {
+  const rt = practice();
+  const pm = pms(rt)[0].id;
+  const mk = (company_id) => { const e = rt.api("createEntry", { type: "expense", date: day(5), amount: 30, currency: "PEN", paid_by: "me", company_id, project_id: "", payment_method_id: pm, category_id: cat(rt, "expense"), description: "Compra prueba" }); rt.run(`updateEntryFields('${e.id}', { status: 'pending' })`); return e.id; };
+  const row = (id) => rt.rows("Entries").find((e) => e.id === id);
+  const a = mk(companyId(rt));
+  assert.equal(rt.api("setReviewBusiness", { id: a, company_id: "", project_id: "" }).kept, true);
+  assert.equal(row(a).status, "pending");
+  assert.equal(row(a).company_id, "");
+  assert.equal(String(rt.api("listPendingEntries", {}).find((e) => e.id === a).personal_kept), "1", "the card opens on Personal again");
+  rt.run(`companyDefaultOnConfirm_(getEntryById_('${a}'), false)`);
+  assert.equal(row(a).company_id, "", "still personal");
+  rt.api("setReviewBusiness", { id: a, company_id: companyId(rt), project_id: "" });
+  assert.equal(row(a).company_id, companyId(rt));
+  assert.equal(String(row(a).personal_kept || ""), "");
+  rt.run(`updateEntryFields('${a}', { status: 'confirmed' })`);
+  assert.equal(rt.api("setReviewBusiness", { id: a, company_id: "", project_id: "" }).kept, false, "a confirmed entry is not touched");
+  assert.equal(row(a).company_id, companyId(rt));
 });

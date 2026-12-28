@@ -2678,10 +2678,11 @@ function releaseEntryRepaidLoans(payload) {
 // What the phone asks before deleting an entry. Also names the OTHER side of a currency exchange (the two sides are separate
 // entries), so the person can delete both together and never leave half an exchange (owner, 2026-11-02).
 function getEntryRepaymentLinks(payload) {
-  var out = getEntryRepaymentLinksBase_(payload);
+  var read = {};
+  var out = getEntryRepaymentLinksBase_(payload, read);
   var refundsOf = out ? purchaseRefundSummary_(payload.id) : null;   // a purchase with refunds: Delete asks what happens to them (Refunds.gs)
   if (refundsOf) out.purchaseRefunds = refundsOf;
-  var held = out && !out.loan ? withholdingsOfEntry_(payload.id) : [];   // the tax kept on this interest goes with it: the question says so
+  var held = out && !out.loan ? withholdingsOfEntry_(payload.id, read.loans) : [];   // the tax kept on this interest goes with it: the question says so
   if (held.length) out.withholding = { amount: withheldTotal_(held), currency: held[0].currency };
   // A split purchase is deleted whole: what friends repaid on ANY part is asked about at once (PurchaseParts.gs).
   if (out && !out.loan && !out.repayment && !out.repaymentExtra && !out.forgiveness) {
@@ -2704,11 +2705,12 @@ function getEntryRepaymentLinks(payload) {
   return out;
 }
 
-function getEntryRepaymentLinksBase_(payload) {
+function getEntryRepaymentLinksBase_(payload, read) {
   ensureSettlementsTransferEntryColumn_();
   ensureLoansTransferEntryColumn_();
   var id = payload.id;
   var loans = getAllRows('Loans');
+  if (read) read.loans = loans;   // handed back, so the caller does not read them again
   var ownLoan = loans.find(function (l) { return l.transfer_entry_id === id; });
   if (ownLoan) {
     // loanInfo lets the edit screen ask "keep or cancel the repayments?" before converting this loan to an expense / income.

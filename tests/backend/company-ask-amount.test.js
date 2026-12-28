@@ -238,3 +238,20 @@ test("an open 'send the new amount' question and this one: the latest wins", () 
   assert.equal(a.mine().length, 2);
   assert.equal(Number(a.mine()[0].amount), 25);
 });
+
+test("two amounts in a line about a unit are asked about, never the first one taken (testers 2.119.2)", () => {
+  BOTS.forEach((label) => {
+    const a = app(label, "es");
+    a.say("depa 805 cemento 350 400");
+    assert.match(a.last(), /¿Cuál es el monto: 350 o 400\?/, label);
+    assert.equal(a.mine().length, 0, label + ": nothing saved yet");
+    a.say("400");
+    assert.equal(a.mine().length, 1, label);
+    assert.equal(Number(a.mine()[0].amount), 400, label);
+    assert.equal(a.unit(a.mine()[0]), "Depa 805", label);
+  });
+  // written as money, or the same number twice: no question
+  const b = app("telegram", "es");
+  b.say("depa 805 cemento 2 bolsas 400 soles");
+  assert.equal(Number(b.mine()[0].amount), 400);
+});

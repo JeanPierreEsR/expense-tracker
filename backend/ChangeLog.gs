@@ -68,6 +68,15 @@ function changeSummary_(obj) {
   return s.length > 1500 ? s.slice(0, 1500) + '…' : s;
 }
 
+// What the log kept of a row made or deleted: JSON, cut when very long (then its first fields are still readable).
+function changeLogKept_(l) {
+  var s = String(l.before || l.after || '');
+  try { return JSON.parse(s); } catch (e) { /* cut: read field by field */ }
+  var out = {}, re = /"(\w+)":"((?:[^"\\]|\\.)*)"/g, m;
+  while ((m = re.exec(s))) out[m[1]] = m[2];
+  return out;
+}
+
 function changeNote_(action, table, rowId, field, before, after, month) {
   CHANGE_BUF_.push({ id: Utilities.getUuid(), at: nowStamp_(), source: CHANGE_SOURCE_, action: action, table: table,
     row_id: changeText_(rowId), field: field || '', before: before || '', after: after || '', month: month || '' });
