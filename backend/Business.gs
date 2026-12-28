@@ -404,7 +404,8 @@ function deleteBusinessItems(payload) {
       }
       deleteRowsWhere_('Project Budgets', function (row) { return goneProjects[String(row.project_id)] === true; });
       clearLoanProjects_(goneProjects);
-      out.projects.deleted.forEach(function (d) { deleteExpectedForProject_(d.id); });
+      deleteUnitsAndContractsOf_(goneProjects);
+      out.projects.deleted.forEach(function (d) { deleteExpectedForProject_(d.id); deleteOpeningsFor_(d.id, ''); });
       deleteRowsWhere_('Projects', function (row) { return goneProjects[String(row.id)] === true; });
     });
   }
@@ -462,8 +463,15 @@ function previewBusinessDelete(payload) {
   var igv = getAllRows('IGV Payments').filter(function (r) { return goneCompanies[String(r.company_id)] === true; }).length;
   return {
     expected: { count: count, byCurrency: Object.keys(byCur).sort().map(function (c) { return { currency: c, amount: Math.round(byCur[c] * 100) / 100 }; }) },
-    igv: { count: igv }
+    igv: { count: igv },
+    units: { count: rowsOfProjects_('Units', goneProjects) },
+    contracts: { count: rowsOfProjects_('Contracts', goneProjects) }
   };
+}
+
+function rowsOfProjects_(tab, projects) {
+  if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName(tab)) return 0;
+  return getAllRows(tab).filter(function (r) { return projects[String(r.project_id)] === true; }).length;
 }
 
 // Several clients / suppliers / partners at once (More → Companies & projects → People → Edit). The single delete's rule for each: a person who has loans,
@@ -482,6 +490,7 @@ function deleteBusinessPeople(payload) {
   getAllRows('Entries').forEach(function (e) { if (e.type !== 'income' && e.paid_by) used[String(e.paid_by)] = true; });
   var progSplits = recurringSplitFriendIds_();
   Object.keys(progSplits).forEach(function (id) { used[id] = true; });
+  Object.keys(businessRecordPeople_()).forEach(function (id) { used[id] = true; });
   var clients = businessClientIds_();
   var gone = {};
   ids.forEach(function (id) {
@@ -555,6 +564,39 @@ function updateProject(payload) {
   return clean;
 }
 
+// A project's units and contracts go with it (testers 2.119.2, Nico: they stayed behind and Overview went on counting them as sales).
+// The money is the entries, which stay in the company: they only lose the unit, and the link to the contract.
+function deleteUnitsAndContractsOf_(goneProjects) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var isGone = function (row) { return goneProjects[String(row.project_id)] === true; };
+  if (ss.getSheetByName('Units')) {
+    var units = {};
+    getAllRows('Units').filter(isGone).forEach(function (u) { units[String(u.id)] = true; });
+    if (Object.keys(units).length) {
+      if (getHeaders(getSheet('Entries')).indexOf('unit_id') !== -1) rewriteColumn_('Entries', 'unit_id', function (v) { return units[String(v)] === true ? '' : v; }, false);
+      deleteRowsWhere_('Units', isGone);
+      bumpStructureVersion_();   // the phones' search copy reads unit names
+    }
+  }
+  if (ss.getSheetByName('Contracts')) {
+    var contracts = {};
+    getAllRows('Contracts').filter(isGone).forEach(function (c) { contracts[String(c.id)] = true; });
+    if (Object.keys(contracts).length) {
+      if (ss.getSheetByName('Contract Payments')) deleteRowsWhere_('Contract Payments', function (r) { return contracts[String(r.contract_id)] === true; });
+      deleteRowsWhere_('Contracts', isGone);
+    }
+  }
+}
+
+// The people a unit, a contract, a contribution or a profit distribution names: friend id -> true (none of them may be deleted).
+function businessRecordPeople_() {
+  var out = {}, ss = SpreadsheetApp.getActiveSpreadsheet();
+  [['Contributions', 'partner_id'], ['Distributions', 'partner_id'], ['Units', 'buyer_id'], ['Contracts', 'supplier_id']].forEach(function (t) {
+    if (ss.getSheetByName(t[0])) getAllRows(t[0]).forEach(function (r) { if (r[t[1]]) out[String(r[t[1]])] = t[0]; });
+  });
+  return out;
+}
+
 // Deleting a project never deletes entries: they keep their company and lose the project.
 function deleteProject(payload) {
   requireBusiness_();
@@ -572,6 +614,7 @@ function deleteProject(payload) {
     deleteRowsWhere_('Project Budgets', function (row) { return String(row.project_id) === id; });
     var goneOne = {}; goneOne[id] = true;
     clearLoanProjects_(goneOne);
+    deleteUnitsAndContractsOf_(goneOne);
     deleteExpectedForProject_(id);
     deleteOpeningsFor_(id, '');   // its typed opening figures and the accountant's go with it (its entries come back to the company level)
     deleteRowsWhere_('Projects', function (row) { return String(row.id) === id; });
@@ -1003,6 +1046,8 @@ function deleteFriend(payload) {
     recurringSplitFriendIds_()[id] === true ||
     getAllRows('Entries').some(function (e) { return String(e.paid_by) === id; });   // income too: payors and friends are one list
   if (used) throw new Error(tr_('business.errPersonInUse'));
+  var record = businessRecordPeople_()[id];   // a partner's money used to stay behind under "(unknown contact)" (testers 2.119.2)
+  if (record) throw new Error(tr_(record === 'Units' || record === 'Contracts' ? 'business.errPersonContract' : 'business.errPersonPartner'));
   if (businessClientIds_()[id] === true) throw new Error(tr_('business.errPersonClient'));
   deleteRowsWhere_('Friends', function (row) { return String(row.id) === id; });
   return { done: true };
@@ -1139,6 +1184,7 @@ function deleteFriends(payload) {
   getAllRows('Entry Splits').forEach(function (s) { inUse[String(s.friend_id)] = true; });
   var progSplits = recurringSplitFriendIds_();
   Object.keys(progSplits).forEach(function (id) { inUse[id] = true; });
+  Object.keys(businessRecordPeople_()).forEach(function (id) { inUse[id] = true; });
   getAllRows('Entries').forEach(function (e) { if (e.paid_by) inUse[String(e.paid_by)] = true; });
   var open = friendOpenBalances_();
   var deleted = [], hidden = [], kept = [], seen = {};

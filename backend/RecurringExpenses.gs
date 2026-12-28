@@ -41,7 +41,7 @@ function ensureRecurringExpensesSheet_() {
   // Columns added after the sheet already held real data are appended in
   // place, one at a time. The header row is read once and re-read only after an
   // append (this runs many times per request, and each read is a trip to Google).
-  var cols = ['date', 'start_date', 'end_date', 'variable', 'match_words', 'interval', 'interval_unit', 'trip_id', 'tag_ids', 'payor_id'];
+  var cols = ['date', 'start_date', 'end_date', 'variable', 'match_words', 'interval', 'interval_unit', 'trip_id', 'tag_ids', 'payor_id', 'made_month'];
   if (memoHasColumns_('Recurring Expenses', cols)) return;   // a looking call reads the whole sheet next anyway (Api.gs)
   var headers = getHeaders(sheet);
   cols.forEach(function (col) {
@@ -837,7 +837,8 @@ function addRecurringExpense(payload) {
     match_words: variable.match_words,
     trip_id: frequency === 'once' ? tripIdForProgrammed_(payload.trip_id, payload.category_id) : '',
     tag_ids: cleanRecurringTagIds_(payload.tag_ids),
-    payor_id: recurringPayorFor_(payload.payor_id, payload.category_id)
+    payor_id: recurringPayorFor_(payload.payor_id, payload.category_id),
+    made_month: formatCalendarDate_(new Date()).substring(0, 7)   // earlier months are never shown as unpaid (carriedFrom_)
   };
   // A future-dated shared expense from the entry form arrives with its split (capability programSplits): checked before
   // anything is written, then saved in the same call.
@@ -1573,6 +1574,7 @@ function listEntriesForRecurringMonth(payload) {
   var occ = recurringExpenseOccurrencesInRange_(re, monthStart, monthEnd)[0] ||
     formatCalendarDate_(clampedCalendarDate_(y, m, re.day ? Number(re.day) : 1));
   var win = matchPickerWindow_(occ);
+  if (payload.carried) win.hi = formatCalendarDate_(new Date());   // an earlier month's bill, paid late: up to today
   var entrySplitSums = {};
   getAllRows('Entry Splits').forEach(function (s) {
     entrySplitSums[s.entry_id] = (entrySplitSums[s.entry_id] || 0) + Number(s.amount);
@@ -1779,6 +1781,11 @@ function entryMatchesRecurringOccurrence_(entry, recurring, occurrenceDates, ent
     // month or a long gap between them: a link counts for the occurrence
     // within its window, not for "the same calendar month".
     if (isCustomRecurring_(recurring)) {
+      // Linked by hand for a given month ("From December"): that month's occurrence, and no other.
+      if (entry.recurring_month && carriesOver_(recurring)) {
+        var linkedMonth = entryPlanMonth_(entry);
+        return occurrenceDates.some(function (occDate) { return String(occDate).substring(0, 7) === linkedMonth; });
+      }
       var linkWindow = Math.max(recurringMatchWindowDays_(recurring), Math.min(10, Math.floor(customPeriodDays_(recurring) / 2)));
       return occurrenceDates.some(function (occDate) { return Math.abs(daysBetweenDates_(entry.date, occDate)) <= linkWindow; });
     }
@@ -1833,6 +1840,21 @@ function entryMatchesRecurringOccurrence_(entry, recurring, occurrenceDates, ent
 // separate from expense groups (2026-09-22) rather than netted or mixed
 // together, matching the same income/expense distinction Projections and
 // the Entries list already make.
+// An occurrence of an earlier month that nobody paid stays on the card, "From December", until it is paid or skipped (owner, 2026-12-28:
+// on 1 January the unpaid December bills disappeared without a word). Counted from the month a copy first runs this version, so
+// years of old months that were never matched do not come back; never before the item was made; at most a year back. A custom item
+// that comes round more than once a month is left out: its links and skips cannot tell two occurrences of one month apart.
+var CARRY_FROM_KEY_ = 'EXPECTED_CARRY_FROM';
+function carryFromMonth_(thisMonth) {
+  var props = PropertiesService.getScriptProperties();
+  var from = String(props.getProperty(CARRY_FROM_KEY_) || '');
+  if (!/^\d{4}-\d{2}$/.test(from)) { from = thisMonth; props.setProperty(CARRY_FROM_KEY_, from); }
+  return from;
+}
+function carriesOver_(r) {
+  return !isCustomRecurring_(r) || customPeriodDays_(r) >= 28;
+}
+
 function listExpectedRecurringItems() {
   var now = new Date();
   var year = now.getFullYear();
@@ -1885,6 +1907,20 @@ function listExpectedRecurringItems() {
       stillExpected.push({ row: r, occurrenceDate: occDate });
     });
   });
+  var thisMonth = monthStart.substring(0, 7);
+  var carryFrom = carryFromMonth_(thisMonth);
+  var yearBack = formatCalendarDate_(new Date(year, month - 1 - 12, 1)).substring(0, 7);
+  if (carryFrom < yearBack) carryFrom = yearBack;
+  if (carryFrom < thisMonth) {
+    var lastMonthEnd = formatCalendarDate_(new Date(year, month - 1, 0));
+    getRecurringExpenseRows_().forEach(function (r) {
+      if (String(r.active) === 'false' || !carriesOver_(r)) return;
+      var made = String(r.made_month || '');
+      recurringExpenseOccurrencesInRange_(r, (made > carryFrom ? made : carryFrom) + '-01', lastMonthEnd).forEach(function (occDate) {
+        if (!occurrenceHandled(r, occDate)) stillExpected.push({ row: r, occurrenceDate: occDate, carried: true });
+      });
+    });
+  }
 
   var ctx = buildBudgetContext_();
   var cutoffMonth = monthEnd.substring(0, 7);
@@ -1919,6 +1955,7 @@ function listExpectedRecurringItems() {
       // (e.g. 31) got clamped to a shorter month's real last day.
       day: Number(entry.occurrenceDate.slice(8, 10)),
       sort_date: entry.occurrenceDate,
+      from_month: entry.carried ? entry.occurrenceDate.substring(0, 7) : '',   // an earlier month, still unpaid
       overdue: entry.occurrenceDate < todayStr,
       once: normalizeRecurringFrequency_(r.frequency) === 'once',   // a one-time item has no "Skip this month" (it is not monthly)
       // Left out of Projections' MONTH view (Projections.gs, recurringForPeriod: yearly or tagged Annual; never income), so Home

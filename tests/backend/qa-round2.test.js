@@ -86,7 +86,7 @@ test("previewBusinessDelete counts the expected payments and IGV records that wo
   assert.equal(res.expected.count, 2);
   assert.deepEqual(res.expected.byCurrency, [{ currency: "PEN", amount: 500 }, { currency: "USD", amount: 120 }]);
   assert.equal(res.igv.count, 1, "only the company that would really go (R2 Busy Co keeps its project)");
-  assert.deepEqual(rt.api("previewBusinessDelete", {}), { expected: { count: 0, byCurrency: [] }, igv: { count: 0 } });
+  assert.deepEqual(rt.api("previewBusinessDelete", {}), { expected: { count: 0, byCurrency: [] }, igv: { count: 0 }, units: { count: 0 }, contracts: { count: 0 } });
 });
 
 test("adding a name that already exists keeps that friend's number (and says it was not a new person)", () => {

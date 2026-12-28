@@ -98,14 +98,7 @@ function splitPersonalChanges_(lines) {
   getAllRows('Settlements').forEach(function (s) { if (owner[s.loan_id]) owner[s.id] = owner[s.loan_id]; });
   var personal = {};
   Object.keys(entries).forEach(function (id) { if (personalSide_(entries[id])) personal[id] = true; });
-  // What the log kept of a row made or deleted: JSON, cut when very long (then its first fields are still readable).
-  var kept = function (l) {
-    var s = String(l.before || l.after || '');
-    try { return JSON.parse(s); } catch (e) { /* cut: read field by field */ }
-    var out = {}, re = /"(\w+)":"((?:[^"\\]|\\.)*)"/g, m;
-    while ((m = re.exec(s))) out[m[1]] = m[2];
-    return out;
-  };
+  var kept = changeLogKept_;
   lines.forEach(function (l) {
     if (l.table === 'Entries') {
       // Moved to or from Personal: its company went blank or was filled in, or the "For personal use" mark changed.

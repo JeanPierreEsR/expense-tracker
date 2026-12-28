@@ -92,7 +92,31 @@ function cleanSplitRow_(obj, headers, rowNumber) {
   return obj;
 }
 
+// The money columns of the company tabs (testers 2.119.2, Ingrid: "S/ 1,200.00" in a unit's price or a payment counted as 0 and nothing
+// said so). Same rule as everywhere: a clear text is read as its number, an empty cell stays empty, anything else counts 0 and Home names it.
+var COMPANY_MONEY_COLUMNS_ = {
+  'Units': ['price'], 'Contracts': ['amount', 'advance_pct', 'retention_pct'], 'Contract Payments': ['gross', 'advance_amortized', 'retention_held'],
+  'Distributions': ['gross', 'withholding'], 'Loan Installments': ['principal', 'interest', 'fees', 'withholding', 'interest_due'],
+  'Loan Interest': ['value', 'principal'], 'Expected Payments': ['amount'], 'Project Budgets': ['amount'], 'Project Splits': ['amount'],
+  'IGV Payments': ['amount'], 'Business Openings': ['income', 'igv_collected', 'costs', 'igv_credit']
+};
+function cleanCompanyMoneyRow_(obj, headers, rowNumber, columns) {
+  var bad = [], original = {};
+  columns.forEach(function (c) {
+    var v = obj[c];
+    if (typeof v === 'number' || v === '' || v === null || v === undefined) return;
+    var n = readableAmount_(v);
+    if (n !== null) { obj[c] = n; return; }
+    original[c] = v;
+    obj[c] = 0;
+    bad.push(c);
+  });
+  if (bad.length) markUnreadable_(obj, headers, rowNumber, bad, original);
+  return obj;
+}
+
 function cleanSheetRow_(sheetName, obj, headers, rowNumber) {
+  if (COMPANY_MONEY_COLUMNS_[sheetName]) return cleanCompanyMoneyRow_(obj, headers, rowNumber, COMPANY_MONEY_COLUMNS_[sheetName]);
   if (sheetName === 'Entries') return cleanEntryRow_(obj, headers, rowNumber);
   if (sheetName === 'Entry Splits') return cleanSplitRow_(obj, headers, rowNumber);
   return obj;
@@ -138,6 +162,21 @@ function unreadableSheetRows_() {
       var column = Object.keys(st).indexOf('amount');
       rows.push({ sheet: 'Settlements', row: i + 2, cell: sheetColumnLetter_(column) + (i + 2), field: 'amount',
         value: String(st.unreadable_amount == null ? '' : st.unreadable_amount), description: String(friendName[loanFriend[st.loan_id]] || '') });
+    });
+  }
+  // The company tabs, on a company copy only: a personal copy never reads them for this.
+  if (isCompanyCopy_()) {
+    var ss = SpreadsheetApp.getActiveSpreadsheet(), entryName = {};
+    entries.forEach(function (e) { entryName[e.id] = String(e.description || ''); });
+    Object.keys(COMPANY_MONEY_COLUMNS_).forEach(function (tab) {
+      if (!ss.getSheetByName(tab)) return;
+      getAllRows(tab).forEach(function (r) {
+        if (!r._unreadable) return;
+        r._unreadable.cells.forEach(function (c) {
+          rows.push({ sheet: tab, row: r._unreadable.row, cell: c.cell, field: c.field, value: c.value,
+            description: String(r.name || r.description || entryName[r.entry_id] || r.client || r.note || '') });
+        });
+      });
     });
   }
   var missing = Object.keys(noRate).sort().map(function (c) { return { currency: c, n: noRate[c] }; });

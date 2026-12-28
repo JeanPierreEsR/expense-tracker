@@ -29,6 +29,7 @@
  *              TG1 <link id> <their copy's address> <their key>
  *   TG_LINKS   (KV namespace binding, free) remembers which Telegram chat belongs to which link id, written when the friend
  *              taps Start on the link their app opens (t.me/<bot>?start=<link id>) and their copy accepts it.
+ *   RELAY_SECRET (secret) the webhook protection below: friends are served only when it is set.
  *   OWNER_CHAT_ID (optional) the owner's own chat id: his messages then skip the KV look-up.
  * Doors:
  *   POST /        Telegram's webhook (as before). A chat linked to a friend → that friend's copy, with that copy's key as
@@ -100,7 +101,9 @@ function routes(env) {
   return out;
 }
 
-function friendsReady(env) { return !!(env && env.BOT_TOKEN && env.TG_ROUTES); }
+// RELAY_SECRET is required too: without it nothing proves a message came from Telegram, so anyone could write to a friend's app as them
+// (testers 2.119.2). The owner's own path is unchanged.
+function friendsReady(env) { return !!(env && env.BOT_TOKEN && env.TG_ROUTES && env.RELAY_SECRET); }
 
 async function ticketFor(env, linkId, chatId) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(env.BOT_TOKEN), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -241,7 +244,7 @@ export default {
       }
     }
 
-    // A friend's chat goes to the friend's own copy (nothing of this runs until BOT_TOKEN and TG_ROUTES are set).
+    // A friend's chat goes to the friend's own copy (nothing of this runs until BOT_TOKEN, TG_ROUTES and RELAY_SECRET are set).
     if (friendsReady(env)) {
       let update = null;
       try { update = JSON.parse(body); } catch (err) { update = null; }

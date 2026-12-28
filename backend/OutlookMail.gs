@@ -37,6 +37,12 @@ function outlookForApp_() {
   return s ? { address: s.address || '', lastOk: Number(s.lastOk) || 0, problem: s.problem || '' } : null;
 }
 
+// A sign-in under way whose code still works: the app asks for it again after a reload. Never the code here, only that there is one.
+function outlookPending_() {
+  var p = outlookProp_('OUTLOOK_PENDING');
+  return !!(p && p.code && Number(p.until) > Date.now());
+}
+
 function outlookForget_() {
   ['OUTLOOK_PENDING', 'OUTLOOK_KEY', 'OUTLOOK_STATE'].forEach(function (k) { outlookSave_(k, null); });
 }
@@ -103,7 +109,8 @@ function outlookConnectStart() {
   }
   if (r.code !== 200 || !r.data.device_code) throw new Error(tr_('outlook.unreachable'));
   var seconds = Number(r.data.expires_in) || 900;
-  outlookSave_('OUTLOOK_PENDING', { device: r.data.device_code, until: Date.now() + seconds * 1000 });
+  // The code to type is kept too, so an app that was reloaded meanwhile shows the same one again (testers 2.119.2).
+  outlookSave_('OUTLOOK_PENDING', { device: r.data.device_code, until: Date.now() + seconds * 1000, code: r.data.user_code, url: r.data.verification_uri, wait: Number(r.data.interval) || 5 });
   return { code: r.data.user_code, url: r.data.verification_uri, seconds: seconds, wait: Number(r.data.interval) || 5 };
 }
 
@@ -119,6 +126,8 @@ function outlookConnectCheck() {
     var me = {};
     try { me = outlookGet_(OUTLOOK_GRAPH_ + '?$select=mail,userPrincipalName'); } catch (err) { /* connected all the same; the address is only shown */ }
     outlookSave_('OUTLOOK_STATE', { address: String(me.mail || me.userPrincipalName || '').toLowerCase(), since: Date.now(), lastOk: 0, problem: '' });
+    // The app asks for a mail check right after this: a Gmail check of a moment ago must not hold back the first look here.
+    PropertiesService.getScriptProperties().deleteProperty(EMAIL_SCAN_LAST_KEY_);
     return { state: 'connected', outlook: outlookForApp_() };
   }
   var error = String(r.data.error || '');
@@ -127,7 +136,9 @@ function outlookConnectCheck() {
     outlookSave_('OUTLOOK_PENDING', null);
     return { state: 'expired', outlook: outlookForApp_() };
   }
-  return { state: 'waiting', outlook: outlookForApp_() };   // authorization_pending, slow_down, a hiccup: ask again
+  // authorization_pending, slow_down, a hiccup: ask again
+  return { state: 'waiting', outlook: outlookForApp_(), pending: pending.code ? { code: pending.code, url: pending.url,
+    seconds: Math.max(0, Math.round((Number(pending.until) - Date.now()) / 1000)), wait: pending.wait || 5 } : null };
 }
 
 // Forgets the key. Entries already made stay; Microsoft's own list of apps is where the person withdraws the permission itself.

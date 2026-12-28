@@ -143,7 +143,18 @@ function companyReadLine_(text, ctx) {
   } else if (notUnits.length === 0 && nums.length === 1) {
     if (unit || unknownUnit) amountTok = nums[0];
     else return null;   // a bare number ("805 cemento") may well be the amount: read the usual way
-  } else amountTok = notUnits[0];
+  } else {
+    // Two or more numbers that could be the amount ("depa 805 cemento 300 400"): the one written as money, else asked, never the first one
+    // by itself (testers 2.119.2, Valeria). Only for a line about a unit; any other keeps the usual reading.
+    var written = notUnits.filter(function (n) { return n.money; });
+    var differ = notUnits.some(function (n) { return n.value !== notUnits[0].value; });
+    var aboutUnit = unit || nums.some(function (n) { return unitByKey[n.digits]; });
+    if (written.length === 1) amountTok = written[0];
+    else if (differ && aboutUnit) {
+      amountTok = answer ? notUnits.find(function (n) { return n.value === answer.amount || parseTypedAmount_(n.digits) === answer.amount; }) : null;
+      if (!amountTok) return { ask: notUnits.map(function (n) { return n.digits; }) };
+    } else amountTok = notUnits[0];
+  }
   if (amountTok) amountTok.tok.used = true;
   if (!unit) {
     var asUnit = nums.find(function (n) { return n !== amountTok && unitByKey[n.digits]; });

@@ -707,6 +707,7 @@ function routeActionSwitch_(action, payload) {
     case 'listProjectUnits': return listProjectUnits(payload);   // Business 2 piece 11: sales by stage (Sales.gs)
     case 'addProjectUnits': return addProjectUnits(payload);
     case 'saveUnit': return saveUnit(payload);
+    case 'setReviewBusiness': return setReviewBusiness(payload);
     case 'removeProjectUnit': return removeProjectUnit(payload);
     case 'saveUnitStage': return saveUnitStage(payload);
     case 'returnUnitDeposit': return returnUnitDeposit(payload);
@@ -889,6 +890,7 @@ function routeActionSwitch_(action, payload) {
     case 'setCardStatementDue': return setCardStatementDue(payload);
     case 'listLoanBalances': return listLoanBalances(payload);
     case 'getFriendLoanDetail': return getFriendLoanDetail(payload.friendId);
+    case 'getRepayOtherCurrency': return getRepayOtherCurrency(payload);
     case 'getFriendRepaymentHistory': return getFriendRepaymentHistory(payload);
     case 'reassignRepayment': return reassignRepayment(payload);
     case 'recordRepaymentEntry': return recordRepaymentEntry(payload);
@@ -1855,7 +1857,7 @@ function saveEntryAllInner_(payload) {
     out = createEntry(payload.fields || {});
     id = out.id;
     if (payload.link_recurring_id) {
-      try { linkEntryToRecurring({ entryId: id, recurringExpenseId: payload.link_recurring_id, addTags: false }); }   // (the form carried its tags)
+      try { linkEntryToRecurring({ entryId: id, recurringExpenseId: payload.link_recurring_id, month: payload.link_recurring_month || '', addTags: false }); }   // (the form carried its tags)
       catch (linkErr) { out = Object.assign({}, out, { link_failed: true }); }
     }
   } else if (kind === 'update' || kind === 'confirm') {

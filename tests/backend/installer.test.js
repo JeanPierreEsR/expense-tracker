@@ -244,6 +244,21 @@ test("taking back all permissions keeps the data and the sign-ins, stops every t
   assert.ok(rt.svc.props.get("ACCESS_CODE"), "sign-in kept");
 });
 
+test("taking back all permissions turns both bots off and keeps the relay's key (owner, 2026-12-28)", () => {
+  const { rt } = withInstall({ features: "base,keepawake,gmail", url: MAIN });
+  rt.run("doGet({ parameter: {} })");
+  const p = rt.svc.props;
+  p.set("ACCESS_CODE", rt.ACCESS_CODE);
+  p.set("TELEGRAM_FRIEND_BOT", "on"); p.set("TELEGRAM_CHAT_ID", "555"); p.set("TG_SEND_TICKET", "555|x"); p.set("TG_RELAY_KEY", "made-up-key"); p.set("WHATSAPP_BOT", "on");
+  rt.run("ScriptApp.invalidateAuth = () => {};");
+  rt.api("takeBackPermissions", { confirm: true });
+  assert.equal(p.get("TELEGRAM_FRIEND_BOT"), "off");
+  assert.equal(p.get("TELEGRAM_CHAT_ID") || "", "");
+  assert.equal(p.get("TG_SEND_TICKET") || "", "");
+  assert.equal(p.get("WHATSAPP_BOT"), "off");
+  assert.equal(p.get("TG_RELAY_KEY"), "made-up-key", "the same key");
+});
+
 // Turning an extra back on from the app (setExtraOn, 2026-11-04).
 test("an extra switched off comes back on from the app while Google still allows it, timer included", () => {
   const { rt, triggers } = withInstall({ features: "base,keepawake,gmail", url: MAIN });

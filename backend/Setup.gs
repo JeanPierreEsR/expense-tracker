@@ -95,7 +95,7 @@ var TABLE_DEFINITIONS = {
   // a monthly item whose amount changes every time (electricity, gas). `amount`
   // is then only the starting estimate; the app uses the average of the last 3
   // payments it can recognise by `match_words` (see RecurringExpenses.gs).
-  'Recurring Expenses': ['id', 'category_id', 'description', 'amount', 'currency', 'frequency', 'day', 'month', 'active', 'date', 'start_date', 'end_date', 'variable', 'match_words', 'interval', 'interval_unit', 'trip_id', 'tag_ids', 'payor_id'],
+  'Recurring Expenses': ['id', 'category_id', 'description', 'amount', 'currency', 'frequency', 'day', 'month', 'active', 'date', 'start_date', 'end_date', 'variable', 'match_words', 'interval', 'interval_unit', 'trip_id', 'tag_ids', 'payor_id', 'made_month'],
   // One row per skipped occurrence ("rent waived this month"). `month` is the
   // occurrence's YYYY-MM, so a skip survives the item's day being edited.
   'Recurring Skips': ['id', 'recurring_expense_id', 'month'],
@@ -148,7 +148,7 @@ var TABLE_DEFINITIONS = {
 var DATE_LIKE_COLUMNS = {
   Entries: ['date', 'created_at', 'updated_at'],
   Loans: ['date', 'due_date'],
-  'Recurring Expenses': ['date', 'start_date', 'end_date'],
+  'Recurring Expenses': ['date', 'start_date', 'end_date', 'made_month'],
   'Recurring Skips': ['month'],
   Trips: ['start_date', 'end_date'],
   'Processed Emails': ['message_id', 'processed_at'],

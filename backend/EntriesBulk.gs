@@ -35,6 +35,7 @@ function entryBulkVerdict_(entry) {
   if (links.refunds && links.refunds.length) return 'repaidLoans';
   if (entryDebtNetted_(entry.id)) return 'repaidLoans';
   if (links.exchangePartner) return 'exchange';
+  if (links.withholding) return 'repaymentExtra';   // interest with tax kept for SUNAT: one by one, where the question names both
   return '';
 }
 

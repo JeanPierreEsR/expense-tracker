@@ -152,3 +152,42 @@ test("everything the company owes, in Overview and in the close; a corrected con
   assert.equal(after.hand_edited, false, "changed through the app, not by hand");
   assert.ok(after.changes.some((l) => l.table === "Contract Payments"));
 });
+
+// Owner, 2026-12-28 (testers 2.119.2, Carlos): a company started here in December was offered January to November too.
+test("months to close start from the month of the opening balances, not from the openings the app makes by itself", () => {
+  const rt = companyCopy();
+  const year = Number(ym.slice(0, 4)) - 1, open = () => Array.from(rt.run(`monthsOpenInYear_(${year})`));
+  assert.equal(open().length, 12, "older entries and no opening typed: every month");
+  rt.api("setPaymentMethodOpeningBalance", { id: pm(rt), balances: [{ currency: "PEN", amount: 1000, date: `${year}-11-01` }] });
+  assert.deepEqual(open(), [`${year}-11`, `${year}-12`]);
+});
+
+test("the balances file compares the bank's figure with the balance as it is now", () => {
+  const rt = companyCopy();
+  rt.api("setPaymentMethodOpeningBalance", { id: pm(rt), balances: [{ currency: "PEN", amount: 1000, date: day(1) }] });
+  const e = spend(rt, 200);
+  const acct = rt.api("getMonthClose", { month: ym }).accounts.find((a) => a.payment_method_id === pm(rt) && a.currency === "PEN");
+  rt.api("closeMonth", { month: ym, bank: [{ payment_method_id: acct.payment_method_id, currency: "PEN", bank_amount: acct.amount }] });
+  const line = () => rt.api("getAccountantPackage", { month: ym }).files.find((f) => f.kind === "balances").text.split("\n").map((l) => l.split(",")).find((r) => r[1] === "PEN" && Number(r[4]) === acct.amount);
+  assert.equal(Number(line()[5]), 0);
+  rt.api("updateEntry", { id: e.id, fields: { amount: 250 } });
+  assert.deepEqual([Number(line()[3]), Number(line()[4]), Number(line()[5])], [Math.round((acct.amount - 50) * 100) / 100, acct.amount, 50]);
+});
+
+test("the corrected package names a deleted entry; a personal row changed by hand shows no detail on the close card", () => {
+  const rt = companyCopy();
+  const gone = spend(rt, 77, day(12), "Alquiler de mezcladora");
+  const mine = rt.api("createEntry", { type: "expense", date: day(9), amount: 60, currency: "PEN", category_id: expCat(rt), description: "Colegio Secreto", payment_method_id: pm(rt), paid_by: "me", company_id: "", project_id: "" });
+  rt.api("closeMonth", { month: ym, bank: [] });
+  rt.api("sendAccountantPackage", { month: ym, to: "contadora@example.com" });
+  rt.api("discardEntry", { id: gone.id });
+  rt.api("sendAccountantPackage", { month: ym, to: "contadora@example.com" });
+  const body = rt.svc.mailLog[rt.svc.mailLog.length - 1].body;
+  assert.match(body, new RegExp(`${day(12)} Alquiler de mezcladora PEN 77.*\\((deleted|eliminado)\\)`));
+  const sheet = rt.sheet("Entries"), h = sheet.rows[0];
+  sheet.rows.find((r) => r[h.indexOf("id")] === mine.id)[h.indexOf("amount")] = 61;
+  rt.run("ROWS_MEMO_ = null;");
+  const row = rt.api("getMonthClose", { month: ym }).hand_rows.find((r) => r.row_id === mine.id);
+  assert.match(row.label, /Personal entry|Movimiento personal/);
+  assert.doesNotMatch(row.label, /Secreto|61/);
+});

@@ -184,6 +184,14 @@ function buildAccountantPackage_(month) {
       // The client an income came from ("Received from"); an expense has no supplier on record yet, so it stays blank.
       e.type === 'income' && peopleById[e.paid_by] ? String(peopleById[e.paid_by].name || '') : '',
       e.type === 'income' && peopleById[e.paid_by] ? String(peopleById[e.paid_by].tax_id || '') : ''].concat(pkgDetrContractCells_(e, payByEntry, contractsById, peopleById)));
+    // Between two of the company's own accounts (a cheque deposited too): a second line for the account that received the money, so each
+    // account's opening + its lines = its closing (testers 2.119.2, Carlos).
+    if (e.type === 'transfer' && e.payment_method_id && e.to_payment_method_id && String(e.payment_method_id) !== String(e.to_payment_method_id)) {
+      var other = mv[mv.length - 1].slice();
+      other[7] = -signed;
+      other[10] = pms[e.to_payment_method_id] ? pkgAccountName_(pms[e.to_payment_method_id]) : '';
+      mv.push(other);
+    }
   });
   personalTotalsByAccount_(personalRows).forEach(function (t) {
     var cells = mv[0].map(function () { return ''; });
@@ -214,7 +222,7 @@ function buildAccountantPackage_(month) {
   var bal = [[tr_('pkg.h.account'), tr_('pkg.h.currency'), tr_('pkg.h.opening'), tr_('pkg.h.closing'), tr_('pkg.h.bank'), tr_('pkg.h.difference')]];
   accountBalancesAt_(r.end).forEach(function (b) {
     var k = b.payment_method_id + '|' + b.currency, chk = bank[k];
-    bal.push([pkgAccountName_(pms[b.payment_method_id] || { nickname: b.nickname }), b.currency, opening[k] || 0, b.amount, chk && chk.bank_amount !== null ? chk.bank_amount : '', chk && chk.difference !== null ? chk.difference : '']);
+    bal.push([pkgAccountName_(pms[b.payment_method_id] || { nickname: b.nickname }), b.currency, opening[k] || 0, b.amount, chk && chk.bank_amount !== null ? chk.bank_amount : '', chk && chk.bank_amount !== null ? round2_(Number(chk.bank_amount) - b.amount) : '']);   // against the balance as it is NOW (testers 2.119.2: a closed month changed kept "0.00")
   });
   files.push({ kind: 'balances', name: tr_('pkg.file.balances', { month: month }), rows: bal.length - 1, text: pkgCsv_(bal) });
 
@@ -288,6 +296,15 @@ function getAccountantPackage(payload) {
 
 function accountantEmail_() { return String(getSettingsMap().accountant_email || ''); }
 
+// { date, description, currency, amount } of a row made or deleted, from the change log's own copy of it; null when it kept no amount.
+function goneRowWhat_(line) {
+  if (line.action !== 'create' && line.action !== 'delete') return null;
+  var k = changeLogKept_(line);
+  var amount = readableAmount_(k.amount);
+  if (amount === null) return null;
+  return { date: String(k.date || ''), description: String(k.description || ''), currency: String(k.currency || ''), amount: amount };
+}
+
 // The package's sending state for a month: { email, sent_at, sent_to, corrected (it changed after it was sent), changes_since }.
 function packageState_(month) {
   var row = monthCloseRows_().filter(function (c) { return c.month === month; })[0];
@@ -319,10 +336,12 @@ function sendAccountantPackage(payload) {
     // Each line starts with the ENTRY's date (the day of the change read as the transaction's date) and names the field in words
     // (testers 2.68.2, Carlos: "receipt_no"); the change's own day goes at the end.
     changesText = lines.map(function (l) {
-      var what = l.what ? ((l.what.date ? String(l.what.date).slice(0, 10) + ' ' : '') + l.what.description + ' ' + l.what.currency + ' ' + exportMoney_(l.what.amount)) : l.table;
+      // A row that is gone is named from what the log kept of it (testers 2.119.2, Carlos: only "Entries (delete)" was said).
+      var w = l.what || goneRowWhat_(l);
+      var what = w ? [w.date ? String(w.date).slice(0, 10) : '', w.description, w.currency, exportMoney_(w.amount)].filter(Boolean).join(' ') : l.table;
       var fieldKey = 'pkg.field.' + l.field;
       var fieldName = l.field ? (tr_(fieldKey) !== fieldKey ? tr_(fieldKey) : l.field) : '';
-      return '- ' + what + (l.field ? ': ' + fieldName + ' ' + l.before + ' → ' + l.after : ' (' + l.action + ')') + ' · ' + tr_('pkg.changedOn', { day: l.at.slice(0, 10) });
+      return '- ' + what + (l.field ? ': ' + fieldName + ' ' + l.before + ' → ' + l.after : ' (' + (l.action === 'create' || l.action === 'delete' ? tr_('pkg.act.' + l.action) : l.action) + ')') + ' · ' + tr_('pkg.changedOn', { day: l.at.slice(0, 10) });
     }).concat(split.personal ? ['- ' + tr_('pkg.personalChanged')] : []).join('\n') || tr_('pkg.handEdited');
   }
   var closeState = built.closed ? monthCloseState_(month) : null;

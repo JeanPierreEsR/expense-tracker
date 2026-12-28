@@ -167,6 +167,7 @@ function getCapabilities_() {
     repayNothingOwed: true,   // recordRepayment answers ask_if_nothing_owed ({nothing_owed}) and takes opening_loan (a debt from before the app saved with its repayment); an older backend lacks them, so Home's "+" saves as before
     recurringPayor: true,   // Programmed items keep payor_id ("Received from" of an income item) and match / rank by it (owner, 2026-11-28); an older backend would drop it, so the phone hides the field
     convertLoanAllocations: true,   // convertLoanToRepayment takes allocations + limit (a loan's own entry turned into a repayment offers the loan list too); an older backend pays oldest first, so the phone hides the list there
+    repayOtherCurrency: true,   // recordRepayment / convertEntryToRepayment take paid_with (money in another currency at an agreed rate), reassignRepayment its rate; getRepayOtherCurrency (owner, 2026-12-28); an older backend would file it all as an extra, so the phone does not ask
     repayForgiveRest: true,   // recordRepayment (and the conversions into one) take forgive_rest: under 1.00 left on the loans picked is forgiven (owner, 2026-11-28); an older backend would leave it owed, so the phone hides the line
     repayLimit: true,   // recordRepayment and the conversions into a repayment take limit (pay ONLY the chosen loans; the rest is the extra); an older backend would spill it onto the other loans, so the phone hides the switch
     convertAllocations: true,   // convertEntryToRepayment / convertRepaymentToRepayment take allocations (the loans chosen, as recordRepayment); an older backend pays oldest first, so the phone hides the choice there
@@ -240,6 +241,7 @@ function getCapabilities_() {
     companyCopy: isCompanyCopy_(),
     personalApart: personalApartOn_(),   // a company copy with one company: personal money apart (PersonalApart.gs)
     payLoan: true,   // getLoansToPay + payLoan: one payment to a partner or lender from the "+" or Needs review (LoanPayments.gs)
+    reviewBusiness: true,   // the company / project picked on a Needs review card is kept at once (CompanyCopy.gs setReviewBusiness)
     loanInterest: true,   // a company's loan that pays interest only (LoanInterest.gs): saveLoanInterest, stopLoanInterest, `interest` on the saves that make a loan
     partnerFromEntry: true,   // addPartnerMoney: a partner's money and profit distributions from the "+" (Partners.gs)
     // The app shows its welcome questions once, on a copy the installer made, until they are answered (Onboarding.gs).
@@ -340,6 +342,13 @@ function takeBackPermissions(payload) {
   var props = PropertiesService.getScriptProperties();
   props.setProperty('FEATURES', 'base');
   outlookForget_();   // the Outlook key too (OutlookMail.gs)
+  // The bots answer through this copy: off as well (owner, 2026-12-28). The relay's key stays the same, so turning it on again is one tap.
+  if (!getTelegramToken_()) {
+    if (props.getProperty('TELEGRAM_FRIEND_BOT') === 'on') props.setProperty('TELEGRAM_FRIEND_BOT', 'off');
+    props.deleteProperty('TELEGRAM_CHAT_ID');
+    props.deleteProperty('TG_SEND_TICKET');
+  }
+  if (props.getProperty('WHATSAPP_BOT') === 'on') props.setProperty('WHATSAPP_BOT', 'off');
   props.setProperty('FEATURES_OFF', OPT_OUT_EXTRAS_.join(','));
   ScriptApp.getProjectTriggers().forEach(function (t) { ScriptApp.deleteTrigger(t); });
   var revoked = false;
