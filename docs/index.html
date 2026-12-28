@@ -2040,7 +2040,7 @@
         <p class="hint" data-i18n="privacy.live">Everything you enter is saved in a Google Sheet that belongs to your own Google account, and your app runs in that same account. JP cannot open it, and neither can anyone else unless you share the sheet yourself. The app's files are public (on GitHub) and hold none of your data.</p>
 
         <p class="hint"><strong data-i18n="privacy.readsTitle">What your app reads</strong></p>
-        <p class="hint" data-i18n="privacy.readsMail">Your bank emails, only if you turned that on. Your app reads them (it can never send, change or delete an email) and turns each payment into an entry that waits for your OK. Those emails stay between your Gmail and your app.</p>
+        <p class="hint" id="privacy-reads-mail" data-i18n="privacy.readsMail">Your bank emails, only if you turned that on.</p>
         <p class="hint" data-i18n="privacy.deletedCopy">Entries you delete several at a time, and an account's old name, digits and history after you move it to another account, stay in your Google Sheet for 30 days in Recently deleted, so you can bring them back. Deleting them for good there, or Delete everything, removes them.</p>
         <p class="hint" data-i18n="privacy.botCopy">If you use the WhatsApp or Telegram bot, your Google Sheet keeps a copy of what each bot action changed for 30 days, so “undo” can put it back. Deleting an entry for good in Recently deleted, or Delete everything, removes it.</p>
         <p class="hint" data-i18n="privacy.applePay">Apple Pay, only if you set up its shortcut.</p>
@@ -2832,7 +2832,7 @@
         <p class="hint" data-i18n="pkg.hint">Four files that open in Excel: movements, account balances, lenders and partners, and what is pending.</p>
         <p class="hint" id="pkg-corrected" hidden data-i18n="pkg.correctedHint">The month changed after the last package was sent: this one goes as a corrected package that says what changed.</p>
         <label for="pkg-email" data-i18n="pkg.email">Accountant's email</label>
-        <input type="email" id="pkg-email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="contador@ejemplo.com">
+        <input type="email" id="pkg-email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="accountant@example.com" data-i18n-placeholder="pkg.emailPlaceholder">
         <label class="checkbox-row"><input type="checkbox" id="pkg-cc" checked> <span data-i18n="pkg.ccMe">Send me a copy</span></label>
         <p class="hint error-text" role="alert" id="pkg-error"></p>
         <button type="button" class="primary" id="pkg-send" data-i18n="pkg.send">Send the package</button>
@@ -3878,6 +3878,7 @@
         <button type="button" class="add-inline" id="extras-takeback-btn" data-i18n="extras.takeBack">Take back all permissions, keep my data</button>
         <div id="extras-takeback-confirm" hidden>
           <p class="hint" data-i18n="extras.takeBackWarn">The app will give back every permission it holds in your Google account. Your Sheet, your entries and your sign-ins stay. The app stops working until you approve it again from the setup page (More → Update my app).</p>
+          <p class="hint outlook-permission-note" hidden data-i18n="outlook.permissionStays">Outlook: the permission you gave at Microsoft stays there until you remove it at account.microsoft.com, Privacy, Apps and services.</p>
           <button type="button" class="primary danger" id="extras-takeback-go" data-i18n="extras.takeBackGo">Yes, take them back</button>
           <button type="button" class="add-inline" id="extras-takeback-cancel" data-i18n="common.cancel">Cancel</button>
         </div>
@@ -3953,6 +3954,7 @@
             <li data-i18n="erase.item3">The permissions your app and the setup page have in your Google account.</li>
             <li data-i18n="erase.item4">Your sign-in on every device.</li>
           </ul>
+          <p class="hint outlook-permission-note" hidden data-i18n="outlook.permissionStays">Outlook: the permission you gave at Microsoft stays there until you remove it at account.microsoft.com, Privacy, Apps and services.</p>
           <p class="hint" id="erase-kept-by-jp" data-i18n="erase.keptByJp">What you already sent JP (counts, notes, bank email samples) is not on your Sheet, so this does not erase it. Ask him and he deletes it.</p>
           <p class="hint"><strong data-i18n="erase.noUndo">This cannot be undone. If you want to keep a copy of your data, close this and use More → My data → Export my data first.</strong></p>
           <label class="hint" for="erase-confirm-input" data-i18n="erase.typePrompt">To confirm, type DELETE here:</label>

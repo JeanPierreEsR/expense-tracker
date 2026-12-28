@@ -204,6 +204,7 @@ test("an existing copy updated to this version: what is already over is written 
   rt.run("deleteRowsWhere_('Budgets', function () { return true; })");
   rt.svc.props.delete(BASELINE_KEY);
   const old = budgetOver(rt, data, { index: 1, clear: false });
+  rt.svc.props.delete(BASELINE_KEY);   // (made here by this version, which uses the mark up; that copy had made it long before)
   overTrip(rt, "Old trip");
   rt.api("addLoan", { friend_id: friend.id, direction: "they_owe_me", amount: 100, currency: "PEN", date: "2020-01-01", due_date: "2020-02-01" });
 
@@ -292,4 +293,13 @@ test("several alerts in one check: the first two go one by one, the rest as one 
   assert.equal(sends.length, 3, "two single alerts and one summary");
   assert.match(sends[2], /3 more alerts|3 avisos más/);
   assert.equal(notices(rt).filter((n) => n.kind === "budget").length, 5, "every alert is in the app");
+});
+
+test("a first budget that is already over its limit when it is made does alert (owner, 2026-12-28)", () => {
+  const { rt, data } = freshApp({ small: true });
+  rt.run("deleteRowsWhere_('Budgets', function () { return true; })");
+  rt.svc.props.delete(BASELINE_KEY);
+  budgetOver(rt, data, { index: 7, clear: false });
+  runChecks(rt);
+  assert.deepEqual(notices(rt).map((n) => n.kind), ["budget"]);
 });

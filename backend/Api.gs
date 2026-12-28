@@ -1856,7 +1856,7 @@ function saveEntryAllInner_(payload) {
     out = createEntry(payload.fields || {});
     id = out.id;
     if (payload.link_recurring_id) {
-      try { linkEntryToRecurring({ entryId: id, recurringExpenseId: payload.link_recurring_id, addTags: false }); }   // (the form carried its tags)
+      try { linkEntryToRecurring({ entryId: id, recurringExpenseId: payload.link_recurring_id, month: payload.link_recurring_month || '', addTags: false }); }   // (the form carried its tags)
       catch (linkErr) { out = Object.assign({}, out, { link_failed: true }); }
     }
   } else if (kind === 'update' || kind === 'confirm') {

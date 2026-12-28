@@ -151,3 +151,18 @@ test("Google not letting this copy contact Microsoft is told apart", () => {
   rt.state.fetchHandler = () => { throw new Error("You do not have permission to call UrlFetchApp.fetch"); };
   assert.equal(rt.api("outlookConnectStart", {}).needsApproval, true);
 });
+
+test("a reload while the code waits: the app is told there is one and gets the same code back, never Microsoft's own key", () => {
+  const { rt, ms, state } = setup();
+  assert.equal(plain(rt.run("getEmailInfo_()")).outlookPending, false);
+  rt.api("outlookConnectStart", {});
+  assert.equal(plain(rt.run("getEmailInfo_()")).outlookPending, true);
+  const again = plain(rt.api("outlookConnectCheck", {}));
+  assert.equal(again.pending.code, "ABCD1234");
+  assert.ok(again.pending.seconds > 800);
+  assert.doesNotMatch(JSON.stringify(again), /dev-1/);
+  ms.login = "ok";
+  assert.equal(rt.api("outlookConnectCheck", {}).state, "connected");
+  assert.equal(plain(rt.run("getEmailInfo_()")).outlookPending, false);
+  assert.equal(state().address, "ana@outlook.com");
+});

@@ -255,7 +255,7 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
 .type-tab.active[data-type="expense"] { background: var(--expense); color: white; border-color: var(--expense); }
 .type-tab.active[data-type="income"] { background: var(--income); color: white; border-color: var(--income); }
 .type-tab.active[data-type="investment"] { background: var(--investment); color: white; border-color: var(--investment); }
-.type-tab.active[data-type="transfer"] { background: var(--transfer); color: white; border-color: var(--transfer); }
+.type-tab.active[data-type="transfer"] { background: var(--muted); color: white; border-color: var(--muted); }   /* darker grey: white reads at 5:1 (Paola) */
 
 .overview-type-tabs { grid-template-columns: repeat(2, 1fr); margin-bottom: 4px; }
 
@@ -3402,7 +3402,7 @@ button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 
 /* ---- More → Bank emails screen (two views: By bank / By transaction) ---- */
 .be-tabs { display: flex; gap: 0; margin: 14px 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
-.be-tab { flex: 1 1 auto; min-height: 44px; padding: 0 8px; border: 0; background: var(--card); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.be-tab { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 4px 8px; border: 0; background: var(--card); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
 .be-tab + .be-tab { border-left: 1px solid var(--border); }
 .be-tab.active { background: var(--accent); color: var(--white); }
 .be-kinds { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -3983,7 +3983,7 @@ label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; 
 .ov-card-chevron { color: var(--muted); font-weight: 400; }
 .loans-ov-owed { margin: 8px 0 0; }
 .loans-ov-owed-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 4px 0; }
-.loans-ov-owed-row b { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.loans-ov-owed-row b { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }   /* wraps at very large text sizes instead of running off (Paola) */
 .loans-ov-owed[hidden] { display: none; }
 /* Spending pace screen (owner, 2026-11-07) */
 .pace-screen { display: flex; flex-direction: column; }
@@ -4260,7 +4260,7 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .ld-head-side { display: block; }
 .ld-head-side + .ld-head-side { margin-top: 6px; }
 .ld-head-label { display: block; font-size: 0.8125rem; color: var(--muted); }
-.ld-head-amt { display: block; font-size: 1.5rem; font-weight: 700; white-space: nowrap; }
+.ld-head-amt { display: block; font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
 .ld-head-amt.pos { color: var(--income); }
 
 /* A neutral secondary button: full width, grey outline (design review batch 3: an action that must not look like the main one). */
@@ -4778,3 +4778,4 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 .pm-also-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .pm-also-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--r-pill); padding: 0 4px 0 12px; font-size: 0.8125rem; min-height: 44px; }
 .pm-also-x { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; }
+#change-category-btn, #recurring-change-category-btn { color: var(--accent-dark); }   /* small link: 4.5:1 (Paola) */

@@ -311,6 +311,7 @@ let editingRefundEntry_ = null;   // the saved entry open in the form, for its r
 let refundOfPick_ = null;   // "+" form, income in Refunds: the purchase it gave money back for
 // Set while the new-entry sheet was opened from a programmed item's Mark as paid: the saved entry is linked to it.
 let payingRecurringId_ = null;
+let payingRecurringMonth_ = "";   // the earlier month it pays ("From December"), else ""; read only while payingRecurringId_ is set
 
 // ---- Currencies ----
 
@@ -1186,6 +1187,19 @@ function pickAccountOutside_(selectId) {
 }
 // "Pick an account" answered to a save's question: the account box turns red with the reason under it, comes into view and is
 // focused (its list opens where the phone allows it). Returns the error that stops the save quietly (the reason is at the box).
+// More than BIG_TIMES_ times the largest amount of the same kind in the same currency, in the phone's copy of the entries: the category's
+// own when it has BIG_MIN_ROWS_ of them, else the type's. With fewer than that to compare with, only an amount worth more than about
+// BIG_USD_ dollars (the rough table; never money).
+let bigAnswered_ = "";   // the last amount that passed the question
+const BIG_TIMES_ = 10, BIG_MIN_ROWS_ = 5, BIG_USD_ = 1000000;
+function amountFarAbove_(type, categoryId, currency, amount) {
+  const same = (searchIndex || []).filter((e) => e.type === type && e.currency === currency && e.status !== "pending");
+  const ofCategory = categoryId ? same.filter((e) => e.category_id === categoryId) : [];
+  const rows = ofCategory.length >= BIG_MIN_ROWS_ ? ofCategory : same;
+  if (rows.length >= BIG_MIN_ROWS_) return amount > BIG_TIMES_ * rows.reduce((max, e) => Math.max(max, Math.abs(Number(e.amount)) || 0), 0);
+  const perUsd = CURRENCY_PER_USD_[currency];
+  return !!perUsd && amount / perUsd > BIG_USD_;
+}
 function pickAccountAsked_(selectId) {
   const sel = document.getElementById(selectId);
   if (moreDetailsFolded_() && sel.closest("#more-details-body")) setMoreDetailsOpen_(true);
@@ -5344,6 +5358,16 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         !await askConfirmApp_(tr("entry.confirmNoAccount"), tr("confirmBtn.saveNoAccount"), { plain: true, cancel: tr("confirmBtn.pickAccount") })) {
       throw pickAccountAsked_("payment_method");
     }
+    // An amount far above the usual is asked about once (owner, 2026-12-28): 999,999,999 was saved without a word.
+    const bigKey = `${selectedType}|${currency}|${amount}`;   // answered already: another question or hint that holds this save does not ask it twice
+    if (!isRepayment && !payingRecurringId_ && entryFormIsNewEntry_() && bigKey !== bigAnswered_ && amountFarAbove_(selectedType, categoryId, currency, amount) &&
+        !await askConfirmApp_(tr("entry.confirmBig", { amount: formatAmount(amount, currency) }), tr("confirmBtn.bigYes"), { plain: true, cancel: tr("confirmBtn.fixAmount") })) {
+      const amountBox = document.getElementById("amount");
+      amountBox.focus({ preventScroll: true });
+      amountBox.scrollIntoView({ block: "center" });
+      throw new Error("");
+    }
+    bigAnswered_ = bigKey;
     // Split by category: [{ id, category_id, amount, splits }], the first part being this entry itself (null = one category).
     const parts = !isRepayment ? partsForSave_() : null;
     if (parts) popUsed_("partsSplit");
@@ -5584,6 +5608,14 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
           queueMoneyAction_("recordRepayment", repayPayload, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`,
             { friendId, friendName, sayIfSettled: true });
           backgroundSaved = { kind: "money" };
+        } else if (moneyBackground_() && !fields.project_id && noConnection_() && ((meta && meta.capabilities) || {}).repayNothingOwed) {
+          // No connection and nothing owed by the phone's copy: the question cannot be asked, and a form left open lost the repayment when it
+          // was closed (Nico, testers 2.119.2). It waits in the money queue like the others; if nothing is owed then either, the server
+          // files it in Needs review, where the person says what it was.
+          queueMoneyAction_("recordRepayment", { ...repayPayload, nothing_owed_entry: true }, `${tr("money.labelRepayment")} · ${friendName} ${currency} ${moneyFmt(amount)}`,
+            { friendId, friendName, sayIfSettled: true });
+          backgroundSaved = { kind: "money" };
+          setTimeout(() => showToast_(tr("repay.queuedNet"), false, 9000), 0);
         } else {
         if (noConnection_()) showToast_(tr("repay.waitingNet"), false, 20000);
         if (((meta && meta.capabilities) || {}).repayNothingOwed) {
@@ -5977,7 +6009,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         ...waitingFields,
         ...personalField
       }, charge.splits || [], tagIds, billApplied && splits && splits.length ? billToJSON_() : undefined,
-      { kind: "create", linkRecurringId: payingRecurringId_ || "", repeat, groupSize, ...(parts ? { parts: parts.slice(1) } : {}) });
+      { kind: "create", linkRecurringId: payingRecurringId_ || "", linkRecurringMonth: payingRecurringId_ ? payingRecurringMonth_ : "", repeat, groupSize, ...(parts ? { parts: parts.slice(1) } : {}) });
       backgroundSaved = { kind: "create", id: newId };
       tipNoteSavedEntry_(newId, description);
     } else {
@@ -6008,7 +6040,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
       // link is only reported (a retry would make a second entry).
       if (payingRecurringId_) {
         try {
-          await callApi("linkEntryToRecurring", { entryId: created.id, recurringExpenseId: payingRecurringId_ });
+          await callApi("linkEntryToRecurring", { entryId: created.id, recurringExpenseId: payingRecurringId_, month: payingRecurringMonth_ });
         } catch (linkErr) {
           lastFormNotice_ = tr("paid.linkFailed");
         }
@@ -10432,6 +10464,7 @@ function queueEntryEdit_(id, fields, splits, tagIds, bill, extra) {
   edits.push({
     id, fields, splits, tagIds, bill, kind,
     linkRecurringId: (extra && extra.linkRecurringId) || (previous && previous.linkRecurringId) || "",
+    linkRecurringMonth: (extra && extra.linkRecurringMonth) || (previous && previous.linkRecurringMonth) || "",
     repeat: (extra && extra.repeat) || (previous && previous.repeat) || null,
     loan: !!(extra && extra.loan) || !!(previous && previous.loan),
     groupSize: (extra && extra.groupSize) || (previous && previous.groupSize) || null,
@@ -10709,7 +10742,7 @@ async function flushEntryEdit_(id) {
               ? (edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && !!(edit.splits && edit.splits.length))
               : edit.splits !== null;
             const out = await callApi("saveEntryAll", withThen_(isCreate
-              ? { kind: "create", fields: Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }), link_recurring_id: edit.linkRecurringId || "",
+              ? { kind: "create", fields: Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }), link_recurring_id: edit.linkRecurringId || "", link_recurring_month: edit.linkRecurringMonth || undefined,
                   splits: withSplits ? (edit.splits || []) : undefined, bill: withSplits && edit.bill ? edit.bill : undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined,
                   parts: edit.parts }
               : { kind: "update", id: edit.id, fields: edit.fields, splits: withSplits ? edit.splits : undefined, tag_ids: edit.tagIds || [], bill: edit.bill || undefined, repeat: edit.repeat || undefined, trip_group_size: edit.groupSize || undefined,
@@ -10724,7 +10757,7 @@ async function flushEntryEdit_(id) {
             // The same client_id answers a repeat with the entry it already made, so every step below is safe to send again.
             created = await callApi("createEntry", Object.assign({}, edit.fields, { client_id: edit.id, tag_ids: edit.tagIds }));
             if (edit.linkRecurringId) {
-              try { await callApi("linkEntryToRecurring", { entryId: edit.id, recurringExpenseId: edit.linkRecurringId }); } catch (linkErr) { linkFailed = true; }
+              try { await callApi("linkEntryToRecurring", { entryId: edit.id, recurringExpenseId: edit.linkRecurringId, month: edit.linkRecurringMonth || "" }); } catch (linkErr) { linkFailed = true; }
             }
             if ((edit.fields.type === "expense" && (edit.fields.paid_by !== "me" || (edit.splits && edit.splits.length))) || (edit.fields.type === "income" && edit.splits && edit.splits.length)) {
               await callApi("saveEntrySplits", { entryId: edit.id, splits: edit.splits || [] });
@@ -14709,6 +14742,7 @@ function renderPeriodSelector() {
 
   document.querySelectorAll(".period-type-chip").forEach((chip) => {
     chip.classList.toggle("active", chip.dataset.periodType === periodType);
+    chip.setAttribute("aria-pressed", String(chip.dataset.periodType === periodType));
   });
 
   const navVisible = periodType === "week" || periodType === "month" || periodType === "year";
@@ -18944,12 +18978,26 @@ function renderMailHealth_() {
     if (btn) btn.hidden = !reading;
   });
 }
+// After a check: does mail from each listed address (and Outlook) get here now? Its line used to stay old until the app was reopened
+// (Valeria, testers 2.119.2).
+async function refreshMailRouteStates_() {
+  if (!["bm", "be"].some((p) => document.getElementById(p + "-fwd-list"))) return;
+  try {
+    const m = await callApi("getMeta", { tz: phoneTz_() });
+    if (!m || !m.emailInfo || !meta) return;
+    meta.emailInfo = Object.assign({}, meta.emailInfo || {}, { forwardSeen: m.emailInfo.forwardSeen, outlook: m.emailInfo.outlook });
+    ["bm", "be"].forEach((p) => { if (document.getElementById(p + "-fwd-list")) drawMailRouteList_(p); });
+  } catch (err) { /* the lines stay as they were */ }
+}
 // "Check now" (Home warning and More → Bank emails): one forced check, then the screens refresh from its answer.
 async function mailCheckNowClicked_(btn) {
   const original = btn.textContent;
   btn.disabled = true;
   btn.textContent = tr("mailHealth.checking");
-  try { await checkEmailsNow_(true); } finally { btn.disabled = false; btn.textContent = original; renderMailHealth_(); }
+  try {
+    await checkEmailsNow_(true);
+    await refreshMailRouteStates_();
+  } finally { btn.disabled = false; btn.textContent = original; renderMailHealth_(); }
 }
 document.getElementById("mail-health-check").addEventListener("click", (e) => mailCheckNowClicked_(e.currentTarget));
 document.getElementById("bm-check-btn").addEventListener("click", (e) => mailCheckNowClicked_(e.currentTarget));
@@ -20687,6 +20735,7 @@ document.getElementById("fp-extras-btn").addEventListener("click", () => {
   extrasNeedApproval_ = "";
   renderExtrasList_();
   extrasMsg_("");
+  refreshPrivacyWa_();   // Outlook's line in the take-back question
   document.getElementById("extras-takeback-confirm").hidden = true;
   document.getElementById("extras-takeback-btn").hidden = false;
   document.getElementById("extras-copy-msg").textContent = "";
@@ -22234,6 +22283,13 @@ function refreshPrivacyWa_() {
     p.setAttribute("data-i18n", key);   // a language switch redraws it with the same choice
     p.textContent = tr(key);
   });
+  // Outlook is named only where it can be connected (Julia, testers 2.119.2), and its permission at Microsoft only to who connected it.
+  const readsMail = document.getElementById("privacy-reads-mail");
+  if (readsMail) {
+    readsMail.setAttribute("data-i18n", caps.outlookMail ? "privacy.readsMailOutlook" : "privacy.readsMail");
+    readsMail.textContent = tr(readsMail.getAttribute("data-i18n"));
+  }
+  document.querySelectorAll(".outlook-permission-note").forEach((el) => { el.hidden = !outlookInfo_(); });
   // Telegram (and its Cloudflare relay) only for someone whose bot is linked (owner, 2026-11-18), or who used JP's shared bot.
   const tg = document.getElementById("privacy-tg");
   if (tg) tg.hidden = !(caps.telegramLinked || tgUsed);
@@ -24601,14 +24657,16 @@ function drawMailRoutePanel_(p) {
       ${picked.url ? `<button type="button" class="add-inline" id="${p}-route-open">${escapeHtml(tr("mailRoute.open." + picked.id))}</button>` : ""}
     </div>
     <p class="hint" id="${p}-msg" role="status"></p>
+    ${picked.id === "gmail" ? `<p class="mail-route-lead">${escapeHtml(tr("mailRoute.computer"))}</p>` : ""}
     <ol class="bm-steps mail-route-steps">${steps.join("")}</ol>
-    ${picked.url ? `<p class="hint">${escapeHtml(tr(picked.id === "gmail" ? "mailRoute.computer" : "mailRoute.onlyBank"))}</p>` : ""}
+    ${picked.url ? `<p class="hint">${escapeHtml(tr("mailRoute.findSender"))}</p>` : ""}
+    ${picked.url && picked.id !== "gmail" ? `<p class="hint">${escapeHtml(tr("mailRoute.onlyBank"))}</p>` : ""}
     ${canList ? "" : `<p class="hint">${escapeHtml(tr("bankMail.w3"))}</p>`}`;
   // Outlook can be connected (backend OutlookMail.gs): that comes first, and forwarding is the folded second choice.
   panel.innerHTML = connect
     ? `<div id="${p}-outlook"></div><details class="bm-more"><summary>${escapeHtml(tr("outlook.orForward"))}</summary>${forward}</details>`
     : forward;
-  if (connect) drawOutlookConnect_(p);
+  if (connect) { drawOutlookConnect_(p); resumeOutlook_(); }
   const copy = document.getElementById(p + "-copy-btn");
   if (copy) copy.addEventListener("click", async () => {
     const msg = document.getElementById(p + "-msg");
@@ -24623,7 +24681,7 @@ function drawMailRoutePanel_(p) {
 }
 
 // ---- Connect Outlook: a code to type on Microsoft's page (backend OutlookMail.gs, 2026-12-23) ----
-const outlookLogin_ = { code: "", url: "", until: 0, timer: 0, note: "", approval: false };
+const outlookLogin_ = { code: "", url: "", until: 0, timer: 0, note: "", approval: "", asked: false };
 function outlookInfo_() { return ((meta && meta.emailInfo) || {}).outlook || null; }
 
 function drawOutlookConnect_(p) {
@@ -24648,9 +24706,9 @@ function drawOutlookConnect_(p) {
     <p class="hint">${escapeHtml(tr("outlook.honest"))}</p>
     ${button("outlook-go", info ? "outlook.again" : "outlook.connect", "primary")}
     <p class="hint" role="status">${escapeHtml(L.note)}</p>
-    ${L.approval ? button("outlook-extras", "outlook.openExtras") : ""}`;
+    ${L.approval ? button("outlook-extras", L.approval === "setup" ? "extras.open" : "outlook.openExtras") : ""}`;
   document.getElementById(p + "-outlook-go").addEventListener("click", (e) => startOutlook_(e.currentTarget));
-  if (L.approval) document.getElementById(p + "-outlook-extras").addEventListener("click", () => document.getElementById("fp-extras-btn").click());
+  if (L.approval) document.getElementById(p + "-outlook-extras").addEventListener("click", () => document.getElementById(L.approval === "setup" ? "more-update-btn" : "fp-extras-btn").click());
 }
 function drawOutlookEverywhere_() {
   ["bm", "be"].forEach((p) => { drawOutlookConnect_(p); if (document.getElementById(p + "-fwd-list")) drawMailRouteList_(p); });
@@ -24659,17 +24717,43 @@ function drawOutlookEverywhere_() {
 async function startOutlook_(btn) {
   const L = outlookLogin_;
   btn.disabled = true;
-  L.note = ""; L.approval = false;
+  L.note = ""; L.approval = "";
   btn.textContent = tr("common.loading");
   try {
     const r = await callApi("outlookConnectStart", {});
-    if (r.needsApproval) { L.approval = true; L.note = tr("outlook.needsApproval"); }
+    // "Open faster" carries the permission; already on, only approving the app again on the setup page brings it back (testers 2.119.2).
+    if (r.needsApproval) {
+      L.approval = ((meta && meta.capabilities) || {}).keepAwake ? "setup" : "extras";
+      L.note = tr(L.approval === "setup" ? "outlook.needsSetup" : "outlook.needsApproval");
+    }
     else {
-      Object.assign(L, { code: r.code, url: /^https:\/\/(www\.)?(microsoft\.com|login\.microsoftonline\.com)\//.test(r.url) ? r.url : "https://www.microsoft.com/link", until: Date.now() + r.seconds * 1000 });
-      clearTimeout(L.timer);
-      L.timer = setTimeout(() => pollOutlook_(Math.max(5, r.wait) * 1000), Math.max(5, r.wait) * 1000);
+      outlookShowCode_(r);
     }
   } catch (err) { L.note = err.message || String(err); }
+  drawOutlookEverywhere_();
+}
+
+function outlookShowCode_(r) {
+  const L = outlookLogin_, wait = Math.max(5, r.wait || 5) * 1000;
+  Object.assign(L, { code: r.code, url: /^https:\/\/(www\.)?(microsoft\.com|login\.microsoftonline\.com)\//.test(r.url) ? r.url : "https://www.microsoft.com/link", until: Date.now() + r.seconds * 1000 });
+  clearTimeout(L.timer);
+  L.timer = setTimeout(() => pollOutlook_(wait), wait);
+}
+// The app was reloaded (iPhones do, coming back from Microsoft's page) while a code was waiting: the server still has it, so the same
+// code comes back instead of a new start (Valeria, testers 2.119.2). Once per opening of the app.
+async function resumeOutlook_() {
+  const L = outlookLogin_, info = (meta && meta.emailInfo) || {};
+  if (L.asked || L.code || !info.outlookPending) return;
+  L.asked = true;
+  try {
+    const r = await callApi("outlookConnectCheck", {});
+    if (L.code) return;
+    if (r.state === "waiting" && r.pending) outlookShowCode_(r.pending);
+    else if (r.state === "connected") {
+      meta.emailInfo = Object.assign({}, meta.emailInfo || {}, { outlook: r.outlook });
+      renderMailHealth_();
+    } else if (r.state !== "waiting") L.note = tr("outlook." + r.state);
+  } catch (err) { L.asked = false; return; }   // asked again the next time the screen is drawn
   drawOutlookEverywhere_();
 }
 
@@ -24690,6 +24774,8 @@ async function pollOutlook_(every) {
     if (meta) meta.emailInfo = Object.assign({}, meta.emailInfo || {}, { outlook: r.outlook });
     renderMailHealth_();
     showToast_("✓ " + tr("outlook.connected"));
+    // The first look at once, so its line does not stay on "first check within 15 minutes".
+    checkEmailsNow_(true).then(refreshMailRouteStates_);
   }
   drawOutlookEverywhere_();
 }
@@ -27545,7 +27631,7 @@ function populateTripOptions_() {
 let tripFieldForced_ = false, tripFromEntry_ = false;
 document.getElementById("entry-trip").addEventListener("change", (e) => {
   if (e.target.value !== "__newtrip__") return;
-  e.target.value = "";
+  e.target.value = (e.target._personShort && e.target._personShort.last) || "";   // the trip already picked stays if the window is cancelled (Mark, testers 2.119.2)
   tripFromEntry_ = true;
   openTripModal_(null);
   const d = document.getElementById("date").value;
@@ -29327,6 +29413,16 @@ const UNIT_STAGE_KEYS_ = ["reservation", "down_payment", "balance", "bank_loan",
 // A treatment (dental practice) is quoted, in progress or finished; no bank pays for it. The backend's own keys stay the same.
 const unitStatusKeys_ = () => (dentalCopy_() ? UNIT_STATUS_KEYS_.filter((k) => k !== "sales.st.sold") : UNIT_STATUS_KEYS_);
 const unitStageKeys_ = () => (dentalCopy_() ? UNIT_STAGE_KEYS_.filter((k) => k !== "bank_loan") : UNIT_STAGE_KEYS_);
+// A suggested status is kept in the Sheet as the words of the language it was chosen in: shown in the app's language now (testers 2.119.2).
+// A status the person typed stays as typed.
+function unitStatusText_(status) {
+  const s = String(status || "").trim();
+  const key = [...UNIT_STATUS_KEYS_, ...UNIT_STATUS_KEYS_.map((k) => k + ".dental")].find((k) => {
+    const words = window.STRINGS[k];
+    return words && (words.en === s || words.es === s);
+  });
+  return key ? tr(key) : s;
+}
 function renderProjectUnits_(projectId, data) {
   const card = document.getElementById("business-units-card");
   unitsData_ = data ? Object.assign({ project_id: projectId }, data) : null;
@@ -29338,7 +29434,7 @@ function renderProjectUnits_(projectId, data) {
     const row = document.createElement("button");
     row.type = "button";
     row.className = "loans-ov-owed-row unit-row";
-    const sub = [u.status, u.buyer].filter(Boolean).join(" · ");
+    const sub = [unitStatusText_(u.status), u.buyer].filter(Boolean).join(" · ");
     row.innerHTML = `<span><span class="unit-name">${escapeHtml(u.name)}</span>${sub ? `<small>${escapeHtml(sub)}</small>` : ""}</span>
       <b>${u.price ? `${escapeHtml(formatAmount(u.collected, u.currency))}<small>${escapeHtml(tr("sales.ofPrice", { price: formatAmount(u.price, u.currency) }))}</small>` : `<small>${escapeHtml(tr("sales.noPrice"))}</small>`}</b>`;
     row.addEventListener("click", () => openUnit_(u.id));
@@ -29394,7 +29490,7 @@ function openUnit_(id) {
   const cur = document.getElementById("unit-currency");
   cur.innerHTML = [...new Set([u.currency || homeCur(), homeCur(), ...getRecentCurrencies()])].slice(0, 5).map((c) => `<option value="${c}">${findCurrency(c).flag} ${c}</option>`).join("");
   cur.value = u.currency || homeCur();
-  document.getElementById("unit-status").value = u.status || "";
+  document.getElementById("unit-status").value = unitStatusText_(u.status);
   document.getElementById("unit-status-list").innerHTML = unitStatusKeys_().map((k) => `<option value="${escapeHtml(tr(k))}">`).join("");
   document.getElementById("unit-note").value = u.note || "";
   document.getElementById("unit-name").value = u.name || "";
@@ -29570,7 +29666,7 @@ function shareDocHtml_(s) {
     html += `</table>`;
   }
   if (d.sales && d.sales.units) {
-    html += `<h3 class="constancia-cur">${escapeHtml(tr("share.s.sales"))}</h3><p>${escapeHtml(d.sales.statuses.map((x) => `${x.status || tr("sales.noStatus")}: ${x.count}`).join(" · "))}</p><table class="constancia-table">`;
+    html += `<h3 class="constancia-cur">${escapeHtml(tr("share.s.sales"))}</h3><p>${escapeHtml(d.sales.statuses.map((x) => `${unitStatusText_(x.status) || tr("sales.noStatus")}: ${x.count}`).join(" · "))}</p><table class="constancia-table">`;
     d.sales.money.forEach((m) => { html += head(tr("const.inCurrency", { currency: m.currency })) + row(tr("sales.totalPrice"), amt(m.price, m.currency)) + row(tr("sales.collected"), amt(m.collected, m.currency)) + row(tr("sales.toCollect"), amt(m.remaining, m.currency)); });
     html += `</table>`;
   }
@@ -29660,7 +29756,7 @@ function renderCompanySales_(s) {
   if (!show) return;
   const row = (k, v, cls) => `<div class="loans-ov-owed-row${cls ? " " + cls : ""}"><span>${k}</span><b>${v}</b></div>`;
   document.getElementById("co-sales-body").innerHTML =
-    `<p class="hint">${escapeHtml(s.statuses.map((x) => `${x.status || tr("sales.noStatus")}: ${x.count}`).join(" · "))}</p>` +
+    `<p class="hint">${escapeHtml(s.statuses.map((x) => `${unitStatusText_(x.status) || tr("sales.noStatus")}: ${x.count}`).join(" · "))}</p>` +
     s.money.map((m) => `<h3>${escapeHtml(tr("const.inCurrency", { currency: m.currency }))}</h3>` +
       row(escapeHtml(tr("sales.totalPrice")), escapeHtml(formatAmount(m.price, m.currency))) +
       row(escapeHtml(tr("sales.collected")), escapeHtml(formatAmount(m.collected, m.currency))) +
@@ -34155,15 +34251,16 @@ async function refreshExpectedRecurring(prefetchedGroups) {
           <span class="expected-recurring-item-label">${item.category_icon ? item.category_icon + " " : ""}${escapeHtml(item.category_name)}${item.description ? " — " + escapeHtml(item.description) : ""}</span>
           <span class="expected-recurring-item-amount">${isIncome ? sensitiveHtml_(itemAmt) : itemAmt}</span>
         </div>
+        ${item.from_month ? `<p class="hint">${escapeHtml(tr("expected.from", { month: expectedMonthName_(item.from_month) }))}</p>` : ""}
         ${item.yearView ? `<p class="hint expected-year-view">${escapeHtml(tr("expected.yearView"))}</p>` : ""}
         <div class="expected-recurring-actions">
-          <button type="button" data-act="paid" data-id="${item.id}"><span class="ico">${lineIcon_("check")}</span>${tr("expected.markPaid")}</button>
-          ${item.once ? "" : `<button type="button" data-act="skip" data-id="${item.id}"><span class="ico">${lineIcon_("skip")}</span>${tr("expected.skipMonth")}</button>`}
+          <button type="button" data-act="paid" data-id="${item.id}" data-from="${item.from_month || ""}"><span class="ico">${lineIcon_("check")}</span>${tr("expected.markPaid")}</button>
+          ${item.once ? "" : `<button type="button" data-act="skip" data-id="${item.id}" data-from="${item.from_month || ""}"><span class="ico">${lineIcon_("skip")}</span>${escapeHtml(item.from_month ? tr("expected.skipFrom", { month: expectedMonthName_(item.from_month) }) : tr("expected.skipMonth"))}</button>`}
         </div>
       </div>`;
     }).join("");
     detail.querySelectorAll(".expected-recurring-actions button").forEach((btn) => {
-      const item = g.items.find((i) => i.id === btn.dataset.id);
+      const item = g.items.find((i) => i.id === btn.dataset.id && (i.from_month || "") === (btn.dataset.from || ""));
       btn.addEventListener("click", (e) => {
         e.stopPropagation();
         if (item.refund) openRefundForId_(item.entry_id, { received: true, amount: item.amount });
@@ -34213,14 +34310,20 @@ async function openRecurringById_(id, box) {
   if (item) openRecurringModal(item);
 }
 
+// "December" / "diciembre"; with its year only when it is this same month a year ago.
+function expectedMonthName_(ym) {
+  const d = new Date(Number(ym.slice(0, 4)), Number(ym.slice(5, 7)) - 1, 1);
+  return ym.slice(5) === todayLocalISO().slice(5, 7) ? I18n.fmtMonthYear(d, true) : I18n.MONTHS[I18n.getLang()].long[d.getMonth()];
+}
+
 // "Skip this month": that one occurrence stops counting as expected (here, in
 // Budgets and in Projections); the item itself and its other months are
 // untouched, and it can be undone from the item's edit screen.
 async function skipRecurringThisMonth_(item) {
   const label = item.description || item.category_name;
-  if (!await askConfirmApp_(tr("expected.confirmSkip", { label }), tr("confirmBtn.yes"), { plain: true })) return;
+  if (!await askConfirmApp_(item.from_month ? tr("expected.confirmSkipFrom", { label, month: expectedMonthName_(item.from_month) }) : tr("expected.confirmSkip", { label }), tr("confirmBtn.yes"), { plain: true })) return;
   // Behind the screen (saving standard; speed sweep 2026-11-21): "Saving…" at once, the list follows when the server is done.
-  const month = todayLocalISO().slice(0, 7);
+  const month = item.from_month || todayLocalISO().slice(0, 7);
   saveBehindScreen_(() => callApi("skipRecurringOccurrence", { id: item.id, month }), async () => {
     await allRefreshed_(refreshExpectedRecurring(), refreshRecurringExpenses());
   });
@@ -34234,6 +34337,7 @@ function startPaymentEntryForItem_(item, currency, isIncome, fullAmount, savedSp
   openNewEntrySheet_();
   if (!newEntrySheetOpen_) return;   // another entry is being edited: nothing opened
   payingRecurringId_ = item.id;
+  payingRecurringMonth_ = item.from_month || "";
   applyEntryDraft_({
     v: 1, type: isIncome ? "income" : "expense", categoryId: item.category_id || "",
     amount: Number(fullAmount).toFixed(2), description: item.description || "", currency,
@@ -34311,7 +34415,7 @@ async function openPaidPicker_(item, currency, isIncome) {
   backdrop.hidden = false;
   const ticket = backdrop.dataset.ticket = String(Date.now());   // (a later opening wins: an older list never lands in it)
   try {
-    const entries = await callApi("listEntriesForRecurringMonth", { id: item.id, month: todayLocalISO().slice(0, 7) });
+    const entries = await callApi("listEntriesForRecurringMonth", item.from_month ? { id: item.id, month: item.from_month, carried: true } : { id: item.id, month: todayLocalISO().slice(0, 7) });
     if (backdrop.dataset.ticket !== ticket || backdrop.hidden) return;
     // The list arrives under a finger that was going for "Record the payment…" (owner, 2026-11-28: a random entry became the
     // Salary): the window already has its full height (style.css), and its rows ignore taps for a moment after they appear.
@@ -34341,7 +34445,7 @@ async function openPaidPicker_(item, currency, isIncome) {
         if (Date.now() - drawnAt < PAID_ROW_SHIELD_MS_) return;
         backdrop.hidden = true;
         saveBehindScreen_(async () => {
-          const out = (await callApi("linkEntryToRecurring", { entryId: e.id, recurringExpenseId: item.id })) || {};
+          const out = (await callApi("linkEntryToRecurring", { entryId: e.id, recurringExpenseId: item.id, month: item.from_month || undefined })) || {};
           if (e.linked_here) return;   // (it already paid this item: nothing to take back)
           const what = e.description || e.category_name || tr("review.noDescription");
           showUndoToast_(tr("paid.linkedUndo", { entry: what, name: item.description || item.category_name }),
@@ -37490,6 +37594,8 @@ function startGuidedEntry_() {
 }
 
 function guidedEntrySteps_() {
+  // An unfinished entry that came back: the tutorial goes on from it, and what is already filled in is not asked again (Rosa, testers 2.119.2).
+  const resumed = !document.getElementById("draft-banner").hidden;
   const is = (t) => () => selectedType === t;
   const shownNow = (id) => { const el = document.getElementById(id); return !!el && !el.hidden && el.getClientRects().length > 0; };
   const amountOk = () => parseFloat(document.getElementById("amount").value) > 0;
@@ -37499,12 +37605,13 @@ function guidedEntrySteps_() {
   // `available` (type only, never what is on screen yet) keeps "3 of 12" right once the type is chosen; `before` checks the screen.
   const accountText = { expense: "spot.g.accExp", income: "spot.g.accInc", transfer: "spot.g.accFrom", investment: "spot.g.accInv" };
   return [
-    { key: "intro", text: () => tr("spot.g.intro"), button: () => tr("spot.g.start") },   // (seen only once it ends: onFinish)
+    { key: "intro", text: () => tr(resumed ? "spot.g.introResumed" : "spot.g.intro"), button: () => tr(resumed ? "spot.g.goOn" : "spot.g.start") },   // (seen only once it ends: onFinish)
     // Someone whose income varies is told to start with Income: the form is put on Income for them, and the button keeps it (owner, 2026-11-28:
     // the advice and an "An expense" button contradicted each other). A tap on any tab still chooses.
     { key: "type", target: "#entry-type-tabs", text: () => tr(payVaries_() ? "spot.g.typeVaries" : "spot.g.type"), tap: "#entry-type-tabs",
       button: () => tr(payVaries_() && selectedType === "income" ? "spot.g.keepIncome" : "spot.g.keepExpense"),
       before: async () => {
+        if (resumed) return false;
         const inc = document.querySelector('#entry-type-tabs .type-tab[data-type="income"]');
         if (payVaries_() && selectedType === "expense" && inc && !inc.hidden) inc.click();
         return true;
@@ -37516,9 +37623,11 @@ function guidedEntrySteps_() {
     { target: "#investment-direction-tabs", text: () => tr("spot.g.invDir"), tap: "#investment-direction-tabs", button: next,
       available: is("investment"), before: async () => is("investment")() && shownNow("investment-direction-tabs") },
     { key: "amount", field: "amount", target: "#amount", text: (fix) => tr(fix ? "spot.g.amountFix" : "spot.g.amount"), blurTap: true,
+      before: async () => !(resumed && amountOk()),
       until: () => amountOk() && document.activeElement !== document.getElementById("amount"), ok: amountOk, holdsUntil: "save" },
     { field: "currency", target: "#currency-chips", text: () => tr("spot.g.currency"), tap: "#currency-chips", button: next },
-    { field: "description", target: "#description", text: () => tr("spot.g.desc"), blurTap: true, visit: "#description", button: next },
+    { field: "description", target: "#description", text: () => tr("spot.g.desc"), blurTap: true, visit: "#description", button: next,
+      before: async () => !(resumed && document.getElementById("description").value.trim()) },
     { field: "date", target: "#date", text: () => tr("spot.g.date"), visit: "#date", button: next },
     // The account is a main field, above "More details" (owner, 2026-11-13): it comes before the fold is opened.
     { field: selectedType === "income" ? "accountIn" : "account", target: "#payment-method-field", text: () => tr(accountText[selectedType] || "spot.g.accExp"), visit: "#payment_method", button: next,

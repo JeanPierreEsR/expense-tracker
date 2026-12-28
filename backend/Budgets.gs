@@ -855,6 +855,9 @@ function addBudget(payload) {
     thresholds: normalizeBudgetThresholds_(payload.thresholds),
     name: payload.name ? String(payload.name).trim() : ''
   };
+  // "Only from now on" (Notices.gs) hides what was over before this version. With no budget yet there is nothing to hide: a first budget
+  // that is already over its limit when it is made does alert (owner, 2026-12-28).
+  if (alertBaselinePending_('budgets') && !getAllRows('Budgets').length) markAlertBaselineDone_('budgets');
   appendRowObject('Budgets', budget);
   // A new budget starts in the month (year) it is made, unless the person picked another start (owner, 2026-11-07).
   var start = budgetStartKey_(budget.period_type, payload.start);
