@@ -159,6 +159,7 @@ function botConfirmAll_(arg, replyTo) {
         linkSuggestedTripOnTelegramConfirm_(e.id);
         confirmEntryWithLearning_(e.id);
         done[e.id] = true;
+        tgFollow_(e.id);
         if (other && !done[other.id]) { confirmEntryWithLearning_(other.id); done[other.id] = true; }
         confirmed.push(now);
       } catch (err) {

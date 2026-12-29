@@ -104,6 +104,7 @@ function doPostInner_(e) {
       } catch (err) {
         response = { ok: false, error: err.message, reply: tr_('whatsapp.failed') };
       }
+      TG_FOLLOW_ = {};   // Telegram's cards only
       botAlertsIfDue_();   // BotUndo.gs: alerts after a bot action, outside its lock
       return ContentService.createTextOutput(JSON.stringify(response))
         .setMimeType(ContentService.MimeType.JSON);
@@ -135,6 +136,7 @@ function doPostInner_(e) {
       if (!isDuplicateTelegramUpdate_(body.update_id)) {
         try {
           try { handleTelegramUpdate_(body); } finally { noteDataChange_(); }
+          tgFollowNow_();      // the touched transactions' cards show them as they are now (TelegramButtons.gs)
           botAlertsIfDue_();   // BotUndo.gs: alerts after a bot action, outside its lock
         } catch (err) {
           // Never let one bad update fail the webhook delivery — repeated

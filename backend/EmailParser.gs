@@ -477,14 +477,15 @@ var EMAIL_RULES = [
     label: 'Viaje en Uber',
     match: function (subject, body) { 
       // By its subject, or (another wording or language) by a Total and the length of the ride. Never Uber Eats.
-      return !/eats/i.test(subject) && /(?:^|\n)[\s|*]*Total\b/i.test(body) &&
+      return !/eats/i.test(subject) && !uberIsSummary_(body) && /(?:^|\n)[\s|*]*Total\b/i.test(body) &&
         (/votre course|tu viaje|your\b.*\btrip/i.test(subject) || /\d (?:km|kil[oó]m|miles|millas)/i.test(body));
     },
     extract: function (subject, body) {
       var f = uberReceiptFields_(body);
       if (!f) return null;
-      // One per ride: when it was asked for, how long it was, the card. Not the total: a receipt sent again after a tip is the same ride.
-      f.externalId = fallbackExternalId_('uber', f.uber.start, f.last4 || '', f.uber.length + '|' + (f.uber.paid === null ? '' : f.uber.paid));
+      // When it was asked for, how long it was, the card and the total. Sent again with another total (a tip), it is read and joins its ride
+      // (uberSameRideAgain_).
+      f.externalId = fallbackExternalId_('uber', f.uber.start, f.last4 || '', f.uber.length + '|' + (f.uber.paid === null ? '' : f.uber.paid) + '|' + f.amount);
       return f;
     }
   },
@@ -1080,6 +1081,7 @@ function processEmails(opts) {
   if (tracking && !opts.senders) { try { recheckUnreadRows_(); } catch (err) { console.error('recheckUnreadRows_: ' + err); } }
 
   Logger.log('processEmails: ' + JSON.stringify(results));
+  botAmountsNow_();   // WhatsApp: waiting transactions whose amount these e-mails changed (TelegramButtons.gs)
   return results;
 }
 

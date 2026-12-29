@@ -53,8 +53,9 @@ test("Confirm on that message confirms both sides; 'from' / 'to' reach the right
   assert.equal(inn.to_payment_method_id, y.id);
   assert.ok(!inn.payment_method_id, "the dollars side keeps no source");
   assert.deepEqual(legs(rt).map((e) => e.status), ["confirmed", "confirmed"], "a reply that completes it confirms both sides");
-  const last = sentTexts(rt).map((p) => p.text).filter(Boolean).pop();
-  assert.match(last, /PEN 3,500\.00 → USD 1,000\.00/, "the refreshed message still shows the whole exchange");
+  const last = rt.svc.fetchLog.filter((f) => /editMessageText/.test(f.url)).map((f) => JSON.parse(f.options.payload)).pop();
+  assert.equal(last.message_id, Number(card.message_id));
+  assert.match(last.text, /PEN 3,500\.00 → USD 1,000\.00/, "the message, changed in place, still shows the whole exchange");
 });
 
 test("the Confirm button confirms both sides", () => {
