@@ -425,3 +425,60 @@ test("WhatsApp: a waiting ride whose amount changes gets one message quoting the
   ({ rt, inter } = setup()); const t = tg(rt); go(rt, inter); const s = t.calls("sendMessage").length; more(rt, inter); rt.run("updateTelegramCards_()");
   assert.equal(t.calls("sendMessage").length, s); assert.match(t.shown(t.card(live(rt)[0].id)).text, /1,048\.20/);
 });
+
+test("the same answer tapped twice joins once, and the second says nothing changed; in both languages", () => {
+  for (const [lang, words] of [["en", /Nothing changed/], ["es", /No cambió nada/]]) {
+    const { rt, inter } = setup(); rt.run(`setSetting_('language', '${lang}')`);
+    const b = tg(rt), { held, wait } = tipped(rt, inter);
+    const card = b.card(wait.id), data = "ubersame:" + wait.id + ":" + held.id.slice(0, 8);
+    b.tap(data, card); const after = JSON.stringify(live(rt)); b.tap(data, card);
+    assert.equal(live(rt).length, 1);
+    assert.equal(JSON.stringify(live(rt)), after);
+    assert.match(b.last().text, words);
+  }
+});
+
+// A tip added days later: the e-mail's day is another one, the ride's printed date is not.
+const dated = (rt, sent, total, { day = "Jan 1, 2026", start = "9:15 PM", km = "12.30" } = {}) => rt.svc.gmail.addEmail({ from: UBER, subject: "Your trip with Uber", sentAt: sent,
+  body: [`${day} ${start}`, "Total PEN " + total, "Payments", "Cash PEN " + total, "UberX", `${km} kilometers, 30 minutes`].join("\n") });
+const HOUR = 3600000, ago60 = () => Date.now() - 60 * HOUR;
+
+test("a tip that comes a day later: asked about when the ride is confirmed, taken when it waits, and the ride keeps its day", () => {
+  for (const confirmed of [true, false]) {
+    const { rt } = setup(), t = ago60();
+    dated(rt, t, "43.20"); run(rt);
+    const held = live(rt)[0], day = String(held.date);
+    if (confirmed) confirm(rt, held.id);
+    dated(rt, t + 26 * HOUR, "48.20"); run(rt);
+    if (confirmed) {
+      const wait = live(rt).find((e) => e.status === "pending");
+      assert.equal(listed(rt, wait.id).ride_match.entryId, held.id);
+      rt.api("joinUberRides", { pendingId: wait.id, entryId: held.id });
+    }
+    assert.equal(live(rt).length, 1);
+    assert.equal(Number(live(rt)[0].amount), 48.2);
+    assert.equal(String(live(rt)[0].date), day);
+    dated(rt, t + 50 * HOUR, "50.20"); run(rt);   // and once more
+    assert.equal(live(rt).length, confirmed ? 2 : 1);
+    if (confirmed) assert.ok(listed(rt, live(rt).find((e) => e.status === "pending").id).ride_match);
+    rt.run("deleteRowsWhere_('Processed Emails', function () { return true; })");
+    assert.equal(run(rt).created, 0, "nothing comes back");
+  }
+});
+
+test("the same commute on another day is another ride: other printed date, or other length", () => {
+  for (const other of [{ day: "Jan 2, 2026" }, { km: "12.40" }]) {
+    const { rt } = setup(), t = ago60();
+    dated(rt, t, "43.20"); run(rt);
+    dated(rt, t + 24 * HOUR, "48.20", other); run(rt);
+    assert.equal(live(rt).length, 2);
+  }
+});
+
+test("the printed date is read in each shape and language", () => {
+  const { rt } = setup();
+  for (const [text, day] of [["1 janv. 2026 21:15\nTotal PEN 10.00\n", "1 janv. 2026"], ["Jan 1, 2026 9:15 PM\nTotal PEN 10.00\n", "jan 1, 2026"],
+    ["1 de enero de 2026 9:15 p. m.\nTotal PEN 10.00\n", "1 de enero de 2026"], ["Thanks\nTotal PEN 10.00 January 1, 2026\n", "january 1, 2026"], ["Thanks\nTotal PEN 10.00\n", ""]]) {
+    assert.equal(rt.run(`uberReceiptFields_(${JSON.stringify(text)}).uber.day`), day);
+  }
+});

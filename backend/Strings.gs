@@ -1173,6 +1173,7 @@ var BACKEND_STRINGS_ = {
   "bot.uberSameButton": { en: "Same ride: update it", es: "El mismo: actualizar" },   // (WhatsApp: 20 letters at most)
   "bot.uberOtherButton": { en: "Another ride", es: "Es otro viaje" },
   "bot.uberAnswerFirst": { en: "Saved, but not confirmed yet: first answer, on the ride's own message, whether it is the same ride.", es: "Guardado, pero aún sin confirmar: primero responde, en el mensaje del viaje, si es el mismo viaje." },
+  "bot.uberAnswered": { en: "ℹ️ Nothing changed: this was already answered.", es: "ℹ️ No cambió nada: esto ya estaba respondido." },
   "bot.uberKept": { en: "👌 Kept as another ride. It is still waiting for you to confirm it.", es: "👌 Queda como otro viaje. Sigue esperando que lo confirmes." },
   "bot.uberJoined": { en: "✅ One ride, updated: Uber · {amount}.", es: "✅ Un solo viaje, actualizado: Uber · {amount}." },
   "bot.uberJoinedWaiting": { en: "✅ One ride now: Uber · {amount}. It is still waiting for you to confirm it.", es: "✅ Ahora es un solo viaje: Uber · {amount}. Sigue esperando que lo confirmes." },

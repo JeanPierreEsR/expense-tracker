@@ -27,6 +27,7 @@ var UBER_MAIL_LAG_MINUTES_ = 10;     // a notice read before this existed kept o
 var UBER_ASK_MINUTES_ = 12 * 60;     // Needs review asks about a receipt and a notice at most this far apart
 var UBER_FINAL_SLACK_ = 0.30;
 var UBER_MAIL_START_MINUTES_ = 5;    // abroad: how long after the ride was asked for the bank's e-mail may leave
+var UBER_TIP_DAYS_ = 35;             // a receipt sent again (a tip, a corrected price) at most this long after the first
 var UBER_RATE_SLACK_ = 0.10;         // same as Apple Pay's (ApplePay.gs)
 
 // ---- Reading the receipt ----
@@ -70,11 +71,13 @@ function uberReceiptFields_(body) {
   var paid = /(?:^|\n)\s*\d{1,2}[\/.\-]\d{1,2}[\/.\-]\d{2,4},? ([^\n]+)/.exec(afterCard.slice(0, 160));
   var length = /(\d[\d.,]*) (?:km|kil[oó]m|mi)[^\n]*/i.exec(text);
   var start = uberClock_(text.slice(0, total.index));
+  // The ride's own date, as printed ("1 janv. 2026"): only compared with another receipt's, never read as a day.
+  var day = /\d{1,2} (?:de )?[^\s\d]{3,12} (?:de )?20\d\d|[^\s\d]{3,12} \d{1,2},? 20\d\d/.exec(text.slice(0, total.index + total[0].length));
   return {
     type: 'expense', amount: money.amount, currency: money.currency,
     description: 'Uber', merchant: 'Uber', defaultCategory: 'Transport',
     last4: card ? card[1] : null,
-    uber: { start: start, paid: paid ? uberClock_(paid[1]) : null, length: length ? length[0] : '' }
+    uber: { start: start, paid: paid ? uberClock_(paid[1]) : null, length: length ? length[0] : '', day: day ? day[0].toLowerCase() : '' }
   };
 }
 
@@ -109,7 +112,7 @@ function uberRideOf_(rule, fields, body, createdAt) {
   if (rule.uberReceipt) {
     var u = fields.uber, timed = u.start !== null && u.paid !== null && mail !== null;
     return { r: 'receipt', s: uberLocal_(uberBefore_(u.start, mail)), p: uberLocal_(uberBefore_(u.paid, mail)), amt: fields.amount, cur: fields.currency,
-      rm: uberLocal_(mail), z: timed ? uberLocal_(mail - (u.paid - u.start + 1440) % 1440) : '', l: u.length || '' };
+      rm: uberLocal_(mail), z: timed ? uberLocal_(mail - (u.paid - u.start + 1440) % 1440) : '', l: u.length || '', d: u.day || '' };
   }
   if (!rule.bank || rule.cardIsDestination || !uberNamed_(fields.merchant || fields.description)) return null;
   // The bank says the charge's own time ("a las 19:10:05 horas", "Hora: 09:15 AM"); the e-mail can come later.
@@ -241,10 +244,15 @@ function uberReceiptJoins_(ctx, rows) {
 // counts, whichever was read first. A waiting entry takes it; a confirmed one is never changed by itself: this receipt waits and asks (ride.of).
 function uberSameRideAgain_(ctx, rows) {
   var ride = ctx.ride;
+  // A tip can come days later: its e-mail's day is then another one, but the date printed, the start's clock and the length are the ride's own.
+  var later = function (x) {
+    return !!ride.d && x.n.d === ride.d && !!ride.l && x.n.l === ride.l && !!x.n.s && x.n.s.slice(11) === ride.s.slice(11) && uberNear_(x.s, uberMin_(ride.s), UBER_TIP_DAYS_ * 1440);
+  };
   var same = rows.filter(function (x) {
-    return x.n.r !== 'bank' && !!ride.s && x.n.s === ride.s && x.n.cur === ride.cur && (x.n.l === undefined || x.n.l === ride.l);
+    return x.n.r !== 'bank' && !!ride.s && x.n.cur === ride.cur && ((x.n.s === ride.s && (x.n.l === undefined || x.n.l === ride.l)) || later(x));
   }).sort(function (a, b) { return (a.e.status === 'pending' ? 0 : 1) - (b.e.status === 'pending' ? 0 : 1); })[0];
   if (!same) return false;
+  if (same.n.s !== ride.s) { ride.s = same.n.s; ride.p = same.n.p; ride.z = same.n.z || ''; }   // it stays on the day it was taken
   var newer = !same.n.rm || uberMin_(ride.rm) > uberMin_(same.n.rm), charged = same.e.currency === ride.cur;
   if (!newer || uberSameAmount_(same.n.amt, ride.amt) || (same.e.status !== 'pending' && !charged)) { uberAbsorb_(same, ctx, null, {}); return true; }
   if (same.e.status !== 'pending') {
@@ -287,7 +295,7 @@ function uberNoticeJoins_(ctx, rows) {
     uberAbsorb_(held, ctx, uberSameAmount_(held.amount, ctx.amount) ? null : { amount: ctx.amount, currency: ctx.currency }, { w: '' });
     return true;
   }
-  ride.of = held.e.id; ride.s = held.n.s; ride.p = held.n.p; ride.amt = held.n.amt; ride.cur = held.n.cur; ride.rm = held.n.rm; ride.l = held.n.l;
+  ride.of = held.e.id; ride.s = held.n.s; ride.p = held.n.p; ride.amt = held.n.amt; ride.cur = held.n.cur; ride.rm = held.n.rm; ride.l = held.n.l; ride.d = held.n.d;
   return false;
 }
 
@@ -298,7 +306,7 @@ function uberIdsOf_(x) { return [x.e.external_id].concat(uberRideIds_(x.e)).filt
 function uberTake_(x, ctx, opts) {
   var ride = ctx.ride, note = x.n, pending = x.e.status === 'pending';
   var next = { r: 'joined', t: opts.t || note.t, n: note.n, s: ride.s, p: ride.p, amt: ride.amt, cur: ride.cur, w: opts.w || '',
-    m: note.m, rm: ride.rm, z: ride.z, l: ride.l, ids: uberRideIds_(x.e).concat([ctx.externalId], opts.ids || []) };
+    m: note.m, rm: ride.rm, z: ride.z, l: ride.l, d: ride.d, ids: uberRideIds_(x.e).concat([ctx.externalId], opts.ids || []) };
   if (opts.of) next.of = opts.of;
   var cur = opts.currency || x.e.currency;
   if (pending && (cur !== x.e.currency || (opts.amount && !uberSameAmount_(opts.amount, x.amount)))) botAmountChanged_(x.e.id);
@@ -404,7 +412,7 @@ function uberAnswerTap_(cb, action, entryId, otherStart) {
   var chat = cb.message.chat.id, msgId = cb.message.message_id, onCard = !!cardOf_(msgId);
   var say = function (text) { return telegramApi_('sendMessage', { chat_id: chat, text: text, reply_to_message_id: msgId, allow_sending_without_reply: true }); };
   var entry = getEntryById_(entryId), ride = uberAsks_(entry), again = null;
-  if (!entry || entry.status !== 'pending') say(tr_(entry ? 'bot.alreadyConfirmed' : 'bot.entryGone'));
+  if (!entry || entry.status !== 'pending') say(tr_(entry ? 'bot.alreadyConfirmed' : 'bot.uberAnswered'));
   else if (!ride || String(ride.entryId).slice(0, 8) !== String(otherStart || '')) { say(tr_('whatsapp.optionGone')); again = entryId; }
   else if (action === 'uberother') {
     withScriptLockOnce_(function () {
@@ -452,7 +460,7 @@ function joinUberRides(payload) {
   discardEntryWithRepayments_(me.e.id);   // first: refused (something hangs from it) = nothing changed
   uberSetCharge_(other.e, charge);
   var next = { r: 'joined', t: other.n.t || me.n.t || '', n: other.n.n || me.n.n || '', s: (receipt && receipt.n.s) || '', p: (receipt && receipt.n.p) || '',
-    amt: receipt ? receipt.n.amt : '', cur: receipt ? receipt.n.cur : '', w: '', rm: receipt ? receipt.n.rm : '', l: receipt ? receipt.n.l : '',
+    amt: receipt ? receipt.n.amt : '', cur: receipt ? receipt.n.cur : '', w: '', rm: receipt ? receipt.n.rm : '', l: receipt ? receipt.n.l : '', d: receipt ? receipt.n.d : '',
     ids: uberRideIds_(other.e).concat(uberIdsOf_(me)) };
   var change = {};
   change[UBER_RIDE_COLUMN_] = JSON.stringify(next);
