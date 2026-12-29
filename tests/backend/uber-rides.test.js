@@ -268,3 +268,74 @@ test("the waiting card, in the app and in Telegram, shows the ride's price besid
   const card = rt.run(`formatEntryForTelegram_(getAllRows('Entries').filter(function (x) { return x.id === ${JSON.stringify(e.id)}; })[0], 'Transport')`);
   assert.match(String(card.text || card), /(Listed price|Precio de lista): PEN 21\.70/);
 });
+
+// ---- Abroad (2026-12-29): a summary before the receipt, a tip, and a place whose clock is not the bank's ----
+// `sent` is when Uber's e-mail left, on Lima's clock; `start` / `paid` are the clocks printed on it, one hour ahead.
+const abroad = (rt, sent, { start, paid, total, card, tip, summary, lang = "fr", miles = "12.30" }) => {
+  const W = lang === "fr" ? { none: "Ceci n'est pas un reçu de paiement.", pay: "Paiements", subj: "Votre course de samedi matin en Uber", sum: "Voici le récapitulatif des frais" }
+    : { none: "This is not a payment receipt.", pay: "Payments", subj: "Your Saturday morning trip with Uber", sum: "Here is your trip summary" };
+  rt.svc.gmail.addEmail({ from: UBER, subject: W.subj, sentAt: sent, body: ["1 janv. 2026 " + start, summary ? W.sum : "Merci", `Total ${total.replace(".", ",")} $US`]
+    .concat(summary ? [W.none, "Prix de la course 10,00 $US"] : [tip ? "Pourboire 20,00 $US" : "", W.pay, `Visa ••••${card.last_4} (Prueba) ${total.replace(".", ",")} $US`, `01/01/2026 ${paid}`, "UberX", `${miles} miles, 36 minutes`]).join("\n") });
+};
+const penUsd = (rt, card, ms, amount, name = "UBR* PENDING.UBER.COM") => {
+  const [h, m] = clock(ms).split(":").map(Number);
+  rt.svc.gmail.addEmail({ from: INTERBANK, subject: "Ana, realizaste un consumo con tu Tarjeta Interbank Visa Prueba", sentAt: ms + 20000,
+    body: ["Conoce el detalle:", "Tarjeta: ****" + card.last_4, "Comercio: " + name, "Monto: $ " + amount, "Fecha: " + dmy(ms), `Hora: ${pad(h % 12 || 12)}:${pad(m)} ${h < 12 ? "AM" : "PM"}`].join("\n") });
+};
+
+for (const lang of ["fr", "en"]) test("abroad: the trip summary is not a receipt (" + lang + "); hold and tipped receipt are one entry, in any order", () => {
+  const steps = {
+    hold: (rt, c) => penUsd(rt, c, at("02:04"), "50.10"),
+    summary: (rt, c) => abroad(rt, at("02:46"), { start: "3:04", total: "52.00", card: c, summary: true, lang }),
+    receipt: (rt, c) => abroad(rt, at("03:01"), { start: "3:04", paid: "4:01", total: "62.00", card: c, tip: true, lang })
+  };
+  for (const order of [["hold", "summary", "receipt"], ["receipt", "summary", "hold"]]) {
+    const { rt, inter } = setup();
+    for (const s of order) { steps[s](rt, inter); run(rt); }
+    assert.equal(isOne(rt, 62, "USD").payment_method_id, inter.id);
+    let unread = []; try { unread = rt.rows("Unread Emails").filter((r) => r.sender === UBER); } catch (e) { /* no tab */ }
+    assert.equal(unread.length, 0);
+    rt.run("deleteRowsWhere_('Processed Emails', function () { return true; })");
+    assert.equal(run(rt).created, 0, order.join());
+    isOne(rt, 62, "USD");
+  }
+});
+
+test("a receipt sent again with a tip: the same ride takes the newest total, whichever is read first", () => {
+  for (const reverse of [false, true]) {
+    const { rt, inter } = setup();
+    const both = [() => receipt(rt, at("21:15"), at("22:05"), "43.20", inter.last_4), () => receipt(rt, at("21:15"), at("22:05"), "48.20", inter.last_4, { send: 600000 })];
+    if (reverse) both.reverse();
+    for (const b of both) { b(); run(rt); }
+    isOne(rt, 48.2, "PEN");
+  }
+});
+
+test("a tip after the ride was confirmed: the entry is not changed, the new receipt asks, and Yes updates it", () => {
+  const { rt, inter } = setup();
+  receipt(rt, at("21:15"), at("22:05"), "43.20", inter.last_4); run(rt);
+  const held = live(rt)[0]; confirm(rt, held.id);
+  receipt(rt, at("21:15"), at("22:05"), "48.20", inter.last_4, { send: 600000 }); run(rt);
+  assert.equal(Number(live(rt).find((e) => e.id === held.id).amount), 43.2);
+  const wait = live(rt).filter((e) => e.status === "pending");
+  assert.equal(wait.length, 1); assert.equal(listed(rt, wait[0].id).ride_match.kind, "final");
+  rt.api("joinUberRides", { pendingId: wait[0].id, entryId: held.id });
+  assert.equal(live(rt).length, 1); assert.equal(Number(live(rt)[0].amount), 48.2);
+});
+
+test("a tip on a ride charged in dollars at home: only the listed price changes", () => {
+  const { rt, diners } = setup();
+  usd(rt, at("17:20"), "6.20"); receipt(rt, at("17:20"), at("17:50"), "21.70", diners.last_4); run(rt);
+  receipt(rt, at("17:20"), at("17:50"), "24.70", diners.last_4, { send: 600000 }); run(rt);
+  isOne(rt, 6.2, "USD", 24.7);
+});
+
+test("abroad: two rides an hour apart keep their own holds", () => {
+  const { rt, inter } = setup();
+  penUsd(rt, inter, at("01:04"), "20.00"); penUsd(rt, inter, at("02:04"), "20.00");
+  abroad(rt, at("01:31"), { start: "2:04", paid: "2:31", total: "21.00", card: inter, miles: "3.10" });
+  abroad(rt, at("02:41"), { start: "3:04", paid: "3:41", total: "22.00", card: inter, miles: "4.10" });
+  run(rt);
+  assert.deepEqual(live(rt).map((e) => Number(e.amount)).sort(), [21, 22]);
+  assert.ok(live(rt).every((e) => JSON.parse(e.uber_ride).r === "joined"));
+});

@@ -15,6 +15,9 @@
  * Entries.uber_ride (JSON): r = 'bank' | 'receipt' | 'joined'; t = minute of the bank's (first) notice, n = the name it gave; s / p = minute
  * asked for / paid, amt / cur = the receipt's total; w = '1' while a different final charge may still come; of = the confirmed entry this one
  * may be the final price of; ids = other e-mails already inside this entry (never read in again).
+ * Abroad (2026-12-29) the receipt shows that place's clock and the bank its own, so the e-mails' own times are kept too: m = when the bank's
+ * notice was sent; rm = when the receipt was sent (it leaves the minute the ride is paid) and z = rm less the ride's length on the receipt, which is
+ * the moment it was asked for, in any time zone. l = the ride's distance and time, as written.
  */
 var UBER_RIDE_COLUMN_ = 'uber_ride';
 var UBER_SENDER_ = 'noreply@uber.com';
@@ -23,6 +26,7 @@ var UBER_START_MINUTES_ = 2, UBER_PAID_MINUTES_ = 3;
 var UBER_MAIL_LAG_MINUTES_ = 10;     // a notice read before this existed kept only its e-mail's time, a little after the charge
 var UBER_ASK_MINUTES_ = 12 * 60;     // Needs review asks about a receipt and a notice at most this far apart
 var UBER_FINAL_SLACK_ = 0.30;
+var UBER_MAIL_START_MINUTES_ = 5;    // abroad: how long after the ride was asked for the bank's e-mail may leave
 var UBER_RATE_SLACK_ = 0.10;         // same as Apple Pay's (ApplePay.gs)
 
 // ---- Reading the receipt ----
@@ -42,6 +46,14 @@ function uberClock_(text) {
   var h = Number(m[1]);
   if (m[3]) h = (h % 12) + (m[3].toLowerCase() === 'p' ? 12 : 0);
   return h * 60 + Number(m[2]);
+}
+
+// "Voici le récapitulatif des frais": in some places (New York) Uber first sends the trip's summary, "This is not a payment receipt", and the
+// receipt once the card is charged. A summary never says how it was paid; it says so in words, or it also lacks the ride's length.
+function uberIsSummary_(body) {
+  var text = String(body || '').replace(/[ \t\u00a0\u202f|*]+/g, ' ');
+  if (/(?:^|\n) ?(?:paiements?|payments?|pagos?|formas? de pago) ?:? ?(?:\n|$)/i.test(text) || /[•·xX]{2,} ?\d{4}\b/.test(text)) return false;
+  return /n['’]est pas un re[çc]u|not a (?:payment )?receipt|no es un recibo/i.test(text) || !/\d (?:km|kil[oó]m|mi\b|miles|millas)/i.test(text);
 }
 
 // The rule's extract (EmailParser.gs). French, Spanish and English receipts have the same layout: when, Total, how it was paid, the ride.
@@ -95,13 +107,15 @@ function uberRideOf_(rule, fields, body, createdAt) {
   if (!rule || !fields || fields.type !== 'expense' || fields.exchangeLeg) return null;
   var mail = uberMin_(createdAt);
   if (rule.uberReceipt) {
-    return { r: 'receipt', s: uberLocal_(uberBefore_(fields.uber.start, mail)), p: uberLocal_(uberBefore_(fields.uber.paid, mail)), amt: fields.amount, cur: fields.currency };
+    var u = fields.uber, timed = u.start !== null && u.paid !== null && mail !== null;
+    return { r: 'receipt', s: uberLocal_(uberBefore_(u.start, mail)), p: uberLocal_(uberBefore_(u.paid, mail)), amt: fields.amount, cur: fields.currency,
+      rm: uberLocal_(mail), z: timed ? uberLocal_(mail - (u.paid - u.start + 1440) % 1440) : '', l: u.length || '' };
   }
   if (!rule.bank || rule.cardIsDestination || !uberNamed_(fields.merchant || fields.description)) return null;
   // The bank says the charge's own time ("a las 19:10:05 horas", "Hora: 09:15 AM"); the e-mail can come later.
   var said = /(?:a las|hora:?)[\s*]*(\d{1,2}:\d{2}[^\n]{0,8})/i.exec(String(body || ''));
   var at = said ? uberBefore_(uberClock_(said[1]), mail) : null;
-  return { r: 'bank', t: uberLocal_(at === null ? mail : at), n: String(fields.merchant || fields.description || '').slice(0, 60) };
+  return { r: 'bank', t: uberLocal_(at === null ? mail : at), m: uberLocal_(mail), n: String(fields.merchant || fields.description || '').slice(0, 60) };
 }
 
 // Receipts sent before this copy could read them are left alone: their rides are already in, from the bank's e-mail.
@@ -159,6 +173,15 @@ function uberIsStart_(noticeMin, start, old, abroad) {
   return !!abroad && Math.abs(gap) <= 14 * 60 && Math.abs(gap - Math.round(gap / 60) * 60) <= UBER_START_MINUTES_;
 }
 
+// The same abroad, by when the e-mails left: no clock on them is compared, so no time zone matters. Only for a ride priced in foreign money.
+function uberMailIsStart_(noticeSent, ride) {
+  var z = uberMin_(ride.z), m = uberMin_(noticeSent);
+  return ride.cur !== homeCurrency_() && z !== null && m !== null && m - z >= -1 && m - z <= UBER_MAIL_START_MINUTES_;
+}
+function uberMailIsPaid_(noticeSent, ride) {
+  return ride.cur !== homeCurrency_() && uberNear_(uberMin_(noticeSent), uberMin_(ride.rm), UBER_PAID_MINUTES_);
+}
+
 // ---- Joining ----
 
 // ctx: { ride, amount, currency, date, externalId, pmId, categoryId }. True = this e-mail is now inside an entry that was already there.
@@ -171,15 +194,19 @@ function joinUberRide_(ctx) {
 }
 
 function uberReceiptJoins_(ctx, rows) {
+  if (uberSameRideAgain_(ctx, rows)) return true;
+  if (ctx.ride.of) return false;
   var ride = ctx.ride, start = uberMin_(ride.s), paid = uberMin_(ride.p);
   var notices = rows.filter(function (x) { return x.n.r === 'bank' && !x.n.of; });
+  var gap = function (x) { return uberMailIsStart_(x.n.m, ride) ? Math.abs(uberMin_(x.n.m) - uberMin_(ride.z)) : Math.abs(x.t - start); };
   var first = notices.filter(function (x) {
-    var here = uberIsStart_(x.t, start, x.n.old, false);
+    var here = uberIsStart_(x.t, start, x.n.old, false) || uberMailIsStart_(x.n.m, ride);
     return here || (ride.cur !== homeCurrency_() && !x.n.old && uberIsStart_(x.t, start, false, true) && uberFits_(x.amount, x.e.currency, ride.amt, ride.cur, ctx.date));
-  }).sort(function (a, b) { return Math.abs(a.t - start) - Math.abs(b.t - start); })[0] || null;
+  }).sort(function (a, b) { return gap(a) - gap(b); })[0] || null;
   var firstIsAll = first && first.e.currency === ride.cur && uberSameAmount_(first.amount, ride.amt);
   var last = firstIsAll ? null : notices.filter(function (x) {
-    if (x === first || uberIsHoldName_(x.n.n) || !uberNear_(x.t, paid, x.n.old ? UBER_MAIL_LAG_MINUTES_ : UBER_PAID_MINUTES_)) return false;
+    if (x === first || uberIsHoldName_(x.n.n) ||
+      !(uberNear_(x.t, paid, x.n.old ? UBER_MAIL_LAG_MINUTES_ : UBER_PAID_MINUTES_) || uberMailIsPaid_(x.n.m, ride))) return false;
     if (first && !uberSameCard_(first.pm, x.pm)) return false;
     if (x.e.currency === ride.cur) return uberSameAmount_(x.amount, ride.amt);
     // In another currency the price only fits roughly: the hold must be there too, under another name.
@@ -210,6 +237,26 @@ function uberReceiptJoins_(ctx, rows) {
   return true;
 }
 
+// Another receipt of a ride whose receipt is already in (a tip or a corrected price: the same ride with another total). The newest receipt's total
+// counts, whichever was read first. A waiting entry takes it; a confirmed one is never changed by itself: this receipt waits and asks (ride.of).
+function uberSameRideAgain_(ctx, rows) {
+  var ride = ctx.ride;
+  var same = rows.filter(function (x) {
+    return x.n.r !== 'bank' && !!ride.s && x.n.s === ride.s && x.n.cur === ride.cur && (x.n.l === undefined || x.n.l === ride.l);
+  }).sort(function (a, b) { return (a.e.status === 'pending' ? 0 : 1) - (b.e.status === 'pending' ? 0 : 1); })[0];
+  if (!same) return false;
+  var newer = !same.n.rm || uberMin_(ride.rm) > uberMin_(same.n.rm), charged = same.e.currency === ride.cur;
+  if (!newer || uberSameAmount_(same.n.amt, ride.amt) || (same.e.status !== 'pending' && !charged)) { uberAbsorb_(same, ctx, null, {}); return true; }
+  if (same.e.status !== 'pending') {
+    if (uberSameAmount_(same.amount, ride.amt)) { uberAbsorb_(same, ctx, null, {}); return true; }
+    ride.of = same.e.id;
+    return false;
+  }
+  uberAbsorb_(same, ctx, charged ? { amount: ride.amt, currency: ride.cur } : null, { amt: ride.amt, p: ride.p, rm: ride.rm, w: same.n.r === 'joined' ? '1' : '' });
+  if (!charged) updateRowFields_('Entries', same.e.id, { paid_amount: ride.amt, paid_currency: ride.cur });   // the bank's own e-mail says what the card was charged
+  return true;
+}
+
 function uberNoticeJoins_(ctx, rows) {
   var ride = ctx.ride, at = uberMin_(ride.t), hold = uberIsHoldName_(ride.n);
   // A receipt that came before any notice of its ride.
@@ -217,19 +264,21 @@ function uberNoticeJoins_(ctx, rows) {
     if (x.n.r !== 'receipt') return false;
     var fits = uberFits_(ctx.amount, ctx.currency, x.n.amt, x.n.cur, ctx.date);
     if (!x.n.of && uberIsStart_(at, x.s, false, x.n.cur !== homeCurrency_() && fits)) return true;
+    if (!x.n.of && uberMailIsStart_(ride.m, x.n)) return true;
     // By the minute it was paid only when its first notice is known (x.n.of): else it may be the next ride, asked for that same minute.
     return !hold && !!x.n.of && ctx.currency === x.n.cur && fits && uberNear_(at, x.p, UBER_PAID_MINUTES_);
   })[0];
   if (alone) {
     var same = ctx.currency === alone.n.cur;
-    var isStart = uberIsStart_(at, alone.s, false, alone.n.cur !== homeCurrency_());
+    var isStart = uberIsStart_(at, alone.s, false, alone.n.cur !== homeCurrency_()) || uberMailIsStart_(ride.m, alone.n);
     uberAbsorb_(alone, ctx, same ? null : { amount: ctx.amount, currency: ctx.currency, paid: alone.n.amt, paidCur: alone.n.cur },
       { r: 'joined', t: ride.t, n: ride.n, w: isStart && (!same || !uberSameAmount_(ctx.amount, alone.n.amt)) ? '1' : '' });
     return true;
   }
   // The final charge of a ride whose receipt already joined its hold.
   var held = hold ? null : rows.filter(function (x) {
-    if (x.n.r !== 'joined' || x.n.w !== '1' || x.e.currency !== ctx.currency || !uberNear_(at, x.p, UBER_PAID_MINUTES_)) return false;
+    if (x.n.r !== 'joined' || x.n.w !== '1' || x.e.currency !== ctx.currency) return false;
+    if (!uberNear_(at, x.p, UBER_PAID_MINUTES_) && !uberMailIsPaid_(ride.m, x.n)) return false;
     if (ctx.currency === x.n.cur) return uberSameAmount_(ctx.amount, x.n.amt);
     return uberOtherName_(x.n.n, ride.n) && uberNotFar_(ctx.amount, ctx.currency, x.n.amt, x.n.cur, ctx.date);
   })[0];
@@ -238,7 +287,7 @@ function uberNoticeJoins_(ctx, rows) {
     uberAbsorb_(held, ctx, uberSameAmount_(held.amount, ctx.amount) ? null : { amount: ctx.amount, currency: ctx.currency }, { w: '' });
     return true;
   }
-  ride.of = held.e.id; ride.s = held.n.s; ride.p = held.n.p; ride.amt = held.n.amt; ride.cur = held.n.cur;
+  ride.of = held.e.id; ride.s = held.n.s; ride.p = held.n.p; ride.amt = held.n.amt; ride.cur = held.n.cur; ride.rm = held.n.rm; ride.l = held.n.l;
   return false;
 }
 
@@ -249,7 +298,7 @@ function uberIdsOf_(x) { return [x.e.external_id].concat(uberRideIds_(x.e)).filt
 function uberTake_(x, ctx, opts) {
   var ride = ctx.ride, note = x.n, pending = x.e.status === 'pending';
   var next = { r: 'joined', t: opts.t || note.t, n: note.n, s: ride.s, p: ride.p, amt: ride.amt, cur: ride.cur, w: opts.w || '',
-    ids: uberRideIds_(x.e).concat([ctx.externalId], opts.ids || []) };
+    m: note.m, rm: ride.rm, z: ride.z, l: ride.l, ids: uberRideIds_(x.e).concat([ctx.externalId], opts.ids || []) };
   if (opts.of) next.of = opts.of;
   var cur = opts.currency || x.e.currency;
   uberSetCharge_(x.e, { amount: opts.amount || x.amount, currency: cur, paid: cur === ride.cur ? null : ride.amt, paidCur: ride.cur });
@@ -346,7 +395,8 @@ function joinUberRides(payload) {
   discardEntryWithRepayments_(me.e.id);   // first: refused (something hangs from it) = nothing changed
   uberSetCharge_(other.e, charge);
   var next = { r: 'joined', t: other.n.t || me.n.t || '', n: other.n.n || me.n.n || '', s: (receipt && receipt.n.s) || '', p: (receipt && receipt.n.p) || '',
-    amt: receipt ? receipt.n.amt : '', cur: receipt ? receipt.n.cur : '', w: '', ids: uberRideIds_(other.e).concat(uberIdsOf_(me)) };
+    amt: receipt ? receipt.n.amt : '', cur: receipt ? receipt.n.cur : '', w: '', rm: receipt ? receipt.n.rm : '', l: receipt ? receipt.n.l : '',
+    ids: uberRideIds_(other.e).concat(uberIdsOf_(me)) };
   var change = {};
   change[UBER_RIDE_COLUMN_] = JSON.stringify(next);
   change[EMAIL_PAIR_COLUMN_] = 'uber|joined|' + String(me.e.external_id || '');
