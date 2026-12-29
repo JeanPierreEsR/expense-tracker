@@ -167,6 +167,7 @@ function getCapabilities_() {
     repayNothingOwed: true,   // recordRepayment answers ask_if_nothing_owed ({nothing_owed}) and takes opening_loan (a debt from before the app saved with its repayment); an older backend lacks them, so Home's "+" saves as before
     recurringPayor: true,   // Programmed items keep payor_id ("Received from" of an income item) and match / rank by it (owner, 2026-11-28); an older backend would drop it, so the phone hides the field
     convertLoanAllocations: true,   // convertLoanToRepayment takes allocations + limit (a loan's own entry turned into a repayment offers the loan list too); an older backend pays oldest first, so the phone hides the list there
+    uberRides: true,   // Uber's receipt and the bank's e-mails become one entry (UberRides.gs, 2026-12-28); the What's new note on Uber waits for it
     repayOtherCurrency: true,   // recordRepayment / convertEntryToRepayment take paid_with (money in another currency at an agreed rate), reassignRepayment its rate; getRepayOtherCurrency (owner, 2026-12-28); an older backend would file it all as an extra, so the phone does not ask
     repayForgiveRest: true,   // recordRepayment (and the conversions into one) take forgive_rest: under 1.00 left on the loans picked is forgiven (owner, 2026-11-28); an older backend would leave it owed, so the phone hides the line
     repayLimit: true,   // recordRepayment and the conversions into a repayment take limit (pay ONLY the chosen loans; the rest is the extra); an older backend would spill it onto the other loans, so the phone hides the switch
@@ -231,6 +232,8 @@ function getCapabilities_() {
     profileState: true,   // getProfileState (which saved picks still have their category) + applyProfile brings a hidden / deleted pick's category back: More → My profile → What fits me; an older backend shows the saved picks as they are
     dateOrder: true,   // saveDateOrder: More → My profile → How I type dates (Settings `date_format`); an older backend lacks it, so the app hides that card
     programmedTags: true,   // a Programmed item's tags (tag_ids), Annual items counted as annual, the tag question after a matching save (tag_ask / tag_asks + addEntriesTags); 2026-11-16
+    repayOtherCurrencyMany: true,   // getRepayOtherCurrency answers `debts` when several currencies are owed, and takes debt_currency (2026-12-29)
+    recurringSkipMany: true,   // skipRecurringOccurrences: "Skip all" for earlier months still unpaid on Home (2026-12-29)
     navTabs: true,   // saveNavTabs: More → My profile → My tabs (Settings `nav_tabs`); an older backend lacks it, so the app hides that card
     profile: true,   // applyProfile: "What fits you?" category packs (Profile.gs); an older backend lacks it, so the app never asks
     // Business pack (Business.gs): off until the person chooses it; the app shows nothing business while false.

@@ -364,7 +364,17 @@ const REPO = 'JeanPierreEsR/expense-tracker';
 // Either way the version that is installed is stamped into the backend as "the last commit that changed backend/" (Install.gs).
 const REPO_API = 'https://api.github.com/repos/' + REPO;
 let pinned = '';
-const pinReady = fetch('pin.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).then((j) => { pinned = String((j && j.pin) || ''); }).catch(() => {});
+// Not read (no connection, a site error) is NOT "follow the newest": nothing is installed until it is known (2026-12-29).
+let pinKnown = false;
+const readPin = async () => {
+  const r = await fetch('pin.json', { cache: 'no-store' });
+  if (!r.ok) throw new Error('pin.json: HTTP ' + r.status);
+  const j = await r.json();
+  if (!j || typeof j.pin !== 'string') throw new Error('pin.json: no version in it');
+  pinned = j.pin;
+  pinKnown = true;
+};
+const pinReady = readPin().catch(() => {});   // asked again when the code is needed (fetchRawBackend)
 const STORE_KEY = 'setupState';
 const TOKEN_KEY = 'setupToken';
 const HANDOFF_KEY = 'setupHandoff';
@@ -498,7 +508,7 @@ const T = {
     optAwakeLabel: '<b>Open faster</b> (recommended)',
     optAwakeMore: '<b>Open faster (recommended)</b> — your app opens quickly every time, instead of making you wait a few seconds the first time each day.',
     optGmailLabel: '<b>Add bank transactions automatically</b> (recommended)',
-    optGmailMore: '<b>Add bank transactions automatically (recommended)</b> — your app reads the emails your bank sends you and adds each payment for you, so you don’t type them. Nothing counts until you confirm it. It can only read emails, never send or delete them.',
+    optGmailMore: '<b>Add bank transactions automatically (recommended)</b> — your app reads the emails your bank sends you and Uber’s receipts, and adds each payment for you, so you don’t type them. Nothing counts until you confirm it. It can only read emails, never send or delete them.',
     choicesSummaryOne: 'No extras chosen. You can continue without them.',
     choicesSummaryMany: 'Later, Google will ask you to confirm these extras. It only takes a moment.',
     choicesLocked: 'Your choices: {list}.',
@@ -507,7 +517,7 @@ const T = {
     choiceGmail: 'bank transactions',
     approveExtrasTitle: 'Because of the extras you chose, Google will also ask to:',
     approveExtraAwake: 'keep itself ready so it opens fast: a small timer runs every 5 minutes, even when you are not using the app, and it only contacts the app’s own address',
-    approveExtraGmail: '<b>read</b> your email — it can never send, change or delete one; check for new bank emails regularly (a small timer runs in the background)',
+    approveExtraGmail: '<b>read</b> your email — it can never send, change or delete one; check for new bank emails and Uber receipts regularly (a small timer runs in the background)',
     shareTitle: 'Help me improve the app',
     // This card is the ONE place the person decides about sharing: the choice travels with the sign-in to the app (signin-link.js), which then does not ask again.
     // Its list of counts must say the same as the app's own pop-up (strings.js perfShare.body): tests/backend/signin-consent.test.js checks it.
@@ -715,7 +725,7 @@ const T = {
     optAwakeLabel: '<b>Abrir más rápido</b> (recomendado)',
     optAwakeMore: '<b>Abrir más rápido (recomendado)</b> — tu app abre rápido siempre, en vez de hacerte esperar unos segundos la primera vez cada día.',
     optGmailLabel: '<b>Agregar movimientos del banco automáticamente</b> (recomendado)',
-    optGmailMore: '<b>Agregar movimientos del banco automáticamente (recomendado)</b> — tu app lee los correos que te envía tu banco y agrega cada pago por ti, así no los escribes. Nada cuenta hasta que lo confirmes. Solo puede leer correos, nunca enviar ni borrar.',
+    optGmailMore: '<b>Agregar movimientos del banco automáticamente (recomendado)</b> — tu app lee los correos que te envía tu banco y los recibos de Uber, y agrega cada pago por ti, así no los escribes. Nada cuenta hasta que lo confirmes. Solo puede leer correos, nunca enviar ni borrar.',
     choicesSummaryOne: 'Sin extras. Puedes continuar sin ellos.',
     choicesSummaryMany: 'Más adelante, Google te pedirá confirmar estos extras. Solo toma un momento.',
     choicesLocked: 'Tus elecciones: {list}.',
@@ -724,7 +734,7 @@ const T = {
     choiceGmail: 'movimientos del banco',
     approveExtrasTitle: 'Por los extras que elegiste, Google también pedirá permiso para:',
     approveExtraAwake: 'mantenerse lista para abrir rápido: un pequeño temporizador corre cada 5 minutos, aunque no la estés usando, y solo contacta la dirección de la propia app',
-    approveExtraGmail: '<b>leer</b> tu correo — nunca puede enviar, cambiar ni borrar uno; revisar con regularidad si hay correos nuevos del banco (un pequeño temporizador corre en segundo plano)',
+    approveExtraGmail: '<b>leer</b> tu correo — nunca puede enviar, cambiar ni borrar uno; revisar con regularidad si hay correos nuevos del banco o recibos de Uber (un pequeño temporizador corre en segundo plano)',
     shareTitle: 'Ayúdame a mejorar la app',
     shareBody: 'Soy JP, quien hizo esta app. Está en beta, y tu ayuda la mejora. Si dejas marcada la casilla de abajo, tu celular me envía solo conteos pequeños: qué tan rápido funcionó cada acción; qué acción falló, con un código corto; si cada correo del banco se confirmó tal como llegó, se cambió o se descartó, y qué campo cambiaste (nunca lo que dice); qué consejos te mostró la app y si después usaste lo que explican; y cuántas veces abres cada pantalla. Cada envío lleva también la versión de la app, el tipo de celular y un número al azar de este celular (solo me dice que dos envíos vienen del mismo celular); para un correo del banco, también qué banco lo envió. Mientras la configuras, esta página también me avisa a qué paso llegaste y cuántos segundos tomó. Nunca envía tu cuenta de Google, tu correo, tus gastos, montos, los nombres de tus movimientos, cuentas ni nada más de lo que escribes (solo el nombre de abajo, si lo escribes), y no hace más lenta la app. Puedes cambiarlo cuando quieras en la pestaña Más de la app, en la parte de privacidad. Te lo voy a agradecer mucho. — JP',
     shareShort: 'Comparte conteos pequeños (velocidad, problemas) para mejorar la app. Nunca tu cuenta, correo ni gastos.',
@@ -1370,6 +1380,9 @@ function manifestFor(stages) {
 let rawBackend = null;   // the backend files, fetched while the person reads this page
 async function fetchRawBackend() {
   await pinReady;
+  if (!pinKnown) {
+    try { await readPin(); } catch (e) { log(e.message, 'bad'); throw new Error(T.codeFail); }
+  }
   let got = null;
   // Our own site first: GitHub's API answers only ~60 anonymous requests an hour per internet connection (shared Wi-Fi, VPN, mobile carrier), and then says 403.
   if (pinned) {

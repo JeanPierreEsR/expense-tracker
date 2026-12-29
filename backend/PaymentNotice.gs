@@ -105,6 +105,7 @@ function processPaymentNotices_(days, tracking, handled, results, mc) {
     gmailSearchMessages_(query, { max: 100 }).forEach(function (message) {
       var messageId = String(message.getId());
       if (seen[messageId] || (tracking && handled[messageId])) return;
+      if (qi === 0 && !mailIsFrom_(message, PAYMENT_NOTICE_SENDER_)) return;   // the address, not a name that looks like it (EmailParser.gs)
       seen[messageId] = true;
       if (qi === 1 && !stmtSentToSelf_(message)) return;   // a stranger's reply inside one of his own threads
       try {

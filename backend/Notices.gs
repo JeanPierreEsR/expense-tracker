@@ -236,6 +236,31 @@ function checkAlertsNow(payload) {
 }
 
 // Unseen notices, newest first. Reads nothing (and creates nothing) until a first notice exists.
+// A budget alert left open since an earlier period still said "this month" (testers, 2026-12-29: one of three months ago). Once its
+// period is over the words name it: "in September", "in 2025", "that week". `period` = 'YYYY-MM', 'YYYY' or a week's Monday.
+function budgetNoticePeriodText_(text, period) {
+  var today = Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd');
+  var kind = /^\d{4}$/.test(period) ? 'Year' : /^\d{4}-\d{2}$/.test(period) ? 'Month' : /^\d{4}-\d{2}-\d{2}$/.test(period) ? 'Week' : '';
+  if (!kind) return text;
+  if (kind === 'Week' ? formatCalendarDate_(new Date(Number(period.slice(0, 4)), Number(period.slice(5, 7)) - 1, Number(period.slice(8)) + 7)) > today
+    : today.indexOf(period) === 0) return text;
+  // The alert may have been written in the other language: each one's own words are looked for.
+  ['en', 'es'].some(function (lang) {
+    var name = period;
+    if (kind === 'Month') {
+      name = tr_('bot.monthNames', null, lang).split(',')[Number(period.slice(5)) - 1];
+      if (period.slice(0, 4) !== today.slice(0, 4)) name = tr_('bot.monthOfYear', { month: name, year: period.slice(0, 4) }, lang);
+    }
+    return [['bot.periodOf' + kind, 'bot.pastOf' + kind], ['bot.this' + kind, 'bot.past' + kind]].some(function (pair) {
+      var now = tr_(pair[0], null, lang), at = text.lastIndexOf(now);
+      if (at === -1) return false;
+      text = text.slice(0, at) + tr_(pair[1], { period: name }, lang) + text.slice(at + now.length);
+      return true;
+    });
+  });
+  return text;
+}
+
 function listNotices() {
   if (!SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Notices')) return { notices: [] };
   var open = getAllRows('Notices').filter(function (r) { return String(r.seen) !== 'yes'; });
@@ -244,7 +269,11 @@ function listNotices() {
     // budget_id: a budget alert opens that budget when tapped (owner, 2026-12-07); its key is 'budget|<id>|<period>'.
     notices: open.slice(0, NOTICE_MAX_SHOWN_).map(function (r) {
       var out = { id: r.id, kind: r.kind, text: r.text, created_at: r.created_at };
-      if (r.kind === 'budget' && /^budget\|/.test(String(r.key || ''))) out.budget_id = String(r.key).split('|')[1];
+      if (r.kind === 'budget' && /^budget\|/.test(String(r.key || ''))) {
+        var parts = String(r.key).split('|');
+        out.budget_id = parts[1];
+        out.text = budgetNoticePeriodText_(String(r.text), String(parts[2] || ''));
+      }
       return out;
     }),
     more: Math.max(0, open.length - NOTICE_MAX_SHOWN_)

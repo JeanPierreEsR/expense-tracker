@@ -128,8 +128,12 @@ function unreadableSheetRows_() {
   var main = homeCurrency_();
   var rates = buildRatesByCurrency_();
   var base = rateBase_();   // the currency rates are stored against has no rows of its own (it is 1): the US dollar once rates go through it
-  var rows = [], noRate = {};
+  var rows = [], noRate = {}, noRateSettled = {};
   var entries = getAllRows('Entries');
+  var settlements = getAllRows('Settlements');
+  // The money of a debt repaid in another currency: that debt is already settled at the rate agreed, so the card says so.
+  var paidOther = {};
+  settlements.forEach(function (st) { if (st.paid_currency && st.transfer_entry_id) paidOther[st.transfer_entry_id] = true; });
   entries.forEach(function (e, i) {
     if (e._unreadable) {
       e._unreadable.cells.forEach(function (c) {
@@ -139,6 +143,7 @@ function unreadableSheetRows_() {
       // Not an unreadable cell: the currency simply has no exchange rate yet (journeys run, 2026-11-17: Mark was told 645 cells of his
       // Sheet could not be read and should be fixed there). Counted apart, so the card says what is really missing.
       noRate[e.currency] = (noRate[e.currency] || 0) + 1;
+      if (paidOther[e.id]) noRateSettled[e.currency] = (noRateSettled[e.currency] || 0) + 1;
     }
   });
   var byId = null;
@@ -152,16 +157,17 @@ function unreadableSheetRows_() {
   });
   // A repayment row whose amount cannot be read counts as 0 (cleanHandTypedMoneyRow_, Api.gs): named here too, with the person it was
   // from (testers, 2026-11-11: it was left out silently; unreadable loans are named on the Loans tab).
-  var settlements = getAllRows('Settlements');
-  if (settlements.some(function (st) { return st.unreadable_amount !== undefined; })) {
+  if (settlements.some(function (st) { return st.unreadable_amount !== undefined || st.unreadable_paid; })) {
     var loanFriend = {}, friendName = {};
     getAllRows('Loans').forEach(function (l) { loanFriend[l.id] = l.friend_id; });
     getAllRows('Friends').forEach(function (f) { friendName[f.id] = f.name; });
     settlements.forEach(function (st, i) {
-      if (st.unreadable_amount === undefined) return;
-      var column = Object.keys(st).indexOf('amount');
-      rows.push({ sheet: 'Settlements', row: i + 2, cell: sheetColumnLetter_(column) + (i + 2), field: 'amount',
-        value: String(st.unreadable_amount == null ? '' : st.unreadable_amount), description: String(friendName[loanFriend[st.loan_id]] || '') });
+      var name = function (field, value) {
+        rows.push({ sheet: 'Settlements', row: i + 2, cell: sheetColumnLetter_(Object.keys(st).indexOf(field)) + (i + 2), field: field,
+          value: String(value == null ? '' : value), description: String(friendName[loanFriend[st.loan_id]] || '') });
+      };
+      if (st.unreadable_amount !== undefined) name('amount', st.unreadable_amount);
+      Object.keys(st.unreadable_paid || {}).forEach(function (field) { name(field, st.unreadable_paid[field]); });
     });
   }
   // The company tabs, on a company copy only: a personal copy never reads them for this.
@@ -179,7 +185,11 @@ function unreadableSheetRows_() {
       });
     });
   }
-  var missing = Object.keys(noRate).sort().map(function (c) { return { currency: c, n: noRate[c] }; });
+  var missing = Object.keys(noRate).sort().map(function (c) { 
+    var out = { currency: c, n: noRate[c] };
+    if (noRateSettled[c]) out.settled = noRateSettled[c];
+    return out;
+  });
   if (!rows.length && !missing.length) return null;
   return { count: rows.length, rows: rows.slice(0, 5), noRate: missing };
 }

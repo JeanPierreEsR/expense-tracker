@@ -116,6 +116,15 @@ test("a confirmed entry in a currency with no rate at all is named as a missing 
   assert.equal(g.unreadable.rows[0].description, "Shared lunch");
 });
 
+test("the money of a debt repaid in another currency, with no rate for it, is told apart: that debt is settled", () => {
+  const { rt, data } = freshApp();
+  const f = rt.api("addFriend", { name: "Rate Friend" });
+  rt.api("addLoan", { friend_id: f.id, direction: "they_owe_me", amount: 100, currency: "PEN", date: "2026-01-01", opening: true });
+  rt.api("recordRepayment", { friend_id: f.id, direction: "they_owe_me", currency: "PEN", amount: 1, date: "2026-01-05", payment_method_id: data.pms[3].id,
+    paid_with: { currency: "NOK", amount: 250, rate: 0.4, rate_base: "NOK" } });
+  assert.deepEqual(rt.api("getHomeGlance", { fresh: true }).unreadable.noRate, [{ currency: "NOK", n: 1, settled: 1 }]);
+});
+
 test("the card carries at most five rows but counts them all", () => {
   const { rt, cat } = setup();
   for (let i = 0; i < 7; i++) typeRow(rt, baseRow(cat, { amount: "abc" }));

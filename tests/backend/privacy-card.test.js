@@ -66,3 +66,28 @@ test("the consent pop-up and the Privacy card describe the same things (the card
     assert.ok(agree.includes(part), "card: " + part);
   }
 });
+
+// Uber's receipts are read since 2026-12-28 while every text spoke only of bank e-mails (testers 2.121.1).
+test("every text that says which e-mails the app reads names Uber's receipts too, in both languages, while the app reads them", () => {
+  const backend = (f) => fs.readFileSync(path.join(__dirname, "..", "..", "backend", f), "utf8");
+  assert.match(backend("UberRides.gs"), /var UBER_SENDER_ = 'noreply@uber\.com'/, "Uber is no longer read: take it out of these texts");
+  for (const k of ["privacy.readsMail", "privacy.readsMailOutlook", "outlook.lead", "outlook.honest", "outlook.disconnectAsk", "bankMail.intro", "extras.bankBody"]) {
+    const m = new RegExp(`"${k.replace(/\./g, "\\.")}": \\{ en: "([^"]*)", es: "([^"]*)" \\}`).exec(strings);
+    assert.ok(m, k);
+    assert.match(m[1], /Uber/, k + " en"); assert.match(m[2], /Uber/, k + " es");
+  }
+  const setup = read("setup/index.html");
+  for (const k of ["optGmailMore", "approveExtraGmail"]) {
+    const lines = setup.split("\n").filter((l) => l.trim().startsWith(k + ":"));
+    assert.equal(lines.length, 2, k);
+    for (const l of lines) assert.match(l, /Uber/, k);
+  }
+});
+
+test("the public privacy page covers e-mails, Outlook and both bots, and says what the relays keep, in both languages", () => {
+  const page = read("privacy.html").replace(/\s+/g, " ");
+  const en = page.slice(page.indexOf('<section id="en"'), page.indexOf('<section id="es"')), es = page.slice(page.indexOf('<section id="es"'));
+  for (const w of ["Uber's receipts", "Outlook", "Microsoft", "Telegram messages", "WhatsApp messages", "It does keep the person's WhatsApp number", "which Telegram chat is theirs"]) assert.ok(en.includes(w), w);
+  for (const w of ["recibos de Uber", "Outlook", "Microsoft", "Mensajes de Telegram", "Mensajes de WhatsApp", "Sí guarda el número de WhatsApp", "cuál es su chat de Telegram"]) assert.ok(es.includes(w), w);
+  assert.ok(!/keeps nothing|no guarda nada/.test(page), "the relays do keep an address and a key");
+});

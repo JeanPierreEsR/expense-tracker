@@ -314,7 +314,7 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
 .nav-btn > span:last-child { white-space: nowrap; }
 
 .nav-btn.active {
-  color: var(--accent);   /* a touch darker than --accent: this label is small, so it needs the stronger contrast */
+  color: var(--accent-dark);   /* darker than --accent: this label is small, and --accent on this grey is 4.3:1 (testers, 2026-12-29) */
   background: var(--bg);
 }
 
@@ -4323,8 +4323,12 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .review-item-top { cursor: pointer; }
 .review-quick-cat { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0; border: none; background: none; font: inherit; font-size: 0.875rem; color: var(--muted); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-quick-cat-missing { color: var(--accent); font-weight: 600; }
+/* A chosen category wraps to two lines instead of being cut, and a narrow phone gives it more room ("Restaurantes" at 375 px; testers, 2026-12-29). */
+.review-quick-cat { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; align-content: center; }
+@media (max-width: 400px) { .review-quick { gap: 4px; } }
 .review-quick-cat-missing { white-space: normal; overflow: visible; line-height: 1.2; }   /* "Choose a category…" wraps instead of being cut (Wilmer 375 px, Paola large text) */
 .review-quick-confirm { flex: none; min-height: 44px; padding: 0 16px; border: none; border-radius: var(--r-pill); background: var(--accent); color: var(--white); font: inherit; font-weight: 600; cursor: pointer; }
+@media (max-width: 400px) { .review-quick-confirm { padding: 0 10px; } }
 .review-more-closed .review-item-secondary-actions { display: none; }
 .review-item .review-more-actions { display: block; margin-top: 8px; }
 .review-item.review-collapsed .review-more-actions { display: none; }
@@ -4444,6 +4448,8 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 .fold-head > .fold-end { margin-left: auto; padding-left: 10px; }
 /* Programmed this month: its summary always on its own line under the title, from the left (owner, 2026-11-17). */
 .fold-head > .expected-head-sum.fold-end { flex-basis: 100%; margin-left: 0; padding-left: 0; }
+.expected-head-old { margin: 2px 0 0; font-size: 0.875rem; color: var(--muted); }
+.expected-group-old { margin: 0 0 8px; }
 /* A checkbox row with an ⓘ after its words. */
 .info-row { display: flex; align-items: center; }
 .info-row > .checkbox-row { flex: 0 1 auto; }

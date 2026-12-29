@@ -769,6 +769,7 @@ function routeActionSwitch_(action, payload) {
     case 'deleteRecurringExpenses': return deleteRecurringExpenses(payload);
     case 'previewProgrammedDelete': return withRowsMemo_(function () { return previewProgrammedDelete(payload); });
     case 'skipRecurringOccurrence': return skipRecurringOccurrence(payload);
+    case 'skipRecurringOccurrences': return skipRecurringOccurrences(payload);
     case 'unskipRecurringOccurrence': return unskipRecurringOccurrence(payload);
     case 'linkEntryToRecurring': return linkEntryToRecurring(payload);
     case 'addEntriesTags': return addEntriesTags(payload);
@@ -1136,6 +1137,7 @@ function cleanHandTypedMoneyRow_(row) {
   // guessed (it used to count as "You owe": Ingrid, 2026-11-09) and the row is named like an unreadable amount.
   var direction = loanRow ? String(row.direction === null || row.direction === undefined ? '' : row.direction).trim().toLowerCase().replace(/[\s-]+/g, '_') : '';
   var badDirection = loanRow && direction !== 'they_owe_me' && direction !== 'i_owe_them';
+  if (!loanRow && row.paid_currency) cleanPaidCells_(row, isNaN(amount) || amount < 0 ? 0 : amount);
   if (blank || isNaN(amount) || amount < 0 || badCurrency || badDirection) {
     row.unreadable_amount = row.amount;
     row.unreadable_currency = row.currency;
@@ -1144,6 +1146,32 @@ function cleanHandTypedMoneyRow_(row) {
   }
   row.amount = amount;
   if (loanRow) { row.currency = currency; row.direction = direction; }
+}
+
+// The money and the rate of a repayment made in another currency (RepayOtherCurrency.gs), typed over by hand (testers, 2026-12-29: an
+// unreadable rate became NaN and every figure built on it). A clear text is read as its number; an unreadable one is worked out from
+// the other one and the debt it paid, and named on Home (`unreadable_paid`, SheetCells.gs). Never 0 or NaN for a repayment that has an amount.
+function cleanPaidCells_(row, debtAmount) {
+  var text = function (v) { return String(v === null || v === undefined ? '' : v).trim(); };
+  row.paid_currency = text(row.paid_currency).toUpperCase();
+  if (!row.paid_currency) return;
+  row.paid_rate_base = text(row.paid_rate_base).toUpperCase();
+  var money = text(row.paid_amount) === '' ? NaN : parseHandTypedAmount_(row.paid_amount);
+  var rate = /^\d+,\d+$/.test(text(row.paid_rate)) ? Number(text(row.paid_rate).replace(',', '.')) : parseHandTypedAmount_(row.paid_rate);
+  var bad = {};
+  if (!isFinite(money) || money < 0) { bad.paid_amount = row.paid_amount; money = NaN; }
+  if (!isFinite(rate) || !(rate > 0)) {
+    bad.paid_rate = row.paid_rate;
+    rate = money > 0 && debtAmount > 0 ? debtAmount / money : 1;
+    row.paid_rate_base = row.paid_currency;
+  }
+  if (!/^[A-Z]{3}$/.test(row.paid_rate_base)) {   // which way the rate reads: the way that gives the debt paid
+    row.paid_rate_base = money > 0 && Math.abs(money * rate - debtAmount) > Math.abs(money / rate - debtAmount) ? '' : row.paid_currency;
+  }
+  if (isNaN(money)) money = round2_(debtAmount / paidPer_({ currency: row.paid_currency, rate: rate, rate_base: row.paid_rate_base }));
+  row.paid_amount = money;
+  row.paid_rate = rate;
+  if (Object.keys(bad).length) row.unreadable_paid = bad;
 }
 
 // The time zone Sheets used when it turned a written date into a Date cell. Dates must be turned back into text in THIS
@@ -2485,7 +2513,7 @@ function findSameDayTwins_(entry, allEntries) {
   if (!who && !fromEmail) return [];
   return allEntries.filter(function (o) {
     if (o.id === entry.id || o.currency !== entry.currency || Math.abs(Number(o.amount)).toFixed(2) !== amount) return false;
-    if (!twinKindsFit_(entry, o)) return false;
+    if (!twinKindsFit_(entry, o) || uberTwoRides_(entry, o)) return false;
     if (who && o.date === entry.date && entryTwinWho_(o) === who) return true;
     if (!(fromEmail && o.source !== 'email' && (o.status === 'confirmed' || o.status === 'pending') &&
       Math.abs(daysBetweenDates_(String(o.date).substring(0, 10), String(entry.date).substring(0, 10))) <= 1)) return false;

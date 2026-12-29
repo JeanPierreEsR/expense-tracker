@@ -456,10 +456,25 @@ function bankDaysBetween_(a, b) {
   return Math.round((Date.UTC(pb[0], pb[1] - 1, pb[2]) - Date.UTC(pa[0], pa[1] - 1, pa[2])) / 86400000);
 }
 
+// Some lenders charge the same rate every period, whatever its days (I = 2% of the balance each month). Then the interest of every
+// installment is that rate on the balance before it, to the cent, while counting days does not give their figures (testers, 2026-12-29:
+// after an early payment the app's schedule moved away from the lender's by cents every month). 0 = it counts days, as banks do.
+function flatPeriodRate_(open, before, byDays) {
+  if (!(before > 0) || !(open[0].interest > 0) || open.length < 2) return 0;
+  var r = open[0].interest / before, balance = before, daysFit = true;
+  for (var i = 0; i < open.length; i++) {
+    if (Math.abs(open[i].interest - r * balance) > 0.02) return 0;
+    if (Math.abs(open[i].interest - byDays(balance, i)) > 0.02) daysFit = false;
+    balance -= open[i].principal;
+  }
+  return daysFit ? 0 : r;
+}
+
 // What the unpaid installments (`open`, in order, before the early payment) become once only `after` of principal is left.
 // Returns [{ id, principal, interest }] for the rows that stay; rows not returned are removed. Fees stay as they are.
 // `prevDate` is the date before the first unpaid installment (the previous installment's due date, or the loan date); interest is
 // the TEA over the real days between dates on a 360-day year, the TEA being the one the first unpaid row implies.
+// A schedule with one flat rate per period (flatPeriodRate_) keeps that rate instead of counting days.
 //  - 'shorten' (default): every installment keeps its own amount (principal + interest); interest is the rate on the balance, so more
 //    of each goes to principal and the loan ends sooner. The last row takes whatever is left.
 //  - 'reduce': the same number of installments, each one smaller (an annuity on the new balance).
@@ -473,6 +488,8 @@ function recalculateInstallmentsAfterEarly_(open, after, mode, prevDate) {
   };
   var rate = before > 0 && open[0].interest > 0 ? Math.pow(1 + open[0].interest / before, 360 / daysOf(0)) - 1 : 0;
   var grow = function (days) { return Math.pow(1 + rate, days / 360); };
+  var byDays = function (owed, i) { return owed * (grow(daysOf(i)) - 1); };
+  var flat = flatPeriodRate_(open, before, byDays);
   var out = [];
   var balance = after;
   var n = open.length;
@@ -488,12 +505,12 @@ function recalculateInstallmentsAfterEarly_(open, after, mode, prevDate) {
     for (var k = firstAmortizing; k < n; k++) {
       if (open[k].principal <= 0.004) continue;
       amortizing++;
-      factor += 1 / grow(originDate ? Math.max(bankDaysBetween_(originDate, open[k].due_date), 1) : 30 * (k - firstAmortizing + 1));
+      factor += 1 / (flat ? Math.pow(1 + flat, k - firstAmortizing + 1) : grow(originDate ? Math.max(bankDaysBetween_(originDate, open[k].due_date), 1) : 30 * (k - firstAmortizing + 1)));
     }
     payment = rate > 0 ? after / factor : after / amortizing;
   }
   for (var i = 0; i < n && balance > 0.004; i++) {
-    var interest = bankRound_(balance * (grow(daysOf(i)) - 1));
+    var interest = bankRound_(flat ? balance * flat : byDays(balance, i));
     if (open[i].principal <= 0.004) { out.push({ id: open[i].id, principal: 0, interest: interest }); continue; }
     var pay = mode === 'reduce' ? payment : open[i].principal + open[i].interest;
     var p = bankRound_(pay - interest);

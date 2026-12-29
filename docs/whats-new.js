@@ -17,15 +17,13 @@
 // Remove notes older than about three months.
 (function (root) {
   root.WHATS_NEW = [
-    // Apple Pay first, then split purchases and refunds; split income is not announced (owner, 2026-11-29).
+    // Apple Pay first, then split purchases and refunds (owner, 2026-11-29). Never announced, drafts removed 2026-12-29: sharing an
+    // income (split-income) and paying only the chosen loans (pay-selected). Do not reuse those two ids.
     { id: "applepay", rank: 1, added: "2026-11-29", go: "applepay", needs: "applePay", ok: true },
     { id: "split-categories", rank: 2, added: "2026-11-28", go: "parts", needs: "purchaseParts", ok: true },
     { id: "refunds", rank: 3, added: "2026-11-28", go: "refund", needs: "refunds", ok: true },
-    { id: "split-income", rank: 4, added: "2026-11-28", go: "split-income", needs: "incomeSplit", ok: false },
-    // Not announced to friends (owner, 2026-11-29): paying only the chosen loans existed before; this note only explained it better.
     // Balances move at once after a save (2026-11-30): wording approved by the owner the same day.
     { id: "balances-now", rank: 4, added: "2026-11-30", go: "balances", needs: "fastSaves", ok: true },
-    { id: "pay-selected", rank: 5, added: "2026-11-28", go: "repay", needs: "repayLimit", ok: false },
     // For the promote of 2.95 (owner chose these three and approved the wording, 2026-12-07). The split-by-items note needs a
     // server that keeps the bill with the entry; friends' servers only come from a promote, so the newest capability (saveMany) implies it.
     { id: "bill-tip", rank: 5, added: "2026-12-07", go: "bill", needs: "saveMany", ok: true },
@@ -38,6 +36,11 @@
     // A trip group's debts in chosen currencies, "like Splitwise" (2026-12-09, release 2.97.0): words and picture approved by the owner on 2026-12-20.
     { id: "trip-debts", rank: 5, added: "2026-12-20", go: "trip-debts", needs: "tripDebtCurrency", ok: true },
     // Connect Outlook (2026-12-28, release 2.120): words approved by the owner on 2026-12-29, after seeing its picture.
-    { id: "outlook", rank: 5, added: "2026-12-29", go: "outlook", needs: "outlookMail", ok: true }
+    { id: "outlook", rank: 5, added: "2026-12-29", go: "outlook", needs: "outlookMail", ok: true },
+    // For the promote after 2.121 (owner chose these three, in this order, and approved the wording, 2026-12-29). Opening without
+    // internet is the phone's own work: any server that keeps saves in the queue will do. It and Uber have no button to show.
+    { id: "offline", rank: 5, added: "2026-12-29", needs: "clientMoneyId", ok: true },
+    { id: "uber", rank: 6, added: "2026-12-29", needs: "uberRides", ok: true },
+    { id: "paid-other", rank: 7, added: "2026-12-29", go: "repay-in", needs: "repayOtherCurrency", ok: true }
   ];
 })(typeof window !== "undefined" ? window : globalThis);

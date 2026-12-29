@@ -19,7 +19,8 @@ var STMT_CHARGE_RATE_SLACK = 0.10;    // a pair whose rate is within 10% of the 
 // "ITF" but larger than this is a mislabeled transfer, not the tax.
 var STMT_FEE_MAX = 5;
 // Words a bank uses for money moving between accounts (own or otherwise).
-var STMT_TRANSFER_HINT = /TRANSF|PAGO|DINERS|I-BANC|INTERBANK|BPI|AHORRA|TARJ|CUENTAS|\bTC\b|\bSIP\b/i;
+// The English ones are a card being paid (testers, 2026-12-29); a bare "PAYMENT" is not enough: it is also in purchases' names.
+var STMT_TRANSFER_HINT = /TRANSF|PAGO|DINERS|I-BANC|INTERBANK|BPI|AHORRA|TARJ|CUENTAS|\bTC\b|\bSIP\b|\bPAYMENT\b[\s,.*-]*(RECEIVED|THANK)|THANK YOU FOR YOUR PAYMENT|CREDIT CARD PAYMENT|\bC(AR|R)D\s+AUTO-?PAY|AUTO-?PAY\s+PAYMENT/i;
 
 // Money arriving on a credit card that the bank prints with its payments (Interbank's "Pagos realizados" lists refunds there too)
 // is the card being paid only when its wording says so; "DIDI DRIVE" there is money back from a purchase (owner, 2026-12-11).
