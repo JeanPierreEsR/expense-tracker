@@ -5321,7 +5321,7 @@
     "mailRoute.icloud.3": { en: "Action: forward it, and paste the address above.", es: "Acción: reenviarlo, y pega la dirección de arriba." },
     "mailRoute.icloud.4": { en: "Save. Make one rule for each bank.", es: "Guarda. Haz una regla por cada banco." },
     "mailRoute.onlyBank": { en: "This forwards only your bank's emails, not the rest of your mail. You do it once.", es: "Así se reenvían solo los correos de tu banco, no el resto de tu correo. Se hace una sola vez." },
-    "outlook.lead": { en: "Connect your Outlook and the app will read your bank's emails there. You don't need to forward them.", es: "Conecta tu Outlook y la app leerá ahí los correos de tu banco. No tienes que reenviarlos." },
+    "outlook.lead": { en: "Connect your Outlook and the app will read your bank's emails there.", es: "Conecta tu Outlook y la app leerá ahí los correos de tu banco." },
     "outlook.honest": { en: "Microsoft will ask you to let the app read your mail; it has no smaller permission. The app asks only for emails from the banks it knows, can't send or delete anything, and keeps the access in your own copy, not with JP.", es: "Microsoft te pedirá permiso para que la app lea tu correo; no tiene un permiso más pequeño. La app solo pide los correos de los bancos que conoce, no puede enviar ni borrar nada, y guarda el acceso en tu propia copia, no con JP." },
     "outlook.connect": { en: "Connect Outlook", es: "Conectar Outlook" },
     "outlook.again": { en: "Connect again", es: "Conectar otra vez" },
