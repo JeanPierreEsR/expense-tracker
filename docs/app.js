@@ -20053,6 +20053,18 @@ const WHATS_NEW_GO_ = {
     },
     below: true   // under the button: above it sits the sentence that explains the link (testers 2.94.2: "above" covered it)
   },
+  // More → Bank emails → "another address?" → Outlook / Hotmail: "Connect Outlook" (2026-12-29). Nothing to show once it is connected.
+  outlook: {
+    screen: true,
+    ready: () => !outlookInfo_() || outlookInfo_().problem === "reconnect",
+    open: () => {
+      mailRoute_.be = "outlook";
+      showScreen("more");
+      showBankEmailsScreen().then(() => { setBeView_("bank"); document.getElementById("be-route").closest("details").open = true; });
+    },
+    target: "#be-outlook-go",
+    below: true   // above it sit the sentences that say what Microsoft will ask
+  },
   // Overview's Balances card, accounts shown: what moves at once after a save.
   balances: {
     screen: true,
@@ -24736,13 +24748,17 @@ function drawOutlookConnect_(p) {
   if (L.code) {
     box.innerHTML = `<p class="mail-route-label">${escapeHtml(tr("outlook.codeLabel"))}</p>
       <p class="outlook-code">${escapeHtml(L.code)}</p>
-      <div class="mail-route-btns">${button("outlook-copy", "outlook.copyCode")}${button("outlook-open", "outlook.openMs")}</div>
-      <p class="hint" role="status">${escapeHtml(L.note || tr("outlook.waiting"))}</p>`;
-    document.getElementById(p + "-outlook-copy").addEventListener("click", async () => {
-      try { await navigator.clipboard.writeText(L.code); L.note = tr("outlook.codeCopied"); } catch (err) { L.note = tr("outlook.codeCopyFail"); }
-      drawOutlookConnect_(p);
-    });
-    document.getElementById(p + "-outlook-open").addEventListener("click", () => window.open(L.url, "_blank", "noopener"));
+      <p class="hint" role="status">${escapeHtml(L.note || tr("outlook.waiting"))}</p>
+      ${button("outlook-open", "outlook.openMs", "primary")}
+      ${button("outlook-copy", "outlook.copyCode")}`;
+    const copy = () => {
+      const say = (key) => { L.note = tr(key); drawOutlookConnect_(p); };
+      try { navigator.clipboard.writeText(L.code).then(() => say("outlook.codeCopied"), () => say("outlook.codeCopyFail")); }
+      catch (err) { say("outlook.codeCopyFail"); }
+    };
+    // One tap copies the code and opens Microsoft (owner, 2026-12-29: the way there was a small link). Both start inside the tap: iOS refuses either one later.
+    document.getElementById(p + "-outlook-open").addEventListener("click", () => { copy(); window.open(L.url, "_blank", "noopener"); });
+    document.getElementById(p + "-outlook-copy").addEventListener("click", copy);
     return;
   }
   if (info && info.problem !== "reconnect") { box.innerHTML = `<p class="hint">${escapeHtml(tr("outlook.already"))}</p>`; return; }
