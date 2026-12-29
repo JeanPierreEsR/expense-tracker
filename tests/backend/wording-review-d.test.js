@@ -62,7 +62,7 @@ test("C20: installer — no 'optional - recommended', no 'prioritize', clearer p
   assert.match(setupEn, /if Google is in Spanish: <b>Configuración avanzada<\/b>/);
   assert.match(setupEs, /si Google está en inglés: <b>Advanced<\/b>/);
   assert.match(setupEn, /it only contacts the app’s own address/);
-  assert.match(setupEn, /check for new bank emails regularly/);
+  assert.match(setupEn, /check for new bank emails and Uber receipts regularly/);
   assert.match(setupEn, /<b>Which button\?<\/b>/);
   assert.match(setupEs, /<b>¿Qué botón\?<\/b>/);
   for (const b of ["Try again", "Continue setup", "Sign in again on this phone", "Stuck\\? Stop and try again", "Start over on this phone"]) assert.match(setupEn.slice(setupEn.indexOf("Which button?")), new RegExp(b));
