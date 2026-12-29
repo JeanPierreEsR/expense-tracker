@@ -452,6 +452,9 @@ function formatEntryForTelegram_(entry, categoryName, autoReason, opts) {
     }
   }
 
+  // The price in the shop's own currency, when the card charged another one (Charges.gs; an Uber ride's receipt fills it in by itself).
+  if (Number(entry.paid_amount) > 0 && entry.paid_currency) lines.push(tr_('bot.listedPrice', { cur: entry.paid_currency, amount: moneyFmt_(entry.paid_amount) }));
+
   // A bank e-mail someone forwarded (ForwardedEmail.gs): who sent it, unless it is this Gmail or one of the person's other addresses.
   var forwardedBy = entry.status === 'pending' ? forwardShownBy_(entry) : '';
   if (forwardedBy) lines.push(forwardedBy === FORWARD_UNKNOWN_ ? tr_('bot.forwardedByUnknown') : tr_('bot.forwardedBy', { address: forwardedBy }));
@@ -460,6 +463,12 @@ function formatEntryForTelegram_(entry, categoryName, autoReason, opts) {
   if (waitingMatch) {
     lines.push('');
     lines.push(tr_('bot.waitingAsk', { name: waitingMatch.friend_name, cur: waitingMatch.currency, amount: moneyFmt_(waitingMatch.remaining) }));
+  }
+
+  var rideMatch = entry.status === 'pending' && entry[UBER_RIDE_COLUMN_] ? uberRideMatch_(entry, uberRows_(getAllRows('Entries'))) : null;   // UberRides.gs
+  if (rideMatch) {
+    lines.push('');
+    lines.push(tr_(rideMatch.kind === 'final' ? 'bot.uberFinal' : 'bot.uberSame', { cur: rideMatch.currency, amount: moneyFmt_(rideMatch.amount) }));
   }
 
   var twins = entry.status === 'pending' ? findSameDayTwins_(entry, getAllRows('Entries')) : [];

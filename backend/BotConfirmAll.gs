@@ -42,6 +42,7 @@ function botReadyPending_(until) {
     if (!(Math.abs(Number(e.amount)) > 0)) return keep('badAmount');
     if (extraAsks_(e)) return keep('extraAsk');   // its own message's Confirm asks first (CompanyCopy.gs)
     if (findSameDayTwins_(e, groups[twinGroupKey_(e)] || []).length) return keep('duplicate');
+    if (e[UBER_RIDE_COLUMN_] && uberRideMatch_(e, uberRows_(all))) return keep('duplicate');   // may be a ride already here (UberRides.gs)
     // An Apple Pay payment whose amount or currency is to check (ApplePay.gs, owner 2026-11-29): only on its own message.
     if (String(e[APPLE_PAY_COLUMN_] || '') === 'check') return keep('applePayCheck');
     // The payment of an income saved as "Not received yet" (IncomeWaiting.gs): confirmed as new income it would count twice

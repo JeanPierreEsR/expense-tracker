@@ -548,6 +548,7 @@ function routeActionSwitch_(action, payload) {
     case 'fillEntryCharge': return fillEntryCharge(payload);
     case 'keepEntryCharge': return keepEntryCharge(payload);
     case 'fillChargeFromReview': return fillChargeFromReview(payload);
+    case 'joinUberRides': return joinUberRides(payload);
     case 'applyAccountCurrencySuggestions': return applyAccountCurrencySuggestions(payload);
     case 'addAccountCurrency': return addAccountCurrency(payload);
     case 'listExchangeOtherPending': return listExchangeOtherPending(payload);
@@ -1696,6 +1697,8 @@ function confirmEntriesInner_(payload) {
       if (waitingIncome === null) waitingIncome = listWaitingIncome_();
       if (waitingHoldForBulk_(entry, waitingIncome)) return why('waiting');
     }
+    // An Uber e-mail that may be a ride already here (UberRides.gs): confirmed in a group, the ride would count twice.
+    if (entry[UBER_RIDE_COLUMN_] && uberRideMatch_(entry, uberRows_(getAllRows('Entries')))) return why('duplicate');
     // A payment to a partner or lender (LoanPayments.gs): confirmed as a plain expense, its interest would count twice.
     if (loanPayHold_(entry, toPay = toPay || loanPayListForBulk_())) return why('loanPay');
     return why('');
@@ -2521,6 +2524,7 @@ function listPendingEntries() {
     if (isChargePending_(o) || applePayAwaitsCharge_(o)) chargePending.push(o);   // an Apple Pay payment still waiting counts too (ApplePay.gs)
   });
   var planLists = null;   // Programmed items and their splits, read once for every waiting entry (planMatchFor_)
+  var uberRows = null;   // Uber rides, gathered once
   entries.forEach(function (entry) {
     if (transferLinks[entry.id]) entry.link = transferLinks[entry.id];
     entry.tagIds = tagsByEntry[entry.id] || [];
@@ -2534,6 +2538,10 @@ function listPendingEntries() {
     if (loanHint) entry.loan_hint = loanHint;
     var chargeMatch = chargeMatchForReview_(entry, chargePending);   // "Is this the charge of …?" (Charges.gs; only charge-pending entries can match)
     if (chargeMatch) entry.charge_match = chargeMatch;
+    if (entry[UBER_RIDE_COLUMN_]) {   // "Is this the final price of …?" (UberRides.gs)
+      var rideMatch = uberRideMatch_(entry, uberRows = uberRows || uberRows_(all));
+      if (rideMatch) entry.ride_match = rideMatch;
+    }
     var refundMatch = refundMatchForPending_(entry, expectedRefunds);
     if (refundMatch) entry.refund_match = refundMatch;
     var waitingMatch = waitingMatchForPending_(entry, waitingIncome);   // "Is this the payment you were waiting for?" (IncomeWaiting.gs)

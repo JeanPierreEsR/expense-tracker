@@ -11647,6 +11647,14 @@ function reviewChargeMatchHtml_(entry) {
     <button type="button" class="stmt-choice review-charge-btn">${escapeHtml(tr("review.chargeYes"))}</button></div>`;
 }
 
+// An Uber e-mail that may be a ride already here (backend UberRides.gs): the final price of a confirmed one, or the same ride.
+function reviewRideMatchHtml_(entry) {
+  const m = entry.ride_match, final = m.kind === "final";
+  return `<div class="review-charge-match"><div>${escapeHtml(tr(final ? "review.rideFinal" : "review.rideSame", { amount: formatAmount(m.amount, m.currency), date: listDate_(m.date) }))}</div>
+    <div class="hint" style="margin:2px 0 0">${escapeHtml(tr(final ? "review.rideFinalHint" : "review.rideSameHint"))}</div>
+    <button type="button" class="stmt-choice review-ride-btn">${escapeHtml(tr("review.rideYes"))}</button></div>`;
+}
+
 // "Looks like a loan to Ana again": what the backend's loan_hint says, in words (or "" when there is none / the friend is gone).
 // A repayment a bot kept waiting for its loans to be chosen (owner, 2026-11-23; backend RepayIntent.gs): "Repayment to Ana · choose
 // which loans it pays". Its Confirm opens Mark as repayment on that friend with the loans to choose.
@@ -11682,7 +11690,7 @@ function reviewIssue_(entry) {   // why this entry cannot be confirmed in bulk (
   if (entry.type === "investment" && !entry.to_payment_method_id) return "needsPlatform";
   if (!(Math.abs(Number(entry.amount)) > 0)) return "badAmount";
   if (String(entry.extra_ask || "") === "1" && !entry.company_id && !entry.project_id) return "extraAsk";   // its own card asks "Save it as personal?" (the server keeps it too)
-  if ((entry.twins || []).length) return "duplicate";
+  if ((entry.twins || []).length || entry.ride_match) return "duplicate";   // (ride_match: an Uber ride that may already be here)
   // An Apple Pay payment whose amount or currency is to check (backend ApplePay.gs, owner 2026-11-29): only its own card confirms it;
   // the server keeps it too (confirmEntries, reason "applePayCheck").
   if (entry.applepay === "check") return "applePayCheck";
@@ -12257,6 +12265,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           <div class="review-item-desc">${escapeHtml(entry.description || tr("review.noDescription"))}</div>
           <div class="review-item-meta">${listDate_(entry.date)} · ${escapeHtml((TYPE_LABELS[entry.type] || entry.type).toLowerCase())}</div>
           ${reviewAccountLine_(entry) ? `<div class="review-item-meta review-account-line">${escapeHtml(reviewAccountLine_(entry))}</div>` : ""}
+          ${Number(entry.paid_amount) > 0 && entry.paid_currency ? `<div class="review-item-meta review-listed-price">${escapeHtml(`${tr("charge.paidLabel")}: ${formatAmount(entry.paid_amount, entry.paid_currency)}`)}</div>` : ""}
           ${entry.wallet_card ? `<div class="review-item-meta review-wallet-card">${escapeHtml(tr("review.applePayCard", { card: entry.wallet_card }))}</div>` : ""}
           ${entry.maybe_own ? `<div class="review-maybe-own">${escapeHtml(tr("review.maybeYours"))}</div>` : ""}
           ${reviewForwardedBy_(entry) ? `<div class="review-item-meta review-forwarded">${escapeHtml(reviewForwardedBy_(entry))}</div>` : ""}
@@ -12265,6 +12274,7 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         <div class="review-item-amount${entryFlowDirection_(entry) === "in" ? " review-amt-in" : ""}">${formatAmount(entry.type === "investment" ? Math.abs(entry.amount) : entry.amount, entry.currency, { in: "+", out: "−", "": "" }[entryFlowDirection_(entry)])}</div>
       </div>
       ${entry.charge_match ? reviewChargeMatchHtml_(entry) : ""}
+      ${entry.ride_match ? reviewRideMatchHtml_(entry) : ""}
       ${entry.refund_match ? `<div class="review-charge-match"><div>${escapeHtml(tr("refund.matchAsk", { what: entry.refund_match.description || entry.refund_match.category_name, amount: formatAmount(entry.refund_match.amount, entry.refund_match.currency) }))}</div><button type="button" class="stmt-choice review-refund-btn">${escapeHtml(tr("refund.matchYes"))}</button></div>` : ""}
       ${entry.waiting_match ? `<div class="review-charge-match"><div>${escapeHtml(tr("income.matchAsk", { name: entry.waiting_match.friend_name, amount: formatAmount(entry.waiting_match.remaining, entry.waiting_match.currency) }))}</div><button type="button" class="stmt-choice review-waiting-btn">${escapeHtml(tr("income.matchYes"))}</button></div>` : ""}
       ${entry.loan_paid_match && loanPayOffered_() ? `<div class="review-charge-match"><div>${escapeHtml(tr(entry.loan_paid_match.name ? "pay.paidAsk" : "pay.paidAskNoName", { name: entry.loan_paid_match.name, amount: formatAmount(entry.loan_paid_match.amount, entry.currency), date: listDate_(entry.loan_paid_match.date) }))}</div><button type="button" class="stmt-choice review-loanpaid-yes">${escapeHtml(tr("pay.paidYes"))}</button></div>` : ""}
@@ -12432,6 +12442,13 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       item.remove();
       saveBehindScreen_(() => callApi("fillChargeFromReview", { pendingId: entry.id, entryId: entry.charge_match.entryId }),
         () => allRefreshed_(refreshReviewQueue(), refreshHomeGlance_(true), refreshEntryList()), reviewFail_(entry));
+    });
+
+    const rideBtn = item.querySelector(".review-ride-btn");
+    if (rideBtn) rideBtn.addEventListener("click", () => {
+      item.remove();
+      saveBehindScreen_(() => callApi("joinUberRides", { pendingId: entry.id, entryId: entry.ride_match.entryId }),
+        () => allRefreshed_(refreshReviewQueue(), refreshHomeGlance_(true), refreshEntryList(), refreshLoans()), reviewFail_(entry));
     });
 
     const refundBtn = item.querySelector(".review-refund-btn");
