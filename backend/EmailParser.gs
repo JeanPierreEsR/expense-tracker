@@ -469,6 +469,26 @@ var EMAIL_RULES = [
       };
     }
   },
+  // ---- Uber (ride receipts; UberRides.gs) ----
+  // The receipt has the ride's price; the card's bank has what was charged, maybe in dollars. No `bank`: the receipt names the card by its
+  // last four digits. The same address also sends notices that are not receipts ("how was your ride?"): the second rule ignores those.
+  {
+    sender: 'noreply@uber.com', house: 'Uber', uberReceipt: true,
+    label: 'Viaje en Uber',
+    match: function (subject, body) { 
+      // By its subject, or (another wording or language) by a Total and the length of the ride. Never Uber Eats.
+      return !/eats/i.test(subject) && /(?:^|\n)[\s|*]*Total\b/i.test(body) &&
+        (/votre course|tu viaje|your\b.*\btrip/i.test(subject) || /\d (?:km|kil[oó]m|miles|millas)/i.test(body));
+    },
+    extract: function (subject, body) {
+      var f = uberReceiptFields_(body);
+      if (!f) return null;
+      // One per ride: when it was asked for, how long it was, the card. Not the total: a receipt sent again after a tip is the same ride.
+      f.externalId = fallbackExternalId_('uber', f.uber.start, f.last4 || '', f.uber.length + '|' + (f.uber.paid === null ? '' : f.uber.paid));
+      return f;
+    }
+  },
+  { sender: 'noreply@uber.com', label: 'Uber (no es un recibo)', skip: true, match: function () { return true; } },
   // ---- Crecer Seguros (card-protection insurance, monthly boleta) ----
   // The e-invoice email names the product and the total but no card, so the
   // charge is pinned to the Diners credit card (owner's choice; it is the
@@ -996,7 +1016,8 @@ function noteBankMailSeen_(bank, dateStr) {
 function uniqueSenders_() {
   var seen = {};
   emailRules_().forEach(function (r) { seen[r.sender] = true; });
-  return Object.keys(seen);
+  // Uber's receipts last: a receipt is matched to the banks' e-mails of its ride, which come first (UberRides.gs).
+  return Object.keys(seen).sort(function (a, b) { return (a === UBER_SENDER_ ? 1 : 0) - (b === UBER_SENDER_ ? 1 : 0); });
 }
 
 /**
@@ -1016,6 +1037,7 @@ function processEmails(opts) {
   // on every app open (speed audit 2026-12-16, finding 1). Once gathered it is kept for the rest of the run.
   var mc = mailContext_();
   var senders = opts.senders || uniqueSenders_();
+  uberReceiptsSince_();   // from the first check on (UberRides.gs)
   EXCHANGE_HOUSES_MEMO_ = null;   // learned from the entries as they are NOW (CurrencyExchange.gs)
   OTHER_MAILBOX_RUN_ = {};   // the same for one e-mail present in two mailboxes (OutlookMail.gs)
   MAIL_REPEATS_RUN_ = {};   // this run's bank e-mails, for spotting one sent twice (MailRepeats.gs)
@@ -1077,6 +1099,7 @@ function mailContext_() {
         if (joinedId) ids[joinedId] = true;
         var applePayId = applePayJoinedId_(e[APPLE_PAY_COLUMN_]);   // a bank e-mail already joined into an Apple Pay entry (ApplePay.gs)
         if (applePayId) ids[applePayId] = true;
+        uberRideIds_(e).forEach(function (id) { ids[id] = true; });   // the receipt and the other notice of an Uber ride (UberRides.gs)
       });
       ensureEntriesMerchantColumn_();
       ensureEntriesToPaymentMethodColumn_();
@@ -1264,6 +1287,14 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     return;
   }
 
+  // An Uber ride (UberRides.gs): its receipt, or a bank's e-mail for it. A receipt's day is the day the ride was asked for.
+  var ride = uberRideOf_(rule, fields, body, createdAt);
+  if (ride && ride.r === 'receipt') {
+    if (message.getDate().getTime() < uberReceiptsSince_()) { results.skipped++; return; }
+    if (ride.s) dateStr = ride.s.slice(0, 10);
+    fields.externalId = fields.externalId + '-' + dateStr;
+  }
+
   var externalId = computeEmailExternalId_(sender, dateStr, fields, message.getId());
 
   // The bank sent the same e-mail again a few minutes later (rule pack `repeats`, MailRepeats.gs): one charge, one entry.
@@ -1354,6 +1385,17 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     }
   }
 
+  if (ride) {
+    if (ride.r === 'bank' && !guess.categoryId) guess = guessFromPairHistory_('uber', guessCtx) || guess;
+    if (joinUberRide_({ ride: ride, amount: fields.amount, currency: fields.currency, date: dateStr, externalId: externalId, pmId: paymentMethod ? paymentMethod.id : '', categoryId: guess.categoryId })) {
+      results.duplicates++;
+      results.joined = (results.joined || 0) + 1;
+      try { noteBankMailSeen_(rule.bank, dateStr); } catch (err) { console.error('noteBankMailSeen_: ' + err); }
+      try { noteBankKindSeen_(rule, dateStr); } catch (err) { console.error('noteBankKindSeen_: ' + err); }
+      return;
+    }
+  }
+
   var entry = {
     id: Utilities.getUuid(),
     type: fields.type,
@@ -1432,6 +1474,7 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
 
   if (fields.exchangeLeg) { ensureEntriesExchangeColumn_(); entry.exchange = '1'; }
   if (pairRole) { ensureColumn_('Entries', EMAIL_PAIR_COLUMN_); entry[EMAIL_PAIR_COLUMN_] = pairRole.pair.id + '|' + pairRole.role; }   // waits for its partner
+  if (ride) { entry[UBER_RIDE_COLUMN_] = JSON.stringify(ride); entry[EMAIL_PAIR_COLUMN_] = 'uber|' + ride.r; }   // (both columns made by joinUberRide_)
   if (message.forwardedBy) { ensureColumn_('Entries', FORWARDED_BY_COLUMN_); entry[FORWARDED_BY_COLUMN_] = message.forwardedBy; }   // ForwardedEmail.gs
   // Same place, same treatment (PayeeGuess.gs): a place the person always files as an investment, or under one category,
   // arrives that way. A rule's own fixed category is certain and is left alone. The entry stays pending either way.
