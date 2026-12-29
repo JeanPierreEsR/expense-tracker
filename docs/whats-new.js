@@ -37,7 +37,7 @@
     { id: "account-cci", rank: 5, added: "2026-12-19", go: "cci", needs: "accountCci", ok: true },
     // A trip group's debts in chosen currencies, "like Splitwise" (2026-12-09, release 2.97.0): words and picture approved by the owner on 2026-12-20.
     { id: "trip-debts", rank: 5, added: "2026-12-20", go: "trip-debts", needs: "tripDebtCurrency", ok: true },
-    // Connect Outlook (2026-12-28, release 2.120): DRAFT, waiting for the owner's word on the wording and the picture.
-    { id: "outlook", rank: 5, added: "2026-12-29", go: "outlook", needs: "outlookMail", ok: false }
+    // Connect Outlook (2026-12-28, release 2.120): words approved by the owner on 2026-12-29, after seeing its picture.
+    { id: "outlook", rank: 5, added: "2026-12-29", go: "outlook", needs: "outlookMail", ok: true }
   ];
 })(typeof window !== "undefined" ? window : globalThis);
