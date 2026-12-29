@@ -180,3 +180,34 @@ test("the entry's links speak the entry's own currency", () => {
   const r = s.rt.api("getEntryRepaymentLinks", { id: s.entry().id }).repayment;
   assert.deepEqual([r.currency, r.total], ["USD", 100]);
 });
+
+test("a hand-typed rate or money: clear text is read, an unreadable cell is worked out from the others and named on Home", () => {
+  const cases = [
+    [{ paid_rate: "3,70" }, 100, 3.7, []],
+    [{ paid_rate: "3,7125" }, 100, 3.7125, []],
+    [{ paid_currency: " usd " }, 100, 3.7, []],
+    [{ paid_rate: "about 3.7" }, 100, 3.7, ["paid_rate"]],
+    [{ paid_rate: "" }, 100, 3.7, ["paid_rate"]],
+    [{ paid_rate: 0 }, 100, 3.7, ["paid_rate"]],
+    [{ paid_amount: "a hundred" }, 100, 3.7, ["paid_amount"]],
+    [{ paid_amount: "?", paid_rate: "?" }, 370, 1, ["paid_amount", "paid_rate"]]
+  ];
+  for (const [typed, money, rate, named] of cases) {
+    const s = setup();
+    s.repay(usd(100));
+    s.rt.run(`updateRowFields_('Settlements', ${JSON.stringify(s.rows()[0].id)}, ${JSON.stringify(typed)})`);
+    const l = s.line(), label = JSON.stringify(typed);
+    assert.deepEqual([l.paid_in.currency, l.paid_in.amount, Math.round(l.paid_in.per * 1e4) / 1e4], ["USD", money, rate], label);
+    assert.deepEqual(s.net(), {}, label);
+    const u = s.rt.api("getHomeGlance", { fresh: true }).unreadable;
+    assert.deepEqual(((u && u.rows) || []).map((r) => r.field), named, label);
+    assert.ok(!/NaN|Infinity/.test(JSON.stringify(l)), label);
+  }
+});
+
+test("a rate whose base cell was wiped reads the way that gives the debt paid", () => {
+  const s = setup([100], "i_owe_them", "USD");
+  s.repay({ currency: "PEN", amount: 370, rate: 3.7, rate_base: "USD" });
+  s.rt.run(`updateRowFields_('Settlements', ${JSON.stringify(s.rows()[0].id)}, { paid_rate_base: '' })`);
+  assert.equal(Math.round(s.line().paid_in.per * 370), 100);
+});

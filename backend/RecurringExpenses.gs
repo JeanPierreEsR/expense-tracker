@@ -1444,6 +1444,23 @@ function skipRecurringOccurrence(payload) {
   return { done: true };
 }
 
+// "Skip all" on Home's earlier months still unpaid (testers, 2026-12-29): several occurrences in one call. { items: [{ id, month }] }.
+function skipRecurringOccurrences(payload) {
+  var items = ((payload && payload.items) || []).slice(0, 200);
+  var known = {}, skipped = {};
+  getRecurringExpenseRows_().forEach(function (r) { known[r.id] = true; });
+  items.forEach(function (i) { assertRecurringMonth_(i.month); });
+  ensureRecurringSkipsSheet_();
+  getAllRows('Recurring Skips').forEach(function (s) { skipped[s.recurring_expense_id + '|' + s.month] = true; });
+  var add = items.filter(function (i) {
+    var key = i.id + '|' + i.month;
+    if (!known[i.id] || skipped[key]) return false;   // deleted meanwhile, or already skipped
+    return (skipped[key] = true);
+  });
+  appendObjectsBatch_('Recurring Skips', add.map(function (i) { return { id: Utilities.getUuid(), recurring_expense_id: i.id, month: i.month }; }));
+  return { done: true, skipped: add.length };
+}
+
 function unskipRecurringOccurrence(payload) {
   assertRecurringMonth_(payload.month);
   ensureRecurringSkipsSheet_();

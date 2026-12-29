@@ -30,6 +30,8 @@ const PLURAL_BEFORE_ = /(?:^|[\s¿¡(])(los|las|estos|estas|sus|tus|nuestros|nue
 
 // Texts whose count is never 1, with why. Keep this short: a one/other form is almost always the better fix.
 const NEVER_ONE_ = {
+  "expected.skipAll": "the button shows only for 2 or more unpaid items of earlier months",
+  "expected.confirmSkipAll": "same as expected.skipAll",
   "entriesBulk.splitSumEqual": "n is the person plus at least one friend: always 2 or more",
   "entriesBulk.splitSumGroup": "n is a trip group's number of people: 2 or more",
   "entriesBulk.splitWaysGroup": "n is a trip group's number of people: 2 or more (0 shows the label without it)",

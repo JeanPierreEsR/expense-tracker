@@ -232,6 +232,7 @@ function getCapabilities_() {
     profileState: true,   // getProfileState (which saved picks still have their category) + applyProfile brings a hidden / deleted pick's category back: More → My profile → What fits me; an older backend shows the saved picks as they are
     dateOrder: true,   // saveDateOrder: More → My profile → How I type dates (Settings `date_format`); an older backend lacks it, so the app hides that card
     programmedTags: true,   // a Programmed item's tags (tag_ids), Annual items counted as annual, the tag question after a matching save (tag_ask / tag_asks + addEntriesTags); 2026-11-16
+    recurringSkipMany: true,   // skipRecurringOccurrences: "Skip all" for earlier months still unpaid on Home (2026-12-29)
     navTabs: true,   // saveNavTabs: More → My profile → My tabs (Settings `nav_tabs`); an older backend lacks it, so the app hides that card
     profile: true,   // applyProfile: "What fits you?" category packs (Profile.gs); an older backend lacks it, so the app never asks
     // Business pack (Business.gs): off until the person chooses it; the app shows nothing business while false.

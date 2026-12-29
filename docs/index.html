@@ -652,9 +652,11 @@
         <h2 class="expected-head-h fold-head"><button type="button" class="expected-head" id="expected-head" aria-expanded="false" aria-controls="expected-recurring-body" aria-describedby="expected-head-sum">
           <span data-i18n="programmed.title">Programmed this month</span>
         </button><button type="button" class="info-btn" data-info="programmed" data-i18n-aria-label="info.programmed.name" aria-label="About Programmed this month" aria-expanded="false"></button><span class="expected-head-sum fold-end" id="expected-head-sum"></span></h2>
+        <p class="expected-head-old" id="expected-head-old" hidden></p>
         <div id="expected-recurring-body" hidden>
           <button type="button" class="add-inline income-toggle-btn" id="expected-income-toggle" hidden></button>
           <div id="expected-recurring-groups"></div>
+          <button type="button" class="add-inline" id="expected-skip-all" hidden></button>
         </div>
       </div>
 
@@ -3590,7 +3592,8 @@
             <input type="text" inputmode="decimal" id="paid-other-rate" data-amount-kind="rate" placeholder="0.00">
           </div>
           <p class="hint" id="paid-other-rate-hint"></p>
-          <p class="paid-other-result" id="paid-other-result" aria-live="polite"></p>
+          <p class="paid-other-result" id="paid-other-result"></p>
+          <p class="sr-only" id="paid-other-result-say" aria-live="polite"></p>
           <div id="paid-other-choose" hidden>
             <button type="button" class="add-inline" id="paid-other-choose-btn" data-i18n="settle.chooseLoans">Choose which loans this pays</button>
             <div id="paid-other-choose-panel" hidden>

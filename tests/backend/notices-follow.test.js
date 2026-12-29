@@ -99,3 +99,17 @@ test("a trip budget alert follows the spending too", () => {
   rt.run("checkTripBudgets()");
   assert.deepEqual(mine(), []);
 });
+
+test("a budget alert left open names its own period once that period is over (testers, 2026-12-29)", () => {
+  const { rt } = freshApp();
+  const say = (text, period) => rt.run(`budgetNoticePeriodText_(${JSON.stringify(text)}, ${JSON.stringify(period)})`);
+  const y = Number(today().slice(0, 4));
+  const en = "💡 Food: 80% used, PEN 20.00 left this month.", over = "🚨 Food: PEN 5.00 over this month's PEN 100.00.";
+  assert.equal(say(en, today().slice(0, 7)), en, "still its month: as written");
+  assert.equal(say(en, `${y - 1}-09`), `💡 Food: 80% used, PEN 20.00 left in September ${y - 1}.`);
+  assert.equal(say(over, `${y - 1}-09`), `🚨 Food: PEN 5.00 over September ${y - 1}'s PEN 100.00.`);
+  assert.equal(say("💡 Comida: 80% usado, quedan PEN 20.00 este mes.", `${y - 1}-09`), `💡 Comida: 80% usado, quedan PEN 20.00 en septiembre de ${y - 1}.`);
+  assert.equal(say("🚨 Comida: presupuesto de este mes (PEN 100.00) superado por PEN 5.00.", `${y - 1}-09`), `🚨 Comida: presupuesto de septiembre de ${y - 1} (PEN 100.00) superado por PEN 5.00.`);
+  assert.equal(say("💡 Food: 80% used, PEN 20.00 left this year.", String(y - 1)), `💡 Food: 80% used, PEN 20.00 left in ${y - 1}.`);
+  assert.equal(say("💡 Food: 80% used, PEN 20.00 left this week.", `${y - 1}-09-07`), "💡 Food: 80% used, PEN 20.00 left that week.");
+});

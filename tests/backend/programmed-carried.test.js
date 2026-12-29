@@ -66,3 +66,15 @@ test("a weekly item is not carried; one every two months is, and a link for its 
   rt.api("linkEntryToRecurring", { entryId: pay(today()).id, recurringExpenseId: r.id, month: LAST });
   assert.deepEqual(carried(rt, r.id), []);
 });
+
+test("'Skip all': several earlier months in one call; twice is harmless, a deleted item is left out, a bad month is refused", () => {
+  const { rt, r } = setup({}, { from: ymBack(2) });
+  const items = [LAST, ymBack(2)].map((month) => ({ id: r.id, month }));
+  assert.equal(carried(rt, r.id).length, 2);
+  assert.equal(rt.api("skipRecurringOccurrences", { items: [...items, items[0], { id: "gone", month: LAST }] }).skipped, 2);
+  assert.deepEqual(carried(rt, r.id), []);
+  assert.equal(rt.api("skipRecurringOccurrences", { items }).skipped, 0);
+  assert.equal(rt.rows("Recurring Skips").length, 2);
+  assert.equal(rt.api("listExpectedRecurringItems").groups.flatMap((g) => g.items).filter((i) => i.id === r.id).length, 1, "this month's stays");
+  assert.throws(() => rt.api("skipRecurringOccurrences", { items: [{ id: r.id, month: "soon" }] }));
+});
