@@ -18911,6 +18911,10 @@ async function checkEmailsNow_(force) {
   emailCheckAt_ = Date.now();
   try {
     const out = await callApi("checkEmailsNow", {});
+    if (out && out.outlook !== undefined && meta) {   // the connected Outlook's own last check
+      meta.emailInfo = Object.assign({}, meta.emailInfo || {}, { outlook: out.outlook });
+      ["bm", "be"].forEach((p) => { if (document.getElementById(p + "-fwd-list")) drawMailRouteList_(p); });
+    }
     if (out && out.health) setMailHealth_(out.health);   // an older pinned backend sends none: the app then says nothing about it
     if (out && out.ran && out.created > 0) {
       const editing = document.activeElement && document.activeElement.closest("#review-list");

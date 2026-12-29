@@ -238,9 +238,9 @@ function checkEmailsNow() {
   } catch (err) {
     return { ran: false, reason: 'failed', health: emailHealthForApp_(true) };   // already recorded; never an error for the person
   }
-  if (scan.ran) return { ran: true, created: scan.results.created || 0, health: emailHealthForApp_(true) };
+  if (scan.ran) return { ran: true, created: scan.results.created || 0, health: emailHealthForApp_(true), outlook: outlookForApp_() };
   var skipped = { ran: false, reason: scan.reason };
-  if (scan.reason !== 'off') skipped.health = emailHealthForApp_(true);   // e-mail reading off: there is nothing to report
+  if (scan.reason !== 'off') { skipped.health = emailHealthForApp_(true); skipped.outlook = outlookForApp_(); }   // e-mail reading off: there is nothing to report
   return skipped;
 }
 

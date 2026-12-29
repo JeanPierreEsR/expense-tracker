@@ -1447,7 +1447,10 @@ function getStartupBundle(payload) {
   var bundle = readyAnswer_('bundle', payload, function () { return getStartupBundleFresh_(payload); }, function (ready) {
     // The one part worked out from the clock: "no good bank e-mail scan for 6 hours" must show even though nothing changed (a stopped
     // timer is exactly when the counter stops moving). Settings only, no tab read (EmailHealth.gs).
-    if (ready.meta && ready.meta.emailInfo) ready.meta.emailInfo.health = featureOn_('gmail') ? emailHealthForApp_() : null;
+    if (ready.meta && ready.meta.emailInfo) {
+      ready.meta.emailInfo.health = featureOn_('gmail') ? emailHealthForApp_() : null;
+      ready.meta.emailInfo.outlook = outlookForApp_();   // kept outside the Sheet too: a ready-made answer would show an old check (2026-12-28)
+    }
   });
   return stmtUndone ? Object.assign({}, bundle, { stmtUndone: stmtUndone }) : bundle;
 }
