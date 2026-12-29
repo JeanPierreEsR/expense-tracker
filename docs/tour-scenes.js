@@ -770,6 +770,30 @@
       ];
     }
   };
+  // Connect Outlook: a bank e-mail in the Outlook mailbox arrives by itself in Needs review (2026-12-29).
+  SCENES["new.outlook"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const p = device(stage, ctx, { header: false, h: WN_H });
+      p.mail = h("div", "card ts-mail", null, p.scroll);
+      p.mail.style.marginTop = "24px";   // clear of the "Example" tag, as in the Apple Pay picture
+      const ic = h("span", "row-icon", null, p.mail); ic.innerHTML = ctx.icon ? ctx.icon("mail") : "";
+      const who = h("div", "ts-mail-who", null, p.mail);
+      h("b", null, "Outlook", who);
+      h("div", "hint", "Cafe Luna", who);
+      h("b", null, out(ctx, 48), p.mail);
+      p.arrow = h("div", "ts-arrow", "↓", p.scroll); p.arrow.hidden = true;
+      p.review = reviewCard(p.scroll, ctx); p.review.hidden = true;
+      return p;
+    },
+    timeline(p) {
+      return [
+        [0, () => { p.arrow.hidden = true; p.review.hidden = true; }],
+        [1000, () => { p.arrow.hidden = false; }],
+        [1400, () => { p.review.hidden = false; p.review.classList.add("ts-pop"); }]
+      ];
+    }
+  };
   // Balances move at once: on Overview, the debit card's balance drops by the purchase just saved, its row says "Saving…" for a
   // moment, then the exact figure stays (2026-11-30).
   SCENES["new.balances-now"] = {

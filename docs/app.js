@@ -20053,6 +20053,18 @@ const WHATS_NEW_GO_ = {
     },
     below: true   // under the button: above it sits the sentence that explains the link (testers 2.94.2: "above" covered it)
   },
+  // More → Bank emails → "another address?" → Outlook / Hotmail: "Connect Outlook" (2026-12-29). Nothing to show once it is connected.
+  outlook: {
+    screen: true,
+    ready: () => !outlookInfo_() || outlookInfo_().problem === "reconnect",
+    open: () => {
+      mailRoute_.be = "outlook";
+      showScreen("more");
+      showBankEmailsScreen().then(() => { setBeView_("bank"); document.getElementById("be-route").closest("details").open = true; });
+    },
+    target: "#be-outlook-go",
+    below: true   // above it sit the sentences that say what Microsoft will ask
+  },
   // Overview's Balances card, accounts shown: what moves at once after a save.
   balances: {
     screen: true,
