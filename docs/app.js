@@ -20081,8 +20081,6 @@ const WHATS_NEW_GO_ = {
     target: "#refund-open-btn",
     above: true   // under it sit "See the refunds" and the window's own buttons (testers 2.89.1: the bubble covered them)
   },
-  // The + form on Income, More details open: "Split this…".
-  "split-income": { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("income"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
   // The + form on Transfer → Repayments: the friend, whose loans then list with their ticks.
   repay: {
     open: () => {
@@ -20090,6 +20088,11 @@ const WHATS_NEW_GO_ = {
       const kind = document.getElementById("transfer-kind");
       if (kind && kind.value !== "repayment") { kind.value = "repayment"; kind.dispatchEvent(new Event("change", { bubbles: true })); }
     },
+    target: "#repayment-friend"
+  },
+  // The same, on "They paid me": a debt repaid in another currency (2026-12-29).
+  "repay-in": {
+    open: () => { WHATS_NEW_GO_.repay.open(); const b = document.querySelector('#repayment-direction-tabs [data-direction="they_owe_me"]'); if (b) b.click(); },
     target: "#repayment-friend"
   },
   // The + form, More details open: "Split with friends" (then By items holds the tip parts and the bill).
