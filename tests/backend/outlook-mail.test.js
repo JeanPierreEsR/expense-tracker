@@ -166,3 +166,17 @@ test("a reload while the code waits: the app is told there is one and gets the s
   assert.equal(plain(rt.run("getEmailInfo_()")).outlookPending, false);
   assert.equal(state().address, "ana@outlook.com");
 });
+
+test("opening the app shows Outlook's latest state, even from the ready-made start-up answer; Check now brings it too", () => {
+  const { rt, ms, scan, connect } = setup();
+  connect();
+  scan();
+  const open = () => plain(rt.api("getStartupBundle", {})).meta.emailInfo.outlook;
+  open(); open(); open();   // the first opens set things up; the answer is kept from then on
+  const state = JSON.parse(rt.svc.props.get("OUTLOOK_STATE"));
+  rt.svc.props.set("OUTLOOK_STATE", JSON.stringify(Object.assign(state, { lastOk: 1234567, problem: "reconnect" })));   // nothing in the Sheet changed
+  assert.deepEqual(open(), { address: "ana@outlook.com", lastOk: 1234567, problem: "reconnect" });
+  assert.equal(plain(rt.api("checkEmailsNow", {})).outlook.address, "ana@outlook.com");
+  rt.api("outlookDisconnect", {});
+  assert.equal(open(), null);
+});
