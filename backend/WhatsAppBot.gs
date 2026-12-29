@@ -654,7 +654,9 @@ function whatsappPick_(entryId, field, itemId, p) {
   var same = items.filter(function (x) { return normalizeName_(x.name) === normalizeName_(it.name); }).length;
   if (same > 1 && field === 'category') {
     setEntryField_(entryId, 'category_id', it.id);
-    return sendTelegramEntryNotification_(getEntryById_(entryId));
+    var picked = getEntryById_(entryId), inPlace = cardInPlace_(picked);
+    if (inPlace) return botText_(tr_('bot.updated', { fields: tr_('bot.field.category') }) + (picked.status === 'pending' ? ' ' + tr_('bot.confirmAbove') : ''), Number(inPlace));
+    return sendTelegramEntryNotification_(picked);
   }
   var target = whatsappCardFor_(entryId);
   if (!target) { sendTelegramEntryNotification_(entry); target = whatsappCardFor_(entryId); }

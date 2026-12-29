@@ -55,7 +55,7 @@ test("hint: every card until 3 written edits, then 1 in 15; 'help' brings it bac
   const shown = [];
   for (let i = 0; i < 30; i++) shown.push(hintShows());
   assert.equal(shown.filter(Boolean).length, 2, "two reminders in 30 cards");
-  assert.equal(shown.indexOf(true) + 1, 14, "the refreshed card after the 3rd edit was card 1 of the 15");
+  assert.equal(shown.indexOf(true) + 1, 15, "an edit changes the card itself (2026-12-29), so it counts as no new card");
   reply("help");
   assert.deepEqual([hintShows(), hintShows(), hintShows()], [true, true, true]);
   assert.equal(hintShows(), false);

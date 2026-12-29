@@ -171,3 +171,74 @@ test("a card without buttons is followed for 30 days; a waiting one for as long 
   a.newCard("9 pan"); a.check();
   assert.equal(a.rt.run(`cardOf_('${one.card}')`), null); assert.ok(a.rt.run(`!!cardOf_('${two.card}')`));
 });
+
+// ---- Part 2 (owner, 2026-12-29): a reply changes the transaction's own message; the bot answers with one short line that quotes it ----
+const last = (a) => a.calls("sendMessage").pop();
+const amountOf = (a, id) => Number(a.rt.rows("Entries").find((e) => e.id === id).amount);
+
+test("a reply changes the message itself: no second card, one short line that quotes it, buttons kept while it waits", () => {
+  const a = tgApp();
+  const one = a.newCard("25 almuerzo"), before = a.sent();
+  a.rt.run(`setEntryField_(${JSON.stringify(one.id)}, 'category_id', '')`);
+  a.say("amount 31", one.card);
+  assert.equal(a.sent(), before + 1);
+  assert.equal(last(a).reply_to_message_id, one.card);
+  assert.ok(last(a).text.length < 160 && !/Reply to edit/.test(last(a).text), last(a).text);
+  const now = a.texts(one.card).pop();
+  assert.match(now.text, /31\.00/);
+  assert.ok(now.reply_markup.inline_keyboard.length);
+  assert.deepEqual(a.listed(), [one.card]);
+});
+
+test("a reply to that short line, or a plain message after it, is about the same transaction and changes the same message", () => {
+  const a = tgApp();
+  const one = a.newCard("25 almuerzo");
+  a.rt.run(`setEntryField_(${JSON.stringify(one.id)}, 'category_id', '')`);
+  a.say("amount 31", one.card);
+  const line = a.rt.rows("Telegram Messages").filter((m) => m.entry_id === one.id).pop().message_id;
+  assert.notEqual(Number(line), one.card);
+  a.say("amount 32", Number(line));
+  assert.equal(amountOf(a, one.id), 32);
+  assert.match(a.texts(one.card).pop().text, /32\.00/);
+  a.rt.svc.props.set("TG_LAST_OUT", String(line));   // (the demo budgets' alerts came after it)
+  a.rt.rawPost(JSON.stringify({ update_id: 99001, message: { chat: { id: a.chat }, message_id: 99001, date: Math.floor(Date.now() / 1000), text: "amount 33" } }));
+  assert.equal(amountOf(a, one.id), 33);
+  assert.match(a.texts(one.card).pop().text, /33\.00/);
+});
+
+test("a reply that completes it says Confirmed and takes the buttons off; 'undo' puts the text back and sends the card again", () => {
+  const a = tgApp();
+  a.say("amount 26", a.newCard("20 pan").card);   // (the demo data's first bot edit adds a column, and is never kept for undo)
+  const one = a.newCard("25 almuerzo"), cat = a.rt.rows("Categories").find((c) => c.type === "expense" && c.status !== "hidden");
+  a.say("category " + cat.name + ", amount 40", one.card);
+  assert.equal(a.rt.rows("Entries").find((e) => e.id === one.id).status, "confirmed");
+  assert.match(a.calls("sendMessage").filter((c) => c.reply_to_message_id === one.card).pop().text, /Confirmed/);   // (budget alerts come after it)
+  assert.ok(!a.listed().includes(one.card));
+  const line = a.rt.rows("Telegram Messages").filter((m) => m.entry_id === one.id).pop().message_id;
+  a.say("undo", Number(line));
+  assert.equal(amountOf(a, one.id), 25);
+  assert.match(a.texts(one.card).pop().text, /25\.00/);
+  assert.ok(a.calls("sendMessage").slice(-4).some((c) => /25\.00/.test(c.text) && c.reply_markup), "waiting again: the card an undo sends has the buttons");
+});
+
+test("Telegram refuses the edit, or the message is gone: a fresh card, as before", () => {
+  for (const edit of ["throw", { ok: false, error_code: 400, description: "Bad Request: message to edit not found" }, { ok: false, error_code: 429, description: "Too Many Requests" }]) {
+    const a = tgApp();
+    const one = a.newCard("25 almuerzo");
+    a.rt.run(`setEntryField_(${JSON.stringify(one.id)}, 'category_id', '')`);
+    a.edit = edit;
+    a.say("amount 31", one.card);
+    assert.match(last(a).text, /31\.00/);
+    assert.ok(last(a).reply_markup, "the fresh card can be confirmed");
+  }
+});
+
+test("words it cannot read change nothing on the message; both languages have the new line", () => {
+  const a = tgApp();
+  const one = a.newCard("25 almuerzo"), edits = a.texts(one.card).length;
+  a.say("amount banana", one.card);
+  assert.equal(amountOf(a, one.id), 25);
+  assert.equal(a.texts(one.card).length, edits);
+  const t = a.rt.run("({ en: BACKEND_STRINGS_['bot.confirmAbove'].en, es: BACKEND_STRINGS_['bot.confirmAbove'].es })");
+  assert.ok(t.en && t.es);
+});

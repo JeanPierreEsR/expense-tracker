@@ -1172,7 +1172,7 @@ var BACKEND_STRINGS_ = {
   "bot.uberSame": { en: "⚠️ This may be the same Uber ride as the one of {cur} {amount}. Is it the same ride?", es: "⚠️ Este puede ser el mismo viaje en Uber que el de {cur} {amount}. ¿Es el mismo viaje?" },
   "bot.uberSameButton": { en: "Same ride: update it", es: "El mismo: actualizar" },   // (WhatsApp: 20 letters at most)
   "bot.uberOtherButton": { en: "Another ride", es: "Es otro viaje" },
-  "bot.uberAnswerFirst": { en: "Saved, but not confirmed yet: first answer below whether it is the same ride.", es: "Guardado, pero aún sin confirmar: primero responde abajo si es el mismo viaje." },
+  "bot.uberAnswerFirst": { en: "Saved, but not confirmed yet: first answer, on the ride's own message, whether it is the same ride.", es: "Guardado, pero aún sin confirmar: primero responde, en el mensaje del viaje, si es el mismo viaje." },
   "bot.uberKept": { en: "👌 Kept as another ride. It is still waiting for you to confirm it.", es: "👌 Queda como otro viaje. Sigue esperando que lo confirmes." },
   "bot.uberJoined": { en: "✅ One ride, updated: Uber · {amount}.", es: "✅ Un solo viaje, actualizado: Uber · {amount}." },
   "bot.uberJoinedWaiting": { en: "✅ One ride now: Uber · {amount}. It is still waiting for you to confirm it.", es: "✅ Ahora es un solo viaje: Uber · {amount}. Sigue esperando que lo confirmes." },
@@ -1374,6 +1374,7 @@ var BACKEND_STRINGS_ = {
   "bot.notRecognized": { en: "Didn't recognize that.", es: "No entendí eso." },
   "bot.updated": { en: "Updated {fields}.", es: "Actualizado: {fields}." },
   "bot.couldntApply": { en: "Couldn't apply: {list}.", es: "No pude aplicar: {list}." },
+  "bot.confirmAbove": { en: "To confirm it, tap Confirm on the message quoted here.", es: "Para confirmarlo, toca Confirmar en el mensaje citado aquí." },
   "bot.notConfirmedPartial": { en: "Not confirmed yet, since part of that reply didn't apply — fix it, or tap Confirm.", es: "Aún no se confirmó porque una parte de esa respuesta no se aplicó: corrígela, o toca Confirmar." },
   "bot.notConfirmedBlocker": { en: "Not confirmed yet — {blocker}.", es: "Aún no se confirmó: {blocker}." },
   "bot.backToPending": { en: "⚠️ Back to pending — {blocker}.", es: "⚠️ Vuelve a pendiente: {blocker}." },

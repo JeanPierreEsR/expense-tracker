@@ -1104,17 +1104,21 @@ function handleTelegramMessage_(msg) {
   // reply to the transaction card — keeps a clear chain (card -> edit
   // command -> "Updated X.") instead of a loose message at the bottom of
   // the chat with no visible connection to what it's about.
-  if (result.message) {
+  // On Telegram the card itself changes, and one short line quotes it (a tap on the quote goes there), instead of a new card (owner,
+  // 2026-12-29). '' = it could not be changed (or this is WhatsApp): the message and a fresh card, as before.
+  var sameCard = result.entry && !result.removed ? cardInPlace_(result.entry, targetMessageId) : '';
+  var say = result.message || (sameCard ? result.line : '');
+  if (say) {
     telegramApi_('sendMessage', {
-      chat_id: msg.chat.id, text: result.message,
-      reply_to_message_id: msg.message_id, allow_sending_without_reply: true
+      chat_id: msg.chat.id, text: say,
+      reply_to_message_id: sameCard ? Number(sameCard) : msg.message_id, allow_sending_without_reply: true
     });
   }
 
   // A terminal action already removed the entry — nothing left to show a
   // refreshed card for.
   if (result.entry && !result.removed) {
-    var freshCard = sendTelegramEntryNotification_(result.entry, result.categoryName);
+    var freshCard = sameCard ? { ok: true, result: { message_id: Number(sameCard) } } : sendTelegramEntryNotification_(result.entry, result.categoryName);
     // Kept waiting for its loans (RepayIntent.gs): the loans to tap, under the fresh card.
     if (result.repayList) botRepayLoanList_(result.entry.id, freshCard && freshCard.ok && freshCard.result ? freshCard.result.message_id : null);
   }
@@ -1130,7 +1134,7 @@ function handleTelegramMessage_(msg) {
   // or by the entry being removed) — take its buttons off so it can't be
   // confirmed/discarded by mistake. A command that wasn't understood leaves
   // it untouched, since that card is still the live one.
-  if ((result.entry && !result.removed) || result.removed) {
+  if (((result.entry && !result.removed) || result.removed) && String(targetMessageId) !== sameCard) {
     removeCardButtons_(msg.chat.id, targetMessageId);
   }
   if (recording) botActionEnd_(undoKind);
@@ -1608,7 +1612,9 @@ function applyEditCommand_(entryId, text, opts) {
   // Everything applied and nothing to warn about: the refreshed card that
   // follows shows the result, so a separate "Updated X." bubble is noise.
   var quiet = !failedSegments.length && !negativeAmount && !statusNote && !loanRefusal;
-  return { message: quiet ? '' : messageParts.join(' '), entry: updated, categoryName: categoryName, failed: failedSegments.length > 0 || negativeAmount };
+  // Where the card changes in place (Telegram), a line says so: what changed, and whether it is confirmed (cardInPlace_).
+  var line = messageParts[0] + (updated.status === 'pending' ? ' ' + tr_('bot.confirmAbove') : statusBefore === 'pending' ? ' ' + tr_('bot.confirmed') : '');
+  return { message: quiet ? '' : messageParts.join(' '), line: line, entry: updated, categoryName: categoryName, failed: failedSegments.length > 0 || negativeAmount };
 }
 
 // Keywords whose value must have a strict shape. Only these are folded back into

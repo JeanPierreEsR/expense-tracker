@@ -84,6 +84,34 @@ function tgFollowNow_() {
   try { updateTelegramCards_(touched); } catch (err) { console.error('tgFollowNow_: ' + err); }   // the 15-minute run does it then
 }
 
+// After a change made by a reply or the Edit lists (owner, 2026-12-29, part 2): the transaction's own message changes, instead of a new one below. The
+// message replied to when it is a card, else the newest card; a waiting one has its buttons. Returns its id, or '' when none could be changed
+// (WhatsApp, a card older than 30 days or deleted, Telegram too busy): then a fresh card is sent, as before.
+function cardInPlace_(entry, preferId) {
+  if (!entry || botIsWa_()) return '';
+  var id = '', card = preferId && !isWamid_(preferId) ? cardOf_(preferId) : null;
+  if (card && card.e === String(entry.id)) id = String(preferId);
+  else {
+    var all = PropertiesService.getScriptProperties().getProperties();
+    Object.keys(all).forEach(function (k) {
+      if (k.indexOf(TG_CARD_PREFIX_) !== 0 || String(all[k]).indexOf(String(entry.id)) === -1) return;
+      var c = readCard_(all[k]), mid = k.slice(TG_CARD_PREFIX_.length);
+      if (c && c.e === String(entry.id) && Number(mid) > Number(id || 0)) { id = mid; card = c; }
+    });
+  }
+  if (!id) return '';
+  var had = !!card.b;
+  try {
+    if (entry.status === 'pending') card.b = 1;
+    if (!card.h || had !== !!card.b) card.h = '-';   // must be written: how it looks now is not known, or its buttons come back
+    var next = cardNow_(card, entry);
+    if (next.same) { if (next.card) saveCard_(id, next.card); }
+    else if (!cardEdit_(getOwnerTelegramChatId_(), id, next) || !cardOf_(id)) return '';
+  } catch (err) { console.error('cardInPlace_: ' + err); return ''; }
+  noteLastTelegramNotification_(id, entry.id);
+  return id;
+}
+
 // touched: only these entries' cards (a bot action just now); left out: every card, when an entry changed since the last look.
 function updateTelegramCards_(touched) {
   if (reviewBotIsWhatsApp_()) return;
