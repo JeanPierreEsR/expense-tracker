@@ -93,7 +93,7 @@ function getCapabilities_() {
     // ...and says whether bank e-mails from each of them get here (emailInfo.forwardSeen, 2026-12-22).
     forwardSeen: true,
     // An Outlook / Hotmail mailbox can be connected (OutlookMail.gs): only once the app is registered with Microsoft.
-    outlookMail: !!outlookClientId_() && featureOn_('gmail'),
+    outlookMail: outlookOffered_(),
     keepAwake: featureOn_('keepawake'),
     telegram: telegramCanSend_(),
     // More → My profile → Telegram bot (TelegramFriends.gs): offered on the owner's copy and by invitation; used = ever turned on

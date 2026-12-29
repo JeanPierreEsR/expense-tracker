@@ -23,6 +23,9 @@ function outlookClientId_() {
   return String(PropertiesService.getScriptProperties().getProperty('OUTLOOK_CLIENT_ID') || OUTLOOK_CLIENT_ID_);
 }
 
+// Can this copy connect an Outlook mailbox? (capability `outlookMail`)
+function outlookOffered_() { return !!outlookClientId_() && featureOn_('gmail'); }
+
 function outlookProp_(name) {
   try { return JSON.parse(PropertiesService.getScriptProperties().getProperty(name) || 'null'); } catch (err) { return null; }
 }
