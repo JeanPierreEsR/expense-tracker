@@ -215,29 +215,16 @@ function sendTelegramEntryCard_(entry, categoryName, autoReason) {
   var chatId = getOwnerTelegramChatId_();
   if (!reviewBotCanSend_(chatId)) return null;
 
+  var hint = botTourState_() ? false : replyHintShow_();
   var payload = {
     chat_id: chatId,
     // No "Reply to edit" line while the bot's tour runs (owner, 2026-11-20: it teaches words while the tour teaches the buttons);
     // its last step says what that line is. Not counted either.
-    text: formatEntryForTelegram_(entry, categoryName, autoReason, { hint: botTourState_() ? false : replyHintShow_() })
+    text: formatEntryForTelegram_(entry, categoryName, autoReason, { hint: hint })
   };
   // A confirmed entry's card (shown after an edit reply) has no buttons — it
   // is already done, and can still be changed by replying.
-  if (entry.status !== 'confirmed') {
-    // Confirm · Edit · Discard on both bots (owner, 2026-11-16). Edit opens the shared lists (WhatsAppBot.gs); "It's the income
-    // I was waiting for" (IncomeWaiting.gs) is a row of that list when it fits, as on WhatsApp, no longer a button here.
-    payload.reply_markup = {
-      inline_keyboard: [[
-        { text: tr_('bot.confirmButton'), callback_data: 'confirm:' + entry.id },
-        { text: tr_('whatsapp.editButton'), callback_data: 'waedit:' + entry.id },
-        { text: tr_('bot.discardButton'), callback_data: 'discard:' + entry.id }
-      ]]
-    };
-    // "Elmer paid me 37" when Elmer owes you: the repayment one tap away (testers 2.69.2). WhatsApp keeps its 3 buttons; there it
-    // is in the Edit list, as before.
-    var payer = paidMeFriend_(entry);
-    if (payer) payload.reply_markup.inline_keyboard.push([{ text: tr_('bot.repayFromButton', { friend: payer.name }), callback_data: 'warf:' + entry.id }]);
-  }
+  if (entry.status !== 'confirmed') payload.reply_markup = botCardMarkup_(entry);
   var res = telegramApi_('sendMessage', payload);
 
   if (res.ok && res.result && res.result.message_id) {
@@ -247,9 +234,35 @@ function sendTelegramEntryCard_(entry, categoryName, autoReason) {
       created_at: new Date().toISOString()
     });
     noteLastTelegramNotification_(res.result.message_id, entry.id);
-    if (payload.reply_markup) noteCardButtons_(res.result.message_id, entry.id);   // TelegramButtons.gs
+    noteCardSent_(res.result.message_id, entry, payload.text, !!payload.reply_markup, { hint: hint, autoReason: autoReason });   // TelegramButtons.gs
   }
   return res;
+}
+
+// The buttons of a waiting transaction's card.
+function botCardMarkup_(entry) {
+  // Maybe an Uber ride already here (UberRides.gs): the answer stands where Confirm would, which would leave the ride twice.
+  var ride = uberAsks_(entry);
+  if (ride) {
+    return { inline_keyboard: uberAskButtons_(entry.id, ride).inline_keyboard.concat([[
+      { text: tr_('whatsapp.editButton'), callback_data: 'waedit:' + entry.id },
+      { text: tr_('bot.discardButton'), callback_data: 'discard:' + entry.id }
+    ]]) };
+  }
+  // Confirm · Edit · Discard on both bots (owner, 2026-11-16). Edit opens the shared lists (WhatsAppBot.gs); "It's the income
+  // I was waiting for" (IncomeWaiting.gs) is a row of that list when it fits, as on WhatsApp, no longer a button here.
+  var markup = {
+    inline_keyboard: [[
+      { text: tr_('bot.confirmButton'), callback_data: 'confirm:' + entry.id },
+      { text: tr_('whatsapp.editButton'), callback_data: 'waedit:' + entry.id },
+      { text: tr_('bot.discardButton'), callback_data: 'discard:' + entry.id }
+    ]]
+  };
+  // "Elmer paid me 37" when Elmer owes you: the repayment one tap away (testers 2.69.2). WhatsApp keeps its 3 buttons; there it
+  // is in the Edit list, as before.
+  var payer = paidMeFriend_(entry);
+  if (payer) markup.inline_keyboard.push([{ text: tr_('bot.repayFromButton', { friend: payer.name }), callback_data: 'warf:' + entry.id }]);
+  return markup;
 }
 
 // The newest notification the bot sent (an entry card, a budget alert, a loan
@@ -465,7 +478,7 @@ function formatEntryForTelegram_(entry, categoryName, autoReason, opts) {
     lines.push(tr_('bot.waitingAsk', { name: waitingMatch.friend_name, cur: waitingMatch.currency, amount: moneyFmt_(waitingMatch.remaining) }));
   }
 
-  var rideMatch = entry.status === 'pending' && entry[UBER_RIDE_COLUMN_] ? uberRideMatch_(entry, uberRows_(getAllRows('Entries'))) : null;   // UberRides.gs
+  var rideMatch = uberAsks_(entry);   // UberRides.gs
   if (rideMatch) {
     lines.push('');
     lines.push(tr_(rideMatch.kind === 'final' ? 'bot.uberFinal' : 'bot.uberSame', { cur: rideMatch.currency, amount: moneyFmt_(rideMatch.amount) }));
@@ -693,6 +706,8 @@ function handleTelegramCallback_(cb) {
   var action = parts[0];
   var entryId = parts[1];
   botTourNote_('touched', entryId);
+  tgFollow_(entryId);   // its cards then show it as it is (TelegramButtons.gs)
+  if (action === 'ubersame' || action === 'uberother') { uberAnswerTap_(cb, action, entryId, parts[2]); return; }   // UberRides.gs
   // Every tap that changes something is recorded for "deshacer" (BotUndo.gs); a tap that changes nothing records nothing.
   var undoKind = { confirm: 'confirm', discard: 'discard', waitpay: 'waitpay', xpers: 'confirm', ptags: 'edit', plink: 'edit', delrep: 'delrep' }[action] || '';
   var recording = undoKind ? botActionBegin_(undoKind, entryId, [cb.message.message_id]) : false;   // Confirm / Discard on the tour's transaction: the tour checks what came of it
@@ -705,6 +720,7 @@ function handleTelegramCallback_(cb) {
   var reply = null;
   var replyMarkup = null;   // buttons on the bot's own reply (only the "delete the whole repayment" offer has any)
   var keepButtons = false;
+  var askRide = action === 'confirm' ? uberAsks_(entry) : null;
   if (action === 'confirm') {
     if (entry && entry.status === 'confirmed') {
       reply = tr_('bot.alreadyConfirmed');
@@ -729,6 +745,11 @@ function handleTelegramCallback_(cb) {
       // Not confirmed, and the buttons stay on the card (see below) so the
       // owner can set the platform and tap Confirm again.
       reply = tr_('bot.needPlatformFirst');
+      keepButtons = true;
+    } else if (askRide) {
+      // A message sent before the question existed still offers Confirm: asked now, never confirmed as a second ride.
+      reply = uberAskText_(askRide);
+      replyMarkup = uberAskButtons_(entryId, askRide);
       keepButtons = true;
     } else if (extraAsks_(entry)) {
       // A repayment of company and personal debts left this extra, still Personal: asked first, as the app does (CompanyCopy.gs).
@@ -764,6 +785,8 @@ function handleTelegramCallback_(cb) {
         discardEntryWithRepayments_(entryId);
         if (xDiscard) discardEntryWithRepayments_(xDiscard.out.id === entryId ? xDiscard['in'].id : xDiscard.out.id);
         reply = tr_(xDiscard ? 'bot.exchangeDiscarded' : 'bot.discarded');
+        tgFollow_(entryId, 'discarded');
+        if (xDiscard) { tgFollow_(xDiscard.out.id, 'discarded'); tgFollow_(xDiscard['in'].id, 'discarded'); }
       } catch (err) {
         reply = tr_('bot.notDiscarded', { error: err.message });
       }
@@ -1072,6 +1095,7 @@ function handleTelegramMessage_(msg) {
   var undoKind = !terminalMatch ? 'edit' : /^(?:(?:mark\s+as|marcar\s+como)\s+)?(?:repayment|repago)/i.test(text) ? 'repayment' : 'loan';
   var recording = botActionBegin_(undoKind, mapping.entry_id, [msg.message_id, targetMessageId]);   // for "deshacer" (BotUndo.gs)
   botExtraAskAfter_ = '';
+  tgFollow_(mapping.entry_id);
   var result = terminalMatch
     ? applyDebtWords_(mapping.entry_id, text, terminalMatch[1] || '')
     : applyEditCommand_(mapping.entry_id, text);
@@ -1161,7 +1185,7 @@ function removeCardButtons_(chatId, messageId) {
   var res = telegramApi_('editMessageReplyMarkup', {
     chat_id: chatId, message_id: messageId, reply_markup: { inline_keyboard: [] }
   });
-  if (res && res.ok) forgetCardButtons_(messageId);   // not taken off: the 15-minute check tries again (TelegramButtons.gs)
+  if (res && res.ok) cardButtonsGone_(messageId);   // not taken off: the 15-minute check tries again (TelegramButtons.gs)
   return res;
 }
 
@@ -1402,6 +1426,7 @@ function finishTelegramEdit_(entryId, statusBefore, allApplied) {
     var blocker = telegramConfirmBlocker_(entry);
     if (!allApplied) return tr_('bot.notConfirmedPartial');
     if (blocker) return tr_('bot.notConfirmedBlocker', { blocker: blocker });
+    if (uberAsks_(entry)) return tr_('bot.uberAnswerFirst');   // the refreshed card has the two answers (UberRides.gs)
     if (extraAsks_(entry)) { botExtraAskAfter_ = entryId; return ''; }   // asked under the refreshed card (handleTelegramMessage_)
     var xFinish = pendingExchangePair_(entry);   // one message for a currency exchange: its other side is confirmed with it
     linkSuggestedTripOnTelegramConfirm_(entryId);

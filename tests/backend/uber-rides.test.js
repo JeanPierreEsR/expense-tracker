@@ -2,7 +2,7 @@
 // are ONE entry (backend/UberRides.gs). Made-up rides in the layout of the real e-mails; no real amount, name, place or card.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { freshApp } = require("./helpers");
+const { freshApp, linkTelegram } = require("./helpers");
 
 const DINERS = "avisos@dinersenlinea.pe", INTERBANK = "servicioalcliente@netinterbank.com.pe", UBER = "noreply@uber.com";
 const pad = (n) => String(n).padStart(2, "0");
@@ -338,4 +338,90 @@ test("abroad: two rides an hour apart keep their own holds", () => {
   run(rt);
   assert.deepEqual(live(rt).map((e) => Number(e.amount)).sort(), [21, 22]);
   assert.ok(live(rt).every((e) => JSON.parse(e.uber_ride).r === "joined"));
+});
+
+// ---- On the bots (2026-12-29): the ride's question has its two answers, and a message follows its ride ----
+function tg(rt) {
+  const chat = linkTelegram(rt); let mid = 7000, upd = 9000;
+  rt.state.fetchHandler = (url) => (/sendMessage/.test(String(url)) ? { ok: true, result: { message_id: ++mid } } : { ok: true, result: true });
+  const calls = (m) => rt.svc.fetchLog.filter((f) => String(f.url).endsWith("/" + m)).map((f) => JSON.parse(f.options.payload));
+  return {
+    calls, last: () => calls("sendMessage").pop(),
+    shown: (id) => calls("editMessageText").filter((c) => c.message_id === id).pop(),
+    card: (id) => Number(rt.rows("Telegram Messages").find((m) => m.entry_id === id).message_id),
+    tap: (data, id) => rt.rawPost(JSON.stringify({ update_id: ++upd, callback_query: { id: "c", data, message: { chat: { id: chat }, message_id: id } } })),
+    say: (text, id) => rt.rawPost(JSON.stringify({ update_id: ++upd, message: { chat: { id: chat }, message_id: ++mid, date: Math.floor(Date.now() / 1000), text, reply_to_message: { message_id: id } } }))
+  };
+}
+function wa(rt) {
+  const sent = []; let n = 0;
+  for (const [k, v] of Object.entries({ WHATSAPP_RELAY_SECRET: "test-relay-secret-0123456789abcdef", REVIEW_BOT: "whatsapp", WA_OWNER_NUMBER: "51900000000", WA_SWITCH_AT: "2999-01-01T00:00:00", WA_LAST_IN: String(Date.now()) })) rt.svc.props.set(k, v);
+  rt.state.fetchHandler = (url, o) => { if (!String(url).endsWith("/send")) return { ok: true }; sent.push(JSON.parse(o.payload).message); return { messages: [{ id: "wamid.out" + sent.length }] }; };
+  const post = (m) => rt.rawPost(JSON.stringify({ whatsapp: Object.assign({ id: "wamid.in" + ++n, from: "51900000000" }, m), relay_secret: "test-relay-secret-0123456789abcdef" }));
+  return { sent, body: (m) => (m.text ? m.text.body : m.interactive.body.text), ids: (m) => m.interactive.action.buttons.map((b) => b.reply.id), titles: (m) => m.interactive.action.buttons.map((b) => b.reply.title),
+    tap: (id, ctx) => post({ type: "interactive", reply_id: id, context_id: ctx }) };
+}
+const tipped = (rt, inter) => {   // a confirmed ride, then its receipt with a tip
+  receipt(rt, at("21:15"), at("22:05"), "43.20", inter.last_4); run(rt);
+  const held = live(rt)[0]; confirm(rt, held.id);
+  receipt(rt, at("21:15"), at("22:05"), "48.20", inter.last_4, { send: 600000 }); run(rt);
+  return { held, wait: live(rt).find((e) => e.status === "pending") };
+};
+const buttons = (m) => m.reply_markup.inline_keyboard.flat().map((b) => b.callback_data);
+
+test("Telegram: the new price's message offers the two answers, no Confirm; same ride updates both messages, undo brings both back", () => {
+  const { rt, inter } = setup(), b = tg(rt), { held, wait } = tipped(rt, inter);
+  const ask = b.last();
+  assert.match(ask.text, /PEN 43\.20\. Is it the same ride\?/);
+  assert.ok(buttons(ask).every((d) => Buffer.byteLength(d) <= 64));
+  assert.deepEqual(buttons(ask).map((d) => d.split(":")[0]), ["ubersame", "uberother", "waedit", "discard"]);
+  const waitCard = b.card(wait.id);
+  b.tap("confirm:" + wait.id, waitCard);
+  assert.equal(live(rt).filter((e) => e.status === "confirmed").length, 1, "an old Confirm asks, never a second ride");
+  b.say("description Taxi", waitCard);
+  assert.equal(live(rt).filter((e) => e.status === "confirmed").length, 1, "nor does an edit in words");
+  b.tap(buttons(ask)[0], waitCard);
+  assert.equal(live(rt).length, 1); assert.equal(Number(live(rt)[0].amount), 48.2);
+  assert.match(b.shown(b.card(held.id)).text, /48\.20/); assert.match(b.shown(b.card(held.id)).text, /Confirmed/);
+  assert.match(b.shown(waitCard).text, /same ride as another Uber entry/);
+  b.say("undo", waitCard);
+  assert.equal(live(rt).length, 2, b.last().text); assert.equal(Number(live(rt).find((e) => e.id === held.id).amount), 43.2);
+  assert.match(b.shown(b.card(held.id)).text, /43\.20/);
+});
+
+test("Telegram: another ride: not asked again, Confirm comes back and works; a stale answer joins nothing", () => {
+  const { rt, inter } = setup(), b = tg(rt), { wait } = tipped(rt, inter), card = b.card(wait.id), ask = buttons(b.last());
+  b.tap(ask[0].slice(0, -8) + "00000000", card);
+  assert.equal(live(rt).length, 2);
+  b.tap(ask[1], card);
+  assert.match(b.shown(card).text, /48\.20/); assert.ok(buttons(b.shown(card)).includes("confirm:" + wait.id));
+  assert.equal(listed(rt, wait.id).ride_match, undefined, "the app does not ask either");
+  b.tap("confirm:" + wait.id, card);
+  assert.equal(live(rt).filter((e) => e.status === "confirmed").length, 2);
+});
+
+test("WhatsApp: the same two answers", () => {
+  for (const pick of [0, 1]) {
+    const { rt, inter } = setup(), b = wa(rt), { held, wait } = tipped(rt, inter), ask = b.sent.at(-1), id = "wamid.out" + b.sent.length;
+    assert.deepEqual(b.ids(ask).map((d) => d.split(":")[0]), ["ubersame", "uberother", "discard"]);
+    for (const l of ["en", "es"]) for (const k of ["bot.uberSameButton", "bot.uberOtherButton"]) assert.ok(rt.run(`tr_('${k}', null, '${l}')`).length <= 20);
+    b.tap(b.ids(ask)[pick], id);
+    if (!pick) { assert.equal(live(rt).length, 1); assert.equal(Number(live(rt)[0].amount), 48.2); assert.match(b.body(b.sent.at(-1)), /updated: Uber · PEN 48\.20/); assert.equal(live(rt)[0].id, held.id); }
+    else assert.deepEqual(b.ids(b.sent.at(-1)).map((d) => d.split(":")[0]), ["confirm", "waedit", "discard"]);
+    assert.ok(wait);
+  }
+});
+
+test("WhatsApp: a waiting ride whose amount changes gets one message quoting the old one; none when closed, on Telegram the message itself changes", () => {
+  const go = (rt, inter) => { receipt(rt, at("21:15"), at("22:05"), "43.20", inter.last_4); run(rt); };
+  const more = (rt, inter) => { for (const [t, s] of [["46.20", 600000], ["1048.20", 1200000]]) receipt(rt, at("21:15"), at("22:05"), t, inter.last_4, { send: s }); run(rt); };
+  let { rt, inter } = setup(), b = wa(rt);
+  go(rt, inter); const n = b.sent.length; more(rt, inter);
+  assert.equal(b.sent.length, n + 1, "two changes, one message");
+  assert.match(b.body(b.sent[n]), /the amount is now PEN 1,048\.20/); assert.equal(b.sent[n].context.message_id, "wamid.out" + n);
+  assert.match(b.ids(b.sent[n])[0], /^confirm:/);
+  ({ rt, inter } = setup()); b = wa(rt); go(rt, inter); rt.svc.props.set("WA_LAST_IN", "1"); const m = b.sent.length; more(rt, inter);
+  assert.equal(b.sent.length, m);
+  ({ rt, inter } = setup()); const t = tg(rt); go(rt, inter); const s = t.calls("sendMessage").length; more(rt, inter); rt.run("updateTelegramCards_()");
+  assert.equal(t.calls("sendMessage").length, s); assert.match(t.shown(t.card(live(rt)[0].id)).text, /1,048\.20/);
 });

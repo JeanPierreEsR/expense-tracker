@@ -179,6 +179,8 @@ function whatsappFromTelegram_(method, payload) {
   if (!buttons.length) return whatsappText_(payload.text, replyTo);
   var confirm = buttons.filter(function (b) { return /^confirm:/.test(b.id); })[0];
   var discard = buttons.filter(function (b) { return /^discard:/.test(b.id); })[0];
+  var same = buttons.filter(function (b) { return /^ubersame:/.test(b.id); })[0];
+  if (same && discard) buttons = buttons.filter(function (b) { return !/^waedit:/.test(b.id); });   // the ride's two answers and Discard; the answers bring Edit back
   if (confirm && discard) {
     // A card: Confirm · Edit · Discard. "It's the income I was waiting for" lives in the Edit list (WhatsApp allows 3 buttons).
     buttons = [confirm, { id: 'waedit:' + confirm.id.split(':')[1], title: tr_('whatsapp.editButton') }, discard];
@@ -374,7 +376,7 @@ function whatsappTap_(id, p) {
   var action = parts[0], entryId = parts[1] || '';
   // Any tap cancels an open "send the new …" question (a field tap asks again), except the question that holds it (TypedEntry.gs).
   if (!/^gl(?:new|desc)$/.test(action)) whatsappClearAwaiting_();
-  if (/^(?:confirm|discard|waitpay|xpers|xpersno|ptags|ptagsno|plink|plinkno|delrep|unrshow|unrsend|unrno)$/.test(action)) {
+  if (/^(?:confirm|discard|waitpay|xpers|xpersno|ubersame|uberother|ptags|ptagsno|plink|plinkno|delrep|unrshow|unrsend|unrno)$/.test(action)) {
     var cardId = p.context_id || whatsappCardFor_(entryId);
     return handleTelegramCallback_({ id: 'whatsapp', data: id, message: { chat: { id: WA_CHAT_ID_ }, message_id: cardId } });
   }
@@ -388,6 +390,7 @@ function botListTap_(id, p) {
   if (action === 'glnew' || action === 'gldesc') return botGluedTap_(action, entryId, p);   // "New purchase" / "Description" (TypedEntry.gs)
   whatsappClearAwaiting_();
   botTourNote_(action === 'wapick' ? 'edited' : 'touched', entryId);
+  if (/^wa(?:pick|cv|rf|rl|rs)$/.test(action)) tgFollow_(entryId);   // its cards then show it as it is (TelegramButtons.gs)
   if (action === 'waedit') return whatsappEditMenu_(entryId, p.context_id);
   if (action === 'wafield') return whatsappField_(entryId, parts[2], p.id);
   if (action === 'wapage') return whatsappPickList_(entryId, parts[2], Number(parts[3]) || 0, p.id);

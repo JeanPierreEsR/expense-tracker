@@ -1081,6 +1081,7 @@ function processEmails(opts) {
   if (tracking && !opts.senders) { try { recheckUnreadRows_(); } catch (err) { console.error('recheckUnreadRows_: ' + err); } }
 
   Logger.log('processEmails: ' + JSON.stringify(results));
+  botAmountsNow_();   // WhatsApp: waiting transactions whose amount these e-mails changed (TelegramButtons.gs)
   return results;
 }
 

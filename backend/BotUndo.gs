@@ -541,6 +541,7 @@ function botUndoDoneText_(kind, info) {
   }
   if (kind === 'new') return info.loan ? tr_(info.friend ? 'botUndo.newLoan' : 'botUndo.newLoanNoName', { friend: info.friend || '' }) : tr_('botUndo.new', { what: what });
   if (kind === 'confirm') return tr_('botUndo.confirm', { what: what });
+  if (kind === 'ride') return tr_('botUndo.ride', { what: what });
   if (kind === 'confirmAll') return tr_('botUndo.confirmAll', { n: info.n || 0 });
   if (kind === 'linkAll') return tr_('botUndo.linkAll');
   if (kind === 'forgive') return tr_('botUndo.forgive', { friend: info.friend || '' });   // the small rest a "Forgive" button closed (RepayIntent.gs)
@@ -563,6 +564,7 @@ function botUndoMessage_(targetId, replyTo) {
   if (!found.row) return botText_(tr_('botUndo.' + found.refuse), replyTo);
   var res = withScriptLockOnce_(function () { return undoBotAction_(found.row); });
   if (!res.ok) return botText_(res.text, replyTo);
+  String(found.row.entry_ids || '').split(',').forEach(function (id) { tgFollow_(id); });
   BOT_MSG_CAPTURE_ = [];
   try {
     // "Confirm all ready" put back: one answer, no card for each of them ("pendientes" shows them again).
@@ -621,7 +623,11 @@ function botDeleteMessage_(targetId, replyTo) {
       if (!res.deleted.length) { reply = tr_('botDelete.kept', { what: what }); }
       else if (BOT_ACTION_) BOT_ACTION_.batch = res.batch_id || '';
     }
-    if (!reply) reply = tr_('botDelete.deleted', { what: what });
+    if (!reply) {
+      reply = tr_('botDelete.deleted', { what: what });
+      tgFollow_(entryId, 'discarded');
+      if (pair) { tgFollow_(pair.out.id, 'discarded'); tgFollow_(pair['in'].id, 'discarded'); }
+    }
     botText_(reply, replyTo);
   } catch (err) {
     botText_(tr_('bot.notDiscarded', { error: err.message }), replyTo);

@@ -65,7 +65,7 @@ function attach(rt) {
       }
       if (method === "editMessageReplyMarkup" || method === "editMessageText") {
         const line = chat.find((c) => c.bot === "telegram" && c.id === payload.message_id);
-        if (line && method === "editMessageReplyMarkup") line.buttons = ((payload.reply_markup && payload.reply_markup.inline_keyboard) || []).flat().map((b) => ({ id: b.callback_data, title: b.text }));
+        if (line) line.buttons = ((payload.reply_markup && payload.reply_markup.inline_keyboard) || []).flat().map((b) => ({ id: b.callback_data, title: b.text }));
         if (line && method === "editMessageText") line.text = payload.text;
         return { ok: true, result: true };
       }

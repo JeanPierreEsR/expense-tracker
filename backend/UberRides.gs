@@ -301,6 +301,7 @@ function uberTake_(x, ctx, opts) {
     m: note.m, rm: ride.rm, z: ride.z, l: ride.l, ids: uberRideIds_(x.e).concat([ctx.externalId], opts.ids || []) };
   if (opts.of) next.of = opts.of;
   var cur = opts.currency || x.e.currency;
+  if (pending && (cur !== x.e.currency || (opts.amount && !uberSameAmount_(opts.amount, x.amount)))) botAmountChanged_(x.e.id);
   uberSetCharge_(x.e, { amount: opts.amount || x.amount, currency: cur, paid: cur === ride.cur ? null : ride.amt, paidCur: ride.cur });
   var change = {};
   change[UBER_RIDE_COLUMN_] = JSON.stringify(next);
@@ -313,7 +314,10 @@ function uberTake_(x, ctx, opts) {
 
 // A bank's e-mail goes into an entry that already has the receipt.
 function uberAbsorb_(x, ctx, charge, noteChange) {
-  if (charge) uberSetCharge_(x.e, charge);
+  if (charge) {
+    if (x.e.status === 'pending' && (charge.currency !== x.e.currency || !uberSameAmount_(charge.amount, x.amount))) botAmountChanged_(x.e.id);
+    uberSetCharge_(x.e, charge);
+  }
   var next = JSON.parse(JSON.stringify(x.n));
   Object.keys(noteChange).forEach(function (k) { next[k] = noteChange[k]; });
   next.ids = (next.ids || []).concat([ctx.externalId]);
@@ -363,12 +367,12 @@ function uberRideMatch_(entry, rows) {
   var say = function (kind, x) { return { kind: kind, entryId: x.e.id, description: x.e.description || '', amount: Number(x.e.amount), currency: x.e.currency, date: x.e.date }; };
   if (me.n.of) {
     var held = rows.filter(function (x) { return x.e.id === me.n.of; })[0];
-    return held ? say('final', held) : null;
+    return held && !uberSaidNo_(me, held) ? say('final', held) : null;
   }
   if (me.n.r === 'joined') return null;
   var want = me.n.r === 'receipt' ? 'bank' : 'receipt', best = null, bestGap = null;
   rows.forEach(function (x) {
-    if (x.n.r !== want || x.n.of || !uberSameCard_(x.pm, me.pm)) return;
+    if (x.n.r !== want || x.n.of || !uberSameCard_(x.pm, me.pm) || uberSaidNo_(me, x)) return;
     if (want === 'receipt' && x.e.status === 'pending') return;   // asked once, on the receipt's own card
     var r = want === 'receipt' ? x : me, b = want === 'receipt' ? me : x;
     var gap = Math.abs(b.t - (r.s === null ? uberMin_(r.e.created_at) : r.s));
@@ -376,6 +380,59 @@ function uberRideMatch_(entry, rows) {
     if (bestGap === null || gap < bestGap) { best = x; bestGap = gap; }
   });
   return best ? say('same', best) : null;
+}
+
+// "Another ride" was answered about these two (the note's `no`): not asked again, here or in the app.
+function uberSaidNo_(a, b) { return (a.n.no || []).indexOf(String(b.e.id)) !== -1 || (b.n.no || []).indexOf(String(a.e.id)) !== -1; }
+
+// ---- The question on the bots (owner, 2026-12-29): two buttons where Confirm would be ----
+function uberAsks_(entry) {
+  return entry && entry.status === 'pending' && entry[UBER_RIDE_COLUMN_] ? uberRideMatch_(entry, uberRows_(getAllRows('Entries'))) : null;
+}
+function uberAskText_(ride) {
+  return tr_(ride.kind === 'final' ? 'bot.uberFinal' : 'bot.uberSame', { cur: ride.currency, amount: moneyFmt_(ride.amount) });
+}
+// The start of the other ride's id travels too: an old message never joins a ride it did not show (64 characters at most on Telegram).
+function uberAskButtons_(entryId, ride) {
+  var tail = entryId + ':' + String(ride.entryId).slice(0, 8);
+  return { inline_keyboard: [[
+    { text: tr_('bot.uberSameButton'), callback_data: 'ubersame:' + tail },
+    { text: tr_('bot.uberOtherButton'), callback_data: 'uberother:' + tail }
+  ]] };
+}
+function uberAnswerTap_(cb, action, entryId, otherStart) {
+  var chat = cb.message.chat.id, msgId = cb.message.message_id, onCard = !!cardOf_(msgId);
+  var say = function (text) { return telegramApi_('sendMessage', { chat_id: chat, text: text, reply_to_message_id: msgId, allow_sending_without_reply: true }); };
+  var entry = getEntryById_(entryId), ride = uberAsks_(entry), again = null;
+  if (!entry || entry.status !== 'pending') say(tr_(entry ? 'bot.alreadyConfirmed' : 'bot.entryGone'));
+  else if (!ride || String(ride.entryId).slice(0, 8) !== String(otherStart || '')) { say(tr_('whatsapp.optionGone')); again = entryId; }
+  else if (action === 'uberother') {
+    withScriptLockOnce_(function () {
+      var note = uberNote_(getEntryById_(entryId)), change = {};
+      note.no = (note.no || []).concat([String(ride.entryId)]);
+      change[UBER_RIDE_COLUMN_] = JSON.stringify(note);
+      updateRowFields_('Entries', entryId, change);
+    });
+    say(tr_('bot.uberKept'));
+    again = entryId;
+  } else {
+    var cards = telegramCardIdsFor_(entryId), what = moneyFmtCur_(Math.abs(Number(entry.amount)), entry.currency);
+    var recording = botActionBegin_('ride', [entryId, ride.entryId], [msgId]);   // "deshacer" brings both back (BotUndo.gs)
+    try {
+      withScriptLockOnce_(function () { joinUberRides({ pendingId: entryId, entryId: ride.entryId }); });
+      var kept = getEntryById_(ride.entryId);
+      say(tr_(kept.status === 'pending' ? 'bot.uberJoinedWaiting' : 'bot.uberJoined', { amount: formatAmountText_(kept.amount, kept.currency) }));
+      tgFollow_(kept.id);
+      if (kept.status === 'pending') again = kept.id;
+      retireTelegramCards_(cards, tr_('bot.cardJoinedUber', { what: what }));
+    } catch (err) {
+      say(tr_('bot.notDiscarded', { error: err.message }));
+    }
+    if (recording) botActionEnd_('ride');
+  }
+  if (!onCard) removeCardButtons_(chat, msgId);   // the question under an old card; a card itself is brought up to date (tgFollowNow_)
+  if (again && botIsWa_()) sendTelegramEntryNotification_(getEntryById_(again));   // WhatsApp: its buttons again, on a new message
+  telegramApi_('answerCallbackQuery', { callback_query_id: cb.id });
 }
 
 // "Yes, same ride" on that card. payload: { pendingId, entryId }. The other entry takes this one's charge and price, and this one goes.
