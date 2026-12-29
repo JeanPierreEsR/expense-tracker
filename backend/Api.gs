@@ -2513,7 +2513,7 @@ function findSameDayTwins_(entry, allEntries) {
   if (!who && !fromEmail) return [];
   return allEntries.filter(function (o) {
     if (o.id === entry.id || o.currency !== entry.currency || Math.abs(Number(o.amount)).toFixed(2) !== amount) return false;
-    if (!twinKindsFit_(entry, o)) return false;
+    if (!twinKindsFit_(entry, o) || uberTwoRides_(entry, o)) return false;
     if (who && o.date === entry.date && entryTwinWho_(o) === who) return true;
     if (!(fromEmail && o.source !== 'email' && (o.status === 'confirmed' || o.status === 'pending') &&
       Math.abs(daysBetweenDates_(String(o.date).substring(0, 10), String(entry.date).substring(0, 10))) <= 1)) return false;

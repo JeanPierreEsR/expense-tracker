@@ -310,7 +310,8 @@
     // The counter counts the steps the person really sees (1.76.1): a step left out on the way (already explained, already answered) never
     // makes it jump ("2 of 15" then "5 of 15", Rosa); the total is what was seen plus what can still come after the furthest step seen.
     var seen = [], seenAt = {};
-    function noteSeen(i) { if (seen.indexOf(i) < 0) { seen.push(i); seenAt[i] = Date.now(); } }
+    // The opening screen is not a step: the first thing asked is "Step 1" (testers, 2026-12-29: an entry taken up again began at "Step 2").
+    function noteSeen(i) { if (steps[i].key !== "intro" && seen.indexOf(i) < 0) { seen.push(i); seenAt[i] = Date.now(); } }
     // A step that was done before the person could read it (its condition already held: under half a second) did not count for
     // them: the next step keeps the number (Rosa saw "Paso 3" then "Paso 5", 2026-11-22).
     function unseeIfFlashed(i) {
@@ -377,7 +378,7 @@
       releaseExit();
       $(".spot-text").textContent = step.text(!!fixing);
       noteSeen(i);
-      $(".spot-count").textContent = L.step(stepNumber(i), stepsShownCount());
+      $(".spot-count").textContent = steps[i].key === "intro" ? "" : L.step(stepNumber(i), stepsShownCount());
       if (L.note && L.noteOnce) $(".spot-note").hidden = seen.length > 1;   // a real tutorial says "this is real" on its first step only (Rosa)
       $(".spot-stuck").hidden = true;
       var go = $(".spot-go");

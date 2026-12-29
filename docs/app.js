@@ -3449,10 +3449,9 @@ function owedElsewhereText_(friend, cur, dir, open) {
   const other = dir === "they_owe_me" ? "i_owe_them" : "they_owe_me";
   const list = (way) => Object.keys(open[way] || {}).filter((c) => Number(open[way][c]) > 0.004 && !(way === dir && c === cur)).sort()
     .map((c) => formatAmount(Math.round(Number(open[way][c]) * 100) / 100, c));
-  const join = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + tr("common.and") + xs[xs.length - 1] : xs[0]);
   const same = list(dir), rev = list(other);
-  if (same.length) return tr(dir === "they_owe_me" ? "owed.lineTheyOweElse" : "owed.lineIOweElse", { friend, cur, amounts: join(same) });
-  if (rev.length) return tr(dir === "they_owe_me" ? "owed.lineTheyOweRev" : "owed.lineIOweRev", { friend, cur, amounts: join(rev) });
+  if (same.length) return tr(dir === "they_owe_me" ? "owed.lineTheyOweElse" : "owed.lineIOweElse", { friend, cur, amounts: joinAnd_(same) });
+  if (rev.length) return tr(dir === "they_owe_me" ? "owed.lineTheyOweRev" : "owed.lineIOweRev", { friend, cur, amounts: joinAnd_(rev) });
   return tr(dir === "they_owe_me" ? "owed.lineTheyOwe" : "owed.lineIOwe", { friend, cur });
 }
 // The same totals from a person's loans (getFriendLoanDetail) or from their Loans-tab balance rows (listLoanBalances).
@@ -6308,6 +6307,12 @@ function renderEntryAmountHtml(entry) {
     // it takes the column's width and breaks between its words, the amount itself kept on one line.
     const beforeHtml = escapeHtml(tr("refund.beforeRefund", { amount: "@@AMT@@" })).replace("@@AMT@@", `<span class="amt">${escapeHtml(formatAmount(before, entry.currency))}</span>`);
     return `${renderEntryAmountHtml(net)}<span class="original-amt refund-before-amt">${beforeHtml}</span>`;
+  }
+  // A debt repaid in another currency: what the debt dropped is the figure, the money that moved the grey line (owner, 2026-12-29).
+  const debt = entry.type === "transfer" && entry.link && entry.link.kind === "repayment" && entry.link.debt;
+  if (debt && debt.currency !== entry.currency) {
+    const into = entryFlowDirection_(entry) === "in";
+    return `<span class="primary-amt${into ? " withdrawal-amt" : ""}">${formatAmount(debt.amount, debt.currency, into ? "+" : "−")}</span><span class="original-amt">${formatAmount(entry.amount, entry.currency)}</span>`;
   }
   const html = renderEntryAmountPlainHtml_(entry);
   if (String(entry.charge_pending || "") === "1") return html.replace(/<span class="primary-amt">/, `<span class="primary-amt">≈ `);
@@ -13954,7 +13959,7 @@ function homeMainCard_(g) {
     ${waitLine}
     ${four}
     <div class="home-bars-title">${escapeHtml(tr("home.barsTitle"))}</div>
-    <div class="home-bars">${bars}</div>
+    ${months.some((x) => x.income || x.expense) ? `<div class="home-bars">${bars}</div>` : `<p class="hint home-bars-none">${escapeHtml(tr("home.barsNone"))}</p>`}
     <div class="home-legend"><span class="home-all-months">${escapeHtml(tr("home.allMonths"))} ›</span></div>`);
   el.classList.add("home-card-tap");
   el.addEventListener("click", (ev) => {
@@ -21394,15 +21399,16 @@ function renderWaWalletQuestion_() {
   const yapeOn = !!welcome_.links.yape_pen, plinOn = !!welcome_.links.plin_pen;
   const row = document.createElement("div");
   row.className = "wa-wallet-row";
-  [["yape_pen", "Yape", yapeOn], ["plin_pen", "Plin", plinOn]].forEach(([rail, label, on]) => {
+  if (plinOn) welcome_.plinAsk = false;
+  [["yape_pen", "Yape", yapeOn], ["plin_pen", "Plin", plinOn || !!welcome_.plinAsk]].forEach(([rail, label, on]) => {
     const b = document.createElement("button");
     b.type = "button";
     b.className = "welcome-choice" + (on ? " active" : "");
     b.textContent = (on ? "✓ " : "") + label;
     b.addEventListener("click", () => {
       if (rail === "yape_pen") waSetWallet_(rail, on ? "" : "BCP");
-      else if (on) waSetWallet_(rail, "");
-      else { welcome_.plinAsk = true; }
+      else if (plinOn) waSetWallet_(rail, "");
+      else welcome_.plinAsk = !welcome_.plinAsk;   // (a second tap takes it off)
       renderWelcomeAccounts_();
     });
     row.appendChild(b);
@@ -21424,7 +21430,7 @@ function renderWaWalletQuestion_() {
   // soles." Only Plin adds "Not your bank? Pick yours.": Yape is always BCP, so there is nothing to pick.
   const lines = [["yape_pen", "Yape"], ["plin_pen", "Plin"]].filter(([k]) => welcome_.links[k]).map(([k, w]) => {
     const acct = welcome_.accounts.find((a) => a.cid === welcome_.links[k]);
-    return acct ? tr("wa.walletOn", { wallet: w, bank: waShort_(acct.bank) }) : "";
+    return acct ? tr(acct.fromWalletQ ? "wa.walletNew" : "wa.walletOn", { wallet: w, bank: waShort_(acct.bank) }) : "";
   }).filter(Boolean);
   if (lines.length) {
     const p = document.createElement("p");
@@ -21636,6 +21642,15 @@ async function waNext_() {
   const typed = waEl_("wa-name").value.trim().replace(/\s+/g, " ");
   if (typed && !ownerNameLooksReal_(typed)) { waEl_("wa-welcome-error").textContent = tr("ownerNames.badName", { name: typed }); return; }
   welcome_.ownName = typed;
+  // Plin picked, its bank not: asked for here, or nothing would be linked and nobody told (testers, 2026-12-29).
+  if (welcome_.plinAsk && !welcome_.links.plin_pen) {
+    waEl_("wa-welcome-error").textContent = tr("wa.plinNeedsBank");
+    const box = waEl_("wa-wallet-q");
+    box.scrollIntoView({ block: "center" });
+    const sel = box.querySelector("select");
+    if (sel) sel.focus({ preventScroll: true });
+    return;
+  }
   // When an account could carry Yape or Plin but none has been ticked: ASK whether the person uses them (journeys run, 2026-11-17: 9
   // people who never used either were told they had not linked them); "I don't use them" goes on, the other answer goes back.
   const canLink = welcome_.accounts.some((a) => waSlots_(a.bank, a.kind).length);
@@ -28553,7 +28568,7 @@ function syncTripDebtCurrency_() {
     into.appendChild(chip);
   });
   const hint = document.getElementById("trip-debtcur-hint");
-  hint.textContent = !some ? tr("trips.debtCurOwnHint") : tripDebtPicked_.length ? tr("trips.debtCurSomeHint", { cur: tripDebtPicked_[0] }) : tr("trips.debtCurPick");
+  hint.textContent = !some ? tr("trips.debtCurOwnHint") : tr("trips.debtCurOnlyGroup") + " " + (tripDebtPicked_.length ? tr("trips.debtCurSomeHint", { cur: tripDebtPicked_[0] }) : tr("trips.debtCurPick"));
 }
 // Adding debt currencies: the trip's own currency, when added, becomes the first (what anything else converts into), whatever
 // the order of the taps (testers 2.110, Mark: on a USD trip, tapping PEN then USD made PEN the default). The "converts into"
@@ -34522,7 +34537,7 @@ async function openPaidPicker_(item, currency, isIncome) {
     try {
       let savedSplits = [];
       if (!isIncome) {
-        savedSplits = ((await callApi("getRecurringExpenseSplits", { recurringExpenseId: item.id })) || []).filter((s) => s.amount > 0);
+        savedSplits = (item.shares || (await callApi("getRecurringExpenseSplits", { recurringExpenseId: item.id })) || []).filter((s) => s.amount > 0);   // (`shares`: an earlier month's own)
       }
       backdrop.hidden = true;
       startPaymentEntryForItem_(item, currency, isIncome, fullAmount, savedSplits);
@@ -40405,6 +40420,7 @@ function drawLoans_(balances, scope, live) {
   loansOwingIds_ = new Set(balances.filter((b) => (b.balances || []).some((l) => Math.abs(l.net) > 0.004)).map((b) => b.friend_id));
   loansHasPeople_ = balances.length > 0;   // for the first-use practice
 
+  document.getElementById("loans-none-yet").hidden = balances.length > 0;   // nobody yet: what this tab is for
   renderLoanBalanceList_("loans-owed-to-me-list", "loans-owed-to-me-empty-note", owedToMe, "owed-to-me");
   renderLoanBalanceList_("loans-i-owe-list", "loans-i-owe-empty-note", iOwe, "i-owe");
 
@@ -44708,10 +44724,12 @@ document.getElementById("settlement-overpay-pick").addEventListener("change", up
 // agreed (the month's is filled in), says what it pays, and offers the loans to choose. The debt drops in its own currency, the account
 // moves in the money that really came. Used by Loans → Record repayment, the "+" form and Needs review → Mark as repayment.
 const paysOtherOn_ = () => !!((meta && meta.capabilities) || {}).repayOtherCurrency;
-// The one other currency owed this way, or "" (nothing, several, or the paid currency itself is owed). `open` = owedOpenFrom…'s shape.
+// The other currency owed this way (the first of several: the window then asks which debt it pays), or "" (nothing is, or the paid
+// currency itself is owed). `open` = owedOpenFrom…'s shape.
+const paysOtherMany_ = () => !!((meta && meta.capabilities) || {}).repayOtherCurrencyMany;
 function onlyOtherOwed_(open, dir, cur) {
   const list = Object.keys((open && open[dir]) || {}).filter((c) => Number(open[dir][c]) > 0.004);
-  return list.length === 1 && list[0] !== cur ? list[0] : "";
+  return (list.length === 1 || (list.length && paysOtherMany_())) && !list.includes(cur) ? list[0] : "";
 }
 function onlyOtherOwedBy_(friendId, dir, cur) {
   if (!paysOtherOn_()) return "";
@@ -44726,9 +44744,11 @@ function paidDebtSide_(money, per, targets) {
   const hit = targets.find((x) => x > 0.004 && Math.abs(v - x) <= 0.005 * per + 0.0051);
   return hit === undefined ? v : hit;
 }
+const joinAnd_ = (xs) => (xs.length > 1 ? xs.slice(0, -1).join(", ") + tr("common.and") + xs[xs.length - 1] : xs[0] || "");
 let paidOtherSay_ = null;
 // The rate typed for this person, kept for 10 minutes until the question is answered: "Go back and change it" must not lose it.
 let paidOtherTyped_ = null;   // { key, value, at }
+const paidOtherVeryFar_ = (per, month) => per > 0 && month > 0 && (per / month > 10 || per / month < 0.1);
 let paidOther_ = null;   // { friendName, direction, paidCur, amount, debtCur, loans, monthPer, base } while its window is open
 const paidOtherRate_ = () => parseFloat(sanitizeAmountInputValue(document.getElementById("paid-other-rate").value)) || 0;
 function paidOtherPer_() {
@@ -44786,7 +44806,8 @@ function renderPaidOther_() {
 }
 // Resolves { currency, amount, paid_with, allocations?, limit?, forgive_rest? } to put over a repayment's payload, "no" (it is something
 // else, or it no longer applies) or null (back to the form, nothing saved). `canBeOther`: whether "No, it is something else" is offered.
-function askPaidOther_({ friendId, friendName, direction, paidCur, amount, date, projectId, canBeOther }) {
+// `debtCur`: the debt it pays, when already chosen (Loans → Record repayment of someone who owes in several currencies).
+function askPaidOther_({ friendId, friendName, direction, paidCur, amount, date, projectId, canBeOther, debtCur }) {
   return new Promise((resolve) => {
     const $ = (id) => document.getElementById("paid-other-" + id);
     const backdrop = $("backdrop");
@@ -44814,27 +44835,55 @@ function askPaidOther_({ friendId, friendName, direction, paidCur, amount, date,
     bringModalToFront_(backdrop);
     if (typeof Spotlight !== "undefined" && Spotlight.isRunning()) backdrop.style.zIndex = 100002;   // above a running tutorial
     backdrop.hidden = false;
-    callApi("getRepayOtherCurrency", { friend_id: friendId, direction, currency: paidCur, date, project_id: projectId || undefined }).then((res) => {
+    callApi("getRepayOtherCurrency", { friend_id: friendId, direction, currency: paidCur, date, project_id: projectId || undefined, debt_currency: debtCur || undefined }).then((res) => {
       if (paidOther_ !== mine) return;
-      if (!res.currency) { done("no"); return; }   // the phone's copy was out of date
-      Object.assign(mine, { debtCur: res.currency, loans: res.loans || [], monthPer: Number(res.per) || 0 });
-      const rough = CURRENCY_PER_USD_[paidCur] && CURRENCY_PER_USD_[mine.debtCur] ? CURRENCY_PER_USD_[mine.debtCur] / CURRENCY_PER_USD_[paidCur] : 1;
-      const strong = strongRate_(paidCur, mine.debtCur, mine.monthPer || rough);
-      mine.base = strong.one;
-      $("title").textContent = tr("paidOther.title", { cur: mine.debtCur });
+      const debts = res.debts || (res.currency ? [{ currency: res.currency, per: res.per }] : []);
+      if (!debts.length) { done("no"); return; }   // the phone's copy was out of date
+      mine.loans = res.loans || [];
+      const pay = (d) => {
+        Object.assign(mine, { debtCur: d.currency, monthPer: Number(d.per) || 0 });
+        const rough = CURRENCY_PER_USD_[paidCur] && CURRENCY_PER_USD_[mine.debtCur] ? CURRENCY_PER_USD_[mine.debtCur] / CURRENCY_PER_USD_[paidCur] : 1;
+        const strong = strongRate_(paidCur, mine.debtCur, mine.monthPer || rough);
+        mine.base = strong.one;
+        $("error").textContent = "";
+        $("rate-left").textContent = `${strong.one} 1`;
+        $("rate-right").textContent = strong.other;
+        mine.filled = mine.monthPer > 0 ? String(Number(strong.rate.toFixed(4))) : "";
+        mine.key = [friendId, direction, paidCur, mine.debtCur, mine.base, String(date).slice(0, 7)].join("|");
+        const kept = paidOtherTyped_ && paidOtherTyped_.key === mine.key && Date.now() - paidOtherTyped_.at < 600000 ? paidOtherTyped_.value : "";
+        $("rate").value = kept || mine.filled;
+        $("result-say").textContent = "";
+        $("yes").textContent = tr("paidOther.yes", { cur: mine.debtCur });
+        resetChoose_(CHOOSE_OTHER_, CHOOSE_OTHER_.loans().length >= 2);
+        chooseOneOn_(CHOOSE_OTHER_);
+        renderPaidOther_();
+        $("one").hidden = false;
+      };
+      // Several debts, none in the money paid (testers, 2026-12-29: soles and dollars owed, euros paid): one button each, none chosen.
+      const several = debts.length > 1;
+      const owedIn = (c) => formatAmount(Math.round(mine.loans.filter((l) => l.direction === direction && String(l.currency).toUpperCase() === c && l.status !== "forgiven" && l.remaining > 0.004)
+        .reduce((n, l) => n + Number(l.remaining), 0) * 100) / 100, c);
+      $("title").textContent = several ? tr("paidOther.titleWhich") : tr("paidOther.title", { cur: debts[0].currency });
       $("text").textContent = tr(direction === "they_owe_me" ? "paidOther.textIn" : "paidOther.textOut",
-        { friend: friendName, owed: formatAmount(paidOtherOwed_(), mine.debtCur), money: formatAmount(amount, paidCur) });
-      $("rate-left").textContent = `${strong.one} 1`;
-      $("rate-right").textContent = strong.other;
-      mine.filled = mine.monthPer > 0 ? String(Number(strong.rate.toFixed(4))) : "";
-      mine.key = [friendId, direction, paidCur, mine.debtCur, mine.base, String(date).slice(0, 7)].join("|");
-      const kept = paidOtherTyped_ && paidOtherTyped_.key === mine.key && Date.now() - paidOtherTyped_.at < 600000 ? paidOtherTyped_.value : "";
-      $("rate").value = kept || mine.filled;
-      $("result-say").textContent = "";
-      $("yes").textContent = tr("paidOther.yes", { cur: mine.debtCur });
-      resetChoose_(CHOOSE_OTHER_, CHOOSE_OTHER_.loans().length >= 2);
-      chooseOneOn_(CHOOSE_OTHER_);
-      renderPaidOther_();
+        { friend: friendName, owed: joinAnd_(debts.map((d) => owedIn(d.currency))), money: formatAmount(amount, paidCur) });
+      $("debts").hidden = !several;
+      $("debts").innerHTML = "";
+      $("debts").setAttribute("aria-label", tr("paidOther.titleWhich"));
+      if (several) debts.forEach((d) => {
+        const chip = document.createElement("button");
+        chip.type = "button";
+        chip.className = "currency-chip";
+        chip.setAttribute("aria-pressed", "false");
+        chip.textContent = owedIn(d.currency);
+        chip.addEventListener("click", () => {
+          if (mine.debtCur === d.currency) return;
+          [...$("debts").children].forEach((c) => { c.classList.toggle("active", c === chip); c.setAttribute("aria-pressed", String(c === chip)); });
+          pay(d);
+        });
+        $("debts").appendChild(chip);
+      });
+      $("one").hidden = true;
+      if (!several) pay(debts[0]);
       $("loading").hidden = true;
       $("content").hidden = false;
       openedAt = Date.now();
@@ -44842,6 +44891,9 @@ function askPaidOther_({ friendId, friendName, direction, paidCur, amount, date,
         if (Date.now() - openedAt < APP_CONFIRM_SETTLE_MS_) return;
         if (!(paidOtherPer_() > 0)) { $("error").textContent = tr("paidOther.rateBad"); return; }
         $("error").textContent = "";
+        // A rate ten times off is nearly always a slip of a key: asked once, never refused.
+        if (paidOtherVeryFar_(paidOtherPer_(), mine.monthPer) &&
+          (!(await askConfirmApp_(tr("paidOther.rateSure", { rate: strongRateLine_(paidCur, mine.debtCur, mine.monthPer) }), tr("paidOther.rateSureYes"), { plain: true })) || paidOther_ !== mine)) return;
         if (!(await askRepayLoansFirst_(CHOOSE_OTHER_)) || paidOther_ !== mine) return;   // the window stays open
         const out = { currency: mine.debtCur, amount: CHOOSE_OTHER_.amount(), paid_with: { currency: paidCur, amount, rate: paidOtherRate_(), rate_base: mine.base } };
         const chosen = $("choose").hidden || $("choose-panel").hidden ? [] : chooseAssignments_(CHOOSE_OTHER_);
@@ -44865,12 +44917,12 @@ document.getElementById("paid-other-rate").addEventListener("input", (e) => {
 document.getElementById("paid-other-choose-btn").addEventListener("click", () => { chooseOpenOrClose_(CHOOSE_OTHER_); renderPaidOther_(); });
 document.getElementById("paid-other-choose-panel").addEventListener("change", renderPaidOther_);
 
-// Loans → Record repayment: "Paid in another currency" (only when the person's debts are in one currency). The amount is then the money
+// Loans → Record repayment: "Paid in another currency" (of someone who owes in several, the debt whose button is picked above). The amount is then the money
 // that really moved, and Save asks the rate (askPaidOther_).
 let settlementPaidCur_ = "";
 function syncSettlementPaidCur_() {
   const btn = document.getElementById("settlement-other-cur-btn");
-  btn.hidden = !!editingSettlementId || !paysOtherOn_() || Object.keys(repaymentNetByCurrency || {}).length !== 1;
+  btn.hidden = !!editingSettlementId || !paysOtherOn_() || !(Object.keys(repaymentNetByCurrency || {}).length === 1 || (paysOtherMany_() && repaymentNetByCurrency[repaymentCurrency]));
   btn.textContent = settlementPaidCur_ ? tr("paidOther.undo", { cur: repaymentCurrency }) : tr("paidOther.open");
   document.getElementById("settlement-amount-label").textContent = settlementPaidCur_ ? tr("paidOther.amountIn", { cur: settlementPaidCur_ }) : tr("field.amount");
 }
@@ -45059,7 +45111,7 @@ document.getElementById("settlement-save-btn").addEventListener("click", async (
   if (settlementPaidCur_ && !editingSettlementId) {
     if (noConnection_()) { errorEl.textContent = tr("common.noConnectionRetry"); return; }
     const askedFor = repaymentFriendId;
-    paidOther = await askPaidOther_({ friendId: repaymentFriendId, friendName: repaymentFriendName, direction: repaymentDirection, paidCur: settlementPaidCur_, amount, date, projectId: repaymentProjectId_ });
+    paidOther = await askPaidOther_({ friendId: repaymentFriendId, friendName: repaymentFriendName, direction: repaymentDirection, paidCur: settlementPaidCur_, amount, date, projectId: repaymentProjectId_, debtCur: paysOtherMany_() ? repaymentCurrency : "" });
     if (!paidOther || repaymentFriendId !== askedFor) return;   // back to the form, nothing saved
     if (paidOther === "no") { errorEl.textContent = tr("paidOther.gone"); return; }
   }
@@ -45574,7 +45626,9 @@ function syncReviewOwedNote_(friendId) {
   save.disabled = waiting || (none && !other);
   if (!none) { note.textContent = ""; return; }
   const f = (meta.friends || []).find((x) => x.id === friendId);
-  note.textContent = owedElsewhereText_(f ? f.name : "", CHOOSE_REVIEW_.cur(), CHOOSE_REVIEW_.dir(), owedOpenFromLoans_(loans)) + (other ? " " + tr("paidOther.saveAsks") : "");
+  const open = owedOpenFromLoans_(loans);
+  const many = Object.keys(open[CHOOSE_REVIEW_.dir()] || {}).length > 1;   // several debts: Save asks which one
+  note.textContent = owedElsewhereText_(f ? f.name : "", CHOOSE_REVIEW_.cur(), CHOOSE_REVIEW_.dir(), open) + (other ? " " + tr(many ? "paidOther.saveAsksWhich" : "paidOther.saveAsks") : "");
 }
 function syncReviewRepayChoose_() {
   const friendId = document.getElementById("review-transfer-friend").value;

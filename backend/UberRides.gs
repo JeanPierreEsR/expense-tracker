@@ -300,6 +300,15 @@ function uberNoticeJoins_(ctx, rows) {
 }
 
 function uberOtherName_(a, b) { return normalizeMerchant_(a) !== normalizeMerchant_(b); }
+// Two e-mails' entries that are surely two rides, whatever their price: asked for (or charged) at different minutes. The hold and the final
+// charge of one ride are not: they are minutes apart too. False = nothing proves it.
+function uberTwoRides_(a, b) {
+  var x = a[UBER_RIDE_COLUMN_] ? uberNote_(a) : null, y = b[UBER_RIDE_COLUMN_] ? uberNote_(b) : null;
+  if (!x || !y || x.of === b.id || y.of === a.id) return false;
+  if (x.s && y.s) return !uberNear_(uberMin_(x.s), uberMin_(y.s), UBER_START_MINUTES_);
+  if (!x.t || !y.t || uberIsHoldName_(x.n) !== uberIsHoldName_(y.n)) return false;
+  return !uberNear_(uberMin_(x.t), uberMin_(y.t), UBER_START_MINUTES_);
+}
 function uberIdsOf_(x) { return [x.e.external_id].concat(uberRideIds_(x.e)).filter(Boolean).map(String); }
 
 // The receipt goes into a notice's entry. A waiting one also takes the shop's name and category; a confirmed one only what it lacks.
@@ -344,12 +353,35 @@ function uberSetCharge_(e, c) {
   if (!Object.keys(change).length) return;
   ensureEntriesChargeColumns_();
   if (String(e.charge_pending || '') === '1') { change.charge_pending = ''; change.charge_told = ''; }
-  if (change.amount === undefined && change.currency === undefined) { updateRowFields_('Entries', e.id, change); return; }
   var splits = getAllRows('Entry Splits').filter(function (s) { return s.entry_id === e.id; }).map(function (s) {
     return { friend_id: s.friend_id, amount: Math.round(Number(s.amount) * c.amount / before * 1e6) / 1e6 };
   });
+  // Only the ride's price beside it: a friend's debt follows it now, not at the next edit; one already repaid (any part) is left as it is.
+  if (change.amount === undefined && change.currency === undefined && (!splits.length || settledEntryLoans_(e.id).length)) { updateRowFields_('Entries', e.id, change); return; }
+  var owedBefore = splits.length ? uberDebts_(e.id) : [];
   updateEntryFields(e.id, change);
-  if (splits.length) saveEntrySplits(e.id, splits);
+  if (!splits.length) return;
+  saveEntrySplits(e.id, splits);
+  uberTellDebtCurrency_(e, owedBefore);
+}
+
+function uberDebts_(entryId) {
+  return getAllRows('Loans').filter(function (l) { return l.origin === 'entry' && l.entry_id === entryId; })
+    .map(function (l) { return { friend_id: String(l.friend_id), amount: Number(l.amount), currency: String(l.currency) }; });
+}
+// A shared ride whose debt is now in another currency (the receipt gives the ride's price, and a friend owes what the ride cost): nobody
+// tapped anything, so an alert says it (testers, 2026-12-29).
+function uberTellDebtCurrency_(e, before) {
+  try {
+    var after = uberDebts_(e.id), friends = rowsById_(getAllRows('Friends'));
+    before.forEach(function (b) {
+      var now = after.filter(function (a) { return a.friend_id === b.friend_id; })[0];
+      if (!now || now.currency === b.currency) return;
+      var name = (friends[b.friend_id] || {}).name || '';
+      deliverNotice_('uber', 'uber|' + e.id + '|' + b.friend_id, tr_('notice.uberDebt', { friend: name, date: botDate_(e.date),
+        now: formatAmountText_(now.amount, now.currency), before: formatAmountText_(b.amount, b.currency) }));
+    });
+  } catch (err) { console.error('uberTellDebtCurrency_: ' + err); }
 }
 
 // The other notice of the same ride leaves Needs review. False (and nothing changes) when something hangs from it.

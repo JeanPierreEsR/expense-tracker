@@ -1118,6 +1118,10 @@ function mailContext_() {
   };
 }
 
+function mailIsFrom_(message, sender) {
+  return forwardAddressOf_(message.getFrom()) === String(sender).trim().toLowerCase();
+}
+
 function processSenders_(senders, opts, tracking, handled, results, mc) {
   // The normal scan looks back to just before the last good scan (3–30 days, EmailHealth.gs), so an outage loses no e-mail.
   var days = opts.days || emailLookbackDays_();
@@ -1125,6 +1129,9 @@ function processSenders_(senders, opts, tracking, handled, results, mc) {
     gmailSearchMessages_('from:' + sender + ' newer_than:' + days + 'd').forEach(function (message) {
       var messageId = String(message.getId());
       if (tracking && handled[messageId]) return;
+      // Gmail's "from:" also finds the words in a sender's NAME ("bank@bank.pe" <someone@else.com>): only the real address counts, as in
+      // the Outlook reader (testers, 2026-12-29). Forwarded e-mails are read apart (ForwardedEmail.gs).
+      if (!mailIsFrom_(message, sender)) return;
       // One bad email must not block the rest of the run, and is NOT marked
       // handled, so the next run retries it (the duplicate check keeps
       // already-written entries from doubling).
@@ -1205,6 +1212,13 @@ function readEmailWithRules_(sender, subject, body) {
     if (fields) return { rule: r, fields: fields };
   }
   return { rule: first, fields: null };
+}
+
+// A name read from an e-mail, never longer than a name can be (an e-mail with an odd layout gave a whole paragraph).
+var MAIL_NAME_MAX_ = 120;
+function mailName_(text) {
+  var letters = Array.from(String(text || ''));   // (whole letters: an emoji is never cut in two)
+  return letters.length > MAIL_NAME_MAX_ ? letters.slice(0, MAIL_NAME_MAX_ - 1).join('').trim() + '…' : letters.join('');
 }
 
 function processOneMessage_(message, sender, results, existingExternalIds, banks, paymentMethods, guessCtx) {
@@ -1398,6 +1412,8 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     }
   }
 
+  fields.description = mailName_(fields.description);
+  fields.merchant = mailName_(fields.merchant);
   var entry = {
     id: Utilities.getUuid(),
     type: fields.type,
@@ -1405,7 +1421,7 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
     amount: fields.amount,
     currency: fields.currency,
     category_id: guess.categoryId,
-    description: fields.description || '',
+    description: fields.description,
     payment_method_id: paymentMethod ? paymentMethod.id : '',
     paid_by: 'me',
     status: 'pending',

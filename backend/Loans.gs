@@ -1207,7 +1207,7 @@ function recordSettlementRow_(loanId, date, amount, paymentMethodId, offsetLoanI
     id: Utilities.getUuid(),
     loan_id: loanId,
     date: date,
-    amount: amount,
+    amount: Math.round(Number(amount) * 1e6) / 1e6,   // 0.01, never the 0.009999999999990905 a subtraction leaves
     payment_method_id: paymentMethodId || '',
     offset_loan_id: offsetLoanId || '',
     transfer_entry_id: transferEntryId || ''
@@ -2435,7 +2435,11 @@ function buildTransferLinkMap_() {
   getAllRows('Settlements').forEach(function (s) {
     if (!s.transfer_entry_id || s.offset_loan_id) return;
     var loan = loanById[s.loan_id];
-    if (loan) map[s.transfer_entry_id] = { kind: 'repayment', friend: friends[loan.friend_id] || '', friend_id: loan.friend_id, direction: loan.direction };
+    if (!loan) return;
+    var link = map[s.transfer_entry_id];
+    if (!link || link.kind !== 'repayment') link = map[s.transfer_entry_id] = { kind: 'repayment', friend: friends[loan.friend_id] || '', friend_id: loan.friend_id, direction: loan.direction };
+    // Paid in another currency: what the debt dropped, shown on Home's row (RepayOtherCurrency.gs).
+    if (s.paid_currency && Number(s.amount)) link.debt = { currency: String(loan.currency), amount: round2_(((link.debt && link.debt.amount) || 0) + Number(s.amount)) };
   });
   // the extra (income/expense) entry of a repayment: the app offers to open the repayment's editor for it
   getAllRows('Settlements').forEach(function (s) {

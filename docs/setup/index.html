@@ -364,7 +364,17 @@ const REPO = 'JeanPierreEsR/expense-tracker';
 // Either way the version that is installed is stamped into the backend as "the last commit that changed backend/" (Install.gs).
 const REPO_API = 'https://api.github.com/repos/' + REPO;
 let pinned = '';
-const pinReady = fetch('pin.json', { cache: 'no-store' }).then((r) => (r.ok ? r.json() : {})).then((j) => { pinned = String((j && j.pin) || ''); }).catch(() => {});
+// Not read (no connection, a site error) is NOT "follow the newest": nothing is installed until it is known (2026-12-29).
+let pinKnown = false;
+const readPin = async () => {
+  const r = await fetch('pin.json', { cache: 'no-store' });
+  if (!r.ok) throw new Error('pin.json: HTTP ' + r.status);
+  const j = await r.json();
+  if (!j || typeof j.pin !== 'string') throw new Error('pin.json: no version in it');
+  pinned = j.pin;
+  pinKnown = true;
+};
+const pinReady = readPin().catch(() => {});   // asked again when the code is needed (fetchRawBackend)
 const STORE_KEY = 'setupState';
 const TOKEN_KEY = 'setupToken';
 const HANDOFF_KEY = 'setupHandoff';
@@ -1370,6 +1380,9 @@ function manifestFor(stages) {
 let rawBackend = null;   // the backend files, fetched while the person reads this page
 async function fetchRawBackend() {
   await pinReady;
+  if (!pinKnown) {
+    try { await readPin(); } catch (e) { log(e.message, 'bad'); throw new Error(T.codeFail); }
+  }
   let got = null;
   // Our own site first: GitHub's API answers only ~60 anonymous requests an hour per internet connection (shared Wi-Fi, VPN, mobile carrier), and then says 403.
   if (pinned) {

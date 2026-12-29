@@ -66,9 +66,10 @@ function settlementAmountFields_(s, amount) {
   return fields;
 }
 
-// What the phone's question "Does this pay the PEN debt?" needs, in one call: the person's loans, the ONE currency owed this way
-// (blank when it is none, several, or the paid currency itself is owed) and the month's rate between the two (`per` = units of the
-// debt's currency for 1 paid; null when a rate is missing).
+// What the phone's question "Does this pay the PEN debt?" needs, in one call: the person's loans, the currencies owed this way
+// (`debts`: [{ currency, per }]; empty when nothing is owed or the paid currency itself is owed) and, when there is only ONE, that
+// currency and rate on their own. `per` = the month's rate, units of the debt's currency for 1 paid; null when a rate is missing.
+// `debt_currency` (Loans -> Record repayment, where the debt is already chosen): that one only.
 function getRepayOtherCurrency(payload) {
   var paidCur = String((payload && payload.currency) || '').trim().toUpperCase();
   var scope = projectIdForLoan_(payload.project_id);
@@ -77,13 +78,17 @@ function getRepayOtherCurrency(payload) {
   loans.forEach(function (l) {
     if (l.direction === payload.direction && l.status !== 'forgiven' && l.remaining > 0.004) owed[String(l.currency).toUpperCase()] = true;
   });
-  var list = Object.keys(owed);
-  var debtCur = list.length === 1 && list[0] !== paidCur ? list[0] : '';
-  var per = null;
-  if (debtCur) {
+  var chosen = String(payload.debt_currency || '').trim().toUpperCase();
+  var list = chosen ? (owed[chosen] && chosen !== paidCur ? [chosen] : []) : owed[paidCur] ? [] : Object.keys(owed).sort();
+  var debts = [];
+  if (list.length) {
     var month = String(payload.date || nowTimestamp_()).substring(0, 7), by = buildRatesByCurrency_();
-    var a = rateToMain_(by, paidCur, month), b = rateToMain_(by, debtCur, month);
-    if (a > 0 && b > 0) per = a / b;
+    var a = rateToMain_(by, paidCur, month);
+    debts = list.map(function (cur) {
+      var b = rateToMain_(by, cur, month);
+      return { currency: cur, per: a > 0 && b > 0 ? a / b : null };
+    });
   }
-  return { loans: loans, currency: debtCur, per: per };
+  var one = debts.length === 1 ? debts[0] : null;
+  return { loans: loans, debts: debts, currency: one ? one.currency : '', per: one ? one.per : null };
 }

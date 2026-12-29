@@ -972,6 +972,7 @@
           <span class="budgets-summary-label" data-i18n="loans.totalOwed">Total owed to you</span>
           <span class="loan-total-values income" id="loans-owed-to-me-total"></span>
         </div>
+        <p class="hint" id="loans-none-yet" hidden data-i18n="loans.noneYet">What friends owe you, and what you owe them.</p>
         <div id="loans-owed-to-me-list"></div>
         <p class="hint" id="loans-owed-to-me-empty-note" hidden data-i18n="loans.noneOwed">No one owes you anything right now.</p>
       </div>
@@ -3584,6 +3585,8 @@
         <div class="status-msg" id="paid-other-loading" hidden></div>
         <div id="paid-other-content">
           <p id="paid-other-text"></p>
+          <div class="currency-chips" id="paid-other-debts" role="group" hidden></div>
+          <div id="paid-other-one">
           <label for="paid-other-rate" data-i18n="paidOther.rate">Exchange rate you agreed</label>
           <div class="rate-equation">
             <span class="rate-equation-label" id="paid-other-rate-left"></span>
@@ -3622,6 +3625,7 @@
           </div>
           <p class="hint error-text" role="alert" id="paid-other-error"></p>
           <button type="button" class="primary" id="paid-other-yes"></button>
+          </div>
           <button type="button" class="secondary-choice" id="paid-other-no" data-i18n="paidOther.no">No, it is something else</button>
           <button type="button" class="cancel-edit-btn" id="paid-other-back" data-i18n="owed.back">Go back and change it</button>
         </div>

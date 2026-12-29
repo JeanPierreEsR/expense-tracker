@@ -1482,6 +1482,7 @@ var BACKEND_STRINGS_ = {
   "notice.autoProblem": { en: "⚠️ The automatic check (every 15 minutes) ran into a problem:\n• {list}\nNothing was lost: it tries again on its own. Last check with no problems: {last}", es: "⚠️ La revisión automática (cada 15 minutos) tuvo un problema:\n• {list}\nNo se perdió nada: vuelve a intentarlo sola. Última revisión sin problemas: {last}" },
   "notice.busy": { en: "The app was busy with another change. Try again in a moment.", es: "La app estaba ocupada con otro cambio. Inténtalo de nuevo en un momento." },
   "notice.busyLong": { en: "{step}: skipped for about an hour because the app stayed busy with other changes", es: "{step}: se saltó durante casi una hora porque la app siguió ocupada con otros cambios" },
+  "notice.uberDebt": { en: "🚕 {friend}'s part of the Uber ride of {date} is now {now} (it was {before}): Uber's receipt gives the ride's own price.", es: "🚕 La parte de {friend} en el viaje en Uber del {date} ahora es {now} (era {before}): el recibo de Uber trae el precio real del viaje." },
   "notice.unknown": { en: "unknown", es: "desconocida" }
 };
 // END GENERATED

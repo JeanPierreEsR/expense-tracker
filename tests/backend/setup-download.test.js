@@ -11,15 +11,19 @@ const html = fs.readFileSync(path.join(SETUP, "index.html"), "utf8");
 const from = html.indexOf("let rawBackend = null;"), to = html.indexOf("const prefetched = fetchRawBackend()");
 assert.ok(from > 0 && to > from);
 const CODE = html.slice(from, to);
+const READ_PIN = html.slice(html.indexOf("const readPin = async"), html.indexOf("const pinReady = readPin()"));
+assert.ok(READ_PIN.length > 100);
 const PIN = "a".repeat(40);
 const GOOD = { ref: PIN, count: 2, files: [{ name: "A", source: "a" }, { name: "B", source: "b" }] };
 
 // github: a status (403…) or "ok"; site: the backend.json object, or a status, or "offline".
-async function run({ pin = PIN, site = GOOD, github = 403 } = {}) {
+// pinFile: what pin.json answers when the early read failed ("offline", a status, or the object).
+async function run({ pin = PIN, site = GOOD, github = 403, pinFile } = {}) {
   const asked = [];
   const ok = (v) => ({ ok: true, status: 200, json: async () => v, text: async () => v });
   const fetch = async (url) => {
     asked.push(url);
+    if (url === "pin.json") { if (pinFile === "offline") throw new Error("Failed to fetch"); return typeof pinFile === "number" ? { ok: false, status: pinFile } : ok(pinFile); }
     if (url === "Install.gs") return ok("// install");
     if (url === "backend.json") { if (site === "offline") throw new Error("Failed to fetch"); return typeof site === "number" ? { ok: false, status: site } : ok(site); }
     if (github !== "ok") return { ok: false, status: github };
@@ -27,8 +31,8 @@ async function run({ pin = PIN, site = GOOD, github = 403 } = {}) {
     if (/\/contents\//.test(url)) return ok([{ type: "file", name: "G.gs", download_url: "raw/G.gs" }, { type: "file", name: "x.json", download_url: "raw/x" }]);
     return ok("from github");
   };
-  const ctx = vm.createContext({ fetch, log: () => {}, pinned: pin, pinReady: Promise.resolve(), REPO_API: "https://api.github.com/repos/x/y", T: { codeFail: "friendly" }, encodeURIComponent });
-  vm.runInContext(CODE, ctx);
+  const ctx = vm.createContext({ fetch, log: () => {}, pinReady: Promise.resolve(), REPO_API: "https://api.github.com/repos/x/y", T: { codeFail: "friendly" }, encodeURIComponent });
+  vm.runInContext(`let pinned = ${JSON.stringify(pinFile === undefined ? pin : "")}, pinKnown = ${pinFile === undefined};` + READ_PIN + CODE, ctx);
   try { return { got: JSON.parse(JSON.stringify(await vm.runInContext("fetchRawBackend()", ctx))), asked }; } catch (e) { return { error: e.message, asked }; }
 }
 
@@ -64,4 +68,14 @@ test("the published copy is whole and belongs to the pin friends are held at", (
   assert.equal(b.ref, pin);
   assert.equal(b.files.length, b.count);
   assert.ok(b.files.some((f) => f.name === "Api") && b.files.every((f) => f.name && f.source));
+});
+
+test("a version file that cannot be read never means 'install the newest': it is asked again, and if it still fails nothing is installed", async () => {
+  for (const pinFile of ["offline", 503, {}]) {
+    const { error, asked } = await run({ pinFile, github: "ok" });
+    assert.equal(error, "friendly", JSON.stringify(pinFile));
+    assert.ok(!asked.some((u) => /github/.test(u)), "the newest code is never asked for");
+  }
+  assert.equal((await run({ pinFile: { pin: PIN } })).got.stamp, PIN, "read the second time: goes on");
+  assert.equal((await run({ pin: "", pinFile: { pin: "" }, github: "ok" })).got.stamp, "f".repeat(40), "an empty pin on purpose still means the newest");
 });

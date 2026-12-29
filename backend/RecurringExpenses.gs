@@ -41,12 +41,13 @@ function ensureRecurringExpensesSheet_() {
   // Columns added after the sheet already held real data are appended in
   // place, one at a time. The header row is read once and re-read only after an
   // append (this runs many times per request, and each read is a trip to Google).
-  var cols = ['date', 'start_date', 'end_date', 'variable', 'match_words', 'interval', 'interval_unit', 'trip_id', 'tag_ids', 'payor_id', 'made_month'];
+  var cols = ['date', 'start_date', 'end_date', 'variable', 'match_words', 'interval', 'interval_unit', 'trip_id', 'tag_ids', 'payor_id', 'made_month', 'amount_before'];
   if (memoHasColumns_('Recurring Expenses', cols)) return;   // a looking call reads the whole sheet next anyway (Api.gs)
   var headers = getHeaders(sheet);
   cols.forEach(function (col) {
     if (headers.indexOf(col) === -1) {
-      sheet.getRange(1, headers.length + 1).setValue(col);
+      memoDrop_('Recurring Expenses');   // its remembered rows lack the new column
+      sheet.getRange(1, headers.length + 1).setValue(headerAdded_(col));
       if (col !== 'date') sheet.getRange(1, headers.length + 1, sheet.getMaxRows(), 1).setNumberFormat('@');
       headers = getHeaders(sheet);
     }
@@ -613,6 +614,40 @@ function recurringOwnAmount_(r, splitSums) {
   return Number(r.amount) - ((splitSums && splitSums[r.id]) || 0);
 }
 
+// What an item cost before its amount was changed (testers, 2026-12-29: raising the rent in January also raised December's, still
+// unpaid). `amount_before` (JSON) = [{ to: 'yyyy-MM', amount, currency, shares: [{ friend_id, amount }] }], oldest first: those figures
+// hold for the months up to `to`, the last month over when it was changed. Not for a variable item (its amount is an average).
+function amountsBefore_(r) {
+  try { var list = JSON.parse(String((r && r.amount_before) || '[]')); return Array.isArray(list) ? list : []; } catch (err) { return []; }
+}
+// The item as it was in that month: a copy with those figures, or the item itself when nothing changed since.
+function recurringAsOf_(r, month) {
+  if (isVariableRecurring_(r)) return r;
+  var was = amountsBefore_(r).filter(function (b) { return month <= String(b.to); })[0];
+  if (!was) return r;
+  var shares = was.shares || [];
+  return Object.assign({}, r, { amount: Number(was.amount), currency: was.currency, shares_before: shares,
+    own_amount: Number(was.amount) - shares.reduce(function (n, s) { return n + Number(s.amount); }, 0) });
+}
+// Before an edit is written: the new `amount_before` cell when it changes what the item costs, else null.
+function amountBeforeEdit_(id, payload) {
+  if (payload.amount === undefined && payload.currency === undefined && !Array.isArray(payload.splits)) return null;
+  var r = getAllRows('Recurring Expenses').find(function (x) { return x.id === id; });
+  var now = new Date(), lastMonth = formatCalendarDate_(new Date(now.getFullYear(), now.getMonth(), 0)).substring(0, 7);
+  if (!r || isVariableRecurring_(r) || String(r.made_month || '') > lastMonth) return null;   // made this month: it has no earlier ones
+  var list = amountsBefore_(r);
+  if (list.some(function (b) { return String(b.to) >= lastMonth; })) return null;   // changed again this month: what it was stays
+  ensureRecurringExpenseSplitsSheet_();
+  var shares = getAllRows('Recurring Expense Splits').filter(function (s) { return s.recurring_expense_id === id; })
+    .map(function (s) { return { friend_id: String(s.friend_id), amount: Number(s.amount) }; });
+  var key = function (rows) { return rows.map(function (s) { return s.friend_id + ':' + Number(s.amount); }).sort().join('|'); };
+  var cur = r.currency || homeCurrency_();
+  var changed = (payload.amount !== undefined && Number(payload.amount) !== Number(r.amount)) || (payload.currency !== undefined && payload.currency !== cur) ||
+    (Array.isArray(payload.splits) && key(payload.splits.filter(function (s) { return s.friend_id && Number(s.amount) > 0; })) !== key(shares));
+  if (!changed) return null;
+  return JSON.stringify(list.concat([{ to: lastMonth, amount: Number(r.amount), currency: cur, shares: shares }]).slice(-12));   // unpaid months go back a year at most
+}
+
 function listRecurringExpenses() {
   var categoryById = rowsById_(getAllRows('Categories'));
   var splitSums = getRecurringExpenseSplitSums_();
@@ -932,6 +967,8 @@ function updateRecurringExpense(payload) {
     payload.payor_id = recurringPayorFor_(payload.payor_id !== undefined ? payload.payor_id : payorRow.payor_id,
       payload.category_id !== undefined ? payload.category_id : payorRow.category_id);
   }
+  var before = amountBeforeEdit_(payload.id, payload);
+  if (before) setCellByRow_(sheet, headers, rowIndex, 'amount_before', before);
   ['category_id', 'description', 'amount', 'currency', 'frequency', 'interval', 'interval_unit', 'day', 'month', 'date', 'active', 'start_date', 'end_date', 'variable', 'match_words', 'trip_id', 'tag_ids', 'payor_id'].forEach(function (field) {
     if (payload[field] === undefined) return;
     var value = payload[field];
@@ -1580,6 +1617,7 @@ function listEntriesForRecurringMonth(payload) {
   assertRecurringMonth_(payload.month);
   var re = getRecurringExpenseRows_().find(function (r) { return r.id === payload.id; });
   if (!re) throw new Error(tr_('err.recurringNotFound'));
+  if (payload.carried) re = recurringAsOf_(re, payload.month);
   var categoryById = rowsById_(getAllRows('Categories'));
   var cat = categoryById[re.category_id];
   var type = cat ? cat.type : 'expense';
@@ -1934,7 +1972,8 @@ function listExpectedRecurringItems() {
       if (String(r.active) === 'false' || !carriesOver_(r)) return;
       var made = String(r.made_month || '');
       recurringExpenseOccurrencesInRange_(r, (made > carryFrom ? made : carryFrom) + '-01', lastMonthEnd).forEach(function (occDate) {
-        if (!occurrenceHandled(r, occDate)) stillExpected.push({ row: r, occurrenceDate: occDate, carried: true });
+        var was = recurringAsOf_(r, occDate.substring(0, 7));   // at what it cost then
+        if (!occurrenceHandled(was, occDate)) stillExpected.push({ row: was, occurrenceDate: occDate, carried: true });
       });
     });
   }
@@ -1964,6 +2003,7 @@ function listExpectedRecurringItems() {
       trip_id: r.trip_id || '',
       tag_ids: recurringTagIds_(r),   // carried into "Record the payment…" (owner, 2026-11-16)
       payor_id: r.payor_id ? String(r.payor_id) : '',   // "Received from" of "Record the payment…" (owner, 2026-11-28)
+      shares: r.shares_before,   // an earlier month's own shares, for "Record the payment…" (undefined = the item's)
       full_amount: Number(r.amount),   // the whole bill, for the "Mark as paid" pre-fill (a shared item's `amount` is only the owner's share)
       estimated: isVariableRecurring_(r),   // variable bill: the amount is an average, shown with "≈"
       // The occurrence's own actual (clamped) day, not the raw configured

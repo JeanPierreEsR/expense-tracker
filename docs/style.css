@@ -314,7 +314,7 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
 .nav-btn > span:last-child { white-space: nowrap; }
 
 .nav-btn.active {
-  color: var(--accent);   /* a touch darker than --accent: this label is small, so it needs the stronger contrast */
+  color: var(--accent-dark);   /* darker than --accent: this label is small, and --accent on this grey is 4.3:1 (testers, 2026-12-29) */
   background: var(--bg);
 }
 
