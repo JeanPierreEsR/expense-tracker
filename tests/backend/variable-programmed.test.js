@@ -16,7 +16,6 @@ const monthsElapsed = new Date().getMonth();   // complete months before this on
 // On the LAST day of a month nothing is left to project, so Projections leaves out a category with no activity this month: the
 // projection tests below have nothing to look at that day (a calendar quirk, not a bug; found 2026-10-31).
 const lastDayOfMonth = new Date().getDate() === new Date(year, monthsElapsed + 1, 0).getDate();
-const needsHistory = monthsElapsed < 1 ? "no complete month yet this year" : (lastDayOfMonth ? "last day of the month: nothing left to project" : false);
 
 // A brand-new expense category, so only the entries below feed its figures.
 function setup() {
@@ -145,11 +144,10 @@ test("three-letter keywords work, accents and case don't matter", () => {
   assert.equal(listed(rt, r.id).payments_used, 1);
 });
 
-test("projections: a recognised payment leaves the year-to-date rate, so the bill isn't counted twice", { skip: needsHistory }, () => {
+test("projections: a recognised payment leaves the year-to-date rate, so the bill isn't counted twice", { skip: lastDayOfMonth && "last day of the month: nothing left to project" }, () => {
   const { rt } = setup();
-  const k = Math.min(3, monthsElapsed);
-  const amounts = [100, 200, 300].slice(0, k);
-  amounts.forEach((a, i) => addEntry(rt, `${year}-${String(monthsElapsed - i).padStart(2, "0")}-12`, a, "Recibo luz"));
+  const amounts = [100, 200, 300];   // the last 3 months, last year's too: in February one payment alone is a category's (partial) first month
+  amounts.forEach((a, i) => addEntry(rt, monthsAgo(i + 1, 12), a, "Recibo luz"));
   const avg = amounts.reduce((s, a) => s + a, 0) / amounts.length;
 
   // Without the item the whole electricity bill feeds the average spend.

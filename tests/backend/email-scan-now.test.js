@@ -23,12 +23,15 @@ test("a second check within a minute is skipped, and a timer run right after is 
   const again = rt.api("checkEmailsNow");
   assert.deepEqual({ ran: again.ran, reason: again.reason }, { ran: false, reason: "recent" });   // (the answer also carries `health`: email-health.test.js)
   rt.run("runAutomation()");
-  assert.equal(pendingCount(rt) > 0 && rt.api("listPendingEntries").some((e) => /14\.00|910002/.test(JSON.stringify(e))), false, "the timer also waited");
+  // The purchase itself, not a search in the entries' text: a random id or time holding "910002" or "14.00" failed a ship rehearsal (2026-12-30).
+  const arrived = () => rt.api("listPendingEntries").some((e) => Number(e.amount) === 14 && /corner cafe/i.test(e.description + " " + e.merchant));
+  assert.equal(arrived(), false, "the timer also waited");
   // a minute later the app's check goes through and finds it
   rt.svc.props.set("EMAIL_SCAN_LAST_AT", String(Date.now() - 61 * 1000));
   const later = rt.api("checkEmailsNow");
   assert.equal(later.ran, true);
   assert.equal(later.created, 1);
+  assert.equal(arrived(), true);
 });
 
 test("a scan that is already running makes the other one stand down; a crashed marker does not block forever", () => {

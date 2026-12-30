@@ -31,6 +31,10 @@ function series(rt, category, months, amount) {
 const projection = (rt, id, displayPeriodType = "month") =>
   rt.api("listCategoryProjections", { displayPeriodType }).categories.find((c) => c.category_id === id);
 const compare = (rt, categoryId) => rt.api("compareProjectionMethods", categoryId ? { categoryId } : {});
+// The step change below starts 6 months ago. In June to August that is about January, so "This year so far" sees only the new level and is as
+// good as Recent (rightly): those months the best may be either.
+const stepIsNewYear = thisMonth >= 6 && thisMonth <= 8;
+const isBest = (id) => id === "recent" || (stepIsNewYear && id === "ytd");
 const errorOf = (cat, id) => cat.methods.find((m) => m.id === id).errorPct;
 
 test("the default is Balanced, and every preset or a valid custom is accepted; anything else is refused", () => {
@@ -134,7 +138,7 @@ test("a step change in spending: Recent would have worked better than Steady, an
   const cat = r.categories[0];
   assert.equal(cat.enough, true);
   assert.ok(errorOf(cat, "recent") < errorOf(cat, "steady"), "recent adapts, steady lags");
-  assert.equal(cat.best, "recent");
+  assert.ok(isBest(cat.best), cat.best);
   assert.equal(cat.current, "balanced");
   assert.ok(cat.gain >= 0.05, "by a clear margin");
   assert.ok(cat.methods.every((m) => m.months >= 6 || m.id === "last_year"), "every method was replayed over the last 12 months");
@@ -182,11 +186,11 @@ test("comparing every category gives an overall picture; 'use the best for each'
   assert.ok(all.categories.some((c) => c.category_id === A) && all.categories.some((c) => c.category_id === B));
   assert.ok(all.overall.length >= 5 && all.overall.every((o) => o.errorPct != null));
   const result = rt.api("applyBestProjectionMethods");
-  assert.ok(result.changed.some((c) => c.category_id === A && c.to === "recent"));
+  assert.ok(result.changed.some((c) => c.category_id === A && isBest(c.to)));
   assert.ok(!result.changed.some((c) => c.category_id === B), "the flat category is left alone");
-  assert.equal(result.settings.overrides[A], "recent");
+  assert.ok(isBest(result.settings.overrides[A]));
   assert.equal(result.settings.overrides[B], undefined);
-  assert.equal(projection(rt, A).method, "recent");
+  assert.ok(isBest(projection(rt, A).method));
   // And a second run has nothing left to change.
   assert.ok(!rt.api("applyBestProjectionMethods").changed.some((c) => c.category_id === A));
 });

@@ -140,11 +140,11 @@ test("time zone: the phone's zone becomes the person's; no recorded date changes
     post(rt, "getStartupBundle", { tz: "Asia/Tokyo" });
     assert.equal(rt.run("SpreadsheetApp.getActiveSpreadsheet().getSpreadsheetTimeZone()"), "Asia/Tokyo");
     assert.equal(rt.run("personTz_()"), "Asia/Tokyo");
-    assert.equal(rt.api("listEntries", { limit: 1000 }).find((x) => x.id === e.id).date, "2026-10-26");
+    assert.equal(rt.rows("Entries").find((x) => x.id === e.id).date, "2026-10-26");
     post(rt, "getMeta", { tz: "not a zone; drop table" });
     assert.equal(rt.run("personTz_()"), "Asia/Tokyo");
     assert.deepEqual(post(rt, "setTimeZone", { tz: "America/Los_Angeles" }), { tz: "America/Los_Angeles", changed: true });
-    assert.equal(rt.api("listEntries", { limit: 1000 }).find((x) => x.id === e.id).date, "2026-10-26");
+    assert.equal(rt.rows("Entries").find((x) => x.id === e.id).date, "2026-10-26");
     assert.deepEqual(post(rt, "setTimeZone", { tz: "America/Los_Angeles" }), { tz: "America/Los_Angeles", changed: false });
   } finally { setSheetTimeZone(null); }
 });
