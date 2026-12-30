@@ -1173,13 +1173,122 @@ function ensureSettlementsOffsetColumn_() {
 // misleading. Left alone entirely for a loan already 'forgiven' — that's
 // a manual, one-way state (see Loans' `status` column), not something a
 // repayment should ever revert.
+// A forgiveness counts only for the amount really forgiven (owner, 2026-12-30: deleting the repayment of a loan closed by forgiving
+// the rest left nothing owed). When the repayments no longer cover the rest of a loan forgiven whole, it opens again:
+//  - cents forgiven WITH a repayment that is no longer on this loan (`forgiven_with`) go away with it, entry included;
+//  - any other forgiven amount stays, as a forgiven part.
+// Returns the loan as it is now. A loan forgiven with no entry on record is left alone: how much was forgiven is not known.
+function forgivenessAfterRepayments_(loan, settlements, repaid) {
+  var whole = loan.status === 'forgiven';
+  if (whole && !loan.forgiveness_entry_id) return loan;
+  var gone = function (mark) { return !!mark && !settlements.some(function (s) { return repaymentMark_(s) === String(mark); }); };
+  var kept = [], dropped = [];
+  loanForgivenParts_(loan).forEach(function (p) { (gone(p['with']) ? dropped : kept).push(p); });
+  if (whole) {
+    var entry = getEntryById_(loan.forgiveness_entry_id);
+    if (!entry) return loan;
+    var last = { entry_id: entry.id, amount: round2_(Number(entry.amount)), date: String(entry.date).slice(0, 10) };
+    if (loan.forgiven_with) last['with'] = String(loan.forgiven_with);
+    var short = Number(loan.amount) - repaid - loanForgivenPartsTotal_(loan) - last.amount;
+    if (!dropped.length && !gone(loan.forgiven_with) && short <= 0.006) return loan;   // (the forgiven amount was rounded to the cent)
+    (gone(loan.forgiven_with) ? dropped : kept).push(last);
+  }
+  if (!whole && !dropped.length) return loan;
+  ensureLoansForgivenPartsColumn_();
+  var fields = { forgiven_parts: kept.length ? JSON.stringify(kept) : '' };
+  if (whole) { fields.status = 'outstanding'; fields.forgiveness_entry_id = ''; }   // (the caller works out the right status)
+  if (loan.forgiven_with) fields.forgiven_with = '';
+  updateRowFields_('Loans', loan.id, fields);
+  dropped.forEach(function (p) { deleteEntry_(p.entry_id); });
+  return getAllRows('Loans').find(function (l) { return l.id === loan.id; });
+}
+
+// How a forgiveness remembers its repayment: the money entry, which survives edits; a repayment from before those, its own row.
+function repaymentMark_(settlement) { return String(settlement.transfer_entry_id || settlement.id); }
+
+function ensureLoansForgivenWithColumn_() {
+  if (memoHasColumns_('Loans', ['forgiven_with'])) return;
+  var sheet = headerSheet_('Loans');
+  var headers = getHeaders(sheet);
+  if (headers.indexOf('forgiven_with') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('forgiven_with'));
+}
+
+// Was the forgiveness that closed this loan made with this repayment (`rows`)? Remembered in `forgiven_with`; one from before that
+// is recognised by its size (under 1.00) and the day, when no other repayment of the loan shares it.
+function closedByCentsOf_(loan, rows, settlements) {
+  if (loan.status !== 'forgiven' || !loan.forgiveness_entry_id) return false;
+  var marks = {};
+  rows.forEach(function (s) { marks[repaymentMark_(s)] = true; });
+  if (loan.forgiven_with) return !!marks[String(loan.forgiven_with)];
+  var entry = getEntryById_(loan.forgiveness_entry_id);
+  if (!entry || !isSmallRest_(Number(entry.amount))) return false;
+  var day = String(entry.date).slice(0, 10), sameDay = {};
+  settlements.forEach(function (s) {
+    if (s.loan_id === loan.id && !s.offset_loan_id && String(s.date).slice(0, 10) === day) sameDay[repaymentMark_(s)] = true;
+  });
+  var found = Object.keys(sameDay);
+  return found.length === 1 && !!marks[found[0]];
+}
+
+// Before a repayment is removed: older cents forgiven with it get their mark, so they go away with it.
+function markCentsForgivenWith_(rows) {
+  var settlements = getAllRows('Settlements');
+  loansByIds_(rows.map(function (s) { return s.loan_id; })).forEach(function (loan) {
+    if (loan.forgiven_with || !closedByCentsOf_(loan, rows, settlements)) return;
+    ensureLoansForgivenWithColumn_();
+    updateRowFields_('Loans', loan.id, { forgiven_with: repaymentMark_(rows.find(function (s) { return s.loan_id === loan.id; })) });
+  });
+}
+
+// For the question before deleting a repayment: { currency, goes, stays } = cents forgiven with it, and what stays forgiven on the
+// loans it paid. null when nothing was forgiven on them.
+function forgivenOfRepayment_(rows, loanById, settlements) {
+  var marks = {}, ids = {}, out = { currency: '', goes: 0, stays: 0 };
+  rows.forEach(function (s) { marks[repaymentMark_(s)] = true; ids[s.loan_id] = true; });
+  Object.keys(ids).forEach(function (id) {
+    var loan = loanById[id];
+    if (!loan) return;
+    out.currency = loan.currency;
+    loanForgivenParts_(loan).forEach(function (p) { out[p['with'] && marks[p['with']] ? 'goes' : 'stays'] += Number(p.amount); });
+    if (loan.status !== 'forgiven' || !loan.forgiveness_entry_id) return;
+    var entry = getEntryById_(loan.forgiveness_entry_id);
+    if (entry) out[closedByCentsOf_(loan, rows, settlements) ? 'goes' : 'stays'] += Number(entry.amount);
+  });
+  out.goes = round2_(out.goes);
+  out.stays = round2_(out.stays);
+  return out.goes || out.stays ? out : null;
+}
+
+// The forgivenesses of these loans as they are now, to put back exactly if what comes next fails (once the repayments are back).
+function forgivenessSnap_(loanIds) {
+  var loans = loansByIds_(loanIds).filter(function (l) { return l.status === 'forgiven' || loanForgivenParts_(l).length; });
+  var entries = [];
+  loans.forEach(function (l) {
+    [l.forgiveness_entry_id].concat(loanForgivenParts_(l).map(function (p) { return p.entry_id; })).forEach(function (id) {
+      var e = id && getEntryById_(id);
+      if (e) entries.push(e);
+    });
+  });
+  return { loans: loans, entries: entries };
+}
+function restoreForgiveness_(snap) {
+  snap.entries.forEach(function (e) { if (!getEntryById_(e.id)) appendRowObject('Entries', e); });
+  loansByIds_(snap.loans.map(function (l) { return l.id; })).forEach(function (now) {
+    var was = snap.loans.find(function (l) { return l.id === now.id; }), fields = {};
+    ['status', 'forgiveness_entry_id', 'forgiven_parts', 'forgiven_with'].forEach(function (f) {
+      if (now[f] !== undefined && String(now[f] || '') !== String(was[f] || '')) fields[f] = was[f] || '';
+    });
+    if (Object.keys(fields).length) updateRowFields_('Loans', now.id, fields);
+  });
+}
+
 function updateLoanStatusFromSettlements_(loanId) {
   var loan = getAllRows('Loans').find(function (l) { return l.id === loanId; });
-  if (!loan || loan.status === 'forgiven') return;
-
-  var repaid = getAllRows('Settlements')
-    .filter(function (s) { return s.loan_id === loanId; })
-    .reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
+  if (!loan) return;
+  var mine = getAllRows('Settlements').filter(function (s) { return s.loan_id === loanId; });
+  var repaid = mine.reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
+  loan = forgivenessAfterRepayments_(loan, mine, repaid);
+  if (loan.status === 'forgiven') return;
   var remaining = Number(loan.amount) - repaid - loanForgivenPartsTotal_(loan);
   // Only real repayments make it "partly repaid"; a loan with just a forgiven part is still simply open.
   var status = remaining <= 0.004 ? 'repaid' : (repaid > 0.004 ? 'partially_repaid' : 'outstanding');
@@ -1425,7 +1534,7 @@ function recordRepayment(payload) {
 
   // A rounded payment a bit SHORT of the loans chosen (owner, 2026-11-28): under 1.00 left on a loan it paid is forgiven when the
   // person kept the "Forgive the … left" line ticked (`forgive_rest`), so that loan closes.
-  var forgiven = limit && payload.forgive_rest === true ? forgiveSmallRests_(allocations.map(function (a) { return a.loan_id; }), payload.date) : [];
+  var forgiven = limit && payload.forgive_rest === true ? forgiveSmallRests_(allocations.map(function (a) { return a.loan_id; }), payload.date, transferEntryId) : [];
 
   // Whatever is left once nothing more is owed is real money and must never be
   // lost, so it is recorded HERE, in the same request as the repayment —
@@ -1499,7 +1608,8 @@ function smallRestCategory_(loan) {
 }
 
 // Forgives what is left on each of these loans when it is a rounding difference. Returns [{ loan_id, amount, entry_id }].
-function forgiveSmallRests_(loanIds, date) {
+// `transferEntryId`: the repayment's money entry, remembered on the loan so deleting that repayment takes these cents back too.
+function forgiveSmallRests_(loanIds, date, transferEntryId) {
   var out = [];
   var seen = {};
   (loanIds || []).forEach(function (id) {
@@ -1511,6 +1621,10 @@ function forgiveSmallRests_(loanIds, date) {
     var cat = smallRestCategory_(loan);
     if (!cat) return;   // no category of that kind at all: it stays owed
     var res = forgiveLoan({ id: id, amount: rest, category_id: cat, date: date || Utilities.formatDate(new Date(), personTz_(), 'yyyy-MM-dd') });
+    if (transferEntryId && res && res.entry) {
+      ensureLoansForgivenWithColumn_();
+      updateRowFields_('Loans', id, { forgiven_with: transferEntryId });
+    }
     out.push({ loan_id: id, amount: rest, entry_id: res && res.entry ? res.entry.id : '' });
   });
   return out;
@@ -1946,6 +2060,7 @@ function captureLoanRelease_(loan, entryId, otherFriendId) {
   settlementsBefore.forEach(function (s) { settlementIdsBefore[s.id] = true; });
   loansBefore.forEach(function (l) { loanIdsBefore[l.id] = true; });
   getAllRows('Entries').forEach(function (e) { entryIdsBefore[e.id] = true; });
+  var forgivenBefore = forgivenessSnap_(Object.keys(involved));
   var friendIds = {};
   friendIds[loan.friend_id] = true;
   if (otherFriendId) friendIds[otherFriendId] = true;
@@ -1962,6 +2077,7 @@ function captureLoanRelease_(loan, entryId, otherFriendId) {
         snapEntries.forEach(function (e) {
           if (getEntryById_(e.id)) setEntryField_(e.id, 'amount', e.amount); else appendRowObject('Entries', e);
         });
+        restoreForgiveness_(forgivenBefore);
         getAllRows('Loans').filter(function (l) { return friendIds[l.friend_id]; })
           .forEach(function (l) { updateLoanStatusFromSettlements_(l.id); });
       } catch (undoErr) {
@@ -2007,6 +2123,7 @@ function convertRepaymentEntryInto_(payload, kind) {
   var settlementsSnap = getAllRows('Settlements').filter(function (s) { return s.transfer_entry_id === payload.entry_id; });
   var entrySnap = getEntryById_(payload.entry_id);
   var extraSnaps = repaymentExtraEntries_(settlementsSnap);   // the repayment's extra income / expense goes with it
+  var forgivenBefore = forgivenessSnap_(settlementsSnap.map(function (s) { return s.loan_id; }));
   var created, newLoan;
   if (kind === 'entry') {
     created = createEntry({
@@ -2035,6 +2152,7 @@ function convertRepaymentEntryInto_(payload, kind) {
       settlementsSnap.forEach(function (s) { if (!present[s.id]) appendRowObject('Settlements', s); });
       if (entrySnap && !getEntryById_(entrySnap.id)) appendRowObject('Entries', entrySnap);
       extraSnaps.forEach(function (e) { if (!getEntryById_(e.id)) appendRowObject('Entries', e); });
+      restoreForgiveness_(forgivenBefore);
       settlementsSnap.forEach(function (s) { updateLoanStatusFromSettlements_(s.loan_id); });
     } catch (undoErr) {
       throw new Error(tr_('convert.undoFailed', { what: (entrySnap && (entrySnap.description || entrySnap.id)) || payload.entry_id,
@@ -2082,6 +2200,7 @@ function convertRepaymentToRepaymentInto_(payload) {
     if (l) friendIds[l.friend_id] = true;
   });
 
+  var forgivenBefore = forgivenessSnap_(oldSettlements.map(function (s) { return s.loan_id; }));
   try {
     discardEntryWithRepayments_(payload.entry_id);
     extraSnaps.forEach(function (e) { deleteEntry_(e.id); });   // the new recording books its own extra if one is needed
@@ -2110,6 +2229,7 @@ function convertRepaymentToRepaymentInto_(payload) {
       oldSettlements.forEach(function (s) { if (!present[s.id]) appendRowObject('Settlements', s); });
       if (entrySnap && !getEntryById_(entrySnap.id)) appendRowObject('Entries', entrySnap);
       extraSnaps.forEach(function (e) { if (!getEntryById_(e.id)) appendRowObject('Entries', e); });
+      restoreForgiveness_(forgivenBefore);
       getAllRows('Loans').filter(function (l) { return friendIds[l.friend_id]; })
         .forEach(function (l) { updateLoanStatusFromSettlements_(l.id); });
     } catch (undoErr) {
@@ -2147,7 +2267,9 @@ function deleteRepaymentInto_(payload) {
   refuseWithholdingPaid_(held);
   var loanIds = {};
   rows.forEach(function (s) { loanIds[s.loan_id] = true; });
+  var forgivenBefore = forgivenessSnap_(Object.keys(loanIds));
   try {
+    markCentsForgivenWith_(rows);
     deleteRowsWhere_('Settlements', function (s) { return rowIds[s.id]; });
     Object.keys(loanIds).forEach(updateLoanStatusFromSettlements_);
     if (entrySnap) deleteEntry_(entrySnap.id);
@@ -2159,6 +2281,7 @@ function deleteRepaymentInto_(payload) {
       rows.forEach(function (s) { if (!present[s.id]) appendRowObject('Settlements', s); });
       if (entrySnap && !getEntryById_(entrySnap.id)) appendRowObject('Entries', entrySnap);
       extraSnaps.forEach(function (e) { if (!getEntryById_(e.id)) appendRowObject('Entries', e); });
+      restoreForgiveness_(forgivenBefore);
       Object.keys(loanIds).forEach(updateLoanStatusFromSettlements_);
     } catch (undoErr) {
       throw new Error(tr_('convert.undoFailed', { what: (entrySnap && (entrySnap.description || entrySnap.id)) || first.id,
@@ -2271,6 +2394,7 @@ function convertEntryInto_(payload, kind) {
     snapSettlements.forEach(function (s) { if (s.transfer_entry_id) snapTransferIds[s.transfer_entry_id] = true; });
     repaidSnap = {
       loanIds: Object.keys(involved),
+      forgiven: forgivenessSnap_(Object.keys(involved)),
       settlements: snapSettlements,
       entries: getAllRows('Entries').filter(function (e) { return snapTransferIds[e.id]; })
     };
@@ -2341,6 +2465,7 @@ function convertEntryInto_(payload, kind) {
           if (getEntryById_(e.id)) setEntryField_(e.id, 'amount', e.amount);
           else appendRowObject('Entries', e);
         });
+        restoreForgiveness_(repaidSnap.forgiven);
         repaidSnap.loanIds.forEach(updateLoanStatusFromSettlements_);
       }
       getAllRows('Loans').filter(function (l) { return l.friend_id === payload.friend_id; })
@@ -2804,6 +2929,7 @@ function getEntryRepaymentLinksBase_(payload, read) {
       direction: first ? first.direction : '',
       currency: paidIn ? paidIn.currency : first ? first.currency : '',   // the entry's own: the money that moved
       total: paidIn ? paidIn.amount : linked.reduce(function (sum, s) { return sum + Number(s.amount); }, 0),
+      forgiven: forgivenOfRepayment_(linked, loanById, getAllRows('Settlements')),   // cents forgiven with it go too; the rest stays (the delete question)
       extra: extraEntry ? { id: extraEntry.id, type: extraEntry.type, amount: Number(extraEntry.amount) } : null
     }
   };
@@ -2849,9 +2975,9 @@ function discardEntryWithRepayments_(entryId, repayments) {
   }
   if (links.repayment) {
     var touched = {};
-    getAllRows('Settlements').forEach(function (s) {
-      if (s.transfer_entry_id === entryId) touched[s.loan_id] = true;
-    });
+    var going = getAllRows('Settlements').filter(function (s) { return s.transfer_entry_id === entryId; });
+    going.forEach(function (s) { touched[s.loan_id] = true; });
+    markCentsForgivenWith_(going);
     deleteRowsWhere_('Settlements', function (s) { return s.transfer_entry_id === entryId; });
     Object.keys(touched).forEach(updateLoanStatusFromSettlements_);
   }
@@ -3081,9 +3207,11 @@ function listSettlementsForFriendCurrency(friendId, currency) {
     return loan.description || (loan.origin === 'entry' ? tr_('label.sharedExpense') : tr_('label.loan'));
   }
 
-  var settlements = getAllRows('Settlements')
-    .filter(function (s) { return loanIds[s.loan_id]; })
+  var ofLoans = getAllRows('Settlements').filter(function (s) { return loanIds[s.loan_id]; });
+  var settlements = ofLoans
     .map(function (s) {
+      s.forgiven = s.offset_loan_id ? null
+        : forgivenOfRepayment_(ofLoans.filter(function (o) { return !o.offset_loan_id && repaymentMark_(o) === repaymentMark_(s); }), loanById, ofLoans);
       s.loan_description = loanLabel(loanById[s.loan_id]);
       s.loan_direction = loanById[s.loan_id] ? loanById[s.loan_id].direction : '';
       s.offset_loan_description = s.offset_loan_id ? loanLabel(loanById[s.offset_loan_id]) : '';
@@ -3132,7 +3260,9 @@ function updateSettlement(payload) {
   var settledOthers = getAllRows('Settlements')
     .filter(function (s) { return s.loan_id === target.id && s.id !== payload.id; })
     .reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
-  var remaining = Number(target.amount) - settledOthers;
+  // What was forgiven on it is not left to pay (a loan forgiven whole: its entry's amount).
+  var forgivenEntry = target.status === 'forgiven' && target.forgiveness_entry_id ? getEntryById_(target.forgiveness_entry_id) : null;
+  var remaining = round2_(Number(target.amount) - settledOthers - loanForgivenPartsTotal_(target) - (forgivenEntry ? Number(forgivenEntry.amount) : 0));
   if (Number(payload.amount) - remaining > 0.004) {
     throw new Error(tr_('repay.moreThanRemaining', { cur: target.currency, amount: moneyFmt_(remaining) }));
   }
@@ -3443,6 +3573,7 @@ function getFriendRepaymentHistory(payload) {
   lines.forEach(function (l) {
     l.applied = Math.round(l.amount * 100) / 100;
     l.unapplied = 0;
+    l.forgiven = l.is_offset ? null : forgivenOfRepayment_(l.rows, loanById, settlements);
     var paid = paidOfRows_(l.rows);   // the money came in another currency: `paid_in` is what moved, the rest of the line is the debt's side
     delete l.rows;
     if (paid) l.paid_in = { currency: paid.currency, amount: paid.amount, rate: paid.rate, rate_base: paid.rate_base, per: paidPer_(paid) };
@@ -3591,10 +3722,13 @@ function reassignRepayment(payload) {
   var settledByLoan = buildSettlementTotalsByLoan_();
   group.forEach(function (s) { settledByLoan[s.loan_id] = (settledByLoan[s.loan_id] || 0) - Number(s.amount); });
 
+  // A loan closed by forgiving its rest has room only for what this repayment already pays on it.
+  var ownShare = {};
+  group.forEach(function (s) { ownShare[s.loan_id] = (ownShare[s.loan_id] || 0) + Number(s.amount); });
   var candidates = getAllRows('Loans').filter(function (l) {
     return l.friend_id === anchorLoan.friend_id && l.currency === anchorLoan.currency &&
-      l.direction === anchorLoan.direction && l.status !== 'forgiven';
-  }).map(function (l) { return { loan: l, room: Number(l.amount) - (settledByLoan[l.id] || 0) }; })
+      l.direction === anchorLoan.direction && (l.status !== 'forgiven' || ownShare[l.id]);
+  }).map(function (l) { return { loan: l, room: l.status === 'forgiven' ? ownShare[l.id] : Number(l.amount) - (settledByLoan[l.id] || 0) }; })
     .filter(function (c) { return c.room > 0.004; })
     .sort(function (a, b) { return a.loan.date < b.loan.date ? -1 : (a.loan.date > b.loan.date ? 1 : 0); });
 
