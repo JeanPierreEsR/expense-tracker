@@ -772,7 +772,7 @@ function ensureSettlementsLimitedColumn_() {
 }
 
 function createTransferEntry_(fields) {
-  if (fields.id) {
+  if (fields.id && !fields.isNew) {   // (isNew: the caller has just looked)
     var already = getEntryById_(fields.id);
     if (already) return already;   // a repeat of a save that already landed
   }
@@ -796,8 +796,9 @@ function createTransferEntry_(fields) {
   return entry;
 }
 
-function createLoanTransferEntry_(loan, friendName) {
+function createLoanTransferEntry_(loan, friendName, savedId) {
   return createTransferEntry_({
+    id: savedId ? derivedSaveId_(savedId, 1) : '',   // a repeat of a save cut off halfway finds the money entry it already made
     date: loan.date,
     amount: loan.amount,
     currency: loan.currency,
@@ -833,6 +834,17 @@ function clientSaveId_(payload) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id) ? id : '';
 }
 
+// The same for a save that comes with no client_id but with the request's own id (the phone keeps it across its tries).
+function saveIdOf_(payload) {
+  return clientSaveId_(payload) || clientSaveId_({ client_id: payload && payload._requestId });
+}
+
+// Another id made from `id`, always the same one: digit 9 + n moved on by one. For the second thing a save makes, so a repeat finds it.
+function derivedSaveId_(id, n) {
+  var at = 8 + n;   // inside the second group of the id (n: 1 to 4)
+  return id.slice(0, at) + ((parseInt(id.charAt(at), 16) + 1) % 16).toString(16) + id.slice(at + 1);
+}
+
 function createLoan_(fields) {
   ensureLoansTransferEntryColumn_();
   var loan = {
@@ -863,7 +875,7 @@ function createLoan_(fields) {
     loan.transfer_entry_id = fields.transfer_entry_id;   // the money movement already exists (a partner's contribution turned into a loan)
   } else if (fields.origin === 'cash') {
     var friend = getAllRows('Friends').find(function (f) { return f.id === fields.friend_id; });
-    var transferEntry = createLoanTransferEntry_(loan, friend ? friend.name : tr_('label.unknownFriend'));
+    var transferEntry = createLoanTransferEntry_(loan, friend ? friend.name : tr_('label.unknownFriend'), fields.id);
     loan.transfer_entry_id = transferEntry.id;
   }
   appendRowObject('Loans', loan);
@@ -878,6 +890,7 @@ function createLoan_(fields) {
  */
 function deleteSheetRows_(sheet, row, count) {
   memoDrop_(sheet.getName());   // rows remembered by this request (ROWS_MEMO_) would be stale after the delete
+  if (SAVE_MEMO_) delete SAVE_MEMO_.ids[sheet.getName()];   // and so would where each row sits
   var total = sheet.getMaxRows();
   if (total - count <= sheet.getFrozenRows()) sheet.insertRowAfter(total);
   sheet.deleteRows(row, count);
@@ -888,6 +901,12 @@ function deleteSheetRows_(sheet, row, count) {
 // row — walks bottom-up so earlier row indexes stay valid as matching
 // rows are removed further down.
 function deleteRowsWhere_(sheetName, predicate) {
+  return withScriptLockOnce_(function () { return deleteRowsWhereNow_(sheetName, predicate); });
+}
+// Money tabs: before a block of rows goes, the ids in it are read once more. Someone working in the Sheet by hand (the turn cannot
+// hold a person) may have moved the rows: then nothing is removed by its old place, the rows are looked for again.
+var CHECK_ROWS_BEFORE_DELETE_ = { 'Entries': true, 'Loans': true, 'Settlements': true };
+function deleteRowsWhereNow_(sheetName, predicate) {
   var sheet = getSheet(sheetName);
   var headers = getHeaders(sheet);
   var lastRow = sheet.getLastRow();
@@ -909,10 +928,15 @@ function deleteRowsWhere_(sheetName, predicate) {
   // Rows that sit together go in ONE call. Deleting 180 entries one by one took minutes on a real Sheet (each call is a round
   // trip to Google), longer than the app waits — an "Undo" of a statement upload stopped half-way (found 2026-10-22). Highest
   // block first, so the numbers of the blocks still to delete do not move.
-  var k = 0;
+  var k = 0, idCol = CHECK_ROWS_BEFORE_DELETE_[sheetName] ? headers.indexOf('id') : -1, moved = false;
   while (k < rowNumbers.length) {
     var top = rowNumbers[k], bottom = top, count = 1;
     while (k + count < rowNumbers.length && rowNumbers[k + count] === bottom - 1) { bottom--; count++; }
+    if (idCol !== -1) {
+      var now = sheet.getRange(bottom, idCol + 1, count, 1).getValues();
+      moved = now.some(function (r, i) { return String(r[0]) !== String(deleted[k + count - 1 - i].id); });
+      if (moved) { deleted = deleted.slice(0, k); break; }
+    }
     deleteSheetRows_(sheet, bottom, count);
     k += count;
   }
@@ -920,6 +944,7 @@ function deleteRowsWhere_(sheetName, predicate) {
   if (sheetName === 'Statement Lines') STMT_COVERAGE_MEMO_ = null;
   noteRowsDeleted_(sheetName, deleted);   // change tracking — see DataVersion.gs
   deleted.forEach(function (o) { changeNoteDelete_(sheetName, o); });   // the change log (ChangeLog.gs, company copies)
+  if (moved) deleteRowsWhereNow_(sheetName, predicate);
 }
 
 // ---- Standalone cash loans (Phase 5.3) ----
@@ -1372,6 +1397,14 @@ function recalculateRepaymentTransferEntry_(transferEntryId) {
 // real debt isn't a loan repayment at all, it's a real transaction in
 // its own right, and whoever received it is the one who has to account
 // for it.
+// A repayment whose first try was cut off after some of its rows: they add up to less than its money entry, or the extra it was paid
+// with was not filed and noted on every row.
+function repaymentCutOff_(payload, landed, rows) {
+  var sum = rows.reduce(function (n, r) { return n + Number(r.amount); }, 0);
+  if (sum < Number(landed.amount) - 0.004) return true;
+  return Number(payload.amount) - Number(landed.amount) > 0.004 && !rows.every(function (r) { return r.gap_entry_id || r.gap_loan_id; });
+}
+
 function recordRepayment(payload) {
   // Home's "+": a debt from before the app, saved together with the repayment that pays it (one request, speed rules).
   if (payload.opening_loan) return recordRepaymentWithOpening_(payload);
@@ -1395,12 +1428,16 @@ function recordRepayment(payload) {
   // The phone sends a client_id so a repayment sent twice (a lost reply, the app closed mid-save) is applied once: the
   // payment's transfer entry takes that id (or the extra's entry, when nothing was owed), and a repeat finds it. A first
   // try that stopped halfway (entry made, settlements not) is finished, not skipped.
-  var clientId = clientSaveId_(payload);
+  var clientId = saveIdOf_(payload), landed = null;
   if (clientId) {
-    var landed = getEntryById_(clientId);
-    if (landed && (landed.type !== 'transfer' ||
-        getAllRows('Settlements').some(function (st) { return st.transfer_entry_id === clientId; }))) {
-      return { overpaid: 0, currency: currency, overpayment_entry: null, repeat: true };
+    landed = getEntryById_(clientId);
+    var landedRows = landed && landed.type === 'transfer' ? getAllRows('Settlements').filter(function (st) { return st.transfer_entry_id === clientId; }) : [];
+    if (landed && (landed.type !== 'transfer' || landedRows.length)) {
+      if (landed.type !== 'transfer' || paid || !repaymentCutOff_(payload, landed, landedRows)) {
+        landedRows.forEach(function (st) { updateLoanStatusFromSettlements_(st.loan_id); });   // the last thing a first try writes
+        return { overpaid: 0, currency: currency, overpayment_entry: null, repeat: true };
+      }
+      deleteRowsWhere_('Settlements', function (st) { return st.transfer_entry_id === clientId; });   // written again, all of them, below
     }
   }
 
@@ -1490,7 +1527,7 @@ function recordRepayment(payload) {
   var transferEntryId = '';
   if (appliedAmount > 0.004) {
     var repaymentTransferEntry = createTransferEntry_({
-      id: clientId,
+      id: clientId, isNew: !landed,
       date: payload.date,
       amount: moneyApplied,
       currency: paid ? paid.currency : currency,
@@ -1558,7 +1595,7 @@ function recordRepayment(payload) {
       // Home's "+" when nothing was owed and the person chose "Save it as an expense / income" (2026-11-12): it is no overpayment,
       // so it reads as what it is ("Money to Ana"), or as the person's own description.
       description: payload.nothing_owed_entry && !transferEntryId ? (payload.description || tr_(payload.direction === 'they_owe_me' ? 'desc.moneyFrom' : 'desc.moneyTo', { name: friend.name })) : undefined,
-      client_id: transferEntryId ? '' : clientId   // the payment's own entry already carries the id
+      client_id: transferEntryId ? (clientId ? derivedSaveId_(clientId, 2) : '') : clientId   // the payment's own entry already carries the id
     }, follows));
     // The owner paid a trip's group more than was owed: that leftover is his share of what others paid, so it
     // belongs to that trip (every way of recording the repayment lands here — the trip screen, the Entries tab,
@@ -2298,7 +2335,10 @@ function deleteRepaymentInto_(payload) {
 function withScriptLockOnce_(fn) {
   var lock = LockService.getScriptLock();
   var ownsLock = !lock.hasLock();
-  if (ownsLock) waitLockOrBusy_(lock, 20000);   // a plain-words error, marked busy (Triggers.gs)
+  if (ownsLock) {
+    waitLockOrBusy_(lock, 20000);   // a plain-words error, marked busy (Triggers.gs)
+    if (SAVE_MEMO_) SAVE_MEMO_.ids = {};   // rows may have moved while waiting
+  }
   try {
     return fn();
   } finally {
@@ -2307,9 +2347,40 @@ function withScriptLockOnce_(fn) {
 }
 
 // kind: 'repayment' | 'loan'.
+// The answer to a conversion that already landed whole (its answer was lost): only when the loan or repayment made from that entry is
+// the one asked for. null = nothing of the kind.
+function convertedBefore_(newId, payload, kind) {
+  var same = function (r) { return Math.abs(Number(r.amount) - Number(payload.amount)) < 0.005; };
+  if (kind === 'loan') {
+    var loan = getAllRows('Loans').find(function (l) { return l.id === newId; });
+    return loan && loan.friend_id === payload.friend_id && loan.direction === payload.direction && same(loan) ? { loan: loan, repeat: true } : null;
+  }
+  var money = getEntryById_(newId);
+  if (!money || money.type !== 'transfer' || !same(money)) return null;
+  var paidLoans = {};
+  getAllRows('Settlements').forEach(function (s) { if (s.transfer_entry_id === newId) paidLoans[s.loan_id] = true; });
+  var friends = getAllRows('Loans').some(function (l) { return paidLoans[l.id] && l.friend_id === payload.friend_id && l.direction === payload.direction; });
+  return friends ? { overpaid: 0, currency: money.currency, debt_currency: money.currency, overpayment_entry: null, forgiven: [], repeat: true } : null;
+}
+
+// Rows of a snapshot that are no longer in their tab, put back as they were (matched by every value: tags and bills have no id).
+function putBackMissing_(sheetName, rows) {
+  if (!rows.length) return;
+  var key = function (r) { return r.id ? String(r.id) : [r.entry_id, r.tag_id, r.friend_id, r.payor_id].join('|'); };
+  var there = {};
+  getAllRows(sheetName).forEach(function (r) { there[key(r)] = true; });
+  rows.forEach(function (r) { if (!there[key(r)]) appendRowObject(sheetName, r); });
+}
+
 function convertEntryInto_(payload, kind) {
   var entry = getEntryById_(payload.entry_id);
-  if (!entry) throw new Error(tr_('convert.gone'));
+  // What the entry becomes gets an id made from the entry's own, so trying again after a cut finds it (create first, delete last).
+  var newId = clientSaveId_({ client_id: payload.entry_id }) ? derivedSaveId_(String(payload.entry_id), 3) : '';
+  if (!entry) {
+    var doneBefore = newId ? convertedBefore_(newId, payload, kind) : null;
+    if (doneBefore) return doneBefore;
+    throw new Error(tr_('convert.gone'));
+  }
   if (entry.type !== 'expense' && entry.type !== 'income' && entry.type !== 'transfer' && entry.type !== 'investment') {
     throw new Error(tr_(kind === 'loan' ? 'convert.onlyLoan' : 'convert.onlyRepayment'));
   }
@@ -2367,7 +2438,8 @@ function convertEntryInto_(payload, kind) {
     throw new Error(tr_('convert.debtHasRepayments'));
   }
 
-  // Snapshot, then delete.
+  // Snapshot, then: its own debts go, the loan or repayment is made, and the entry itself is deleted last (2026-12-30: deleted first,
+  // a save cut off in between lost the money movement for good).
   var snapshot = {
     entry: entry,
     splits: getAllRows('Entry Splits').filter(function (r) { return r.entry_id === entry.id; }),
@@ -2401,11 +2473,11 @@ function convertEntryInto_(payload, kind) {
   }
   if (repaidOwnLoanIds.length && payload.repayments === 'cancel') repaidOwnLoanIds.forEach(cancelLoanRepayments_);
 
-  deleteEntry_(entry.id);
-
   try {
+    if (ownLoans.length || snapshot.splits.length) deleteEntrySplitsAndLoansForEntry_(entry.id);
     if (kind === 'loan') {
       var loan = addLoan({
+        client_id: newId,
         friend_id: payload.friend_id,
         direction: payload.direction,
         amount: payload.amount,
@@ -2420,12 +2492,15 @@ function convertEntryInto_(payload, kind) {
       if (extraRows) {
         ensureSettlementsGapLoanColumn_();
         extraRows.forEach(function (r) { updateRowFields_('Settlements', r.id, { gap_entry_id: '', gap_loan_id: loan.id }); });
+        deleteEntry_(entry.id);
         return { loan: loan, from_extra: true };
       }
+      deleteEntry_(entry.id);
       rememberPayeeHabit_(entry, 'loan', payload);   // PayeeGuess.gs: the next one from this place gets a suggestion
       return { loan: loan };
     }
     var result = recordRepayment({
+      client_id: newId,
       friend_id: payload.friend_id,
       direction: payload.direction,
       amount: payload.amount,
@@ -2440,6 +2515,7 @@ function convertEntryInto_(payload, kind) {
       forgive_rest: payload.forgive_rest,                 // a rounding difference left on them is forgiven
       paid_with: payload.paid_with                        // the money came in another currency, at the rate agreed
     });
+    deleteEntry_(entry.id);
     rememberPayeeHabit_(entry, 'repayment', payload);
     return { overpaid: result.overpaid, currency: result.currency, debt_currency: result.debt_currency, overpayment_entry: result.overpayment_entry, forgiven: result.forgiven };
   } catch (err) {
@@ -2451,11 +2527,12 @@ function convertEntryInto_(payload, kind) {
       getAllRows('Entries').forEach(function (e) {
         if (!entryIdsBefore[e.id]) deleteEntry_(e.id);
       });
-      appendRowObject('Entries', snapshot.entry);
-      snapshot.splits.forEach(function (r) { appendRowObject('Entry Splits', r); });
-      snapshot.tags.forEach(function (r) { appendRowObject('Entry Tags', r); });
-      snapshot.bills.forEach(function (r) { appendRowObject('Entry Bills', r); });
-      snapshot.loans.forEach(function (r) { appendRowObject('Loans', r); });
+      if (!getEntryById_(entry.id)) appendRowObject('Entries', snapshot.entry);
+      putBackMissing_('Entry Splits', snapshot.splits);
+      putBackMissing_('Entry Tags', snapshot.tags);
+      putBackMissing_('Entry Bills', snapshot.bills);
+      putBackMissing_('Loans', snapshot.loans);
+      if (extraRows) extraRows.forEach(function (r) { updateRowFields_('Settlements', r.id, { gap_entry_id: r.gap_entry_id, gap_loan_id: r.gap_loan_id || '' }); });
       if (repaidSnap) {
         // The repayments of the released debts, and the money entries behind them, exactly as they were.
         var settlementsNow = {};
@@ -3105,9 +3182,12 @@ function forgiveLoan(payload) {
   if (!loan) throw new Error(tr_('err.loanNotFound'));
   // A repeat of a forgiving that already landed (the phone's background queue sends the same client_id again): its
   // entry already exists, so answer with it instead of forgiving a second time (a partial forgiving would take more).
-  var forgiveClientId = clientSaveId_(payload);
+  var forgiveClientId = saveIdOf_(payload);
   var forgivenBefore = forgiveClientId ? getEntryById_(forgiveClientId) : null;
-  if (forgivenBefore) return { loan: loan, entry: forgivenBefore, repeat: true };
+  // (Its entry is there but no loan is marked with it: the first try was cut off halfway, so this one finishes it. The entry is
+  // found again by its id below, never made twice.)
+  if (forgivenBefore && forgivenessOfEntry_(forgiveClientId) && loan.status === 'forgiven') return { loan: loan, entry: forgivenBefore, repeat: true };
+  if (forgivenBefore && loanForgivenParts_(loan).some(function (p) { return p.entry_id === forgiveClientId; })) return { loan: loan, entry: forgivenBefore, repeat: true };
   // Already forgiven and the phone is repeating (a forgiving with nothing left owed books no entry to recognise it by).
   if (loan.status === 'forgiven' && forgiveClientId) return { loan: loan, entry: null, repeat: true };
   if (loan.status === 'forgiven') throw new Error(tr_('forgive.already'));
@@ -3177,12 +3257,12 @@ function forgiveLoan(payload) {
     }
     return { loan: getAllRows('Loans').find(function (l) { return l.id === loan.id; }), entry: entry, partial: true, remaining: remaining - wanted };
   }
-  setCellByRow_(sheet, headers, rowIndex, 'status', 'forgiven');
   if (entry) {
     ensureLoansForgivenessEntryColumn_();
     headers = getHeaders(sheet);   // the column may have just been added
     setCellByRow_(sheet, headers, rowIndex, 'forgiveness_entry_id', entry.id);
   }
+  setCellByRow_(sheet, headers, rowIndex, 'status', 'forgiven');   // last: a loan reads as forgiven only once it names its entry
 
   return { loan: getAllRows('Loans').find(function (l) { return l.id === loan.id; }), entry: entry };
 }

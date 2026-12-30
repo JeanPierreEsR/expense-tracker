@@ -648,7 +648,7 @@ function pollTelegramUpdates() {
 // handled ids and skip only those. The lock makes check-and-record atomic.
 function isDuplicateTelegramUpdate_(updateId) {
   var lock = LockService.getScriptLock();
-  waitLockOrBusy_(lock, 10000);   // plain words, never Google's own error (Triggers.gs)
+  waitLockOrBusy_(lock, 25000);   // plain words, never Google's own error (Triggers.gs)
   try {
     var props = PropertiesService.getScriptProperties();
     var key = 'TELEGRAM_RECENT_WEBHOOK_UPDATE_IDS';
@@ -671,12 +671,26 @@ function handleTelegramUpdate_(update) {
     botTourAfter_();
     return;
   }
-  if (cb) {
-    handleTelegramCallback_(cb);
-  } else if (msg) {
-    handleTelegramMessage_(msg);
+  try {
+    if (cb) {
+      handleTelegramCallback_(cb);
+    } else if (msg) {
+      handleTelegramMessage_(msg);
+    }
+  } catch (err) {
+    if (!err || !err.busy) throw err;
+    telegramBusyReply_(update);
   }
   if (tour) botTourAfter_();
+}
+
+// Another save held its turn the whole time: said in plain words, nothing was changed and the buttons stay, so the person taps again
+// (Telegram does not send the tap again by itself).
+function telegramBusyReply_(update) {
+  var cb = update.callback_query, msg = cb ? cb.message : update.message;
+  if (!msg || !isOwnerChat_(msg.chat.id)) return;
+  telegramApi_('sendMessage', { chat_id: msg.chat.id, text: tr_('notice.busy'), reply_to_message_id: msg.message_id, allow_sending_without_reply: true });
+  if (cb) telegramApi_('answerCallbackQuery', { callback_query_id: cb.id });
 }
 
 function handleTelegramCallback_(cb) {
@@ -2172,7 +2186,12 @@ function setCellByRow_(sheet, headers, rowIndex, fieldName, value) {
   noteCellWrite_(sheet, rowIndex, fieldName);
 }
 
+// Finding the row and writing it are one turn (withScriptLockOnce_; nothing to wait for when the save already holds it): a row
+// removed in between would leave the value on the entry below.
 function setEntryField_(entryId, fieldName, value) {
+  return withScriptLockOnce_(function () { return setEntryFieldNow_(entryId, fieldName, value); });
+}
+function setEntryFieldNow_(entryId, fieldName, value) {
   var sheet = getSheet('Entries');
   var headers = getHeaders(sheet);
   var rowIndex = findRowIndexById(sheet, headers, entryId);
@@ -2181,28 +2200,41 @@ function setEntryField_(entryId, fieldName, value) {
 }
 
 function deleteEntry_(entryId) {
+  return withScriptLockOnce_(function () { return deleteEntryNow_(entryId); });
+}
+function deleteEntryNow_(entryId) {
   var sheet = getSheet('Entries');
   var headers = getHeaders(sheet);
-  var rowIndex = findRowIndexById(sheet, headers, entryId);
-  if (rowIndex === -1) return;
+  // Where the entry is and what its row holds now. The id in the row is checked each time: someone deleting rows in the Sheet by hand
+  // may have moved it since it was found, and then it is looked for again, never another row removed in its place.
+  var place = function () {
+    for (var tries = 0; tries < 5; tries++) {
+      var at = findRowIndexById(sheet, headers, entryId);
+      if (at === -1) return null;
+      var vals = sheet.getRange(at, 1, 1, headers.length).getValues()[0];
+      if (String(vals[headers.indexOf('id')]) === String(entryId)) return { row: at, vals: vals };
+      if (SAVE_MEMO_) delete SAVE_MEMO_.ids['Entries'];
+    }
+    throw new Error(tr_('notice.busy'));
+  };
+  var found = place();
+  if (!found) return;
   // A purchase with refunds (Refunds.gs): they are kept as plain Refunds income, or removed with it when the person chose so.
   var typeCol = headers.indexOf('type');
-  if (headers.indexOf('refund_of') !== -1 && typeCol !== -1 && sheet.getRange(rowIndex, typeCol + 1).getValue() === 'expense') {
-    releaseRefundsOf_(entryId, REFUND_RELEASE_MODE_);
-    rowIndex = findRowIndexById(sheet, headers, entryId);   // (a refund deleted with it may have moved its row)
-    if (rowIndex === -1) return;
+  if (headers.indexOf('refund_of') !== -1 && typeCol !== -1 && found.vals[typeCol] === 'expense') {
+    // (a refund deleted with it may have moved its row)
+    if (releaseRefundsOf_(entryId, REFUND_RELEASE_MODE_)) { found = place(); if (!found) return; }
   }
   if (changeLogOn_('Entries')) {   // the change log keeps what was deleted (ChangeLog.gs, company copies)
-    var gone = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0], obj = {};
-    headers.forEach(function (h, i) { obj[h] = gone[i]; });
+    var obj = {};
+    headers.forEach(function (h, i) { obj[h] = found.vals[i]; });
     changeNoteDelete_('Entries', obj);
   }
   var goneRow = null;
   if (headers.indexOf('detraction_of') !== -1) {   // an income and its Banco de la Nación transfer go together (Detractions.gs)
-    var vals = sheet.getRange(rowIndex, 1, 1, headers.length).getValues()[0];
-    goneRow = { id: entryId, detraction_of: vals[headers.indexOf('detraction_of')] };
+    goneRow = { id: entryId, detraction_of: found.vals[headers.indexOf('detraction_of')] };
   }
-  deleteSheetRows_(sheet, rowIndex, 1);
+  deleteSheetRows_(sheet, found.row, 1);
   recordEntryDeletions_([entryId]);
   if (goneRow) detractionAfterDelete_([goneRow]);
   // A no-op for an entry that was never split (the common case, and every

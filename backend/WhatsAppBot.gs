@@ -228,10 +228,15 @@ function handleWhatsAppInbound_(p) {
   if (!undoing) whatsappCatchUp_(false, wasClosed);
   var isText = p.type === 'text' || (p.type === undefined && !!p.text);
   if (!botTourBefore_(isText ? p.text : '', p, firstEver, !!p.context_id)) {
-    if (p.type === 'interactive' || p.type === 'button') whatsappTap_(String(p.reply_id || ''), p);
-    else if (isText) whatsappTextIn_(String(p.text || '').trim(), p);
-    else if (p.type === 'image' && p.media_id) whatsappPhotoIn_(p);
-    else botText_(tr_('whatsapp.onlyText'), p.id);
+    try {
+      if (p.type === 'interactive' || p.type === 'button') whatsappTap_(String(p.reply_id || ''), p);
+      else if (isText) whatsappTextIn_(String(p.text || '').trim(), p);
+      else if (p.type === 'image' && p.media_id) whatsappPhotoIn_(p);
+      else botText_(tr_('whatsapp.onlyText'), p.id);
+    } catch (err) {
+      if (!err || !err.busy) throw err;
+      botText_(tr_('notice.busy'), p.id);   // another save held its turn: nothing was changed, the person tries again
+    }
   }
   if (undoing) whatsappCatchUp_(false, wasClosed);   // anything still waiting without a card, now that the undo is done
   botTourAfter_();

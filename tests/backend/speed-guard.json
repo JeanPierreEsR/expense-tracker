@@ -1,8 +1,8 @@
 {
  "checkEmailsNow (no new mail)": 5,
- "confirmEntries (12 waiting)": 19,
- "discardEntry (exchange, both halves)": 35,
- "discardEntry (plain)": 20,
+ "confirmEntries (12 waiting)": 8,
+ "discardEntry (exchange, both halves)": 37,
+ "discardEntry (plain)": 21,
  "getAccountCurrencySuggestions": 2,
  "getAnnualHints": 4,
  "getApplePaySetup": 0,

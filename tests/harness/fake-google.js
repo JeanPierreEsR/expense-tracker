@@ -390,6 +390,7 @@ function buildServices(state) {
   const ss = new FakeSpreadsheet();
   const props = new Map();
   const cache = new Map();
+  let scriptLockHeld = false;
   const fetchLog = [];
   const uiLog = [];
   const mailLog = [];
@@ -477,7 +478,12 @@ function buildServices(state) {
       })
     },
     LockService: {
-      getScriptLock: () => ({ waitLock() {}, tryLock: () => true, releaseLock() {}, hasLock: () => true })
+      // Google's lock is one per run: taken a second time inside the same run it says yes, and the inner release lets it go for the
+      // outer one too. So taking it while it is held is an alarm here (use withScriptLockOnce_, or ask hasLock() first).
+      getScriptLock: () => ({
+        tryLock() { if (scriptLockHeld) throw new Error("FAKE-GOOGLE: the script lock was taken twice in one run (the inner release would drop it)"); scriptLockHeld = true; return true; },
+        waitLock() { this.tryLock(); }, releaseLock() { scriptLockHeld = false; }, hasLock: () => scriptLockHeld
+      })
     },
     Session: {
       getScriptTimeZone: () => TZ,

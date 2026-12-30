@@ -117,17 +117,21 @@ function recordCurrencyExchange(payload) {
 
   // The phone's background queue sends its own id (client_id); the two legs get ids made from it, so sending the same
   // exchange again (a lost reply, the app closed mid-save) answers with the legs already made instead of making two more.
-  var clientId = payload.pending_entry_id ? '' : clientSaveId_(payload);
-  var legIds = clientId ? exchangeLegIds_(clientId) : null;
-  if (legIds) {
+  // A first try cut off halfway (one leg made, or made and not yet marked as an exchange) is finished: only what is missing is added.
+  var saveId = saveIdOf_(payload);
+  var legIds = saveId ? exchangeLegIds_(saveId) : null;
+  if (legIds && !payload.pending_entry_id) {
     var legOut = out.pmId ? getEntryById_(legIds.out) : null, legIn = inn.pmId ? getEntryById_(legIds.in) : null;
-    if (legOut || legIn) return { out: legOut, in: legIn };
+    if ((!out.pmId || (legOut && legOut.exchange_pair)) && (!inn.pmId || (legIn && legIn.exchange_pair))) return { out: legOut, in: legIn };
   }
+  // Both sides carry the same pair id, so the app can show and delete them as ONE exchange (owner, 2026-11-02).
+  var pairId = saveId || Utilities.getUuid();
+  var stillOpen = function (e) { return !!e && (e.status === 'pending' || (!!saveId && e.exchange_pair === pairId)); };   // (or turned by the first try)
 
   var pending = null, pendingLeg = payload.pending_leg === 'in' ? 'in' : 'out';
   if (payload.pending_entry_id) {
     pending = getEntryById_(String(payload.pending_entry_id));
-    if (!pending || pending.status !== 'pending') throw new Error(tr_('xch.notPending'));
+    if (!stillOpen(pending)) throw new Error(tr_('xch.notPending'));
   }
   // The other side can be a second waiting item (testers 2.68.2: the bank's "Abono por cambio" stayed in Needs review as a possible
   // duplicate): it is turned in place too, so its e-mail is not read again and nothing is left to discard by hand.
@@ -135,7 +139,7 @@ function recordCurrencyExchange(payload) {
   if (pending && payload.other_pending_id) {
     otherPending = getEntryById_(String(payload.other_pending_id));
     var otherCur = otherLeg === 'out' ? out.currency : inn.currency;
-    if (!otherPending || otherPending.status !== 'pending' || otherPending.id === pending.id || otherPending.currency !== otherCur) throw new Error(tr_('xch.notPending'));
+    if (!stillOpen(otherPending) || otherPending.id === pending.id || otherPending.currency !== otherCur) throw new Error(tr_('xch.notPending'));
     if (!(otherLeg === 'out' ? out.pmId : inn.pmId)) throw new Error(tr_('xch.pendingSide'));
   }
   // Checked before anything is saved, so a refusal never leaves one leg behind.
@@ -143,9 +147,6 @@ function recordCurrencyExchange(payload) {
   ensureEntriesToPaymentMethodColumn_();
   ensureEntriesExchangeColumn_();
   ensureColumn_('Entries', 'exchange_pair');
-  // Both sides carry the same pair id, so the app can show and delete them as ONE exchange (owner, 2026-11-02).
-  var pairId = clientId || Utilities.getUuid();
-
   var result = { out: null, in: null };
   [['out', out], ['in', inn]].forEach(function (pair) {
     var side = pair[0], leg = pair[1];
@@ -158,17 +159,13 @@ function recordCurrencyExchange(payload) {
     var inPlace = (pending && side === pendingLeg) ? pending : (otherPending && side === otherLeg) ? otherPending : null;
     if (inPlace) {
       // Turned in place so its e-mail reference stays: a later back-check must not make it again.
-      fields.status = 'confirmed';
-      fields.exchange = '1';
-      fields.exchange_pair = pairId;
-      fields.merchant = '';
-      fields.trip_id = '';
-      updateRowFields_('Entries', inPlace.id, fields);
+      // The pair id is written first and "confirmed" last, so a try cut off in between is recognised and finished.
+      updateRowFields_('Entries', inPlace.id, Object.assign({ exchange_pair: pairId, exchange: '1' }, fields, { merchant: '', trip_id: '', status: 'confirmed' }));
       result[side] = getEntryById_(inPlace.id);
     } else {
       if (legIds) fields.client_id = legIds[side];
       result[side] = createEntry(fields);
-      updateRowFields_('Entries', result[side].id, { exchange: '1', exchange_pair: pairId });
+      updateRowFields_('Entries', result[side].id, { exchange: '1', exchange_pair: pairId });   // the pair id last: it says the leg is whole
       result[side] = getEntryById_(result[side].id);
     }
   });

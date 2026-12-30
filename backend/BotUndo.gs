@@ -209,12 +209,12 @@ function botWorldAfter_(act) {
 // ---- recording ----
 
 // Called at a bot door before the action. Returns false when another action is already being recorded in this run, or when
-// the copy cannot be taken (the action then runs unrecorded, as before).
+// the copy cannot be taken (the action then runs unrecorded, as before). Throws busy when another save holds the turn.
 function botActionBegin_(kind, entryId, msgIds) {
   if (BOT_ACTION_) return false;
   var lock = LockService.getScriptLock(), ownsLock = false;
   try {
-    if (!lock.hasLock()) { waitLockOrBusy_(lock, 20000); ownsLock = true; }   // (a busy copy is caught below: the action runs unrecorded)
+    if (!lock.hasLock()) { waitLockOrBusy_(lock, 20000); ownsLock = true; }   // (busy: the action does not run at all, and the bot says so)
     // Several at once ("Confirm all ready", BotConfirmAll.gs): every one is part of the copy; the first names the action.
     var seed = (Array.isArray(entryId) ? entryId : [entryId]).map(function (x) { return String(x || ''); }).filter(Boolean);
     var snap = botWorld_(seed);
@@ -223,6 +223,7 @@ function botActionBegin_(kind, entryId, msgIds) {
   } catch (err) {
     BOT_ACTION_ = null;   // recording never stops the action itself
     if (ownsLock) { try { lock.releaseLock(); } catch (e) { /* already released */ } }
+    if (err && err.busy) throw err;   // another save has the turn: the action must not run next to it (telegramBusyReply_ answers)
     return false;
   }
   return true;

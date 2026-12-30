@@ -62,15 +62,15 @@ function stmtRecoverUnfinished_() {
   var map = stmtJournalRead_();
   var stale = Object.keys(map).filter(function (id) { return Date.now() - Number(map[id] || 0) > STMT_JOURNAL_STALE_MS_; });
   if (!stale.length) return 0;
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(5000)) return 0;   // a save is running: next time
+  var lock = LockService.getScriptLock(), owns = !lock.hasLock();
+  if (owns && !lock.tryLock(5000)) return 0;   // a save is running: next time
   var undone = 0;
   try {
     stale.forEach(function (id) {
       try { undoStatementBatch({ batchId: id }); undone++; } catch (e) { return; }
       stmtJournalForget_(id);
     });
-  } finally { lock.releaseLock(); }
+  } finally { if (owns) lock.releaseLock(); }
   if (undone) {
     var props = PropertiesService.getScriptProperties();
     props.setProperty(STMT_JOURNAL_NOTICE_PROP_, String(Number(props.getProperty(STMT_JOURNAL_NOTICE_PROP_) || 0) + undone));

@@ -113,7 +113,7 @@ function processPaymentNotices_(days, tracking, handled, results, mc) {
         processPaymentNoticeMessage_(message, tz, results, c.ids, c.banks, c.paymentMethods);
         if (tracking) { recordProcessedEmail_(messageId); handled[messageId] = true; }
       } catch (err) {
-        results.errors++;
+        if (!(err && err.busy)) results.errors++;
         console.error('processPaymentNoticeMessage_: ' + err);
       }
     });
