@@ -160,7 +160,9 @@ test("the Expected trace carries the window and the seasonal facts", () => {
   assert.equal(detail.ytdBreakdown.months.length, 12);
   assert.ok(Math.abs(detail.ytdBreakdown.levelPerMonth - 125) < 1e-6);
   assert.equal(detail.projection.seasonalYears, 3);
-  assert.ok(detail.projection.monthsLeft > 0);
+  // On 31 December nothing of the year is left to project.
+  if (today().slice(5) === "12-31") assert.equal(detail.projection.monthsLeft, 0);
+  else assert.ok(detail.projection.monthsLeft > 0);
 });
 
 test("budgets use the same seasonal 'Expected' as projections", () => {

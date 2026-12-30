@@ -3,7 +3,7 @@
 // Apple Pay entry waits for its charge. All values are made up.
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { freshApp, BCP_SENDER } = require("./helpers");
+const { freshApp, today, BCP_SENDER } = require("./helpers");
 
 const pay = (rt, body) => {
   rt.ctx.__k = rt.api("getApplePaySetup").key || rt.api("makeApplePayKey").key;
@@ -15,7 +15,7 @@ const setUp = () => {
   const { rt } = freshApp({ small: true });
   rt.run(`(function () { var b = getAllRows('Banks').find(function (x) { return x.name === 'BCP'; });
     appendRowObject('Payment Methods', { id: 'pm-fx', nickname: 'Test BCP card', type: 'debit', bank_id: b.id, last_4: '1234', currencies: 'PEN,USD' }); })()`);
-  const month = new Date().toISOString().slice(0, 7);
+  const month = today().slice(0, 7);   // the backend's month (Lima), not the UTC one: on a month's last evening UTC is already in the next
   rt.run(`setExchangeRate('USD', '${month}', 3.75)`);
   rt.run(`setExchangeRate('CRC', '${month}', 0.0074)`);
   rt.__before = new Set(rt.rows("Entries").map((e) => e.id));
