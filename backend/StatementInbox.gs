@@ -267,6 +267,9 @@ function sendTelegramText_(text) {
 }
 
 function updateRowFields_(sheetName, id, fields) {
+  return withScriptLockOnce_(function () { return updateRowFieldsNow_(sheetName, id, fields); });   // found and written in one turn (setEntryField_)
+}
+function updateRowFieldsNow_(sheetName, id, fields) {
   var sheet = getSheet(sheetName);
   var headers = getHeaders(sheet);
   var idx = findRowIndexById(sheet, headers, id);

@@ -327,7 +327,7 @@ function refundEditGuard_(entryId, fields) {
 function releaseRefundsOf_(purchaseId, mode) {
   var entries = getAllRows('Entries').filter(function (e) { return String(e.refund_of || '') === String(purchaseId); });
   var loans = getAllRows('Loans').filter(function (l) { return String(l.refund_of || '') === String(purchaseId); });
-  if (!entries.length && !loans.length) return;
+  if (!entries.length && !loans.length) return false;   // nothing touched: the purchase's row is where it was
   if (mode === 'delete') {
     var protectedIds = protectedLoanIds_();
     loans.forEach(function (l) {
@@ -336,7 +336,7 @@ function releaseRefundsOf_(purchaseId, mode) {
       if (l.transfer_entry_id) deleteEntry_(l.transfer_entry_id);
     });
     entries.forEach(function (e) { if (e.type !== 'transfer' && getEntryById_(e.id)) deleteEntry_(e.id); });
-    return;
+    return true;
   }
   var refundsCatId = null;
   entries.forEach(function (e) {
@@ -351,6 +351,7 @@ function releaseRefundsOf_(purchaseId, mode) {
     }
   });
   loans.forEach(function (l) { updateRowFields_('Loans', l.id, { refund_of: '' }); });
+  return true;
 }
 
 // What deleting this purchase must ask about (getEntryRepaymentLinks): its refunds, per currency.

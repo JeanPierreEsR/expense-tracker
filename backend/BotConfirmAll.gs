@@ -117,6 +117,9 @@ function botTakeCode_(key) {
 
 // The tap (arg = the button's "k:<token>") or the words (arg = '': everything ready right now).
 function botConfirmAll_(arg, replyTo) {
+  return withScriptLockOnce_(function () { return botConfirmAllNow_(arg, replyTo); });   // one turn: busy leaves the button unused
+}
+function botConfirmAllNow_(arg, replyTo) {
   var only = null;
   if (arg) {
     var m = /^k:([0-9a-f]{12})$/.exec(String(arg));

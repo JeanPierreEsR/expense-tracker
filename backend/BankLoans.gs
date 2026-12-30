@@ -127,6 +127,7 @@ function appendInstallmentRows_(loanId, rows, firstNumber) {
   });
 }
 
+// The loan's id comes from the request (saveIdOf_): sent again after a cut, the same loan is found and only what is missing is added.
 // payload: { friend_id | friend_name, amount, currency, date, payment_method_id, description, installments: [{due_date, principal, interest, fees}],
 //            opening?: true = a loan from before the app (no money entry, no account; `amount` is what is still owed and `installments` only
 //            the ones still to pay), first_number?: the bank's number of the first installment sent (default 1) }
@@ -147,9 +148,11 @@ function saveBankLoan(payload) {
   var asLender = !!payload.lender && businessOn_();
   if (!friendId) friendId = addFriend(asLender ? { name: payload.friend_name, role: 'lender' } : { name: payload.friend_name }).id;
   else if (asLender) markLender_(friendId);
+  var saveId = saveIdOf_(payload);
   if (terms) {
     checkMoneyFields_(payload);
-    var open = createLoan_({   // (not addLoan: a loan with no return date must not get its automatic one)
+    var open = (saveId && getAllRows('Loans').find(function (l) { return l.id === saveId; })) || createLoan_({
+      id: saveId,  // (not addLoan: a loan with no return date must not get its automatic one)
       friend_id: friendId, direction: 'i_owe_them', origin: 'cash', amount: bankRound_(payload.amount), currency: String(payload.currency || homeCurrency_()).toUpperCase(),
       date: payload.date, due_date: terms.end_date, payment_method_id: opening ? '' : (payload.payment_method_id || ''), description: payload.description || '',
       opening: opening, project_id: projectIdForLoan_(payload.project_id), company_id: companyIdForLoan_(payload.company_id, payload.project_id)
@@ -158,12 +161,14 @@ function saveBankLoan(payload) {
     return { loan: open, installments: loanInstallmentsOf_(open.id) };
   }
   var loan = addLoan({
+    client_id: saveId,
     friend_id: friendId, direction: 'i_owe_them', amount: bankRound_(payload.amount), currency: payload.currency,
     date: payload.date, due_date: rows[rows.length - 1].due_date, payment_method_id: opening ? '' : payload.payment_method_id,
     description: payload.description, opening: opening, project_id: payload.project_id, company_id: payload.company_id
   });
   ensureLoanInstallmentsSheet_();
-  appendInstallmentRows_(loan.id, rows, firstNumber);
+  var have = saveId ? loanInstallmentsOf_(loan.id).length : 0;   // the first try's, written in order
+  appendInstallmentRows_(loan.id, rows.slice(have), firstNumber + have);
   return { loan: loan, installments: loanInstallmentsOf_(loan.id) };
 }
 

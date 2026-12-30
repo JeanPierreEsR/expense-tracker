@@ -133,7 +133,10 @@ function doPostInner_(e) {
       // can retry the same update, which would otherwise run
       // handleTelegramUpdate_ (and its Confirm/Discard reply) twice.
       telegramNoteTicket_(body);   // a friend's copy: the relay's ticket for answering this chat (TelegramFriends.gs)
-      if (!isDuplicateTelegramUpdate_(body.update_id)) {
+      var seenBefore = true;
+      try { seenBefore = isDuplicateTelegramUpdate_(body.update_id); }
+      catch (busyErr) { try { telegramBusyReply_(body); } catch (e) { Logger.log('Telegram busy reply: ' + e.message); } }   // never a tap lost in silence
+      if (!seenBefore) {
         try {
           try { handleTelegramUpdate_(body); } finally { noteDataChange_(); }
           tgFollowNow_();      // the touched transactions' cards show them as they are now (TelegramButtons.gs)
@@ -360,14 +363,30 @@ function checkMoneyPayload_(action, payload) {
   walk(payload, 0);
 }
 
+// Every save waits its turn (owner's plan, 2026-12-30): two saves running at once (two phones, the app and a bot, the e-mail check)
+// could remove or change the row that had just moved into the place of another one. So every action takes the script lock, except the
+// ones below: looking ones, the ones that only talk to Google, Telegram or a mailbox for a long time (they would make every save
+// wait) and signing out (its own short locks). What those write is still safe one row at a time: whatever
+// changes or removes a row by its id takes the turn itself (withScriptLockOnce_ in setEntryField_, updateRowFields_, deleteEntry_…).
+// A new action takes its turn without doing anything here.
+var NO_TURN_PATTERN_ = /^(?:get|list|check|sync|preview|plan|find|compare|suggest|analyze|build|export|outlook|turnOn|turnOff|revoke|admin_(?:run|scan|process|check|compare|debug|email|gmail|list|telegram|automation|generate))/;
+var NO_TURN_ACTIONS_ = { logout: 1, cardPaymentCount: 1, programmedGuessBacktest: 1, programmedPaidCheck: 1, rulePackTwinCheck: 1,
+  submitPhotoJobText: 1, failPhotoJob: 1 };
+function takesTurn_(action) {
+  return !!ONCE_ACTIONS_[action] || (!NO_TURN_PATTERN_.test(String(action)) && !NO_TURN_ACTIONS_[action]);
+}
+
 function routeActionOnce_(action, payload) {
-  var id = payload && payload._requestId;
-  if (!id || !ONCE_ACTIONS_[action]) return routeAction(action, payload);
+  if (!takesTurn_(action)) return routeAction(action, payload);
+  var id = ONCE_ACTIONS_[action] && payload && payload._requestId;
   // The phone's ids are 36 characters; Google's cache refuses keys over 250, so a longer id is refused before anything is saved.
-  if (typeof id !== 'string' || id.length > 100) throw new Error(tr_('err.badRequest'));
+  if (id && (typeof id !== 'string' || id.length > 100)) throw new Error(tr_('err.badRequest'));
   var lock = LockService.getScriptLock();
-  waitLockOrBusy_(lock, 30000);   // plain words + code 'busy' when another save held it the whole time (Triggers.gs)
+  // Plain words + code 'busy' when another save held it the whole time (Triggers.gs). A save with no request id waits less, so its
+  // answer still reaches the phone, which gives up at 25 s and would send it again next to the first.
+  waitLockOrBusy_(lock, id ? 30000 : 15000);
   try {
+    if (!id) return routeAction(action, payload);
     var cache = CacheService.getScriptCache();
     var key = 'req:' + action + ':' + id;   // one action's answer is never handed to another that reused its id (testers 2.94.2)
     var seen = cache.get(key);
@@ -992,14 +1011,15 @@ function getHeaders(sheet) {
 
 // ---- Speed inside one save (owner, 2026-11-30: a confirm went to the Sheet 65 times, an edit 39) ----
 // While saveEntryAll runs, three things are remembered: (1) where each row sits (the id column, read once; every use checks the row's
-// own id, so a row moved by a deletion is never used: the column is read again); (2) the Entries tab's column names, dropped when it is
+// own id, so a row moved by a deletion is never used: the column is read again; while the save holds the turn (`held`) no other save
+// can move a row, so a write uses the remembered place without reading the column again, 2026-12-30); (2) the Entries tab's column names, dropped when it is
 // opened for a change (getSheet / headerSheet_) or any column is added (headerAdded_); (3) the rows of Loans and Settlements, dropped
 // when that tab is opened for a change. Outside a save nothing changes.
 var SAVE_MEMO_ = null;
 var SAVE_MEMO_ROWS_ = { 'Loans': true, 'Settlements': true };
 function withSaveMemo_(fn) {
   if (SAVE_MEMO_) return fn();
-  SAVE_MEMO_ = { ids: {}, headers: {}, rows: {}, cols: {} };
+  SAVE_MEMO_ = { ids: {}, headers: {}, rows: {}, cols: {}, held: LockService.getScriptLock().hasLock() };
   try { return fn(); } finally { SAVE_MEMO_ = null; }
 }
 function saveMemoDrop_(name) {
@@ -1303,6 +1323,11 @@ function findRowIndexById(sheet, headers, id) {
   var idCol = headers.indexOf('id');
   var lastRow = sheet.getLastRow();
   if (lastRow < 2) return -1;
+  var known = SAVE_MEMO_ && SAVE_MEMO_.held && SAVE_MEMO_.ids[sheet.getName()];
+  if (known) {
+    var at = known.indexOf(String(id));
+    if (at !== -1) return at + 2;   // (not among them: added since, so the column is read)
+  }
   var ids = sheet.getRange(2, idCol + 1, lastRow - 1, 1).getValues();
   if (SAVE_MEMO_) SAVE_MEMO_.ids[sheet.getName()] = ids.map(function (r) { return String(r[0]); });
   for (var i = 0; i < ids.length; i++) {
@@ -2593,6 +2618,9 @@ function listPendingEntries() {
 }
 
 function updateEntryFields(entryId, fields) {
+  return withScriptLockOnce_(function () { return updateEntryFieldsNow_(entryId, fields); });
+}
+function updateEntryFieldsNow_(entryId, fields) {
   fields = businessFieldsForUpdate_(entryId, fields);   // Business pack link cleaned (Business.gs); untouched when it is not involved
   fields = receiptFieldsForUpdate_(fields);   // a company copy's payment method and receipt (AccountantPackage.gs); dropped elsewhere
   fields = unitFieldsForUpdate_(entryId, fields);   // the unit checked against the entry's project (Units.gs)

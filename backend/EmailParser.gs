@@ -1140,7 +1140,7 @@ function processSenders_(senders, opts, tracking, handled, results, mc) {
         processOneMessage_(message, sender, results, c.ids, c.banks, c.paymentMethods, c.guessCtx);
         if (tracking) { recordProcessedEmail_(messageId); handled[messageId] = true; }
       } catch (err) {
-        results.errors++;
+        if (!(err && err.busy)) results.errors++;   // busy: read again next time, nothing failed
         console.error('processOneMessage_ (' + sender + '): ' + err);
       }
     });
@@ -1503,10 +1503,12 @@ function processOneMessage_(message, sender, results, existingExternalIds, banks
   if (payeeGuess) { ensureEntriesToPaymentMethodColumn_(); guess = { categoryId: entry.type === 'investment' ? '' : entry.category_id, reason: payeeGuess.reason, quiet: payeeGuess.quiet }; }
   noteEntryEmailDigits_(entry, fields, rule, banks);   // digits that matched no account: Needs review may offer to remember them (AccountCci.gs)
   botCardComing_(entry.id);   // its message follows below: the bots' catch-up must not send a second one (WhatsAppBot.gs)
-  appendRowObject('Entries', entry);
-  autoTagTravelEntry_(entry);   // Travel is Annual by default
+  var feeEntry = withScriptLockOnce_(function () {   // the entry, its tag and its fee in one turn; the lock is never held while reading mail
+    appendRowObject('Entries', entry);
+    autoTagTravelEntry_(entry);   // Travel is Annual by default
+    return appendEmailFeeEntry_(entry, fields);   // the operation's fee, its own waiting "Bank fees" entry (EmailFees.gs)
+  });
   results.created++;
-  var feeEntry = appendEmailFeeEntry_(entry, fields);   // the operation's fee, its own waiting "Bank fees" entry (EmailFees.gs)
   if (feeEntry) results.created++;
   try { noteBankMailSeen_(rule.bank, dateStr); } catch (err) { console.error('noteBankMailSeen_: ' + err); }   // More → Bank emails ticks this bank
   try { noteBankKindSeen_(rule, dateStr); } catch (err) { console.error('noteBankKindSeen_: ' + err); }   // ...and this kind of transaction
