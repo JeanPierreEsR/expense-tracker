@@ -1536,6 +1536,16 @@ function syncForgivenessAfterTelegramEdit_(entryId, before) {
   return tr_('bot.repaymentRefused', { reason: tr_('forgive.entryLocked') });
 }
 
+// The currency of an entry whose debt is already repaid or forgiven is put back, with the reason (repaidCurrencyBlock_, Loans.gs).
+function syncRepaidCurrencyAfterTelegramEdit_(entryId, before) {
+  var now = getEntryById_(entryId);
+  if (!now || !before || String(now.currency) === String(before.currency)) return '';
+  var block = repaidCurrencyBlockOf_(before, now);
+  if (!block) return '';
+  setEntryField_(entryId, 'currency', before.currency);
+  return tr_('bot.repaymentRefused', { reason: block.text });
+}
+
 // opts.keepWaiting: a waiting entry is NOT confirmed (and gets no "not confirmed" note): the edits come before a conversion
 // into a loan or repayment ("loan Ana, account BCP"), which takes the entry out of Needs review itself.
 function applyEditCommand_(entryId, text, opts) {
@@ -1594,7 +1604,9 @@ function applyEditCommand_(entryId, text, opts) {
   if (repaymentRefusal) appliedFields = appliedFields.filter(function (f) { return f !== 'amount'; });
   var forgivenessRefusal = syncForgivenessAfterTelegramEdit_(entryId, entryBefore);
   if (forgivenessRefusal) appliedFields = appliedFields.filter(function (f) { return f !== 'amount' && f !== 'currency'; });
-  loanRefusal = loanRefusal || repaymentRefusal || forgivenessRefusal;   // one note, whichever record said no
+  var currencyRefusal = syncRepaidCurrencyAfterTelegramEdit_(entryId, entryBefore);
+  if (currencyRefusal) appliedFields = appliedFields.filter(function (f) { return f !== 'currency'; });
+  loanRefusal = loanRefusal || repaymentRefusal || forgivenessRefusal || currencyRefusal;   // one note, whichever record said no
   if (loanRefusal && !appliedFields.length) {
     return { message: loanRefusal, entry: getEntryById_(entryId), categoryName: null };
   }
@@ -2217,13 +2229,33 @@ function deleteEntryNow_(entryId) {
     }
     throw new Error(tr_('notice.busy'));
   };
+  // Its debts go first and the entry last (owner's plan, 2026-12-30): a delete cut off halfway leaves the entry to delete again, never a
+  // debt with no expense. Tags and the bill can wait: alone they show nowhere, and a repeat takes them.
+  var leftovers = function () {
+    deleteRowsWhere_('Entry Tags', function (row) { return row.entry_id === entryId; });
+    deleteEntryBill_(entryId);
+  };
   var found = place();
-  if (!found) return;
+  if (!found) {   // a first try cut off after the entry went
+    if (!getAllRows('Entry Deletions').some(function (r) { return String(r.entry_id) === String(entryId); })) recordEntryDeletions_([entryId]);
+    deleteEntrySplitsAndLoansForEntry_(entryId);
+    leftovers();
+    return;
+  }
   // A purchase with refunds (Refunds.gs): they are kept as plain Refunds income, or removed with it when the person chose so.
   var typeCol = headers.indexOf('type');
   if (headers.indexOf('refund_of') !== -1 && typeCol !== -1 && found.vals[typeCol] === 'expense') {
     // (a refund deleted with it may have moved its row)
     if (releaseRefundsOf_(entryId, REFUND_RELEASE_MODE_)) { found = place(); if (!found) return; }
+  }
+  // Nothing to do for an entry that was never split (most): see deleteEntrySplitsAndLoansForEntry_ in Loans.gs.
+  var mineOf = function (r) { return r.entry_id === entryId; };
+  if (getAllRows('Entry Splits').some(mineOf) || getAllRows('Loans').some(function (l) { return l.origin === 'entry' && mineOf(l); })) {
+    var goingBefore = ENTRIES_GOING_;
+    if (!goingBefore) { ENTRIES_GOING_ = {}; ENTRIES_GOING_[entryId] = true; }   // about to go: no need to mark it changed
+    try { deleteEntrySplitsAndLoansForEntry_(entryId); } finally { ENTRIES_GOING_ = goingBefore; }
+    found = place();   // (its row may have moved meanwhile)
+    if (!found) return;
   }
   if (changeLogOn_('Entries')) {   // the change log keeps what was deleted (ChangeLog.gs, company copies)
     var obj = {};
@@ -2237,11 +2269,5 @@ function deleteEntryNow_(entryId) {
   deleteSheetRows_(sheet, found.row, 1);
   recordEntryDeletions_([entryId]);
   if (goneRow) detractionAfterDelete_([goneRow]);
-  // A no-op for an entry that was never split (the common case, and every
-  // pending/review-queue entry today, since Phase 5's split UI is only on
-  // confirmed entries) — see deleteEntrySplitsAndLoansForEntry_ in
-  // Loans.gs for what it does when there's something to clean up.
-  deleteEntrySplitsAndLoansForEntry_(entryId);
-  deleteRowsWhere_('Entry Tags', function (row) { return row.entry_id === entryId; });
-  deleteEntryBill_(entryId);
+  leftovers();
 }

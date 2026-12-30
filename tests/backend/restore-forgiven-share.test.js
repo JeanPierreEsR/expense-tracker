@@ -16,11 +16,21 @@ function setup() {
   rt.api("forgiveLoan", { id: loan.id, amount: 54.6, category_id: cat.id, date: today() });
   return { rt, shared, bea, loan };
 }
+// What a delete of several did until 2026-12-30: the expense went to Recently deleted and its forgiven debt stayed, unlinked. Copies made
+// then are still there for 30 days. (Now such an expense is left out: it is deleted on its own, and what was forgiven goes with it.)
+function oldDelete(rt, id) {
+  rt.run(`(function (id) {
+    snapshotEntriesForUndo_([id]);
+    deleteRowsWhere_('Entries', function (r) { return r.id === id; });
+    deleteRowsWhere_('Entry Splits', function (r) { return r.entry_id === id; });
+    getAllRows('Loans').filter(function (l) { return l.entry_id === id; }).forEach(function (l) { updateRowFields_('Loans', l.id, { entry_id: '' }); });
+  })(${JSON.stringify(id)})`);
+}
 const beaLoans = (rt, bea) => rt.rows("Loans").filter((l) => l.friend_id === bea.id);
 
 test("restore links the forgiven debt back; saving the expense again makes no new debt", () => {
   const { rt, shared, bea, loan } = setup();
-  rt.api("deleteEntries", { ids: [shared.id] });
+  oldDelete(rt, shared.id);
   assert.equal(beaLoans(rt, bea).length, 1, "the forgiven debt is kept");
   assert.equal(String(beaLoans(rt, bea)[0].entry_id || ""), "", "…unlinked while its expense is gone");
   rt.api("restoreDeletedEntries", { ids: [shared.id] });
@@ -35,7 +45,7 @@ test("restore links the forgiven debt back; saving the expense again makes no ne
 
 test("the one-time repair links the forgiven debt back and removes the duplicate made before the fix", () => {
   const { rt, shared, bea, loan } = setup();
-  rt.api("deleteEntries", { ids: [shared.id] });
+  oldDelete(rt, shared.id);
   rt.api("restoreDeletedEntries", { ids: [shared.id] });
   // The state the old restore left: the forgiven debt unlinked, and a new open one from the next save.
   rt.run(`updateRowFields_('Loans', ${JSON.stringify(loan.id)}, { entry_id: '' })`);
@@ -53,10 +63,18 @@ test("the one-time repair links the forgiven debt back and removes the duplicate
 
 test("the repair leaves alone an open debt with a repayment, or a different amount", () => {
   const { rt, shared, bea, loan } = setup();
-  rt.api("deleteEntries", { ids: [shared.id] });
+  oldDelete(rt, shared.id);
   rt.api("restoreDeletedEntries", { ids: [shared.id] });
   rt.run(`updateRowFields_('Loans', ${JSON.stringify(loan.id)}, { entry_id: '' })`);
   rt.api("saveEntrySplits", { entryId: shared.id, splits: [{ friend_id: bea.id, amount: 50 }] });
   rt.run("healRelinkForgivenShares_()");
   assert.equal(beaLoans(rt, bea).length, 2, "amounts differ: not the same share, nothing touched");
+});
+
+test("deleting several leaves out an expense with something forgiven, and changes nothing on it", () => {
+  const { rt, shared, bea } = setup();
+  const r = rt.api("deleteEntries", { ids: [shared.id] });
+  assert.deepEqual(r.kept, [{ id: shared.id, reason: "repaidLoans" }]);
+  assert.equal(beaLoans(rt, bea)[0].entry_id, shared.id);
+  assert.equal(beaLoans(rt, bea)[0].status, "forgiven");
 });

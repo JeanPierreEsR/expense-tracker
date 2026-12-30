@@ -307,6 +307,7 @@ let confirmingPendingId = null;
 let businessAutoPick_ = false;   // true while the form's company was put there by companyDefaultPick_, not by the person
 // The date the entry had when its edit form was opened: a save that leaves it alone does not send it (withoutUnchangedDate_).
 let editingEntryOriginalDate_ = null;
+let editingEntryOriginalMoney_ = null;   // moneyKey_ of the entry as its form opened: a changed currency is checked before the save
 let editingRefundEntry_ = null;   // the saved entry open in the form, for its refund line (Refunds)
 let refundOfPick_ = null;   // "+" form, income in Refunds: the purchase it gave money back for
 // Set while the new-entry sheet was opened from a programmed item's Mark as paid: the saved entry is linked to it.
@@ -5932,6 +5933,7 @@ document.getElementById("entry-form").addEventListener("submit", async (e) => {
         // "Not an exchange": the marker goes, and a description that still starts with "Currency exchange" would make it one again.
         ...(legKind === "unexchange" ? { exchange: "", description: description.replace(/^(Currency exchange|Cambio de moneda)/i, tr("xleg.transferWord")) } : {})
       }, id);
+      if (!await currencyChangeOk_(id, fields)) return;   // the form stays open with what was typed
       // null (not an expense, never was) means "don't touch splits" — see
       // queueEntryEdit_. Sent as [] rather than null whenever the entry
       // IS (or was) splittable, even with nothing in it — that's how
@@ -9541,6 +9543,7 @@ async function startEditEntry(entry) {
   resetEntryRepayChoose_();   // "Choose which loans this pays" (when it becomes a repayment): today's loans, nothing ticked
   editingEntryId = entry.id;
   editingEntryOriginalDate_ = entry.date || null;
+  editingEntryOriginalMoney_ = moneyKey_(entry);
   editingEntrySummary_ = describeForConfirm_(entry.description || entry.merchant || "", formatAmount(entry.amount, entry.currency), entry.date);
   editingEntryWasSplittable = typeCanSplit_(entry.type);
   editingEntryOriginalType = entry.type;
@@ -9752,6 +9755,7 @@ function exitEditMode() {
   setEntryLoading_("");
   editingEntryId = null;
   editingEntryOriginalDate_ = null;
+  editingEntryOriginalMoney_ = null;
   editingEntryWasSplittable = false;
   editingEntryOriginalType = null;
   editingEntryRecurringId_ = ""; editingEntryRecurringMonth_ = "";
@@ -9882,6 +9886,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
   let confirmText = tr("confirm.deleteEntry", { what: summary || tr("confirm.thisEntry") });
   let repaymentsChoice;   // set when the expense's loans were repaid: the choice sheet then replaces the OK / Cancel box
   let exchangePartner = null;   // the other side of a currency exchange, when this entry is one side
+  let forgivenToo = null;   // the "Forgave…" entries of its debts: they go with it
   let heldTax = null;   // interest with tax kept for SUNAT: that debt goes with it
   let refundsChoice = "";   // a purchase with refunds: "delete" (with it) or "keep" (as Refunds income)
   if (["transfer", "expense", "income"].includes(originalType)) {
@@ -9890,6 +9895,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
     if (stillHere && !stillHere()) return false;   // the person left this entry while the server answered: no question out of nowhere
     exchangePartner = links.exchangePartner || null;
     heldTax = links.withholding || null;
+    forgivenToo = links.forgivenToo;
     if (links.forgiveness) {
       const f = links.forgiveness;
       confirmText = tr(f.direction === "they_owe_me" ? "delete.forgivenessTheyOweMe" : "delete.forgivenessIOweThem", { friend: f.friend });
@@ -9899,12 +9905,12 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
       return false;
     }
     if (links.refunds && links.refunds.length) {
-      repaymentsChoice = await askRepaymentChoice_("repayChoice.expenseTitle", links.refunds);
+      repaymentsChoice = await askRepaymentChoice_("repayChoice.expenseTitle", links.refunds, null, forgivenTooNote_(links.forgivenToo));
       if (!repaymentsChoice) return false;
     }
     // A purchase with refunds (Refunds.gs): delete them too, or keep them as Refunds income. This question replaces the plain one.
     if (links.purchaseRefunds) {
-      const ans = await askConfirmApp_(tr("refund.deleteAsk", { what: summary || tr("confirm.thisEntry"), amount: formatAmount(links.purchaseRefunds.amount, links.purchaseRefunds.currency) }),
+      const ans = await askConfirmApp_(tr("refund.deleteAsk", { what: summary || tr("confirm.thisEntry"), amount: formatAmount(links.purchaseRefunds.amount, links.purchaseRefunds.currency) }) + (repaymentsChoice ? "" : forgivenTooNote_(links.forgivenToo)),
         tr("confirmBtn.deleteBoth"), { choices: [{ label: tr("refund.keepRefund"), value: "keep" }] });
       if (!ans) return false;
       refundsChoice = ans === "keep" ? "keep" : "delete";
@@ -9931,6 +9937,7 @@ async function confirmAndDiscardEntry_(id, originalType, summary, onConfirmed, s
       confirmText = tr(r.direction === "they_owe_me" ? "delete.repaymentFrom" : "delete.repaymentTo", { friend: r.friend, cur: r.currency, total: moneyFmt(r.total) });
     }
   }
+  confirmText += forgivenTooNote_(forgivenToo);
   if (heldTax) confirmText += "\n\n" + tr("delete.withholdingToo", { amount: formatAmount(heldTax.amount, heldTax.currency) });
   if (!repaymentsChoice && !refundsChoice && !await askConfirmApp_(confirmText, tr("confirmBtn.delete"))) return false;
   // One side of a currency exchange: the other side is a separate entry. Offer to delete it too, so half an exchange
@@ -10478,6 +10485,24 @@ function findQueuedEdit_(id) {
 // server that read dates a day early (a friend's copy not yet updated, Sheet in another time zone) got that wrong date back on every
 // save and stored it: one more day lost each time (an expense edited once: Oct 26 -> Oct 24; a loan saved four times: Oct 28 ->
 // Oct 24). Not applied while an earlier save of this entry is still queued (its typed date has not reached the server) or for a new entry.
+// The currencies of an entry: its own and, when it was paid in another one, that one too.
+function moneyKey_(e) { return [e.currency || "", Number(e.paid_amount) > 0 ? e.paid_currency || "" : ""].join("|"); }
+
+// The currency of an entry whose debt was already repaid (or forgiven) can't change (owner, 2026-12-30). Asked before the form closes, so
+// nothing typed is lost. A repayment on record: its editor opens OVER the form, to point it at other loans or delete it; Save again then
+// goes through. True = go on saving.
+async function currencyChangeOk_(id, fields) {
+  if (!(meta && meta.capabilities && meta.capabilities.currencyChangeCheck) || !editingEntryWasSplittable) return true;
+  const queued = findQueuedEdit_(id);
+  if (moneyKey_(fields) === editingEntryOriginalMoney_ && !(queued && queued.fields && queued.fields.currency !== undefined)) return true;
+  const ask = { id, fields: { type: fields.type, date: fields.date || editingEntryOriginalDate_, currency: fields.currency, amount: fields.amount, paid_currency: fields.paid_currency, paid_amount: fields.paid_amount } };
+  const { blocked } = await saveTurn_(() => callApi("checkEntryCurrencyChange", ask));   // (after a repayment just changed, which may still be on its way)
+  if (!blocked) return true;
+  if (!blocked.transfer_entry_id) throw new Error(blocked.text);
+  if (await askConfirmApp_(blocked.text, tr("confirmBtn.chooseLoans"), { plain: true })) await openRepaymentEditorForEntry_(blocked.friend_id, blocked.friend, blocked.transfer_entry_id, { over: true });
+  return false;
+}
+
 function withoutUnchangedDate_(fields, id) {
   const queued = findQueuedEdit_(id);
   if (queued && queued.fields && queued.fields.date !== undefined) return fields;
@@ -41426,12 +41451,22 @@ function askOpeningDebtForRepay_({ friendId, direction, currency, amount, date }
   });
 }
 
-function askRepaymentChoice_(titleKey, rows, labelKeys) {
+// Added to the question before a shared entry or a loan is deleted: what was forgiven on it goes too (owner, 2026-12-30).
+// `rows` = [{ friend, currency, direction, amount }], or nothing.
+function forgivenTooNote_(rows) {
+  return (rows || []).map((r) => "\n\n" + tr(r.direction === "they_owe_me" ? "delete.forgivenTooMine" : "delete.forgivenTooTheirs", { friend: r.friend, amount: formatAmount(r.amount, r.currency) })).join("");
+}
+// The same for one loan (getLoanDeleteInfo).
+function loanForgivenRows_(info, friend, direction) {
+  return info.forgiven > 0.004 ? [{ friend, currency: info.currency, direction, amount: info.forgiven }] : [];
+}
+
+function askRepaymentChoice_(titleKey, rows, labelKeys, note) {
   return new Promise((resolve) => {
     const backdrop = document.getElementById("repay-choice-backdrop");
     const list = rows.map((r) => `${r.friend} (${r.currency} ${moneyFmt(r.total)})`).join(", ");
     document.getElementById("repay-choice-title").textContent = tr(titleKey);
-    document.getElementById("repay-choice-text").textContent = tr("repayChoice.text", { list });
+    document.getElementById("repay-choice-text").textContent = tr("repayChoice.text", { list }) + (note || "");
     document.getElementById("repay-choice-keep").textContent = tr(labelKeys ? labelKeys.keep : "repayChoice.keep");
     document.getElementById("repay-choice-keep-hint").textContent = tr("repayChoice.keepHint");
     document.getElementById("repay-choice-cancel").textContent = tr(labelKeys ? labelKeys.cancel : "repayChoice.cancel");
@@ -41461,10 +41496,11 @@ async function deleteOrphanLoan_(l, friend) {
     let info;
     try { info = await callApi("getLoanDeleteInfo", { id: l.id }); } finally { hideToast_(loading); }
     let repayments;
+    const forgivenNote = forgivenTooNote_(loanForgivenRows_(info, friend.name, l.direction));
     if (info.hasRepayments) {
-      repayments = await askRepaymentChoice_("repayChoice.loanTitle", [{ friend: friend.name, currency: info.currency, total: info.paid }]);
+      repayments = await askRepaymentChoice_("repayChoice.loanTitle", [{ friend: friend.name, currency: info.currency, total: info.paid }], null, forgivenNote);
       if (!repayments) return;
-    } else if (!await askConfirmApp_(tr("loanDetail.confirmDeleteOrphan", { amount: `${l.currency} ${moneyFmt(l.amount)}`, date: listDate_(l.date) }), tr("confirmBtn.delete"))) {
+    } else if (!await askConfirmApp_(tr("loanDetail.confirmDeleteOrphan", { amount: `${l.currency} ${moneyFmt(l.amount)}`, date: listDate_(l.date) }) + forgivenNote, tr("confirmBtn.delete"))) {
       return;
     }
     markDeleting_("loan:" + l.id);
@@ -41569,7 +41605,8 @@ async function openRepaymentHistory_(friendId, friendName, projectId, netText) {
 
 // From a repayment's entry in Home straight to "Edit this repayment": the person's screen, then their repayment history,
 // then that repayment's edit sheet (each opens over the last, so closing one lands on the one before).
-async function openRepaymentEditorForEntry_(friendId, friendName, transferEntryId) {
+// `over`: opened from an entry's form that stays open underneath; nothing else is opened, now or after the save.
+async function openRepaymentEditorForEntry_(friendId, friendName, transferEntryId, { over = false } = {}) {
   // 1. The sheet the person needs opens first, after ONE call (it shows "Loading…" at once).
   const sheet = document.getElementById("reassign-modal-backdrop");
   sheet.classList.add("reassign-loading");
@@ -41592,8 +41629,9 @@ async function openRepaymentEditorForEntry_(friendId, friendName, transferEntryI
     sheet.classList.remove("reassign-loading");
     return;
   }
-  historyCtx_ = { friendId, friendName, projectId: "", netText: "", data: h };
+  historyCtx_ = { friendId, friendName, projectId: "", netText: "", data: h, over };
   openReassignRepayment_(line);
+  if (over) return;
   // 2. The person's screen and their repayment history are loaded UNDER the sheet, in the background: the next two modals
   // are given lower layers than the sheet, so closing the sheet lands on them already there.
   const z = Number(sheet.style.zIndex) || topModalZIndex;
@@ -41868,6 +41906,7 @@ document.getElementById("reassign-record-btn").addEventListener("click", () => {
   saveBehindScreen_(() => callApi("recordRepaymentEntry", body), async () => {
     refreshEntriesInBackground_();
     await refreshLoans();
+    if (ctx.over) return;   // back on the entry's form
     await openLoanDetail(ctx.friendId, ctx.friendName, ctx.projectId);
     await openRepaymentHistory_(ctx.friendId, ctx.friendName, ctx.projectId, document.getElementById("loan-detail-subtitle").textContent);
   });
@@ -41895,6 +41934,7 @@ document.getElementById("reassign-delete").addEventListener("click", async () =>
   saveBehindScreen_(() => callApi("deleteRepayment", { id: repaymentId }), async () => {
     refreshEntriesInBackground_();
     await refreshLoans();
+    if (ctx.over) return;   // back on the entry's form
     await openLoanDetail(ctx.friendId, ctx.friendName, ctx.projectId);
     await openRepaymentHistory_(ctx.friendId, ctx.friendName, ctx.projectId, document.getElementById("loan-detail-subtitle").textContent);
   });
@@ -41927,6 +41967,7 @@ document.getElementById("reassign-save").addEventListener("click", () => {
       await openLoanDetail(applyFriend.id, applyFriend.name);
       return;
     }
+    if (ctx.over) return;   // back on the entry's form
     await openLoanDetail(ctx.friendId, ctx.friendName, ctx.projectId);
     await openRepaymentHistory_(ctx.friendId, ctx.friendName, ctx.projectId, document.getElementById("loan-detail-subtitle").textContent);
   });
@@ -43996,10 +44037,11 @@ document.getElementById("loan-delete-btn").addEventListener("click", async () =>
     let info;
     try { info = await loanDeleteInfo_(editingLoanId); } finally { hideToast_(loading); }
     let repayments;
+    const forgivenNote = forgivenTooNote_(loanForgivenRows_(info, loanWho, info.direction));
     if (info.hasRepayments) {
-      repayments = await askRepaymentChoice_("repayChoice.loanTitle", [{ friend: loanWho, currency: info.currency, total: info.paid }]);
+      repayments = await askRepaymentChoice_("repayChoice.loanTitle", [{ friend: loanWho, currency: info.currency, total: info.paid }], null, forgivenNote);
       if (!repayments) return;
-    } else if (!practiceNoConfirm_(isPracticeLoanText_(loanDesc)) && !await askConfirmApp_(tr("loanModal.confirmDelete", { what: describeForConfirm_(loanDesc || loanWho, loanAmt ? `${loanCur} ${loanAmt}` : "", loanDesc && loanWho ? loanWho : "") }), tr("confirmBtn.delete"))) {
+    } else if (!practiceNoConfirm_(isPracticeLoanText_(loanDesc)) && !await askConfirmApp_(tr("loanModal.confirmDelete", { what: describeForConfirm_(loanDesc || loanWho, loanAmt ? `${loanCur} ${loanAmt}` : "", loanDesc && loanWho ? loanWho : "") }) + forgivenNote, tr("confirmBtn.delete"))) {
       return;
     }
     // Saving standard: the form closes at once; the loan's row says "Deleting…" until the server is done.

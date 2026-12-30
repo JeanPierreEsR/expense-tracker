@@ -400,13 +400,13 @@ function refundAndDeleteRepaidLoan_(loan) {
   // An auto-offset is a pair of rows (one on each loan): remove the other half so that loan owes again.
   var otherLoanIds = {};
   mine.forEach(function (s) { if (s.offset_loan_id) otherLoanIds[s.offset_loan_id] = true; });
-  deleteRowsWhere_('Settlements', function (s) {
-    return (s.loan_id === loan.id) || (s.offset_loan_id === loan.id && otherLoanIds[s.loan_id]);
-  });
+  deleteRowsWhere_('Settlements', function (s) { return s.offset_loan_id === loan.id && otherLoanIds[s.loan_id]; });
   Object.keys(otherLoanIds).forEach(updateLoanStatusFromSettlements_);
-  deleteRowsWhere_('Loans', function (row) { return row.id === loan.id; });
 
-  if (realPaid > 0.004) {
+  // The loan the other way is written first and the old one goes last, its id made from the old one's: a delete cut off in between is
+  // finished by the repeat, never twice and never with the money paid back forgotten.
+  var refundId = clientSaveId_({ client_id: loan.id }) ? derivedSaveId_(String(loan.id), 4) : Utilities.getUuid();
+  if (realPaid > 0.004 && !getAllRows('Loans').some(function (l) { return l.id === refundId; })) {
     var what = loan.description || tr_('label.sharedExpense');
     var friend = getAllRows('Friends').find(function (f) { return f.id === loan.friend_id; });
     ensureLoansTransferEntryColumn_();
@@ -424,7 +424,7 @@ function refundAndDeleteRepaidLoan_(loan) {
     });
     var friendPaid = loan.direction === 'they_owe_me';   // the friend had paid the owner (else the owner had paid the friend)
     var refund = {
-      id: Utilities.getUuid(),
+      id: refundId,
       friend_id: loan.friend_id,
       direction: friendPaid ? 'i_owe_them' : 'they_owe_me',
       origin: 'cash',
@@ -443,6 +443,8 @@ function refundAndDeleteRepaidLoan_(loan) {
     if (refund.project_id) ensureBusinessSheets_();
     appendRowObject('Loans', refund);
   }
+  deleteRowsWhere_('Settlements', function (s) { return s.loan_id === loan.id; });
+  deleteRowsWhere_('Loans', function (row) { return row.id === loan.id; });
 }
 
 // Wording of the loan that holds a payment whose loan was deleted (owner's choice, 2026-10-27).
@@ -640,6 +642,89 @@ function loanForgivenAmount_(loan, settled) {
   var parts = loanForgivenPartsTotal_(loan);
   var whole = (loan.status === 'forgiven' && loan.forgiveness_entry_id) ? Math.max(0, (Number(loan.amount) || 0) - (settled || 0) - parts) : 0;
   return parts + whole;
+}
+
+// The entries that forgiving this loan booked, and how much they forgave: { ids, amount }.
+function forgivenessEntriesOf_(loan) {
+  var ids = loanForgivenParts_(loan).map(function (p) { return String(p.entry_id || ''); });
+  if (loan.forgiveness_entry_id) ids.push(String(loan.forgiveness_entry_id));
+  var amount = 0;
+  ids = ids.filter(function (id) {
+    var e = id ? getEntryById_(id) : null;
+    if (e) amount += Math.abs(Number(e.amount));
+    return !!e;
+  });
+  return { ids: ids, amount: round2_(amount) };
+}
+// A loan about to be deleted: what forgiving it booked is deleted first, and the loan reads as never forgiven. The loan's marks go last,
+// so a delete cut off in between finds them again.
+function dropForgivenessOf_(loan) {
+  var marked = loan.forgiveness_entry_id || loanForgivenParts_(loan).some(function (p) { return p.entry_id; });
+  if (!marked) return;
+  forgivenessEntriesOf_(loan).ids.forEach(function (id) { deleteEntry_(id); });
+  var clear = { status: 'outstanding' };
+  ['forgiveness_entry_id', 'forgiven_parts', 'forgiven_with'].forEach(function (k) { if (loan[k]) clear[k] = ''; });
+  updateRowFields_('Loans', loan.id, clear);
+  updateLoanStatusFromSettlements_(loan.id);
+}
+// What was forgiven on the debts of a shared entry, for the delete question: [{ friend, currency, direction, amount }].
+function entryForgivenSummary_(entryId, loans) {
+  var out = [];
+  (loans || getAllRows('Loans')).forEach(function (l) {
+    if (l.origin !== 'entry' || l.entry_id !== entryId || !(l.forgiveness_entry_id || loanForgivenParts_(l).length)) return;
+    var amount = forgivenessEntriesOf_(l).amount;
+    if (amount > 0.004) out.push({ friend: friendNameOf_(l.friend_id), currency: l.currency, direction: l.direction, amount: amount });
+  });
+  return out;
+}
+function friendNameOf_(id) {
+  var f = getAllRows('Friends').find(function (x) { return x.id === id; });
+  return f ? f.name : '';
+}
+
+// The currency of a debt already repaid, forgiven or canceled out never changes with its entry: soles paid back would count as dollars
+// (owner's plan, 2026-12-30). null = the change is fine, else { reason, text, friend, friend_id, transfer_entry_id }: the reason and the
+// repayment to open, where the person points it at other loans or deletes it.
+function repaidCurrencyBlock_(entryId, fields) {
+  if (!fields || ['currency', 'paid_currency', 'paid_amount'].every(function (k) { return fields[k] === undefined; })) return null;
+  var before = getEntryById_(entryId);
+  return before ? repaidCurrencyBlockOf_(before, Object.assign({}, before, fields)) : null;
+}
+function repaidCurrencyBlockOf_(before, after) {
+  if (!typeCanSplit_(before.type)) return null;
+  if (entryDebtBasis_(after).currency === entryDebtBasis_(before).currency && String(after.currency) === String(before.currency)) return null;
+  var entryIds = {};
+  entryIds[before.id] = true;
+  purchaseSiblings_(before).forEach(function (s) { entryIds[s.id] = true; });   // the parts of one purchase share its currency
+  var settled = protectedLoanIds_();
+  var loan = getAllRows('Loans').find(function (l) {
+    if (l.origin !== 'entry' || !entryIds[l.entry_id] || !settled[l.id]) return false;
+    var plain = l.direction === 'i_owe_them' && after.type !== 'income';
+    var basis = entryDebtBasis_(after);
+    var next = groupDebtFields_(l.friend_id, Number(l.amount), plain ? String(after.currency) : basis.currency, after.date, String(l.currency), plain ? null : basis.charged(Number(l.amount)));
+    return String(next.currency) !== String(l.currency);
+  });
+  if (!loan) return null;
+  var friend = friendNameOf_(loan.friend_id);
+  var mine = getAllRows('Settlements').filter(function (s) { return s.loan_id === loan.id; });
+  var paid = mine.filter(function (s) { return !s.offset_loan_id; });
+  var out = { friend: friend, friend_id: loan.friend_id, transfer_entry_id: '' };
+  if (paid.length) {
+    out.reason = 'repaid';
+    out.transfer_entry_id = String((paid.find(function (s) { return s.transfer_entry_id; }) || {}).transfer_entry_id || '');
+    var total = formatAmountText_(round2_(paid.reduce(function (n, s) { return n + Number(s.amount); }, 0)), loan.currency);
+    out.text = tr_(loan.direction === 'they_owe_me' ? 'curRepaid.theyPaid' : 'curRepaid.iPaid', { friend: friend, amount: total });
+  } else if (mine.length) {
+    out.reason = 'offset';
+    out.text = tr_('curRepaid.offset', { friend: friend });
+  } else {
+    out.reason = 'forgiven';
+    out.text = tr_('curRepaid.forgiven', { friend: friend, amount: formatAmountText_(forgivenessEntriesOf_(loan).amount || Number(loan.amount), loan.currency) });
+  }
+  return out;
+}
+function checkEntryCurrencyChange(payload) {
+  return { blocked: repaidCurrencyBlock_(payload.id, payload.fields) };
 }
 
 // Which loan (and which part, null for a whole-loan forgiveness) does this entry belong to as a forgiveness? null if none.
@@ -1086,8 +1171,7 @@ function updateLoan(payload) {
 // Without a choice a loan with repayments is refused, as before.
 function deleteLoan(loanId, repayments) {
   var loan = getAllRows('Loans').find(function (l) { return l.id === loanId; });
-  if (!loan) return;
-  deleteLoan_(loan, loanId, repayments);
+  if (loan) deleteLoan_(loan, loanId, repayments);   // (gone already: a first try cut off after it; what is left still goes)
   if (SpreadsheetApp.getActiveSpreadsheet().getSheetByName('Loan Installments')) {
     deleteRowsWhere_('Loan Installments', function (r) { return r.loan_id === loanId; });
   }
@@ -1107,6 +1191,7 @@ function deleteLoan_(loan, loanId, repayments) {
     if (repayments !== 'cancel' && repayments !== 'keep') {
       throw new Error(tr_('loan.noDeleteWithRepayment'));
     }
+    dropForgivenessOf_(loan);
     if (loan.transfer_entry_id) deleteEntry_(loan.transfer_entry_id);
     if (repayments === 'keep') {
       refundAndDeleteRepaidLoan_(loan);
@@ -1116,6 +1201,7 @@ function deleteLoan_(loan, loanId, repayments) {
     }
     return;
   }
+  dropForgivenessOf_(loan);
 
   if (loan.transfer_entry_id) {
     deleteEntry_(loan.transfer_entry_id);
@@ -1133,18 +1219,21 @@ function deleteLoan_(loan, loanId, repayments) {
 function cancelLoanRepayments_(loanId) {
   ensureSettlementsOffsetColumn_();
   ensureSettlementsTransferEntryColumn_();
-  var mine = getAllRows('Settlements').filter(function (s) { return s.loan_id === loanId; });
+  var all = getAllRows('Settlements');
+  var mine = all.filter(function (s) { return s.loan_id === loanId; });
   var transferIds = {};
   var otherLoanIds = {};
   mine.forEach(function (s) {
     if (s.offset_loan_id) otherLoanIds[s.offset_loan_id] = true;
     else if (s.transfer_entry_id) transferIds[s.transfer_entry_id] = true;
   });
-  deleteRowsWhere_('Settlements', function (s) {
-    return s.loan_id === loanId || (s.offset_loan_id === loanId && otherLoanIds[s.loan_id]);
+  var going = {};
+  all.forEach(function (s) {
+    if (s.loan_id === loanId || (s.offset_loan_id === loanId && otherLoanIds[s.loan_id])) going[s.id] = true;
   });
-  Object.keys(otherLoanIds).forEach(updateLoanStatusFromSettlements_);
-  Object.keys(transferIds).forEach(recalculateRepaymentTransferEntry_);
+  Object.keys(otherLoanIds).forEach(function (id) { updateLoanStatusFromSettlements_(id, going); });
+  Object.keys(transferIds).forEach(function (id) { recalculateRepaymentTransferEntry_(id, going); });
+  deleteRowsWhere_('Settlements', function (s) { return going[s.id] === true; });   // last: they say what is left to do
 }
 
 // What deleting this loan would do to its repayments, for the choice screen.
@@ -1159,6 +1248,8 @@ function getLoanDeleteInfo(payload) {
   var anyRepayment = getAllRows('Settlements').some(function (s) { return s.loan_id === loan.id; });
   return {
     exists: true,
+    direction: loan.direction,
+    forgiven: forgivenessEntriesOf_(loan).amount,   // its "Forgave…" entries go with it: the question says so
     hasRepayments: anyRepayment,
     paid: realPaid,
     currency: loan.currency,
@@ -1216,12 +1307,15 @@ function forgivenessAfterRepayments_(loan, settlements, repaid) {
     if (loan.forgiven_with) last['with'] = String(loan.forgiven_with);
     var short = Number(loan.amount) - repaid - loanForgivenPartsTotal_(loan) - last.amount;
     if (!dropped.length && !gone(loan.forgiven_with) && short <= 0.006) return loan;   // (the forgiven amount was rounded to the cent)
-    (gone(loan.forgiven_with) ? dropped : kept).push(last);
+    // (already a part: a first try was cut off right after writing it)
+    if (!kept.concat(dropped).some(function (p) { return String(p.entry_id) === String(entry.id); })) (gone(loan.forgiven_with) ? dropped : kept).push(last);
   }
-  if (!whole && !dropped.length) return loan;
+  // Open again, but still naming as its forgiveness an entry that is now a part: cut off before the name was cleared.
+  var halfOpen = !whole && !!loan.forgiveness_entry_id && kept.some(function (p) { return String(p.entry_id) === String(loan.forgiveness_entry_id); });
+  if (!whole && !dropped.length && !halfOpen) return loan;
   ensureLoansForgivenPartsColumn_();
   var fields = { forgiven_parts: kept.length ? JSON.stringify(kept) : '' };
-  if (whole) { fields.status = 'outstanding'; fields.forgiveness_entry_id = ''; }   // (the caller works out the right status)
+  if (whole || halfOpen) { fields.status = 'outstanding'; fields.forgiveness_entry_id = ''; }   // (the caller works out the right status)
   if (loan.forgiven_with) fields.forgiven_with = '';
   updateRowFields_('Loans', loan.id, fields);
   dropped.forEach(function (p) { deleteEntry_(p.entry_id); });
@@ -1307,10 +1401,13 @@ function restoreForgiveness_(snap) {
   });
 }
 
-function updateLoanStatusFromSettlements_(loanId) {
+// `going` ({ settlement id: true }): repayment rows about to be deleted, counted as gone already. They are deleted last, so a delete cut
+// off halfway still finds them when it is sent again (owner's plan, 2026-12-30).
+function updateLoanStatusFromSettlements_(loanId, going) {
+  going = going && typeof going === 'object' ? going : {};   // (also called by forEach, whose second argument is a number)
   var loan = getAllRows('Loans').find(function (l) { return l.id === loanId; });
   if (!loan) return;
-  var mine = getAllRows('Settlements').filter(function (s) { return s.loan_id === loanId; });
+  var mine = getAllRows('Settlements').filter(function (s) { return s.loan_id === loanId && !going[s.id]; });
   var repaid = mine.reduce(function (sum, s) { return sum + Number(s.amount); }, 0);
   loan = forgivenessAfterRepayments_(loan, mine, repaid);
   if (loan.status === 'forgiven') return;
@@ -1362,10 +1459,11 @@ function recordSettlementRow_(loanId, date, amount, paymentMethodId, offsetLoanI
 // with no single correct owner once they diverge, leaving them alone
 // (editable by hand on the Entry itself, same as any other entry) beats
 // guessing which row's edit should win.
-function recalculateRepaymentTransferEntry_(transferEntryId) {
+function recalculateRepaymentTransferEntry_(transferEntryId, going) {
+  going = going && typeof going === 'object' ? going : {};   // as in updateLoanStatusFromSettlements_
   if (!transferEntryId) return;
   var total = getAllRows('Settlements')
-    .filter(function (s) { return s.transfer_entry_id === transferEntryId; })
+    .filter(function (s) { return s.transfer_entry_id === transferEntryId && !going[s.id]; })
     .reduce(function (sum, s) { return sum + Number(s.paid_currency ? s.paid_amount : s.amount); }, 0);   // (the money that moved, in its own currency)
   if (total <= 0.004) {
     deleteEntry_(transferEntryId);
@@ -2307,10 +2405,10 @@ function deleteRepaymentInto_(payload) {
   var forgivenBefore = forgivenessSnap_(Object.keys(loanIds));
   try {
     markCentsForgivenWith_(rows);
-    deleteRowsWhere_('Settlements', function (s) { return rowIds[s.id]; });
-    Object.keys(loanIds).forEach(updateLoanStatusFromSettlements_);
-    if (entrySnap) deleteEntry_(entrySnap.id);
+    Object.keys(loanIds).forEach(function (id) { updateLoanStatusFromSettlements_(id, rowIds); });
     extraSnaps.forEach(function (e) { deleteEntry_(e.id); });
+    if (entrySnap) deleteEntry_(entrySnap.id);
+    deleteRowsWhere_('Settlements', function (s) { return rowIds[s.id]; });   // last: a repeat finds the repayment by them
   } catch (err) {
     try {
       var present = {};
@@ -2676,7 +2774,7 @@ function entryRepaidLoansSummary_(entryId) {
   var settlements = getAllRows('Settlements');
   var out = {};
   getAllRows('Loans').forEach(function (l) {
-    if (l.origin !== 'entry' || l.entry_id !== entryId || l.status === 'forgiven') return;
+    if (l.origin !== 'entry' || l.entry_id !== entryId || (l.status === 'forgiven' && !l.forgiveness_entry_id)) return;
     var paid = settlements.reduce(function (sum, s) { return s.loan_id === l.id && !s.offset_loan_id ? sum + Number(s.amount) : sum; }, 0);
     if (paid <= 0.004) return;
     var key = l.friend_id + '|' + l.currency + '|' + l.direction;
@@ -2930,6 +3028,8 @@ function getEntryRepaymentLinks(payload) {
   var out = getEntryRepaymentLinksBase_(payload, read);
   var refundsOf = out ? purchaseRefundSummary_(payload.id) : null;   // a purchase with refunds: Delete asks what happens to them (Refunds.gs)
   if (refundsOf) out.purchaseRefunds = refundsOf;
+  var forgivenToo = out ? entryForgivenSummary_(payload.id, read.loans) : [];   // the "Forgave…" entries go with the debt: the question says so
+  if (forgivenToo.length) out.forgivenToo = forgivenToo;
   var held = out && !out.loan ? withholdingsOfEntry_(payload.id, read.loans) : [];   // the tax kept on this interest goes with it: the question says so
   if (held.length) out.withholding = { amount: withheldTotal_(held), currency: held[0].currency };
   // A split purchase is deleted whole: what friends repaid on ANY part is asked about at once (PurchaseParts.gs).
@@ -2940,6 +3040,8 @@ function getEntryRepaymentLinks(payload) {
       siblings.forEach(function (s) {
         out.refunds = (out.refunds || []).concat(entryRepaidLoansSummary_(String(s.id)));
         // Refunds recorded on any part: Delete asks once what happens to them, for the whole purchase (plan step 3).
+        var f = entryForgivenSummary_(String(s.id), read.loans);
+        if (f.length) out.forgivenToo = (out.forgivenToo || []).concat(f);
         var r = purchaseRefundSummary_(String(s.id));
         if (r) out.purchaseRefunds = { amount: Math.round(((out.purchaseRefunds ? out.purchaseRefunds.amount : 0) + r.amount) * 100) / 100, currency: r.currency };
       });
@@ -3026,6 +3128,9 @@ function discardEntryWithRepayments_(entryId, repayments) {
   var links = getEntryRepaymentLinks({ id: entryId });
   var held = links.withholding ? withholdingsOfEntry_(entryId) : [];
   refuseWithholdingPaid_(held);
+  // With the debt gone there is nothing forgiven any more (owner's plan, 2026-12-30): the "Forgave…" entries go with it, and the debt is
+  // then handled like any other one below (its repayments kept or cancelled, as the person chose).
+  getAllRows('Loans').forEach(function (l) { if (l.origin === 'entry' && l.entry_id === entryId) dropForgivenessOf_(l); });
   // 'cancel': the repayments made on this expense's loans are cancelled with it. Any other
   // value keeps them (as refund loans, see refundAndDeleteRepaidLoan_).
   if (repayments === 'cancel') {
@@ -3053,10 +3158,11 @@ function discardEntryWithRepayments_(entryId, repayments) {
   if (links.repayment) {
     var touched = {};
     var going = getAllRows('Settlements').filter(function (s) { return s.transfer_entry_id === entryId; });
-    going.forEach(function (s) { touched[s.loan_id] = true; });
+    var goingIds = {};
+    going.forEach(function (s) { touched[s.loan_id] = true; goingIds[s.id] = true; });
     markCentsForgivenWith_(going);
+    Object.keys(touched).forEach(function (id) { updateLoanStatusFromSettlements_(id, goingIds); });
     deleteRowsWhere_('Settlements', function (s) { return s.transfer_entry_id === entryId; });
-    Object.keys(touched).forEach(updateLoanStatusFromSettlements_);
   }
   var asPart = getEntryById_(entryId);
   deleteEntry_(entryId);

@@ -880,6 +880,7 @@ function routeActionSwitch_(action, payload) {
     case 'discardEntries': return discardEntries(payload);
     case 'getEntryRepaymentLinks': return getEntryRepaymentLinks(payload);
     case 'checkEntryTypeChange': return checkEntryTypeChange(payload);
+    case 'checkEntryCurrencyChange': return withRowsMemo_(function () { return checkEntryCurrencyChange(payload); });
     case 'releaseEntryRepaidLoans': return releaseEntryRepaidLoans(payload);
     case 'updateEntry': return updateEntryFromApp_(payload);
     case 'convertPendingToTransfer': return convertPendingToTransfer(payload);

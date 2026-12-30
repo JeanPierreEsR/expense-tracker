@@ -130,14 +130,15 @@ const mail = (rt) => { rt.svc.props.set("FEATURES", "gmail,keepawake"); bcpEmail
 test("a save during the bank e-mail check never lands on another entry", () => atOnce(timer, del(I.early), mail));
 
 // ---- cut off at every write, then sent again ----
-function cutOff(a) {
+function cutOff(a, prep) {
+  const ready = () => { const rt = world(); if (prep) { prep(rt); rt.ctx = rt.other(); } return rt; };
   let clean, writes = 0;
-  { const rt = world(); hook = (s, w) => { if (w) writes++; }; const r = a(rt.ctx); hook = null; assert.ok(r.ok, r.error); clean = state(rt); }
+  { const rt = ready(); hook = (s, w) => { if (w) writes++; }; const r = a(rt.ctx); hook = null; assert.ok(r.ok, r.error); clean = state(rt); }
   assert.ok(writes > 1);
   const wrong = [];
   // "one": that write fails and the save goes on to its own clean-up; "all": Google stops the run there.
   for (const all of [false, true]) for (let n = 1; n <= writes; n++) {
-    const rt = world(); let k = 0, dead = false;
+    const rt = ready(); let k = 0, dead = false;
     hook = (s, w) => { if (dead) throw new Error("stopped"); if (w && ++k === n) { dead = all; throw new Error("stopped at " + s); } };
     a(rt.ctx); hook = null; holder = null;   // (Google gives the lock back when a run ends)
     const r = a(rt.other());
@@ -162,6 +163,26 @@ const conv = (p) => Object.assign({ friend_id: I.friend, direction: "they_owe_me
   ["a shared expense turned into a loan", once("convertEntryToLoan", conv({ entry_id: I.split, amount: 60 }))],
   ["money that arrived turned into a repayment", once("convertEntryToRepayment", conv({ entry_id: I.money, amount: 25, overpay_pending_ok: true }))]
 ].forEach(([name, a]) => test("cut off halfway, sent again: " + name + " ends as if nothing had happened", () => cutOff(a)));
+
+// Deletes (2026-12-30): the debt goes first and the entry last, so the same delete sent again finds what is left.
+const owedBy = (rt) => rt.rows("Loans").find((l) => l.entry_id === I.split);
+const paid = (amount) => (rt) => rt.api("recordRepayment", { friend_id: I.friend, direction: "they_owe_me", amount, currency: "PEN", date: DAY, payment_method_id: I.pm, allocations: [{ loan_id: owedBy(rt).id, amount }] });
+const forgave = (amount) => (rt) => rt.api("forgiveLoan", { id: owedBy(rt).id, amount, category_id: I.cat, date: DAY });
+const both = (rt) => { paid(12)(rt); forgave(8)(rt); };
+let repaymentId = "";
+const delRepayment = (ctx) => save("deleteRepayment", { id: repaymentId })(ctx);
+const remember = (f) => (rt) => { f(rt); repaymentId = rt.rows("Settlements").find((s) => s.loan_id === owedBy(rt).id).id; };
+[
+  ["a shared expense", discard(I.split)],
+  ["a shared expense partly forgiven", discard(I.split), forgave(8)],
+  ["a shared expense repaid, repayment kept", save("discardEntry", { id: I.split, repayments: "keep" }), paid(20)],
+  ["a shared expense repaid, repayment cancelled", save("discardEntry", { id: I.split, repayments: "cancel" }), paid(20)],
+  ["a shared expense repaid and forgiven, kept", save("discardEntry", { id: I.split, repayments: "keep" }), both],
+  ["a shared expense repaid and forgiven, cancelled", save("discardEntry", { id: I.split, repayments: "cancel" }), both],
+  ["several at once, one of them shared", once("deleteEntries", { ids: [I.split, I.early] })],
+  ["a repayment", delRepayment, remember(paid(20))],
+  ["a repayment, the rest forgiven", delRepayment, remember(both)]
+].forEach(([name, a, prep]) => test("a delete cut off halfway, sent again: " + name, () => cutOff(a, prep)));
 
 test("turning an entry into a loan never leaves the money in neither place, wherever it stops", () => {
   const a = once("convertEntryToLoan", conv({ entry_id: I.out, amount: 45 }));
