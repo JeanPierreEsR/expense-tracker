@@ -255,7 +255,7 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
 .type-tab.active[data-type="expense"] { background: var(--expense); color: white; border-color: var(--expense); }
 .type-tab.active[data-type="income"] { background: var(--income); color: white; border-color: var(--income); }
 .type-tab.active[data-type="investment"] { background: var(--investment); color: white; border-color: var(--investment); }
-.type-tab.active[data-type="transfer"] { background: var(--transfer); color: white; border-color: var(--transfer); }
+.type-tab.active[data-type="transfer"] { background: var(--muted); color: white; border-color: var(--muted); }   /* darker grey: white reads at 5:1 (Paola) */
 
 .overview-type-tabs { grid-template-columns: repeat(2, 1fr); margin-bottom: 4px; }
 
@@ -314,7 +314,7 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
 .nav-btn > span:last-child { white-space: nowrap; }
 
 .nav-btn.active {
-  color: var(--accent);   /* a touch darker than --accent: this label is small, so it needs the stronger contrast */
+  color: var(--accent-dark);   /* darker than --accent: this label is small, and --accent on this grey is 4.3:1 (testers, 2026-12-29) */
   background: var(--bg);
 }
 
@@ -2204,6 +2204,7 @@ body.income-revealed .sens-mask { display: none; }
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: 8px;
   padding: 12px 0;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
@@ -3401,7 +3402,7 @@ button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 
 /* ---- More → Bank emails screen (two views: By bank / By transaction) ---- */
 .be-tabs { display: flex; gap: 0; margin: 14px 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
-.be-tab { flex: 1 1 auto; min-height: 44px; padding: 0 8px; border: 0; background: var(--card); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; white-space: nowrap; cursor: pointer; }
+.be-tab { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 4px 8px; border: 0; background: var(--card); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
 .be-tab + .be-tab { border-left: 1px solid var(--border); }
 .be-tab.active { background: var(--accent); color: var(--white); }
 .be-kinds { list-style: none; margin: 8px 0 0; padding: 0; }
@@ -3870,6 +3871,19 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .be-fwd-row .bm-status-addr { min-width: 0; }
 .be-fwd-add { display: flex; align-items: stretch; gap: 8px; margin-top: 8px; }   /* box and button keep one height at any text size */
 .be-fwd-add input { flex: 1; min-width: 0; }
+.be-fwd-row + .be-fwd-row { border-top: 1px solid var(--border); }
+.be-fwd-who { min-width: 0; }
+.be-fwd-who .bm-status-addr { display: block; }
+/* "Where do your bank emails arrive?" (2026-12-22): the picked mailbox's steps and each address's state. */
+label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; color: var(--text); font-size: 0.875rem; font-weight: 600; }
+.mail-route-lead { margin: 12px 0 4px; }
+.outlook-code { margin: 4px 0; font-size: 1.5rem; font-weight: 700; letter-spacing: 0.1em; }
+.mail-route-btns { display: flex; flex-wrap: wrap; gap: 0 8px; }
+.mail-route-btns .add-inline, .mail-route-btns .add-inline + .add-inline { margin: 0; }
+.bm-steps.mail-route-steps { font-size: 0.875rem; color: var(--text); }
+.mail-route-status { display: block; margin-bottom: 8px; font-size: 0.8125rem; font-weight: 600; }
+.mail-route-status.ok { color: var(--positive); }
+.mail-route-status.wait { color: var(--warn-text); }
 .be-fwd-row .add-inline, .be-fwd-add .add-inline, .be-fwd-add .add-inline + .add-inline { margin: 0; flex: none; }
 
 /* Extra features: one on/off switch per extra (2026-11-04). A checkbox drawn as an iPhone-style switch. */
@@ -3924,7 +3938,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .stmt-charge-rate { margin: 2px 0 0; }
 .stmt-charge-option { padding: 6px 0; border-top: 1px dashed var(--border); }
 .review-charge-match { margin: 8px 0 0; padding: 8px 10px; border-radius: var(--r-md); background: var(--accent-bg); font-size: 0.875rem; }
-.review-charge-match .review-charge-btn { margin: 8px 0 0; background: var(--white); }
+.review-charge-match .stmt-choice { margin: 8px 0 0; background: var(--white); }
 .charge-paid-line { white-space: nowrap; }
 .charge-rate { margin: 4px 0 0; color: var(--text); }
 .charge-line-error { color: var(--danger); margin: 4px 0 0; font-size: 0.875rem; }
@@ -3936,6 +3950,14 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .screen-load-failed { margin: 0 0 12px; padding: 16px; background: var(--card); border-radius: var(--r-lg); text-align: center; }
 .state-error-icon { font-size: 1.5rem; }
 .state-error-text { margin: 6px 0 10px; font-size: 1rem; color: var(--text); }
+#screen-loans.load-failed #loans-settled-card, #screen-loans.load-failed #loans-moves-card,
+#screen-loans.load-failed .loans-unreadable { display: none; }
+/* The line over the last known figures (no internet, or an update that failed: setOldFigures_). */
+.screen-old-figures .add-inline { display: inline; margin: 0; }
+.screen-old-figures .add-inline[hidden] { display: none; }
+.screen:has(> .screen-old-figures) :is(#loans-updating, #projections-updating) { display: none; }   /* the line itself says "Updating…" */
+#months-needs-net, #months-card.needs-net > :not(h2):not(#months-needs-net) { display: none; }
+#months-card.needs-net #months-needs-net { display: block; }
 #screen-overview.load-failed > .card:not(#period-selector-card),
 #screen-budgets.load-failed > .card:not(#period-selector-card) { display: none; }
 /* Overview, Custom with no dates chosen: only the date choice and its line, no figures (testers, 2026-11-07) */
@@ -3948,6 +3970,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
   background: var(--warn-bg); color: var(--warn-text); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
 .period-pending-line[hidden] { display: none; }
 /* Home's month card: what waits in Needs review is not in its numbers (journeys run, 2026-11-17); same look as the period line. */
+.home-personal-line { font-size: 0.8125rem; line-height: 1.4; color: var(--muted); margin: 2px 0 6px; }
 .home-wait-line { display: block; width: 100%; margin: 6px 0 10px; padding: 10px 12px; min-height: 44px; border: none; border-radius: var(--r-md);
   background: var(--warn-bg); color: var(--warn-text); font: inherit; font-size: 0.875rem; text-align: left; cursor: pointer; }
 .ov-sum-grid.folded .ov-sum-tile.investment, .ov-sum-grid.folded .ov-sum-tile.loans { display: none; }
@@ -3960,7 +3983,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .ov-card-chevron { color: var(--muted); font-weight: 400; }
 .loans-ov-owed { margin: 8px 0 0; }
 .loans-ov-owed-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 4px 0; }
-.loans-ov-owed-row b { display: flex; flex-direction: column; align-items: flex-end; white-space: nowrap; }
+.loans-ov-owed-row b { display: flex; flex-direction: column; align-items: flex-end; text-align: right; }   /* wraps at very large text sizes instead of running off (Paola) */
 .loans-ov-owed[hidden] { display: none; }
 /* Spending pace screen (owner, 2026-11-07) */
 .pace-screen { display: flex; flex-direction: column; }
@@ -4194,7 +4217,7 @@ body:has(.currency-modal-backdrop:not([hidden])):has(#app-undo-toast:not([hidden
    second lines under an amount ("Total …", the original currency, .original-amt / .hint). Amounts inside a sentence stay plain.
    A new amount on its own gets one of these classes (or is added here). Kept last so it wins over the older per-screen sizes. */
 .entry-amount .primary-amt, .day-head .day-total, .expected-recurring-amount .primary-amt, .expected-recurring-item-amount,
-.summary-value, .ov-sum-tile .summary-value, .loans-ov-owed-row b, .home-pace-lines .pace-col > b,
+.summary-value, .ov-sum-tile .summary-value, .loans-ov-owed-row b, .ov-personal-amt, .home-pace-lines .pace-col > b,
 .balance-row-amount, .balances-totals-line, .budgets-summary-value, .loan-total-values, .loan-row-amount, .loan-detail-row-amount,
 .recurring-row-amount, .review-item-amount, .drilldown-projection-amount, .tidy-group-total, .trip-phase-value, .notyet-amount,
 .inproc-total, .charge-line-amount, .tidy-samples .tidy-amt {
@@ -4237,7 +4260,7 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .ld-head-side { display: block; }
 .ld-head-side + .ld-head-side { margin-top: 6px; }
 .ld-head-label { display: block; font-size: 0.8125rem; color: var(--muted); }
-.ld-head-amt { display: block; font-size: 1.5rem; font-weight: 700; white-space: nowrap; }
+.ld-head-amt { display: block; font-size: 1.5rem; font-weight: 700; overflow-wrap: anywhere; }
 .ld-head-amt.pos { color: var(--income); }
 
 /* A neutral secondary button: full width, grey outline (design review batch 3: an action that must not look like the main one). */
@@ -4251,6 +4274,7 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .loan-forgive-pick .loan-forgive-choice > span:first-child { display: flex; flex-direction: column; min-width: 0; }
 
 /* "+" → Repayment: what is owed, under the person (design review batch 3). */
+.paid-other-result { font-weight: 600; margin: 14px 0; }
 .repayment-nothing-owed.owed-some { color: var(--text); font-weight: 600; }
 
 /* The "+" form's Save stays at the bottom of the sheet while it scrolls (design review batch 4). */
@@ -4299,8 +4323,12 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .review-item-top { cursor: pointer; }
 .review-quick-cat { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0; border: none; background: none; font: inherit; font-size: 0.875rem; color: var(--muted); text-align: left; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-quick-cat-missing { color: var(--accent); font-weight: 600; }
+/* A chosen category wraps to two lines instead of being cut, and a narrow phone gives it more room ("Restaurantes" at 375 px; testers, 2026-12-29). */
+.review-quick-cat { white-space: normal; line-height: 1.2; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; align-content: center; }
+@media (max-width: 400px) { .review-quick { gap: 4px; } }
 .review-quick-cat-missing { white-space: normal; overflow: visible; line-height: 1.2; }   /* "Choose a category…" wraps instead of being cut (Wilmer 375 px, Paola large text) */
 .review-quick-confirm { flex: none; min-height: 44px; padding: 0 16px; border: none; border-radius: var(--r-pill); background: var(--accent); color: var(--white); font: inherit; font-weight: 600; cursor: pointer; }
+@media (max-width: 400px) { .review-quick-confirm { padding: 0 10px; } }
 .review-more-closed .review-item-secondary-actions { display: none; }
 .review-item .review-more-actions { display: block; margin-top: 8px; }
 .review-item.review-collapsed .review-more-actions { display: none; }
@@ -4420,6 +4448,8 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 .fold-head > .fold-end { margin-left: auto; padding-left: 10px; }
 /* Programmed this month: its summary always on its own line under the title, from the left (owner, 2026-11-17). */
 .fold-head > .expected-head-sum.fold-end { flex-basis: 100%; margin-left: 0; padding-left: 0; }
+.expected-head-old { margin: 2px 0 0; font-size: 0.875rem; color: var(--muted); }
+.expected-group-old { margin: 0 0 8px; }
 /* A checkbox row with an ⓘ after its words. */
 .info-row { display: flex; align-items: center; }
 .info-row > .checkbox-row { flex: 0 1 auto; }
@@ -4460,7 +4490,7 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 .drilldown-projection-label .info-pair > .info-btn { margin-left: 6px; }
 /* My profile → WhatsApp bot: the setup code wraps, so the whole code is visible before copying it (2026-11-16). */
-#wa-code { white-space: pre-wrap; word-break: break-all; }
+#wa-code, #tg-code { white-space: pre-wrap; word-break: break-all; }
 /* Needs review: "This is my Salary for August" (2026-11-17), ticked when the match is clear; Confirm answers it. */
 .review-plan-match { display: flex; align-items: center; gap: 8px; margin: 4px 0 8px; font-size: 0.875rem; }
 /* Its tick box is a real tick box (owner, 2026-11-21: the global box style drew it as a wide empty text box). */
@@ -4484,7 +4514,7 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 .due-block input[type="date"] { width: 100%; }
 /* WhatsApp invitation code (owner, 2026-11-19): big and spaced so it reads out easily */
 .wa-invite-code { font-size: 1.25rem; font-weight: 700; letter-spacing: 0.08em; margin: 4px 0 8px; user-select: all; }
-#wa-invite { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
+#wa-invite, #tg-invite { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--border); }
 
 /* A company copy's Overview (Business 2, piece 4): what it does not need is hidden; its two cards reuse the owed-row look. */
 #screen-overview.company-ov #overview-scope-row,
@@ -4493,6 +4523,13 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 #screen-overview.company-ov #months-card,
 #screen-overview.company-ov #ov-annual-views,
 #screen-overview.company-ov #loans-ov-card { display: none; }
+/* Personal money apart, under the company's result (one-company copies, 2026-12-24). */
+#ov-personal { margin-top: 10px; }
+.ov-personal-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%; min-height: 44px; padding: 6px 0; margin: 0; box-sizing: border-box; background: none; border: 0; border-bottom: 1px solid var(--border); color: var(--text); font: inherit; font-size: 0.875rem; text-align: left; }
+button.ov-personal-row { cursor: pointer; }
+.ov-personal-row[hidden] { display: none; }
+.ov-personal-amt { flex: none; white-space: nowrap; }
+.ov-personal-left { border-bottom: 0; }
 .co-ov-total { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 8px; }
 .co-funding-row { width: 100%; background: none; border: 0; border-bottom: 1px solid var(--border); padding: 10px 0; text-align: left; color: inherit; font: inherit; cursor: pointer; }
 .co-funding-row:last-child { border-bottom: 0; }
@@ -4562,6 +4599,8 @@ h2.screen-title > .info-btn, h3 > .info-btn { vertical-align: -1px; }
 .partner-kind { display: flex; gap: 8px; align-items: flex-start; padding: 6px 0; min-height: 44px; box-sizing: border-box; font-weight: 400; }
 .partner-kind input { margin-top: 4px; }
 .partner-kind span { display: flex; flex-direction: column; }
+.interest-value-row { display: flex; gap: 8px; align-items: center; }
+.interest-value-row > * { margin: 0; min-width: 0; flex: 1; }
 .partner-kind small { font-size: 0.75rem; color: var(--muted); }
 
 /* Split between projects (Business 2, piece 6): one row per project, its amount and its share. */
@@ -4746,3 +4785,4 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 .pm-also-list { display: flex; flex-wrap: wrap; gap: 8px; }
 .pm-also-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--r-pill); padding: 0 4px 0 12px; font-size: 0.8125rem; min-height: 44px; }
 .pm-also-x { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; }
+#change-category-btn, #recurring-change-category-btn { color: var(--accent-dark); }   /* small link: 4.5:1 (Paola) */

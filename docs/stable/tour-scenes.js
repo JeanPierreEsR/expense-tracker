@@ -675,7 +675,8 @@
   };
 
   // The Needs review card of Home, as the app draws it, opened: a short row with a quick category pick and a one-tap Confirm.
-  // opts.hint: the grey line under the title (default: the app's own "Caught automatically from your email").
+  // opts.hint: the grey line under the title (default: the app's own "Caught automatically from your email"); bare: none, and no quick row; desc, amt, line:
+  // the entry's name, amount and an extra grey line.
   function reviewCard(parent, ctx, opts) {
     const tr = ctx.tr;
     const card = h("div", "card review-queue", null, parent);
@@ -683,13 +684,15 @@
     const h2 = h("h2", null, null, bh);
     const toggle = h("div", "review-toggle", null, h2);
     h("span", null, tr("review.title") + " (1)", toggle); h("span", "review-toggle-chev", "›", toggle);
-    h("p", "hint", (opts && opts.hint) || tr("review.intro"), card);
+    if (!(opts && opts.bare)) h("p", "hint", (opts && opts.hint) || tr("review.intro"), card);
     const item = h("div", "review-item review-collapsed review-more-closed", null, card);
     const top = h("div", "review-item-top", null, item);
     const left = h("div", null, null, top);
-    h("div", "review-item-desc", "Cafe Luna", left);
+    h("div", "review-item-desc", (opts && opts.desc) || "Cafe Luna", left);
     h("div", "review-item-meta", fmtDay(0) + " · " + tr("type.expense").toLowerCase(), left);
-    h("div", "review-item-amount", out(ctx, 48), top);
+    if (opts && opts.line) h("div", "review-item-meta review-listed-price", opts.line, left);
+    h("div", "review-item-amount", (opts && opts.amt) || out(ctx, 48), top);
+    if (opts && opts.bare) return card;   // the entry alone: no room for the quick category and Confirm
     const quick = h("div", "review-quick", null, item);
     h("span", "review-quick-cat", tr("review.pickCategory"), quick);
     const confirm = h("button", "review-quick-confirm", tr("review.confirm"), quick); confirm.type = "button"; confirm.tabIndex = -1;
@@ -770,6 +773,30 @@
       ];
     }
   };
+  // Connect Outlook: a bank e-mail in the Outlook mailbox arrives by itself in Needs review (2026-12-29).
+  SCENES["new.outlook"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const p = device(stage, ctx, { header: false, h: WN_H });
+      p.mail = h("div", "card ts-mail", null, p.scroll);
+      p.mail.style.marginTop = "24px";   // clear of the "Example" tag, as in the Apple Pay picture
+      const ic = h("span", "row-icon", null, p.mail); ic.innerHTML = ctx.icon ? ctx.icon("mail") : "";
+      const who = h("div", "ts-mail-who", null, p.mail);
+      h("b", null, "Outlook", who);
+      h("div", "hint", "Cafe Luna", who);
+      h("b", null, out(ctx, 48), p.mail);
+      p.arrow = h("div", "ts-arrow", "↓", p.scroll); p.arrow.hidden = true;
+      p.review = reviewCard(p.scroll, ctx); p.review.hidden = true;
+      return p;
+    },
+    timeline(p) {
+      return [
+        [0, () => { p.arrow.hidden = true; p.review.hidden = true; }],
+        [1000, () => { p.arrow.hidden = false; }],
+        [1400, () => { p.review.hidden = false; p.review.classList.add("ts-pop"); }]
+      ];
+    }
+  };
   // Balances move at once: on Overview, the debit card's balance drops by the purchase just saved, its row says "Saving…" for a
   // moment, then the exact figure stays (2026-11-30).
   SCENES["new.balances-now"] = {
@@ -824,57 +851,82 @@
       }]];
     }
   };
-  // An income shared with a friend: the friend's part arrives in the Loans tab's "You owe" card.
-  SCENES["new.split-income"] = {
-    hold: 3000,
+  // The app without internet: Home still shows, an expense recorded there waits, and goes by itself when the connection is back (2026-12-29).
+  SCENES["new.offline"] = {
+    hold: 3500,
     build(stage, ctx) {
-      const tr = ctx.tr;
-      const p = device(stage, ctx, { nav: "loans", h: WN_H });
-      const c = cardHead(p.scroll, tr("loans.youOwe"), ["plus"]);
-      p.totalRow = h("div", "budgets-summary-row", null, c.card); p.totalRow.hidden = true;
-      h("span", "budgets-summary-label", tr("loans.totalYouOwe"), p.totalRow);
-      p.total = h("span", "loan-total-values", "", p.totalRow);
-      p.list = h("div", null, null, c.card);
-      p.empty = h("p", "hint", tr("loans.noneYouOwe"), c.card);
+      const p = device(stage, ctx, { nav: "entries", fab: true, h: WN_H });
+      p.offline = h("p", "hint review-check-status", ctx.tr("check.offline"), p.scroll);
+      p.offline.style.margin = "0 0 12px";   // in the app it hangs from the card above it; here the header would cut it
+      p.list = entriesCard(p.scroll, ctx);
+      p.list.add({ cat: "restaurants", amt: out(ctx, 48), net: -48 });
       return p;
     },
     timeline(p, ctx) {
-      return [[0, () => {}], [800, () => {
-        p.empty.hidden = true; p.totalRow.hidden = false;
-        const r = h("div", "loan-row ts-enter", null, p.list);
-        h("span", "loan-row-name", "Ana", r);
-        h("span", "loan-row-amount i-owe", out(ctx, 100), r);
-        p.total.textContent = out(ctx, 100);
-      }]];
+      return [
+        [0, () => {}],
+        [1000, () => {
+          const r = p.list.add({ cat: "groceries", amt: out(ctx, 25.5), net: -25.5 }, true);
+          p.wait = h("div", "entry-queue-status", ctx.tr("entry.waitingNet"), r.querySelector(".entry-left"));
+        }],
+        [3400, () => { p.offline.style.visibility = "hidden"; p.wait.remove(); }]   // back online: sent by itself
+      ];
     }
   };
-  // Pay only the loans you pick: ticking a loan turns "Pay only the selected loans" on, and the payment goes to that loan only.
-  SCENES["new.pay-selected"] = {
-    hold: 3000,
+  // An Uber ride: the card's charge and Uber's receipt become one waiting entry with both prices (2026-12-29).
+  SCENES["new.uber"] = {
+    hold: 3500,
     build(stage, ctx) {
-      const tr = ctx.tr;
-      const p = device(stage, ctx, { nav: "loans", h: WN_H });
-      cardHead(p.scroll, tr("loans.owesYou"), ["plus"]);
-      const s = sheetOpen(p, tr("transfer.kind.repayment"));
-      p.rows = [[-20, tr("scene.cat.restaurants"), 40], [-6, tr("loanDetail.sharedExpense"), 25]].map(([d, what, amt]) => {
-        const row = h("label", "settle-choose-row", null, s);
-        const box = h("input", null, null, row); box.type = "checkbox"; box.tabIndex = -1;
-        h("span", null, tr("reassign.rowLeft", { date: fmtDay(d), what, cur: ctx.home, amount: ctx.money(amt) }), row);
-        const assigned = h("span", "settle-choose-assigned", "", row);
-        return { box, assigned, amt };
-      });
-      const lim = h("div", "reassign-limit-box", null, s);
-      const label = h("label", "reassign-limit-label", null, lim);
-      p.limit = h("input", null, null, label); p.limit.type = "checkbox"; p.limit.tabIndex = -1;
-      h("span", null, tr("reassign.limit"), label);
+      const tr = ctx.tr, other = ctx.home === "USD" ? "EUR" : "USD";
+      const p = device(stage, ctx, { header: false, h: WN_H });
+      const mail = (icon, title, sub, amount) => {
+        const m = h("div", "card ts-mail", null, p.scroll);
+        const ic = h("span", "row-icon", null, m); ic.innerHTML = ctx.icon ? ctx.icon(icon) : "";
+        const who = h("div", "ts-mail-who", null, m);
+        h("b", null, title, who); h("div", "hint", sub, who);
+        h("b", null, amount, m);
+        return m;
+      };
+      const price = ctx.home + " " + ctx.money(23.5), charge = "−" + other + " " + ctx.money(6.35);
+      mail("card", tr("accounts.type.credit"), "Uber", charge).style.marginTop = "24px";   // clear of the "Example" tag
+      mail("mail", "Uber", tr("charge.paidLabel"), price);
+      p.arrow = h("div", "ts-arrow", "↓", p.scroll); p.arrow.hidden = true;
+      p.review = reviewCard(p.scroll, ctx, { desc: "Uber", amt: charge, line: tr("charge.paidLabel") + ": " + price, bare: true }); p.review.hidden = true;
       return p;
     },
-    timeline(p, ctx) {
-      const first = p.rows[0];
+    timeline(p) {
       return [
-        [0, () => { p.rows.forEach((r) => { r.box.checked = false; r.assigned.textContent = ""; }); p.limit.checked = false; }],
-        [900, () => { first.box.checked = true; }],
-        [1500, () => { p.limit.checked = true; first.assigned.textContent = ctx.home + " " + ctx.money(first.amt); first.assigned.classList.add("ts-blink"); }]
+        [0, () => { p.arrow.hidden = true; p.review.hidden = true; }],
+        [1300, () => { p.arrow.hidden = false; }],
+        [1700, () => { p.review.hidden = false; p.review.classList.add("ts-pop"); }]
+      ];
+    }
+  };
+  // A debt repaid in another currency: the window that asks for the rate agreed, and what it pays (2026-12-29).
+  SCENES["new.paid-other"] = {
+    hold: 3500,
+    build(stage, ctx) {
+      const tr = ctx.tr, other = ctx.home === "USD" ? "EUR" : "USD";
+      const rate = ctx.home === "PEN" ? 3.7 : ctx.home === "EUR" ? 0.9 : 1.1;
+      const owed = ctx.home + " " + ctx.money(100 * rate), paid = other + " " + ctx.money(100);
+      const p = device(stage, ctx, { nav: "loans", h: WN_H });
+      cardHead(p.scroll, tr("loans.owesYou"), ["plus"]);
+      const S = sheetOpen(p, tr("paidOther.title", { cur: ctx.home }));
+      h("p", null, tr("paidOther.textIn", { friend: "Ana", owed: owed, money: paid }), S);
+      h("label", null, tr("paidOther.rate"), S);
+      const eq = h("div", "rate-equation", null, S);
+      h("span", "rate-equation-label", other + " 1", eq); h("span", "rate-equation-eq", "=", eq); h("span", "rate-equation-label", ctx.home, eq);
+      p.rate = h("input", null, null, eq); p.rate.type = "text"; p.rate.readOnly = true; p.rate.tabIndex = -1;
+      p.rateText = ctx.money(rate);
+      p.result = h("p", "paid-other-result", tr("paidOther.paysAll", { money: paid, debt: owed }), S);
+      p.btn = primary(S, tr("paidOther.yes", { cur: ctx.home }));
+      return p;
+    },
+    timeline(p) {
+      return [
+        [0, () => { p.rate.value = ""; p.result.style.visibility = "hidden"; }],
+        [1000, () => { p.rate.value = p.rateText; p.rate.classList.add("ts-blink"); }],
+        [1700, () => { p.result.style.visibility = ""; }]
       ];
     }
   };

@@ -3,8 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="app-release" content="2.110.1"><!-- ship.sh writes the release number here -->
-  <meta name="app-channel" content="stable"><meta name="app-pin" content="f5397bf614846ec722944b4ec78510e4ed32b1e6"><meta name="app-pairs" content="32cb3c7,51e8cc1,c015662"><!-- "live" here; ship.sh --promote writes "stable" in docs/stable/index.html -->
+  <meta name="app-release" content="2.121.3"><!-- ship.sh writes the release number here -->
+  <meta name="app-channel" content="stable"><meta name="app-pin" content="8bdea1172f364e13c2eaa879f132f519b26a871d"><meta name="app-pairs" content="f5397bf,32cb3c7"><!-- "live" here; ship.sh --promote writes "stable" in docs/stable/index.html -->
   <script>
   // Two channels (specs/review-telegram-email.md § Stable and live): the owner uses "live" (this file at the site root); friends use a frozen copy
   // in stable/ that only `ship.sh --promote` changes. This runs first, before anything else loads.
@@ -46,7 +46,7 @@
   })();
   </script>
   <title data-i18n="app.title">Expense Tracker</title>
-  <link rel="stylesheet" href="style.css?v=2026-12-21T16:08:43Z">
+  <link rel="stylesheet" href="style.css?v=2026-12-30T01:07:41Z">
   <link rel="manifest" href="manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Expenses">
@@ -196,6 +196,7 @@
                 <label class="partner-kind"><input type="radio" name="entry-partner-kind" value="contribution"> <span><b data-i18n="partner.kind.contribution">Capital contribution</b><small data-i18n="partner.kind.contributionHint">It adds to the company's capital.</small></span></label>
                 <label class="partner-kind"><input type="radio" name="entry-partner-kind" value="loan"> <span><b data-i18n="partner.kind.loan">Loan from the partner</b><small data-i18n="partner.kind.loanHint">The company owes it back to them.</small></span></label>
                 <label class="partner-kind"><input type="radio" name="entry-partner-kind" value="pending"> <span><b data-i18n="partner.kind.pending">To be decided with the accountant</b><small data-i18n="partner.kind.pendingHint">It stays apart until you decide; you can change it later.</small></span></label>
+                <div id="entry-partner-interest-box" class="reassign-limit-box" hidden></div>
                 <p class="hint" data-i18n="partner.neverIncome">None of the three is income.</p>
               </div>
               <div id="entry-partner-out-box">
@@ -206,6 +207,7 @@
               </div>
             </div>
             <p class="hint" id="exchange-leg-hint" hidden></p>
+            <p class="hint" id="personal-use-hint" data-i18n="transfer.personalUseHint" hidden>Money you sent to an account that is not in the app.</p>
             <button type="button" class="add-inline" id="exchange-link-btn" data-i18n="xlink.btn" hidden>Link to the other side</button>
             <div id="repayment-detail" hidden>
               <div class="type-tabs budget-period-tabs" id="repayment-direction-tabs">
@@ -539,16 +541,8 @@
             </div>
           </div>
 
-          <!-- Business 2, piece 10 (company copies): how it was paid and its receipt, for the accountant's package. -->
+          <!-- Business 2, piece 10 (company copies): its receipt, for the accountant's package (how it was paid comes from the account). -->
           <div id="voucher-field" hidden>
-            <label for="voucher-pay" data-i18n="voucher.pay">How it was paid</label>
-            <select id="voucher-pay">
-              <option value="" data-i18n="voucher.pay.none">—</option>
-              <option value="transfer" data-i18n="voucher.pay.transfer">Transfer</option>
-              <option value="cash" data-i18n="voucher.pay.cash">Cash</option>
-              <option value="wallet" data-i18n="voucher.pay.wallet">Yape / Plin</option>
-              <option value="cheque" data-i18n="voucher.pay.cheque">Cheque</option>
-            </select>
             <label for="voucher-type" data-i18n="voucher.type">Receipt</label>
             <select id="voucher-type">
               <option value="" data-i18n="voucher.pay.none">—</option>
@@ -563,7 +557,7 @@
               <label for="voucher-date" data-i18n="voucher.date">Issue date (if not the same day)</label>
               <input type="date" id="voucher-date">
             </div>
-            <p class="hint" data-i18n="voucher.hint">For the accountant's package. Left empty, the package guesses how it was paid when it can.</p>
+            <p class="hint" data-i18n="voucher.hint">For the accountant's package.</p>
           </div>
 
           </div>
@@ -582,6 +576,7 @@
       </div>
       </div>
 
+      <p class="hint review-check-status" id="offline-status" role="status" data-i18n="check.offline" hidden>⚠️ No internet. Showing what was loaded last time.</p>
       <div class="card home-unreadable" id="home-unreadable" hidden></div>
       <button type="button" class="card home-charges" id="home-charges" hidden></button>
       <button type="button" class="card home-charges" id="home-xlinks" hidden></button>
@@ -657,9 +652,11 @@
         <h2 class="expected-head-h fold-head"><button type="button" class="expected-head" id="expected-head" aria-expanded="false" aria-controls="expected-recurring-body" aria-describedby="expected-head-sum">
           <span data-i18n="programmed.title">Programmed this month</span>
         </button><button type="button" class="info-btn" data-info="programmed" data-i18n-aria-label="info.programmed.name" aria-label="About Programmed this month" aria-expanded="false"></button><span class="expected-head-sum fold-end" id="expected-head-sum"></span></h2>
+        <p class="expected-head-old" id="expected-head-old" hidden></p>
         <div id="expected-recurring-body" hidden>
           <button type="button" class="add-inline income-toggle-btn" id="expected-income-toggle" hidden></button>
           <div id="expected-recurring-groups"></div>
+          <button type="button" class="add-inline" id="expected-skip-all" hidden></button>
         </div>
       </div>
 
@@ -778,6 +775,12 @@
           <span class="ov-sum-net-value" id="summary-net">0.00</span>
           <span class="ov-sum-net-eq" id="summary-net-eq"></span>
         </div>
+        <!-- A company copy with one company: personal money apart, under the company's result (2026-12-24). -->
+        <div id="ov-personal" hidden>
+          <button type="button" class="ov-personal-row" id="ov-personal-out"><span><span data-i18n="summary.personalOut">Taken for personal use</span> ›</span><b class="ov-personal-amt" id="ov-personal-out-amt"></b></button>
+          <button type="button" class="ov-personal-row" id="ov-personal-in" hidden><span><span data-i18n="summary.personalIn">Personal money put in</span> ›</span><b class="ov-personal-amt pos-green" id="ov-personal-in-amt"></b></button>
+          <div class="ov-personal-row ov-personal-left"><span data-i18n="summary.whatsLeft">What's left</span><b class="ov-personal-amt" id="ov-personal-left-amt"></b></div>
+        </div>
         <p class="hint ov-sum-zero-line" id="summary-zero-line" hidden></p>
         <p class="hint" id="overview-noincome-note" hidden data-i18n="overview.noIncome">No income recorded in this period yet: the result only counts what went out.</p>
         <p class="hint" id="overview-year-compare" hidden></p>
@@ -793,7 +796,7 @@
         </div>
         <p class="hint" id="balances-hint"></p>
         <div id="balances-totals" class="balances-totals" hidden>
-          <div class="balances-totals-title" data-i18n="balances.netByCurrency">Result by currency</div>
+          <div class="balances-totals-title" data-i18n="balances.netByCurrency">Balance by currency</div>
           <div id="balances-totals-lines"></div>
           <button type="button" class="balances-toggle" id="balances-toggle" aria-expanded="false"></button>
         </div>
@@ -831,6 +834,7 @@
       <div class="card" id="months-card" hidden>
         <h2 data-i18n="monthsHist.title">Month by month</h2>
         <p class="hint" data-i18n="monthsHist.hint">Income and expenses for every month with entries. Tap a month to see it below.</p>
+        <p class="hint" id="months-needs-net"></p>
         <div class="months-scroll" id="months-scroll"></div>
         <div class="home-legend"><span><i style="background:var(--income)"></i><span data-i18n="summary.income">Income</span></span><span><i style="background:var(--expense)"></i><span data-i18n="summary.expenses">Expenses</span></span></div>
       </div>
@@ -968,6 +972,7 @@
           <span class="budgets-summary-label" data-i18n="loans.totalOwed">Total owed to you</span>
           <span class="loan-total-values income" id="loans-owed-to-me-total"></span>
         </div>
+        <p class="hint" id="loans-none-yet" hidden data-i18n="loans.noneYet">What friends owe you, and what you owe them.</p>
         <div id="loans-owed-to-me-list"></div>
         <p class="hint" id="loans-owed-to-me-empty-note" hidden data-i18n="loans.noneOwed">No one owes you anything right now.</p>
       </div>
@@ -1720,40 +1725,12 @@
           <div class="bm-reading be-mail-foot">
             <details class="bm-more">
               <summary data-i18n="bankMail.addrTitle">Do your bank emails arrive at another address?</summary>
-<p class="hint" data-i18n="bankMail.copyLead">This is the address to use in the steps below:</p>
-<p id="be-address2" class="bm-status-addr"></p>
-<button type="button" class="add-inline" id="be-copy-btn" data-i18n="bankMail.copyThis">Copy this address</button>
-<p class="hint" id="be-msg" role="status"></p>
-
-              <p class="hint" data-i18n="bankMail.priority">This is the account you signed in with when you set up the app. It should be the Gmail that receives most of your bank emails.</p>
-              <h3 data-i18n="bankMail.otherTitle">Do your banks write to more than one address?</h3>
-              <ol class="bm-steps">
-                <li data-i18n="bankMail.w1">Best, if you can: change the email your bank uses for notifications to the address above. You do it in the bank's app or website, on your phone, bank by bank, and nothing else is needed.</li>
-                <li data-i18n="bankMail.w2">To keep several addresses (recommended for that): Gmail forwarding. In each other Gmail, open Settings, See all settings, Forwarding and POP/IMAP, Add a forwarding address, and enter the address above. Google sends a confirmation code to this account. Then create a filter that forwards your bank's emails automatically. You do it once, on a computer, and it works for as many addresses as you have.</li>
-              </ol>
-              <p class="hint" style="font-weight:600;" id="be-w3" data-i18n="bankMail.w3">Careful: forward automatically, with a filter. Emails you forward by hand, one by one, are not read by the app.</p>
+              <div id="be-route"></div>
               <div id="be-forward" hidden>
                 <h3 data-i18n="bankMail.fwdTitle">Bank emails that already went to another address</h3>
-                <p class="hint" data-i18n="bankMail.fwdLead">Forward them to the address above, as they are. The app reads them like your bank's own emails, with the date of the purchase, and they wait in Needs review.</p>
-                <p class="hint" data-i18n="bankMail.fwdMany">Many at once: in Gmail on a computer, select them, then tap ⋮ and Forward as attachment.</p>
-                <h3 data-i18n="bankMail.fwdMineTitle">My other addresses</h3>
-                <p class="hint" data-i18n="bankMail.fwdMineHint">An email forwarded from an address not listed here shows who sent it in Needs review, so nobody can slip a payment in unnoticed.</p>
-                <div id="be-fwd-list"></div>
-                <p class="hint" id="be-fwd-empty" data-i18n="bankMail.fwdEmpty">None yet.</p>
-                <div class="be-fwd-add">
-                  <input type="email" id="be-fwd-input" autocomplete="email" inputmode="email" data-i18n-placeholder="bankMail.fwdPlaceholder" placeholder="name@example.com" data-i18n-aria-label="bankMail.fwdInputAria" aria-label="Another address of mine">
-                  <button type="button" class="add-inline" id="be-fwd-add-btn" data-i18n="bankMail.fwdAdd">Add</button>
-                </div>
-                <p class="hint" id="be-fwd-msg" role="status"></p>
+                <p class="hint" data-i18n="bankMail.fwdLead">Forward them to the Gmail the app reads, as they are. The app reads them like your bank's own emails, with the date of the purchase, and they wait in Needs review.</p>
+                <p class="hint" data-i18n="bankMail.fwdMany">Many at once: in Gmail on a computer, select them, then click ⋮ and Forward as attachment.</p>
               </div>
-              <h3 data-i18n="bankMail.otherMailTitle">Do your bank emails arrive at Outlook, iCloud or Yahoo?</h3>
-              <p class="hint" data-i18n="bankMail.otherMailIntro">The app can only read a Gmail account. If you have none, create a free one and use it when you set up the app. Then send the bank emails from your other mailbox to the address above:</p>
-              <ul class="bm-steps">
-                <li data-i18n="bankMail.o1">Outlook / Hotmail: open Outlook on the web, then Settings, Mail, Forwarding. Turn on forwarding and enter the address above. Free. A work or school account may not allow it.</li>
-                <li data-i18n="bankMail.o2">iCloud: open iCloud.com, then Mail, the gear icon, Settings, General, and check Forward my email to. Enter the address above. Free.</li>
-                <li data-i18n="bankMail.o3">Yahoo: automatic forwarding is only offered with the paid Yahoo Mail Plus. If you do not pay for it, change the email your bank uses (best option above) instead.</li>
-              </ul>
-              <p class="hint" data-i18n="bankMail.o4">Forwarding sends everything to this Gmail, not only bank emails. That is fine: the app only looks at emails from your bank.</p>
             </details>
             <p class="hint" data-i18n="bankMail.review">Everything it finds waits in your review list until you confirm it.</p>
           </div>
@@ -1968,6 +1945,56 @@
             </div>
           </div>
 
+          <div id="my-profile-tg-card" hidden>
+            <button type="button" class="more-list-item md-row fits-toggle" id="tg-toggle" aria-expanded="false" aria-controls="tg-body">
+              <span><span class="md-title" data-i18n="prof.tgHead">Telegram bot</span><span class="hint md-sub" id="tg-count"></span></span>
+              <span class="more-list-chevron" id="tg-chevron">›</span>
+            </button>
+            <div id="tg-body" hidden>
+              <div id="tg-redeem" hidden>
+                <p class="hint" data-i18n="prof.tgRedeemHint">Add and confirm your transactions by writing to the app's Telegram bot. It works by invitation: type the code JP sent you and your phone number.</p>
+                <label for="tg-redeem-code" data-i18n="prof.waRedeemCodeLabel">Invitation code</label>
+                <input type="text" id="tg-redeem-code" autocapitalize="characters" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="TG-XXXX-XXXX">
+                <label for="tg-redeem-number" data-i18n="prof.tgNumberLabel">Your phone number, with its country code</label>
+                <input type="tel" id="tg-redeem-number" inputmode="numeric" autocomplete="tel" data-i18n-placeholder="prof.waNumberPh" placeholder="51987654321">
+                <p class="hint error-text" id="tg-redeem-error" role="alert"></p>
+                <button type="button" class="primary" id="tg-redeem-btn" data-i18n="prof.waRedeemUse">Use the code</button>
+              </div>
+              <div id="tg-off" hidden>
+                <p class="hint" data-i18n="prof.tgHint">Add and confirm your transactions by writing to the app's Telegram bot. What you write goes only to your own app.</p>
+                <p class="hint error-text" id="tg-error" role="alert"></p>
+                <button type="button" class="primary" id="tg-on-btn" data-i18n="prof.waOn">Turn on</button>
+              </div>
+              <div id="tg-on" hidden>
+                <p class="hint" id="tg-status"></p>
+                <div id="tg-setup">
+                  <p class="hint" data-i18n="prof.tgCodeHint">Send this code to JP. Once he has added it, tap Open Telegram and then Start.</p>
+                  <textarea id="tg-code" class="bill-photo-text" rows="4" readonly spellcheck="false"></textarea>
+                  <p class="hint error-text" role="alert" id="tg-nocode" data-i18n="prof.waNoCode" hidden>The code is not ready yet. Close this screen and open it again in a minute.</p>
+                  <button type="button" class="primary" id="tg-copy-btn" data-i18n="prof.waCopy">Copy the code</button>
+                  <p class="hint" id="tg-copied" role="status"></p>
+                </div>
+                <button type="button" class="add-inline" id="tg-open-bot-btn" data-i18n="prof.tgOpenBot" hidden>Open Telegram</button>
+                <button type="button" class="secondary-btn" id="tg-off-btn" data-i18n="prof.waOff">Turn off</button>
+              </div>
+              <p class="hint" id="tg-owner" hidden></p>
+              <div id="tg-invite" hidden>
+                <p class="md-title" data-i18n="prof.waInviteHead">Invite a friend</p>
+                <p class="hint" data-i18n="prof.tgInviteHint">Type your friend's phone number to get their invitation code. They type it in their app, in More → My profile → Telegram bot.</p>
+                <label for="tg-invite-number" data-i18n="prof.tgInviteNumberLabel">Your friend's phone number, with its country code</label>
+                <input type="tel" id="tg-invite-number" inputmode="numeric" autocomplete="off" data-i18n-placeholder="prof.waNumberPh" placeholder="51987654321">
+                <p class="hint error-text" id="tg-invite-error" role="alert"></p>
+                <button type="button" class="primary" id="tg-invite-btn" data-i18n="prof.waInviteMake">Make the code</button>
+                <div id="tg-invite-result" hidden>
+                  <p class="hint" id="tg-invite-for"></p>
+                  <p class="wa-invite-code" id="tg-invite-code"></p>
+                  <button type="button" class="add-inline" id="tg-invite-copy-btn" data-i18n="prof.waInviteCopy">Copy the invitation</button>
+                  <p class="hint" id="tg-invite-copied" role="status"></p>
+                </div>
+              </div>
+            </div>
+          </div>
+
           <div id="my-profile-devices-card">
             <button type="button" class="more-list-item md-row fits-toggle" id="devices-toggle" aria-expanded="false" aria-controls="devices-body">
               <span><span class="md-title" data-i18n="devices.title">Where I'm signed in</span><span class="hint md-sub" id="devices-count"></span></span>
@@ -2016,7 +2043,7 @@
         <p class="hint" data-i18n="privacy.live">Everything you enter is saved in a Google Sheet that belongs to your own Google account, and your app runs in that same account. JP cannot open it, and neither can anyone else unless you share the sheet yourself. The app's files are public (on GitHub) and hold none of your data.</p>
 
         <p class="hint"><strong data-i18n="privacy.readsTitle">What your app reads</strong></p>
-        <p class="hint" data-i18n="privacy.readsMail">Your bank emails, only if you turned that on. Your app reads them (it can never send, change or delete an email) and turns each payment into an entry that waits for your OK. Those emails stay between your Gmail and your app.</p>
+        <p class="hint" id="privacy-reads-mail" data-i18n="privacy.readsMail">Your bank emails and Uber receipts, only if you turned that on.</p>
         <p class="hint" data-i18n="privacy.deletedCopy">Entries you delete several at a time, and an account's old name, digits and history after you move it to another account, stay in your Google Sheet for 30 days in Recently deleted, so you can bring them back. Deleting them for good there, or Delete everything, removes them.</p>
         <p class="hint" data-i18n="privacy.botCopy">If you use the WhatsApp or Telegram bot, your Google Sheet keeps a copy of what each bot action changed for 30 days, so “undo” can put it back. Deleting an entry for good in Recently deleted, or Delete everything, removes it.</p>
         <p class="hint" data-i18n="privacy.applePay">Apple Pay, only if you set up its shortcut.</p>
@@ -2033,7 +2060,7 @@
 
         <div id="privacy-tg" hidden>
           <p class="hint"><strong data-i18n="privacy.tgTitle">The Telegram bot (you linked it)</strong></p>
-          <p class="hint"><span data-i18n="privacy.tg">What you send to your Telegram bot passes through Telegram.</span><span id="privacy-tg-relay" hidden> <span data-i18n="privacy.tgRelay">It also passes through a relay on Cloudflare.</span></span></p>
+          <p class="hint"><span data-i18n="privacy.tg">What you send to your Telegram bot passes through Telegram.</span><span id="privacy-tg-relay" hidden> <span data-i18n="privacy.tgRelay">It also passes through a relay on Cloudflare.</span></span><span id="privacy-tg-friend" hidden> <span data-i18n="privacy.tgFriend">The bot is JP's: a relay JP runs on Cloudflare passes your messages to your app.</span></span></p>
         </div>
 
         <div id="privacy-wa" hidden>
@@ -2808,7 +2835,7 @@
         <p class="hint" data-i18n="pkg.hint">Four files that open in Excel: movements, account balances, lenders and partners, and what is pending.</p>
         <p class="hint" id="pkg-corrected" hidden data-i18n="pkg.correctedHint">The month changed after the last package was sent: this one goes as a corrected package that says what changed.</p>
         <label for="pkg-email" data-i18n="pkg.email">Accountant's email</label>
-        <input type="email" id="pkg-email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="contador@ejemplo.com">
+        <input type="email" id="pkg-email" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="accountant@example.com" data-i18n-placeholder="pkg.emailPlaceholder">
         <label class="checkbox-row"><input type="checkbox" id="pkg-cc" checked> <span data-i18n="pkg.ccMe">Send me a copy</span></label>
         <p class="hint error-text" role="alert" id="pkg-error"></p>
         <button type="button" class="primary" id="pkg-send" data-i18n="pkg.send">Send the package</button>
@@ -2846,6 +2873,7 @@
           <label class="partner-kind"><input type="radio" name="partner-kind" value="pending"> <span><b data-i18n="partner.kind.pending">To be decided with the accountant</b><small data-i18n="partner.kind.pendingHint">It stays apart until you decide; you can change it later.</small></span></label>
           <p class="hint" data-i18n="partner.neverIncome">None of the three is income.</p>
         </div>
+        <div id="partner-interest-box" class="reassign-limit-box" hidden></div>
         <div id="partner-out-box">
           <div id="partner-net-box" hidden>
             <label for="partner-net" id="partner-net-label">Net paid</label>
@@ -2922,6 +2950,7 @@
           <label class="settle-choose-row"><input type="radio" name="bank-mode" value="rate" checked><span data-i18n="bank.modeRate">Amount, rate and term</span></label>
           <label class="settle-choose-row"><input type="radio" name="bank-mode" value="installment"><span data-i18n="bank.modeInstallment">Amount, installment and term</span></label>
           <label class="settle-choose-row"><input type="radio" name="bank-mode" value="manual"><span data-i18n="bank.modeManual">The bank's schedule, row by row</span></label>
+          <label class="settle-choose-row" id="bank-mode-interest-row" hidden><input type="radio" name="bank-mode" value="interest"><span data-i18n="bank.modeInterest">Interest only: the capital comes back later, all at once</span></label>
           <p class="hint" id="bank-mode-hint"></p>
         </div>
         <div class="reassign-limit-box" id="bank-gen-box">
@@ -2968,11 +2997,14 @@
           <p class="hint" id="bank-gen-implied"></p>
           <button type="button" class="add-inline" id="bank-gen-btn" data-i18n="bank.generate">Fill the rows</button>
         </div>
+        <div class="reassign-limit-box" id="bank-interest-box" hidden></div>
+        <div id="bank-rows-block">
         <h3 data-i18n="bank.rowsTitle">Installments</h3>
         <div id="bank-rows"></div>
         <button type="button" class="add-inline" id="bank-add-row" data-i18n="bank.addRow">+ Add installment</button>
         <p class="hint" id="bank-totals"></p>
         <p class="hint bank-opening-summary" id="bank-opening-summary" hidden></p>
+        </div>
         <p class="hint error-text" role="alert" id="bank-error"></p>
         <button type="button" class="primary" id="bank-save" data-i18n="bank.save">Save bank loan</button>
         <button type="button" class="cancel-edit-btn" id="bank-cancel" data-i18n="common.cancel">Cancel</button>
@@ -2990,6 +3022,8 @@
         <p class="hint" id="bank-schedule-loading"></p>
         <div id="bank-schedule-content" hidden>
           <p class="hint" id="bank-schedule-summary"></p>
+          <p class="bank-inst-status overdue" id="bank-schedule-late" hidden></p>
+          <p class="hint" id="bank-schedule-ask" data-i18n="interest.askFixed" hidden>Part of the capital was returned. If the fixed interest changes too, tap "Change the interest".</p>
           <div id="bank-schedule-list"></div>
           <button type="button" class="add-inline" id="bank-schedule-edit" data-i18n="bank.editSchedule">Edit the schedule</button>
           <button type="button" class="add-inline" id="bank-schedule-early" data-i18n="bank.earlyButton">Early payment</button>
@@ -2998,28 +3032,102 @@
     </div>
   </div>
 
+  <!-- Interest on a loan to the company whose capital stays (LoanInterest.gs; owner, 2026-12-22). -->
+  <div id="interest-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
+    <div class="currency-modal">
+      <div class="currency-modal-header">
+        <span id="interest-title"></span>
+        <button type="button" id="interest-close" class="currency-modal-close">✕</button>
+      </div>
+      <div class="budget-modal-body">
+        <p class="hint" id="interest-context"></p>
+        <div id="interest-form-box"></div>
+        <p class="hint" id="interest-change-hint" data-i18n="interest.changeHint">What is already paid stays as it is.</p>
+        <p class="hint error-text" role="alert" id="interest-error"></p>
+        <button type="button" class="primary" id="interest-save" data-i18n="interest.save">Save interest</button>
+        <button type="button" class="delete-entry-btn" id="interest-stop" data-i18n="interest.stop">Stop the interest</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- One payment to a partner or lender, from the "+" or a waiting bank movement (LoanPayments.gs; owner, 2026-12-22). -->
+  <div id="loan-pay-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
+    <div class="currency-modal">
+      <div class="currency-modal-header">
+        <span data-i18n="transfer.kind.loanPay">Payment to a partner or lender</span>
+        <button type="button" id="loan-pay-close" class="currency-modal-close">✕</button>
+      </div>
+      <div class="budget-modal-body">
+        <p class="hint" id="loan-pay-loading"></p>
+        <div id="loan-pay-content" hidden>
+          <p class="hint" id="loan-pay-context"></p>
+          <label for="loan-pay-loan" data-i18n="pay.loan">Which loan</label>
+          <select id="loan-pay-loan"></select>
+          <div id="loan-pay-rest">
+            <div id="loan-pay-amount-box">
+              <label for="loan-pay-amount" data-i18n="pay.left">What left the account</label>
+              <input type="text" inputmode="decimal" id="loan-pay-amount" placeholder="0.00">
+            </div>
+            <div id="loan-pay-manual">
+              <label for="loan-pay-date" data-i18n="interest.paidOn">Paid on</label>
+              <input type="date" id="loan-pay-date">
+              <label for="loan-pay-account" data-i18n="interest.paidFrom">Paid from</label>
+              <select id="loan-pay-account"></select>
+            </div>
+            <label for="loan-pay-held" data-i18n="bank.withholding">Withholding (kept to pay SUNAT)</label>
+            <input type="text" inputmode="decimal" id="loan-pay-held" placeholder="0.00">
+            <div class="reassign-limit-box" id="loan-pay-short-box" hidden>
+              <strong id="loan-pay-short-text"></strong>
+              <label class="settle-choose-row"><input type="radio" name="loan-pay-short" value="held"><span data-i18n="pay.shortHeld">It was withheld to pay SUNAT</span></label>
+              <label class="settle-choose-row" id="loan-pay-pending-row"><input type="radio" name="loan-pay-short" value="pending"><span data-i18n="pay.shortPending">It is still owed</span></label>
+            </div>
+            <div class="reassign-limit-box" id="loan-pay-over-box" hidden>
+              <strong id="loan-pay-over-text"></strong>
+              <label class="settle-choose-row"><input type="radio" name="loan-pay-over" value="capital"><span data-i18n="pay.overCapital">Capital returned</span></label>
+              <label class="settle-choose-row" id="loan-pay-ahead-row"><input type="radio" name="loan-pay-over" value="ahead"><span data-i18n="pay.overAhead">Interest paid ahead</span></label>
+            </div>
+            <h3 data-i18n="pay.covers">What it pays</h3>
+            <div id="loan-pay-lines"></div>
+            <label for="loan-pay-category" data-i18n="interest.recordCategory">Category of the interest</label>
+            <select id="loan-pay-category"></select>
+          </div>
+          <p class="hint error-text" role="alert" id="loan-pay-error"></p>
+          <button type="button" class="primary" id="loan-pay-save" data-i18n="interest.recordSave">Record payment</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="bank-early-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
-        <span data-i18n="bank.earlyTitle">Early payment</span>
+        <span id="bank-early-title" data-i18n="bank.earlyTitle">Early payment</span>
         <button type="button" id="bank-early-close" class="currency-modal-close">✕</button>
       </div>
       <div class="budget-modal-body">
-        <p class="hint" data-i18n="bank.earlyHint">Extra principal paid ahead of the schedule. The fee the bank charges for it is optional (0 if none) and is recorded as one expense.</p>
-        <label for="bank-early-date" data-i18n="bank.recordDate">Paid on</label>
+        <p class="hint" id="bank-early-hint" data-i18n="bank.earlyHint">Extra principal paid ahead of the schedule. The fee the bank charges for it is optional (0 if none) and is recorded as one expense.</p>
+        <label for="bank-early-date" id="bank-early-date-label" data-i18n="bank.recordDate">Paid on</label>
         <input type="date" id="bank-early-date">
-        <label for="bank-early-account" data-i18n="bank.recordAccount">Paid from</label>
+        <label for="bank-early-account" id="bank-early-account-label" data-i18n="bank.recordAccount">Paid from</label>
         <select id="bank-early-account"></select>
-        <label for="bank-early-principal" data-i18n="bank.earlyPrincipal">Principal you are paying now</label>
+        <label for="bank-early-principal" id="bank-early-principal-label" data-i18n="bank.earlyPrincipal">Principal you are paying now</label>
         <input type="text" inputmode="decimal" id="bank-early-principal" placeholder="0.00">
+        <div id="bank-early-new-interest-box" hidden>
+          <label for="bank-early-new-interest" data-i18n="interest.newFixed">New interest per payment</label>
+          <input type="text" inputmode="decimal" id="bank-early-new-interest" data-i18n-placeholder="interest.newFixedPh" placeholder="Empty = no change">
+        </div>
+        <div id="bank-early-fee-box">
         <label for="bank-early-fee" data-i18n="bank.earlyFee">Early payment fee</label>
         <input type="text" inputmode="decimal" id="bank-early-fee" placeholder="0.00" value="0">
         <label for="bank-early-category" data-i18n="bank.recordCategory">Category of the interest and fees</label>
         <select id="bank-early-category"></select>
+        </div>
+        <div id="bank-early-mode-box">
         <p class="hint" data-i18n="bank.earlyMode"><strong>What happens to the remaining installments</strong></p>
         <label class="settle-choose-row"><input type="radio" name="bank-early-mode" value="shorten" checked><span><span data-i18n="bank.earlyShorten">Shorter term: same installments, so the loan ends sooner.</span><small class="bank-early-effect" id="bank-early-effect-shorten"></small></span></label>
         <label class="settle-choose-row"><input type="radio" name="bank-early-mode" value="reduce"><span><span data-i18n="bank.earlyReduce">Same term: every remaining installment gets smaller.</span><small class="bank-early-effect" id="bank-early-effect-reduce"></small></span></label>
         <p class="hint" data-i18n="bank.earlyEstimate">The interest is worked out from the rate your schedule implies. If the bank's new schedule differs, use "Edit the schedule" and type its numbers.</p>
+        </div>
         <p class="hint" id="bank-early-preview"></p>
         <p class="hint" id="bank-early-total"></p>
         <p class="hint error-text" role="alert" id="bank-early-error"></p>
@@ -3036,18 +3144,26 @@
         <button type="button" id="bank-record-close" class="currency-modal-close">✕</button>
       </div>
       <div class="budget-modal-body">
-        <p class="hint" data-i18n="bank.recordHint">The principal is a repayment of the loan. The interest and fees are one expense. Type over the numbers with what the bank really charged.</p>
-        <label for="bank-record-date" data-i18n="bank.recordDate">Paid on</label>
+        <p class="hint" id="bank-record-hint" data-i18n="bank.recordHint">The principal is a repayment of the loan. The interest and fees are one expense. Type over the numbers with what the bank really charged.</p>
+        <label for="bank-record-date" id="bank-record-date-label" data-i18n="bank.recordDate">Paid on</label>
         <input type="date" id="bank-record-date">
-        <label for="bank-record-account" data-i18n="bank.recordAccount">Paid from</label>
+        <label for="bank-record-account" id="bank-record-account-label" data-i18n="bank.recordAccount">Paid from</label>
         <select id="bank-record-account"></select>
+        <div id="bank-record-principal-box">
         <label for="bank-record-principal" data-i18n="bank.principal">Principal</label>
         <input type="text" inputmode="decimal" id="bank-record-principal" placeholder="0.00">
+        </div>
         <label for="bank-record-interest" data-i18n="bank.interest">Interest</label>
         <input type="text" inputmode="decimal" id="bank-record-interest" placeholder="0.00">
+        <div id="bank-record-short-box" hidden>
+          <p class="hint" id="bank-record-short"></p>
+          <label class="settle-choose-row"><input type="checkbox" id="bank-record-settled"><span data-i18n="interest.settled">This settles the whole payment</span></label>
+        </div>
+        <div id="bank-record-fees-box">
         <label for="bank-record-fees" data-i18n="bank.fees">Fees</label>
         <input type="text" inputmode="decimal" id="bank-record-fees" placeholder="0.00">
-        <label for="bank-record-category" data-i18n="bank.recordCategory">Category of the interest and fees</label>
+        </div>
+        <label for="bank-record-category" id="bank-record-category-label" data-i18n="bank.recordCategory">Category of the interest and fees</label>
         <select id="bank-record-category"></select>
         <div id="bank-record-withholding-field" hidden>
           <label for="bank-record-withholding" data-i18n="bank.withholding">Withholding (kept to pay SUNAT)</label>
@@ -3072,8 +3188,17 @@
         <p class="hint" id="reassign-info"></p>
         <p class="hint" id="reassign-hint" data-i18n="reassign.hint">Select the loans this repayment is for. They are paid oldest first, until the repayment runs out. Whatever is left goes to the oldest of the others.</p>
         <div id="reassign-fields">
-          <label for="reassign-amount" data-i18n="field.amount">Amount</label>
+          <label for="reassign-amount" id="reassign-amount-label" data-i18n="field.amount">Amount</label>
           <input type="text" inputmode="decimal" id="reassign-amount" placeholder="0.00">
+          <div id="reassign-rate-field" hidden>
+            <label for="reassign-rate" data-i18n="paidOther.rate">Exchange rate you agreed</label>
+            <div class="rate-equation">
+              <span class="rate-equation-label" id="reassign-rate-left"></span>
+              <span class="rate-equation-eq">=</span>
+              <span class="rate-equation-label" id="reassign-rate-right"></span>
+              <input type="text" inputmode="decimal" id="reassign-rate" data-amount-kind="rate" placeholder="0.00">
+            </div>
+          </div>
           <label for="reassign-date" data-i18n="field.date">Date</label>
           <input type="date" id="reassign-date">
           <label for="reassign-pm" data-i18n="field.paymentMethod">Payment method</label>
@@ -3371,6 +3496,7 @@
         <p class="hint error-text" role="alert" id="loan-form-error"></p>
         <button type="button" class="primary" id="loan-save-btn" data-i18n="loanModal.save">Save loan</button>
         <button type="button" class="add-inline" id="loan-apply-btn" hidden data-i18n="apply.button">Apply to a loan</button>
+        <button type="button" class="secondary-btn loan-forgive-in-modal" id="loan-interest-btn" hidden></button>
         <button type="button" class="secondary-btn loan-forgive-in-modal" id="loan-forgive-btn" hidden data-i18n="loanDetail.forgiveThis">Forgive part or all of it…</button>
         <button type="button" class="delete-entry-btn" id="loan-delete-btn" hidden data-i18n="loanModal.delete">Delete this loan</button>
       </div>
@@ -3448,6 +3574,65 @@
     </div>
   </div>
 
+  <!-- A debt repaid in another currency (owner, 2026-12-28): the rate agreed, what it pays, and which loans (askPaidOther_). -->
+  <div id="paid-other-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
+    <div class="currency-modal">
+      <div class="currency-modal-header">
+        <span id="paid-other-title"></span>
+        <button type="button" id="paid-other-close" class="currency-modal-close">✕</button>
+      </div>
+      <div class="budget-modal-body">
+        <div class="status-msg" id="paid-other-loading" hidden></div>
+        <div id="paid-other-content">
+          <p id="paid-other-text"></p>
+          <div class="currency-chips" id="paid-other-debts" role="group" hidden></div>
+          <div id="paid-other-one">
+          <label for="paid-other-rate" data-i18n="paidOther.rate">Exchange rate you agreed</label>
+          <div class="rate-equation">
+            <span class="rate-equation-label" id="paid-other-rate-left"></span>
+            <span class="rate-equation-eq">=</span>
+            <span class="rate-equation-label" id="paid-other-rate-right"></span>
+            <input type="text" inputmode="decimal" id="paid-other-rate" data-amount-kind="rate" placeholder="0.00">
+          </div>
+          <p class="hint" id="paid-other-rate-hint"></p>
+          <p class="paid-other-result" id="paid-other-result"></p>
+          <p class="sr-only" id="paid-other-result-say" aria-live="polite"></p>
+          <div id="paid-other-choose" hidden>
+            <button type="button" class="add-inline" id="paid-other-choose-btn" data-i18n="settle.chooseLoans">Choose which loans this pays</button>
+            <div id="paid-other-choose-panel" hidden>
+              <p class="hint" id="paid-other-choose-hint" data-i18n="settle.chooseHint">Select the loans this payment is for. They are paid oldest first, until the payment runs out. Whatever is left goes to the oldest of the others.</p>
+              <div id="paid-other-choose-list"></div>
+              <div class="reassign-limit-box" id="paid-other-choose-limit-row" hidden>
+                <label class="reassign-limit-label">
+                  <input type="checkbox" id="paid-other-choose-limit">
+                  <span data-i18n="reassign.limit">Pay only the selected loans</span>
+                </label>
+              </div>
+              <p class="hint" id="paid-other-choose-summary" aria-live="polite"></p>
+              <div class="reassign-limit-box" id="paid-other-choose-forgive-row" hidden>
+                <label class="reassign-limit-label">
+                  <input type="checkbox" id="paid-other-choose-forgive" checked>
+                  <span id="paid-other-choose-forgive-text"></span>
+                </label>
+              </div>
+            </div>
+          </div>
+          <div class="reassign-limit-box" id="paid-other-one-forgive-row" hidden>
+            <label class="reassign-limit-label">
+              <input type="checkbox" id="paid-other-one-forgive" checked>
+              <span id="paid-other-one-forgive-text"></span>
+            </label>
+          </div>
+          <p class="hint error-text" role="alert" id="paid-other-error"></p>
+          <button type="button" class="primary" id="paid-other-yes"></button>
+          </div>
+          <button type="button" class="secondary-choice" id="paid-other-no" data-i18n="paidOther.no">No, it is something else</button>
+          <button type="button" class="cancel-edit-btn" id="paid-other-back" data-i18n="owed.back">Go back and change it</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
   <div id="settlement-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
@@ -3463,8 +3648,9 @@
         <p class="hint" id="settlement-list-empty-note" hidden data-i18n="settle.empty">No repayments recorded yet.</p>
 
         <div id="settlement-form">
-          <label for="settlement-amount" data-i18n="field.amount">Amount</label>
+          <label for="settlement-amount" id="settlement-amount-label" data-i18n="field.amount">Amount</label>
           <input type="text" inputmode="decimal" id="settlement-amount" placeholder="0.00">
+          <button type="button" class="add-inline" id="settlement-other-cur-btn" hidden></button>
           <p class="hint" id="settlement-overpay-note" hidden></p>
           <div id="settlement-overpay-block" hidden>
             <label for="settlement-overpay-pick" id="settlement-overpay-pick-label"></label>
@@ -3764,6 +3950,7 @@
         <button type="button" class="add-inline" id="extras-takeback-btn" data-i18n="extras.takeBack">Take back all permissions, keep my data</button>
         <div id="extras-takeback-confirm" hidden>
           <p class="hint" data-i18n="extras.takeBackWarn">The app will give back every permission it holds in your Google account. Your Sheet, your entries and your sign-ins stay. The app stops working until you approve it again from the setup page (More → Update my app).</p>
+          <p class="hint outlook-permission-note" hidden data-i18n="outlook.permissionStays">Outlook: the permission you gave at Microsoft stays there until you remove it at account.microsoft.com, Privacy, Apps and services.</p>
           <button type="button" class="primary danger" id="extras-takeback-go" data-i18n="extras.takeBackGo">Yes, take them back</button>
           <button type="button" class="add-inline" id="extras-takeback-cancel" data-i18n="common.cancel">Cancel</button>
         </div>
@@ -3839,6 +4026,7 @@
             <li data-i18n="erase.item3">The permissions your app and the setup page have in your Google account.</li>
             <li data-i18n="erase.item4">Your sign-in on every device.</li>
           </ul>
+          <p class="hint outlook-permission-note" hidden data-i18n="outlook.permissionStays">Outlook: the permission you gave at Microsoft stays there until you remove it at account.microsoft.com, Privacy, Apps and services.</p>
           <p class="hint" id="erase-kept-by-jp" data-i18n="erase.keptByJp">What you already sent JP (counts, notes, bank email samples) is not on your Sheet, so this does not erase it. Ask him and he deletes it.</p>
           <p class="hint"><strong data-i18n="erase.noUndo">This cannot be undone. If you want to keep a copy of your data, close this and use More → My data → Export my data first.</strong></p>
           <label class="hint" for="erase-confirm-input" data-i18n="erase.typePrompt">To confirm, type DELETE here:</label>
@@ -4028,29 +4216,7 @@
           <button type="button" class="add-inline" id="bm-teach-btn" data-i18n="bankMail.teachLink">My bank isn't listed</button>
         </div>
         <div class="bm-reading">
-        <details class="bm-more">
-          <summary data-i18n="bankMail.addrTitle">Do your bank emails arrive at another address?</summary>
-<p class="hint" data-i18n="bankMail.copyLead">This is the address to use in the steps below:</p>
-<p id="bm-address2" class="bm-status-addr"></p>
-<button type="button" class="add-inline" id="bm-copy-btn" data-i18n="bankMail.copyThis">Copy this address</button>
-<p class="hint" id="bm-msg" role="status"></p>
-
-          <p class="hint" data-i18n="bankMail.priority">This is the account you signed in with when you set up the app. It should be the Gmail that receives most of your bank emails.</p>
-          <h3 data-i18n="bankMail.otherTitle">Do your banks write to more than one address?</h3>
-          <ol class="bm-steps">
-            <li data-i18n="bankMail.w1">Best, if you can: change the email your bank uses for notifications to the address above. You do it in the bank's app or website, on your phone, bank by bank, and nothing else is needed.</li>
-            <li data-i18n="bankMail.w2">To keep several addresses (recommended for that): Gmail forwarding. In each other Gmail, open Settings, See all settings, Forwarding and POP/IMAP, Add a forwarding address, and enter the address above. Google sends a confirmation code to this account. Then create a filter that forwards your bank's emails automatically. You do it once, on a computer, and it works for as many addresses as you have.</li>
-          </ol>
-          <p class="hint" style="font-weight:600;" id="bm-w3" data-i18n="bankMail.w3">Careful: forward automatically, with a filter. Emails you forward by hand, one by one, are not read by the app.</p>
-          <h3 data-i18n="bankMail.otherMailTitle">Do your bank emails arrive at Outlook, iCloud or Yahoo?</h3>
-          <p class="hint" data-i18n="bankMail.otherMailIntro">The app can only read a Gmail account. If you have none, create a free one and use it when you set up the app. Then send the bank emails from your other mailbox to the address above:</p>
-          <ul class="bm-steps">
-            <li data-i18n="bankMail.o1">Outlook / Hotmail: open Outlook on the web, then Settings, Mail, Forwarding. Turn on forwarding and enter the address above. Free. A work or school account may not allow it.</li>
-            <li data-i18n="bankMail.o2">iCloud: open iCloud.com, then Mail, the gear icon, Settings, General, and check Forward my email to. Enter the address above. Free.</li>
-            <li data-i18n="bankMail.o3">Yahoo: automatic forwarding is only offered with the paid Yahoo Mail Plus. If you do not pay for it, change the email your bank uses (best option above) instead.</li>
-          </ul>
-          <p class="hint" data-i18n="bankMail.o4">Forwarding sends everything to this Gmail, not only bank emails. That is fine: the app only looks at emails from your bank.</p>
-        </details>
+        <div id="bm-route"></div>
         <details class="bm-more">
           <summary data-i18n="bankMail.notCoveredTitle">What emails do not cover</summary>
           <ul class="bm-steps">
@@ -5114,10 +5280,12 @@
       </div>
       <div class="budget-modal-body">
         <p class="hint" data-i18n="units.intro">Each unit (an apartment, a shop, a parking space) is a tag. Choose how they are numbered; you can add more later with another pattern.</p>
+        <div id="units-how-box">
         <strong data-i18n="units.how">Numbering</strong>
         <label class="settle-choose-row"><input type="radio" name="units-mode" value="floors" checked><span data-i18n="units.modeFloors">Floor + two-digit number (101, 102… 805)</span></label>
         <label class="settle-choose-row"><input type="radio" name="units-mode" value="seq"><span data-i18n="units.modeSeq">In order: 1, 2, 3…</span></label>
         <label class="settle-choose-row"><input type="radio" name="units-mode" value="list"><span data-i18n="units.modeList">A list I type</span></label>
+        </div>
         <div id="units-floors-box">
           <label for="units-floor-from" data-i18n="units.floorFrom">From floor</label>
           <input type="text" inputmode="numeric" id="units-floor-from" value="1">
@@ -5134,12 +5302,14 @@
           <label for="units-list" data-i18n="units.listLabel">One per line (or separated by commas)</label>
           <textarea id="units-list" rows="4" data-i18n-placeholder="units.listPh" placeholder="Shop 1, PH-1, Parking 12"></textarea>
         </div>
+        <div id="units-prefix-box">
         <label for="units-prefix" data-i18n="units.prefix">Before the number</label>
         <select id="units-prefix">
           <option value="Depa">Depa</option>
           <option value="Dpto">Dpto</option>
           <option value="" data-i18n="units.prefixNone">Nothing</option>
         </select>
+        </div>
         <p class="hint" id="units-preview"></p>
         <p class="hint error-text" role="alert" id="units-error"></p>
         <button type="button" class="primary" id="units-save" data-i18n="units.save">Create the units</button>
@@ -5315,26 +5485,26 @@
     </div>
   </div>
 
-  <script src="strings.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="i18n.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="tour-scenes.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="signin-link.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="country-guess.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="rate-quotes.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="bank-sample.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="perf-share.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="spotlight.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="receipt-parse.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="receipt-fields.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="in-process.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="bill-split.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="loan-reminder.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="whats-new.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="company-invite.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="app.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="statement-sample.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="statement-table.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="statement-parsers.js?v=2026-12-21T16:08:43Z"></script>
-  <script src="statements.js?v=2026-12-21T16:08:43Z"></script>
+  <script src="strings.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="i18n.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="tour-scenes.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="signin-link.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="country-guess.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="rate-quotes.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="bank-sample.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="perf-share.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="spotlight.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="receipt-parse.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="receipt-fields.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="in-process.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="bill-split.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="loan-reminder.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="whats-new.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="company-invite.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="app.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="statement-sample.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="statement-table.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="statement-parsers.js?v=2026-12-30T01:07:41Z"></script>
+  <script src="statements.js?v=2026-12-30T01:07:41Z"></script>
 </body>
 </html>

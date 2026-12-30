@@ -79,14 +79,21 @@
   // (and logs once) rather than a blank, so a gap is visible, never silent.
   // A copy's own wording (owner, 2026-11-26): on a company copy, "key.co" stands in for "key" wherever it exists ("Split with
   // others" for "Split with friends", "contact" for "friend"). Set by the app once it knows the copy (setVariant("co")).
+  // A sector may add its own layer on top (dental practice, 2026-12-23): setVariant("dental co") tries "key.dental", then "key.co", then "key".
   let variant = "";
   function setVariant(v) { variant = v || ""; }
   function getVariant() { return variant; }
-  function hasVariant(key) { return !!(variant && strings()[key + "." + variant]); }
+  function variantEntry(key) {
+    if (!variant) return null;
+    const all = strings();
+    for (const v of variant.split(" ")) if (all[key + "." + v]) return all[key + "." + v];
+    return null;
+  }
+  function hasVariant(key) { return !!variantEntry(key); }
 
   function tr(key, params) {
     const all = strings();
-    const entry = (variant && all[key + "." + variant]) || all[key];
+    const entry = variantEntry(key) || all[key];
     let value = entry && (entry[lang] !== undefined ? entry[lang] : entry.en);
     if (value === undefined) {
       if (typeof console !== "undefined") console.warn("Missing text:", key);
@@ -143,6 +150,13 @@
     if (effectiveDateOrder() !== "mdy") return `${fmtDateMedium(d)}, ${d.toLocaleTimeString("en-US", { timeStyle: "short" })}`;
     return d.toLocaleString("en-US", { dateStyle: "medium", timeStyle: "short" });
   }
+  // "Sep 5, 3:07 PM" / "5 sep, 15:07": the year only when it is not this one
+  function fmtDayTime(d) {
+    d = asDate(d);
+    const pad = (n) => String(n).padStart(2, "0");
+    const time = lang === "es" ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : d.toLocaleTimeString("en-US", { timeStyle: "short" });
+    return `${fmtMonthDay(d, d.getFullYear() !== new Date().getFullYear())}, ${time}`;
+  }
   // 0 = January. "Sep" in English; Spanish is "sep", or "Sep" when the month
   // starts the text (axis labels, list rows) — pass startOfText = true.
   function monthShort(index, startOfText) {
@@ -164,7 +178,7 @@
     SUPPORTED, DEFAULT_LANG, MONTHS,
     DATE_ORDERS, fmtDateAs, setDateOrder, getDateOrder, effectiveDateOrder,
     tr, setLang, getLang, loadStoredLang, saveLang, hasChosenLang, applyStatic, setVariant, getVariant, hasVariant,
-    fmtMonthYear, fmtDateMedium, fmtMonthDay, fmtDateTime, monthShort
+    fmtMonthYear, fmtDateMedium, fmtMonthDay, fmtDateTime, fmtDayTime, monthShort
   };
   if (typeof module !== "undefined" && module.exports) {
     module.exports = api;

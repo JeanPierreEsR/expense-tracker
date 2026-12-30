@@ -770,6 +770,34 @@
       ];
     }
   };
+  // Balances move at once: on Overview, the debit card's balance drops by the purchase just saved, its row says "Saving…" for a
+  // moment, then the exact figure stays (2026-11-30).
+  SCENES["new.balances-now"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr, money = (n) => ctx.home + " " + ctx.money(n);
+      const p = device(stage, ctx, { nav: "overview", h: WN_H });
+      const c = cardHead(p.scroll, tr("balances.title"), ["plus"]);
+      const list = h("div", null, null, c.card);
+      const row = (name, amt) => {
+        const r = h("div", "balance-row", null, list);
+        const n = h("div", "balance-row-name", name, r);
+        return { r, n, amt: h("div", "balance-row-amount", money(amt), r) };
+      };
+      p.debit = row(tr("scene.debit"), 2450);
+      row(tr("scene.savings"), 5200);
+      p.money = money;
+      return p;
+    },
+    timeline(p, ctx) {
+      const saving = () => p.debit.n.querySelector(".balance-row-saving");
+      return [
+        [0, () => { p.debit.amt.textContent = p.money(2450); p.debit.amt.classList.remove("ts-blink"); (saving() || { remove() {} }).remove(); }],
+        [1000, () => { h("div", "balance-row-saving", ctx.tr("common.savingToast"), p.debit.n); p.debit.amt.textContent = p.money(2402); p.debit.amt.classList.add("ts-blink"); }],
+        [2600, () => { (saving() || { remove() {} }).remove(); }]
+      ];
+    }
+  };
   // One purchase, several categories: the purchase arrives on Home, then its line of parts ("Groceries 80.00 · Home 40.00").
   SCENES["new.split-categories"] = {
     hold: 3500,
@@ -847,6 +875,227 @@
         [0, () => { p.rows.forEach((r) => { r.box.checked = false; r.assigned.textContent = ""; }); p.limit.checked = false; }],
         [900, () => { first.box.checked = true; }],
         [1500, () => { p.limit.checked = true; first.assigned.textContent = ctx.home + " " + ctx.money(first.amt); first.assigned.classList.add("ts-blink"); }]
+      ];
+    }
+  };
+
+  // Split by items, custom tip: each person's part of the tip; the empty box takes what is left and the parts add up.
+  SCENES["new.bill-tip"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr, money = (n) => ctx.home + " " + ctx.money(n);
+      const p = device(stage, ctx, { nav: "entries", h: WN_H });
+      const S = sheetOpen(p, tr("bill.title"));
+      seg(S, [tr("bill.byOrdered"), tr("split.equal"), tr("split.custom")], 2);
+      // One short row per person (name, then a small box), so the three parts and the check line fit in the picture.
+      p.boxes = [[tr("common.me"), "4.00"], ["Ana", "3.00"], ["Luis", ""]].map(([name, v]) => {
+        const row = h("div", "ts-bill-resrow", null, S);
+        h("div", null, name, row);
+        const i = h("input", null, null, row); i.type = "text"; i.readOnly = true; i.tabIndex = -1; i.value = v;
+        i.style.width = "96px"; i.style.textAlign = "right"; i.style.padding = "6px 10px"; i.style.minHeight = "0";
+        return i;
+      });
+      p.check = h("p", "hint", tr("bill.tipCustomOk", { tip: money(10) }), S);
+      return p;
+    },
+    timeline(p) {
+      const luis = p.boxes[2];
+      return [
+        [0, () => { luis.value = ""; luis.classList.remove("ts-blink"); p.check.style.visibility = "hidden"; }],
+        [1000, () => { luis.value = "3.00"; luis.classList.add("ts-blink"); }],
+        [1800, () => { p.check.style.visibility = ""; p.check.classList.add("ts-ok"); }]
+      ];
+    }
+  };
+  // Record repayment: 0.40 short of the only loan -> "Forgive the PEN 0.40 left", ticked; paid more -> the extra's category, under the Amount.
+  SCENES["new.repay-rest"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr, money = (n) => ctx.home + " " + ctx.money(n);
+      const p = device(stage, ctx, { nav: "loans", h: WN_H });
+      cardHead(p.scroll, tr("loans.owesYou"), ["plus"]);
+      const S = sheetOpen(p, tr("loan.recordRepayment"));
+      p.amount = box(S, tr("field.amount"), "48.00").querySelector("input");
+      const fl = h("label", "settle-choose-row", null, S);
+      p.forgive = h("input", null, null, fl); p.forgive.type = "checkbox"; p.forgive.tabIndex = -1;
+      h("span", null, tr("settle.forgiveRest", { amount: money(0.4) }), fl);
+      p.forgiveRow = fl;
+      p.cat = box(S, tr("transfer.overpayCategoryTheyPaid"), tr("scene.cat.gifts"));
+      p.btn = primary(S, "");
+      p.money = money;
+      return p;
+    },
+    timeline(p, ctx) {
+      const tr = ctx.tr;
+      return [
+        [0, () => { p.amount.value = "48.00"; p.forgiveRow.hidden = false; p.forgive.checked = true; p.cat.hidden = true; p.btn.textContent = tr("settle.recordAmount", { amount: p.money(48) }); }],
+        [1600, () => { p.amount.value = "50.00"; p.amount.classList.add("ts-blink"); p.forgiveRow.hidden = true; p.cat.hidden = false; p.btn.textContent = tr("settle.recordAmountExtra", { amount: p.money(50), extra: p.money(1.6) }); }]
+      ];
+    }
+  };
+  // The + form: the account box starts on "Pick the account…"; the person picks it.
+  SCENES["new.pick-account"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "entries", h: WN_H });
+      const S = sheetOpen(p, tr("entry.newTitle"));
+      box(S, tr("field.amount"), "25.00");
+      p.acct = box(S, tr("field.paymentMethod"), tr("form.pickAccount")).querySelector("input");
+      return p;
+    },
+    timeline(p, ctx) {
+      return [
+        [0, () => { p.acct.value = ctx.tr("form.pickAccount"); p.acct.classList.remove("ts-blink"); }],
+        [1300, () => { p.acct.value = ctx.tr("scene.debit"); p.acct.classList.add("ts-blink"); }]
+      ];
+    }
+  };
+
+  // Split several expenses at once (2026-12-10): three expenses ticked in Home's Edit mode; the "Split with friends" window slides up,
+  // Ana is picked, % with 60 / 40, "Split them"; the window closes and each row shows the person's share with its "Total" line, and the
+  // ticks go away (Edit mode ends with the save). Owner, 2026-12-11: the picture must show the split being changed, not only the result.
+  SCENES["new.bulk-split"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "entries", h: WN_H });
+      p.list = entriesCard(p.scroll, ctx);
+      p.rows = [["transport", 30], ["groceries", 50], ["restaurants", 100]].map(([cat, n]) => {
+        const r = p.list.add({ cat, amt: out(ctx, n), net: -n });
+        r.classList.add("entry-check");
+        const box = h("input", "friends-check", null, null); box.type = "checkbox"; box.tabIndex = -1;
+        r.insertBefore(box, r.firstChild);
+        return { r, box, n, amt: r.querySelector(".primary-amt"), sub: null };
+      }).reverse();
+      p.day = p.list.card.querySelector(".day-total");
+      // The window, as the app draws it (app.js openEntriesSplitSheet_), closed until the ticks are done.
+      const S = sheetOpen(p, tr("entriesBulk.splitTitle"));
+      p.sh.back.classList.remove("show");
+      h("label", null, null, S).appendChild(h("b", null, tr("entriesBulk.splitWith", { n: 3 }), null));
+      p.chips = tags(S, ["Ana", "Luis", tr("common.more")]);
+      p.modes = seg(S, [tr("split.equal"), tr("split.percent")], 0);
+      p.pctRows = h("div", null, null, S);
+      p.pct = [[tr("common.me") + " (%)", "60"], ["Ana (%)", "40"]].map(([label, v]) => {
+        const row = h("div", "split-row", null, p.pctRows);
+        h("span", "split-row-name", label, row);
+        const i = h("input", null, null, row); i.type = "text"; i.readOnly = true; i.tabIndex = -1; i.dataset.v = v;
+        return i;
+      });
+      p.sum = h("p", "hint", "", S);
+      p.btn = primary(S, tr("entriesBulk.splitGo"));
+      return p;
+    },
+    timeline(p, ctx) {
+      const tr = ctx.tr;
+      const total = (n) => tr("common.total") + " " + ctx.home + " " + ctx.money(n);
+      return [
+        [0, () => {
+          p.rows.forEach((x) => { x.box.hidden = false; x.box.checked = false; x.amt.textContent = out(ctx, x.n); x.amt.classList.remove("ts-blink"); if (x.sub) { x.sub.remove(); x.sub = null; } });
+          p.day.textContent = "−" + ctx.home + " " + ctx.money(180);
+          p.sh.back.classList.remove("show");
+          p.chips[0].classList.remove("selected");
+          p.modes.forEach((m, i) => m.classList.toggle("active", i === 0));
+          p.pctRows.hidden = true; p.pct.forEach((i) => { i.value = ""; i.classList.remove("ts-blink"); });
+          p.sum.textContent = tr("split.pickWho");
+          p.btn.classList.remove("ts-blink");
+        }],
+        [500, () => { p.rows[0].box.checked = true; }],
+        [750, () => { p.rows[1].box.checked = true; }],
+        [1000, () => { p.rows[2].box.checked = true; }],
+        [1500, () => p.sh.back.classList.add("show")],
+        [2300, () => { p.chips[0].classList.add("selected"); p.sum.textContent = tr("entriesBulk.splitSumEqual", { n: 2 }); }],
+        [3000, () => { p.modes.forEach((m, i) => m.classList.toggle("active", i === 1)); p.pctRows.hidden = false; }],
+        [3500, () => { p.pct[0].value = "60"; p.pct[0].classList.add("ts-blink"); }],
+        [3900, () => { p.pct[1].value = "40"; p.pct[1].classList.add("ts-blink"); p.sum.textContent = tr("entriesBulk.splitSumPercent", { own: "60", pct: "40" }); }],
+        [4700, () => p.btn.classList.add("ts-blink")],
+        [5200, () => p.sh.back.classList.remove("show")],
+        [5700, () => {
+          p.day.textContent = "−" + ctx.home + " " + ctx.money(108);
+          p.rows.forEach((x) => {
+            x.box.hidden = true;
+            x.amt.textContent = out(ctx, x.n * 0.6);
+            x.amt.classList.add("ts-blink");
+            x.sub = h("span", "original-amt", total(x.n), x.amt.parentNode);
+          });
+        }]
+      ];
+    }
+  };
+
+  // An account's interbank code (2026-12-19): a bank account's window; "+ Add interbank code (CCI)" opens its box, a whole code is
+  // pasted (made-up digits) and, as the box is left, only its last 4 stay (app.js renderPmCci_ / cciLast4FromInput_).
+  SCENES["new.account-cci"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "more", h: WN_H });
+      const S = sheetOpen(p, tr("accounts.editTitle"));
+      box(S, tr("accounts.name"), tr("scene.savings"));
+      p.last4 = box(S, tr("accounts.last4"), "4521");
+      p.add = h("div", "add-inline", tr("accounts.cciAdd"), S);   // as the app draws it: words only, starting with "+"
+      p.field = box(S, tr("accounts.cci"), "");
+      p.cci = p.field.querySelector("input");
+      p.hint = h("p", "hint", tr("accounts.cciHint"), p.field);
+      return p;
+    },
+    timeline(p) {
+      return [
+        [0, () => { p.add.hidden = false; p.field.hidden = true; p.cci.value = ""; p.cci.classList.remove("ts-blink"); sheetScrollTo(p, null); }],
+        [1000, () => { p.add.hidden = true; p.field.hidden = false; sheetScrollTo(p, p.last4); }],
+        [1700, () => { p.cci.value = "003-120-001234567890-37"; }],
+        [2900, () => { p.cci.value = "9037"; p.cci.classList.add("ts-blink"); }]
+      ];
+    }
+  };
+
+  // A trip group's debts in chosen currencies (2026-12-09, "like Splitwise"): the trip's window at "Debts with the group in";
+  // "Only these currencies" is picked, USD (the trip's currency, already on) and the main currency are tapped, and "Anything else
+  // converts into" appears with USD first, as the app draws it (app.js syncTripDebtCurrency_). The hint follows what is picked.
+  SCENES["new.trip-debts"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "more", h: WN_H });
+      const S = sheetOpen(p, tr("trips.editTitle"));
+      box(S, tr("trips.name"), tr("scene.tripName"));
+      const label = h("label", null, tr("trips.debtCur"), S);
+      p.radios = [tr("trips.debtCurOwn"), tr("trips.debtCurSome")].map((t, i) => {
+        const row = h("label", "settle-choose-row", null, S);
+        const r = h("input", null, null, row); r.type = "radio"; r.tabIndex = -1; r.checked = i === 0;
+        h("span", null, t, row);
+        return r;
+      });
+      const codes = ["USD", ctx.home, "EUR"].filter((c, i, a) => c && a.indexOf(c) === i).slice(0, 3);
+      p.chipRow = h("div", "currency-chips currency-row3 currency-row-fill", null, S);
+      p.chips = codes.map((c) => h("div", "currency-chip", c, p.chipRow)).concat([h("div", "currency-chip more", tr("common.more"), p.chipRow)]);
+      p.intoField = h("div", null, null, S);
+      h("label", null, tr("trips.debtCurInto"), p.intoField);
+      const intoRow = h("div", "currency-chips currency-row3 currency-row-fill", null, p.intoField);
+      p.into = codes.slice(0, 2).map((c, i) => h("div", "currency-chip" + (i === 0 ? " active" : ""), c, intoRow));
+      p.hint = h("p", "hint", "", S);
+      p.label = label;
+      return p;
+    },
+    timeline(p, ctx) {
+      const tr = ctx.tr;
+      const two = p.into.length > 1;
+      return [
+        [0, () => {
+          p.radios[0].checked = true; p.radios[1].checked = false;
+          p.chipRow.hidden = true; p.intoField.hidden = true;
+          p.chips.forEach((c) => c.classList.remove("active", "ts-blink"));
+          p.hint.textContent = tr("trips.debtCurOwnHint");
+          sheetScrollTo(p, null);
+        }],
+        [900, () => {
+          p.radios[0].checked = false; p.radios[1].checked = true;
+          p.chipRow.hidden = false; p.chips[0].classList.add("active");
+          p.hint.textContent = tr("trips.debtCurSomeHint", { cur: "USD" });
+          sheetScrollTo(p, p.label);
+        }],
+        [2000, () => { if (two) { p.chips[1].classList.add("active", "ts-blink"); p.intoField.hidden = false; sheetScrollTo(p, p.chipRow); } }],
+        [2900, () => { if (two) p.into[0].classList.add("ts-blink"); }]
       ];
     }
   };

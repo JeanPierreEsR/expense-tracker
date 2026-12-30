@@ -76,7 +76,10 @@
   //   items:       [{id, name, price, people: [keys]}]   price = number or text
   //   adjustments: [{name, amount, mode}] amount < 0 = discount, > 0 = extra
   //                charge; mode "proportional" | "equal"
-  //   tip:         {type: "percent" | "amount", value, mode}
+  //   tip:         {type: "percent" | "amount", value, mode, custom}
+  //                mode "proportional" | "equal" | "custom"; custom = {key: amount
+  //                typed} — each person's part of the tip; ONE blank box takes
+  //                what is left, otherwise the parts must add up to the tip
   //   printedTotal: the total printed on the bill BEFORE discounts and tip
   //                 (items + any extra charge); discounts come off after it
   function compute(input) {
@@ -169,7 +172,21 @@
     else tipCents = toCents(tipIn.value);
     const tipShare = {};
     people.forEach((k) => { tipShare[k] = 0; });
-    if (tipCents > 0) {
+    let tipCustomDiff = 0;          // custom tip: cents still to give out (< 0 = too much)
+    let tipCustomAuto = null;       // custom tip: the one blank box that takes what is left
+    if (tipCents > 0 && tipIn.mode === "custom") {
+      const typed = tipIn.custom || {};
+      const blank = people.filter((k) => String(typed[k] == null ? "" : typed[k]).trim() === "");
+      let given = 0;
+      people.forEach((k) => { if (!blank.includes(k)) { tipShare[k] = toCents(typed[k]); given += tipShare[k]; } });
+      if (people.some((k) => tipShare[k] < 0)) errors.push(tr("bill.err.tipNegative"));
+      if (blank.length === 1) {
+        tipCustomAuto = blank[0];
+        tipShare[tipCustomAuto] = tipCents - given;
+        if (tipShare[tipCustomAuto] < 0) { tipCustomDiff = tipShare[tipCustomAuto]; tipShare[tipCustomAuto] = 0; }
+      } else tipCustomDiff = tipCents - given;
+      if (tipCustomDiff !== 0) errors.push(tr("bill.err.tipCustom"));
+    } else if (tipCents > 0) {
       const who = people.filter((k) => afterAdj[k] > 0);
       const w = tipIn.mode === "equal" ? who.reduce((o, k) => (o[k] = 1, o), {}) : afterAdj;
       const shares = allocate(tipCents, people, w);
@@ -194,6 +211,8 @@
       printedCents,
       diffCents,
       tipCents,
+      tipCustomDiff,
+      tipCustomAuto,
       grandCents,
       perPerson
     };
