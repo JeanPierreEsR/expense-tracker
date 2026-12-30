@@ -140,7 +140,7 @@ function stmtSelfSentBank_(fileName, subject, body) {
 
 /** True when the message's sender is among its own recipients (a mail he sent to himself). */
 function stmtSentToSelf_(m) {
-  var from = (/[\w.+-]+@[\w.-]+/.exec(String(m.getFrom()).toLowerCase()) || [])[0];
+  var from = forwardAddressOf_(m.getFrom());   // the address, never one written in the sender's name
   return !!from && String(m.getTo()).toLowerCase().indexOf(from) >= 0;
 }
 
@@ -211,8 +211,7 @@ function scanStatementInbox_() {
   gmailSearchMessages_('from:(' + senders.map(function (s) { return s.address; }).join(' OR ') + ')' + window, { max: 150 }).forEach(function (m) {
     var id = m.getId();
     if (seenMessage[id]) return;
-    var from = String(m.getFrom()).toLowerCase();
-    var sender = senders.filter(function (s) { return from.indexOf(s.address) >= 0; })[0];
+    var sender = senders.filter(function (s) { return mailIsFrom_(m, s.address); })[0];   // the exact address (EmailParser.gs)
     if (!sender) return;
     m.getAttachments({ includeInlineImages: false }).forEach(function (a) {
       if (stmtIsStatementAttachment_(a.getName())) note(m, sender, a, false);
