@@ -4107,6 +4107,7 @@ input[type="radio"] { -webkit-appearance: radio; appearance: auto; width: 20px; 
 .pop-tip[data-side="below"] .pop-tip-arrow { top: -7px; }
 .pop-tip[data-side="above"] .pop-tip-arrow { bottom: -7px; }
 
+#repay-choice-text { white-space: pre-line; }   /* a second paragraph: what was forgiven goes too */
 .app-confirm-text { white-space: pre-line; font-size: 1rem; line-height: 1.4; margin: 0 0 14px; }
 #app-confirm-checks { margin: 0 0 12px; }
 #app-confirm-checks .settle-choose-row { font-size: 1rem; color: var(--text); }   /* the trips to tick in one question (testers 2.105.0) */

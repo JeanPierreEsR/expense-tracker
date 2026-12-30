@@ -252,6 +252,8 @@ function updateEntryFromApp_(payload) {
     var before_ = getEntryById_(payload.id);
     if (before_ && before_.type === 'investment' && Number(before_.amount) < 0) payload.fields.amount = Math.abs(Number(before_.amount));
   }
+  var currencyBlock = repaidCurrencyBlock_(payload.id, payload.fields);   // a debt already repaid keeps its currency (Loans.gs)
+  if (currencyBlock) throw new Error(currencyBlock.text);
   guardRepaymentEntryEdit_(payload.id, payload.fields);
   var forgivenessBlock = forgivenessEditBlock_(payload.id, payload.fields);   // what was forgiven is not editable on its entry
   if (forgivenessBlock) throw new Error(forgivenessBlock);

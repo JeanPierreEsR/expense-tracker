@@ -33,6 +33,7 @@ function entryBulkVerdict_(entry) {
   if (links.repayment) return 'repayment';
   if (links.repaymentExtra) return 'repaymentExtra';
   if (links.refunds && links.refunds.length) return 'repaidLoans';
+  if (links.forgivenToo) return 'repaidLoans';   // what was forgiven goes with it: one by one, where the question says so
   if (entryDebtNetted_(entry.id)) return 'repaidLoans';
   if (links.exchangePartner) return 'exchange';
   if (links.withholding) return 'repaymentExtra';   // interest with tax kept for SUNAT: one by one, where the question names both
@@ -100,7 +101,7 @@ function deleteEntries(payload) {
   if (!del.length) return out;
   // The safety copy FIRST: if it cannot be written, nothing is deleted (an Undo that might not work is worse than none).
   // A statement save names the safety copy's id beforehand, so its Undo record is written before anything goes (StatementJournal.gs).
-  var givenCopy = payload && typeof payload.snapshotBatchId === 'string' && PURCHASE_ID_RE_.test(payload.snapshotBatchId) ? payload.snapshotBatchId : '';
+  var givenCopy = payload && typeof payload.snapshotBatchId === 'string' && PURCHASE_ID_RE_.test(payload.snapshotBatchId) ? payload.snapshotBatchId : clientSaveId_({ client_id: payload && payload._requestId });   // (a repeat uses the same copy)
   out.batch_id = snapshotEntriesForUndo_(del, givenCopy);
   // What deleteEntry_ does, for all of them at once (one pass per tab instead of one per entry). Splits and loans only for the shared ones, through the
   // same function the single delete uses (settled loans are handled there).
@@ -111,11 +112,12 @@ function deleteEntries(payload) {
   ENTRIES_GOING_ = gone;   // their splits and tags going need not mark them changed: they are gone (touchEntriesById_)
   try {
     withWriteBatch_(function () {
-      deleteRowsWhere_('Entries', function (row) { return gone[String(row.id)] === true; });
-      recordEntryDeletions_(del);
+      // The entries go last: cut off halfway, they are still there to delete again (as deleteEntryNow_).
       Object.keys(shared).forEach(function (id) { deleteEntrySplitsAndLoansForEntry_(id); });
       deleteRowsWhere_('Entry Tags', function (row) { return gone[String(row.entry_id)] === true; });
       if (entryBillsSheetExists_()) deleteRowsWhere_('Entry Bills', function (row) { return gone[String(row.entry_id)] === true; });
+      recordEntryDeletions_(del);
+      deleteRowsWhere_('Entries', function (row) { return gone[String(row.id)] === true; });
     });
   } finally { ENTRIES_GOING_ = null; }
   detractionAfterDelete_(goneRows);   // incomes take their Banco de la Nación transfers with them (Detractions.gs)
@@ -222,10 +224,12 @@ function snapshotEntriesForUndo_(ids, givenId) {
   var bills = entryBillsSheetExists_() ? group(getAllRows('Entry Bills'), 'entry_id') : {};
   var loans = group(getAllRows('Loans'), 'entry_id', function (l) { return l.origin === 'entry'; });
   var batchId = givenId || Utilities.getUuid(), stamp = nowStamp_();
-  var rows = [];
+  var rows = [], copied = {};
+  // A delete sent again after a cut keeps the copy of its first try: that one still has the debts and tags already gone.
+  if (givenId) getAllRows('Deleted Entries').forEach(function (r) { if (String(r.batch_id) === String(givenId)) copied[String(r.entry_id)] = true; });
   getAllRows('Entries').forEach(function (e) {
     var id = String(e.id);
-    if (!want[id]) return;
+    if (!want[id] || copied[id]) return;
     var payload = { entry: e, splits: splits[id] || [], tags: tags[id] || [], bills: bills[id] || [], loans: loans[id] || [] };
     var text = JSON.stringify(payload);
     if (text.length > 45000) { payload.bills = []; payload.partial = 'bill'; text = JSON.stringify(payload); }   // (a cell holds 50,000 characters)
