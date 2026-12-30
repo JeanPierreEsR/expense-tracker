@@ -22,7 +22,7 @@ var STATEMENT_FIND_MAX_RESULTS_ = 200;
 var STATEMENT_FREE_MAIL_RE_ = /@(gmail|googlemail|hotmail|outlook|live|yahoo|icloud|me|protonmail)\./i;
 
 function stmtAddressOf_(from) {
-  return (/[\w.+-]+@[\w.-]+/.exec(String(from || '').toLowerCase()) || [])[0] || '';
+  return forwardAddressOf_(from);   // the address, never one written in the sender's name
 }
 
 function stmtDisplayNameOf_(from) {

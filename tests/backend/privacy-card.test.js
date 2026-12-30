@@ -91,3 +91,15 @@ test("the public privacy page covers e-mails, Outlook and both bots, and says wh
   for (const w of ["recibos de Uber", "Outlook", "Microsoft", "Mensajes de Telegram", "Mensajes de WhatsApp", "Sí guarda el número de WhatsApp", "cuál es su chat de Telegram"]) assert.ok(es.includes(w), w);
   assert.ok(!/keeps nothing|no guarda nada/.test(page), "the relays do keep an address and a key");
 });
+
+// The statement search reads more than bank senders (testers 2.121.2): said while it does.
+test("the privacy texts say the app also looks for statement PDFs: self-sent ones, and others when asked", () => {
+  const inbox = fs.readFileSync(path.join(__dirname, "..", "..", "backend", "StatementInbox.gs"), "utf8");
+  assert.match(inbox, /from:me to:me/, "no longer read: take it out of these texts");
+  for (const k of ["privacy.readsMail", "privacy.readsMailOutlook"]) {
+    const m = new RegExp(`"${k.replace(".", "\\.")}": \\{ en: "([^"]*)", es: "([^"]*)"`).exec(strings);
+    assert.match(m[1], /PDF that you sent to yourself/, k); assert.match(m[2], /PDF que te enviaste/, k);
+  }
+  const page = read("privacy.html").replace(/\s+/g, " ");
+  assert.match(page, /PDF that the person sent to themselves/); assert.match(page, /PDF que la persona se envió/);
+});

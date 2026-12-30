@@ -202,3 +202,17 @@ test("statements the owner mails himself under one file name: different contents
   assert.equal(inbox(rt).length, 2);
   assert.equal((sentText(rt).match(/New Interbank statement/g) || []).length, 2);
 });
+
+// The exact address, not one written in the sender's NAME (testers 2.121.2).
+test("a PDF from someone whose NAME is the bank's address, or the owner's own, is not taken", () => {
+  const { rt } = freshApp({ entries: 50 });
+  warmUp(rt);
+  const bank = rt.run("STATEMENT_SENDERS_[0].address");
+  rt.svc.gmail.addEmail({ from: `"${bank}" <someone@example.org>`, subject: "Estado de cuenta", body: "", attachments: [{ name: "estado.pdf" }] });
+  rt.svc.gmail.addEmail({ from: `"test@example.com" <someone@example.org>`, subject: "Estado de cuenta Diners", body: "", attachments: [{ name: "EECC.pdf" }] });
+  scan(rt);
+  assert.deepEqual(inbox(rt), []);
+  rt.svc.gmail.addEmail({ from: `Bank <${bank}>`, subject: "Estado de cuenta", body: "", attachments: [{ name: "estado.pdf" }] });
+  scan(rt);
+  assert.equal(inbox(rt).length, 1);
+});

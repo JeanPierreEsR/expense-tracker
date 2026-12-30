@@ -37,7 +37,11 @@ and nothing in it is sold or shared for marketing.</p>
   <li>Only if the person turns it on, their copy of the app looks in their Gmail for the emails their bank sends about payments
       and for Uber's receipts. If they also connect Outlook, it looks for the same emails there.</li>
   <li>Google and Microsoft have no smaller permission than reading the whole mailbox, but the app asks only for emails from the
-      banks it knows and from Uber's receipts address. It can only read: it can never send, change or delete an email.</li>
+      banks it knows, from Uber's receipts address, and the ones in the next point. It can only read: it can never send, change
+      or delete an email.</li>
+  <li>In Gmail it also reads bank emails that someone forwards to that Gmail and, to find bank statements, emails with a PDF that
+      the person sent to themselves. Only when the person asks it to search for statements, it also looks at other emails with a
+      PDF that looks like one.</li>
   <li>Each payment found becomes an entry that waits for the person's OK. The emails stay between the person's mailbox and their
       own copy of the app. The key that lets the app read Outlook is kept in that copy, never with the app's owner.</li>
   <li>It can be turned off in the app at any time (More &rarr; Feedback &amp; privacy &rarr; Extra features; Outlook in More
@@ -102,7 +106,11 @@ publicidad y nada de lo que guarda se vende ni se comparte con fines de marketin
   <li>Solo si la persona lo activa, su copia de la app busca en su Gmail los correos que su banco le envía sobre pagos y los
       recibos de Uber. Si además conecta Outlook, busca ahí esos mismos correos.</li>
   <li>Google y Microsoft no tienen un permiso más pequeño que leer todo el buzón, pero la app solo pide los correos de los bancos
-      que conoce y los de la dirección de recibos de Uber. Solo puede leer: nunca puede enviar, cambiar ni borrar un correo.</li>
+      que conoce, los de la dirección de recibos de Uber y los del punto siguiente. Solo puede leer: nunca puede enviar, cambiar
+      ni borrar un correo.</li>
+  <li>En Gmail también lee los correos del banco que alguien reenvíe a ese Gmail y, para encontrar estados de cuenta, los correos
+      con un PDF que la persona se envió. Solo cuando la persona le pide buscar estados de cuenta, mira también otros correos con
+      un PDF que parezca uno.</li>
   <li>Cada pago encontrado se convierte en un movimiento que espera el OK de la persona. Los correos quedan entre el buzón de la
       persona y su propia copia de la app. La clave que permite leer Outlook se guarda en esa copia, nunca con el dueño de la
       app.</li>
