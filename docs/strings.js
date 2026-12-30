@@ -1698,6 +1698,8 @@
     // ---- delete ----
     "delete.forgivenessTheyOweMe": { en: "This entry records you forgiving {friend}'s debt. Deleting it also undoes the forgiveness, so they owe you that amount again. Continue?", es: "Este movimiento registra que perdonaste la deuda de {friend}. Si lo eliminas, también se deshace el perdón y te volverá a deber ese monto. ¿Continuar?" },
     "delete.forgivenessIOweThem": { en: "This entry records you forgiving {friend}'s debt. Deleting it also undoes the forgiveness, so you owe them that amount again. Continue?", es: "Este movimiento registra que perdonaste la deuda de {friend}. Si lo eliminas, también se deshace el perdón y volverás a deberle ese monto. ¿Continuar?" },
+    "delete.forgivenGoes": { en: "The {amount} forgiven with it is owed again too.", es: "Los {amount} perdonados con él también vuelven a deberse." },
+    "delete.forgivenStays": { en: "The {amount} already forgiven stays forgiven.", es: "Los {amount} ya perdonados siguen perdonados." },
     "delete.withholdingToo": { en: "The tax kept for SUNAT on this payment ({amount}) is deleted with it.", es: "La retención para SUNAT de este pago ({amount}) se elimina con él." },
     "delete.isLoan": { en: "This entry is the money movement of a loan — delete or edit that loan from the Loans tab instead.", es: "Este movimiento es el movimiento de dinero de un préstamo: elimina o edita ese préstamo desde la pestaña Préstamos." },
     "delete.repaymentFrom": { en: "This is a repayment from {friend} ({cur} {total}). Deleting it also cancels the repayment, so they owe you that amount again. Continue?", es: "Este es un repago de {friend} ({cur} {total}). Si lo eliminas, también se cancela el repago y te volverá a deber ese monto. ¿Continuar?" },

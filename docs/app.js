@@ -9589,7 +9589,7 @@ async function startEditEntry(entry) {
   if (editingRepayment_) {
     const rp = editingRepayment_;
     rp.extraPromise = entryLinksPrefetch_.p
-      .then((l) => { if (l && editingRepayment_ === rp) { rp.extra = (l.repayment && l.repayment.extra) || null; syncConversionAmount_(); } })
+      .then((l) => { if (l && editingRepayment_ === rp) { rp.extra = (l.repayment && l.repayment.extra) || null; rp.forgiven = (l.repayment && l.repayment.forgiven) || null; syncConversionAmount_(); } })
       .catch(() => {});
     // The people's debts per currency, for the "owes you nothing in USD" line of a currency change (noDebtsInCurrencyText_), when
     // the Loans tab was not opened yet. In the background; the question never waits for it.
@@ -41122,6 +41122,9 @@ async function callConversion_(action, payload) {
 // The warning before a repayment's money entry is turned into something else: the repayment is cancelled, so what it
 // paid is owed again.
 function repaymentCancelText_(rerecord) {
+  return repaymentCancelQuestion_(rerecord) + forgivenNote_((editingRepayment_ || {}).forgiven);
+}
+function repaymentCancelQuestion_(rerecord) {
   const r = editingRepayment_ || {};
   const extra = r.extra && Number(r.extra.amount) > 0 ? Number(r.extra.amount) : 0;
   // A repayment is one total: loans plus its extra income / expense entry. Converting replaces ALL of it.
@@ -41687,14 +41690,31 @@ function renderReassign_() {
   document.getElementById("reassign-save").disabled = left > 0.01;
 }
 
+// What a recorded repayment can pay on a loan: what is left plus its own share now (`current`, by loan id). A loan closed by
+// forgiving its rest takes only that share (the server's rule too, reassignRepayment).
+function roomForRepayment_(l, current) {
+  const own = current[l.id] || 0;
+  return l.status === "forgiven" ? own : l.remaining + own;
+}
+
+// Added to the question before a repayment is deleted or turned into something else: what happens to the money forgiven on the
+// loans it paid (owner, 2026-12-30). `f` = { currency, goes, stays } from the server, or nothing.
+function forgivenNote_(f) {
+  if (!f) return "";
+  return [
+    f.goes > 0.004 ? tr("delete.forgivenGoes", { amount: formatAmount(f.goes, f.currency) }) : "",
+    f.stays > 0.004 ? tr("delete.forgivenStays", { amount: formatAmount(f.stays, f.currency) }) : ""
+  ].filter(Boolean).map((t) => "\n\n" + t).join("");
+}
+
 function openReassignRepayment_(r) {
   const h = historyCtx_ && historyCtx_.data;
   if (!h) return;
   const current = {};
   r.parts.forEach((pt) => { current[pt.loan_id] = (current[pt.loan_id] || 0) + pt.amount; });
   const candidates = h.loans
-    .filter((l) => l.direction === r.direction && l.currency === r.currency && l.status !== "forgiven" && l.remaining + (current[l.id] || 0) > 0.004)
-    .map((l) => ({ id: l.id, date: l.date, description: l.description, room: l.remaining + (current[l.id] || 0) }))
+    .filter((l) => l.direction === r.direction && l.currency === r.currency && roomForRepayment_(l, current) > 0.004)
+    .map((l) => ({ id: l.id, date: l.date, description: l.description, room: roomForRepayment_(l, current) }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   // The money that arrived: the loans' part plus the extra; paid in another currency, what moved in that one (less any part no longer on a loan).
   const moved = r.paid_in ? Math.round((r.paid_in.amount - (r.unapplied || 0) / r.paid_in.per) * 100) / 100 : r.applied + (r.gap ? r.gap.amount : 0);
@@ -41746,6 +41766,7 @@ function openReassignRepayment_(r) {
   // A real repayment (not an automatic cancel-out) can be deleted here, as a whole: loans part, money entry and extra together.
   reassignRepayment_.gapAmount = r.gap ? r.gap.amount : 0;
   reassignRepayment_.withheld = r.withheld || 0;
+  reassignRepayment_.forgiven = r.forgiven || null;
   reassignRepayment_.applied = r.paid_in ? Math.round((moved - (r.gap ? r.gap.amount : 0)) * 100) / 100 : r.applied;
   reassignRepayment_.movedCur = movedCur;
   document.getElementById("reassign-delete").hidden = !!r.is_offset;
@@ -41866,7 +41887,7 @@ document.getElementById("reassign-delete").addEventListener("click", async () =>
     ? tr("reassign.confirmDeleteWithExtra", { friend: ctx.friendName, cur: r.movedCur, total, loans: moneyFmt(r.applied), extra: moneyFmt(r.gapAmount) })
     : tr("reassign.confirmDelete", { friend: ctx.friendName, cur: r.movedCur, total });
   const heldNote = r.withheld ? "\n\n" + tr("delete.withholdingToo", { amount: formatAmount(r.withheld, r.currency) }) : "";
-  if (!await askConfirmApp_(text + heldNote, tr("confirmBtn.delete"))) return;
+  if (!await askConfirmApp_(text + forgivenNote_(r.forgiven) + heldNote, tr("confirmBtn.delete"))) return;
   const repaymentId = r.id;
   document.getElementById("reassign-error").textContent = "";
   closeReassign_();
@@ -44526,8 +44547,8 @@ function entryRepayEditLoans_(line) {
   const current = {};
   line.parts.forEach((pt) => { current[pt.loan_id] = (current[pt.loan_id] || 0) + pt.amount; });
   return h.loans
-    .filter((l) => l.direction === line.direction && l.currency === line.currency && l.status !== "forgiven" && l.remaining + (current[l.id] || 0) > 0.004)
-    .map((l) => ({ ...l, remaining: Math.round((l.remaining + (current[l.id] || 0)) * 100) / 100 }))
+    .filter((l) => l.direction === line.direction && l.currency === line.currency && roomForRepayment_(l, current) > 0.004)
+    .map((l) => ({ ...l, remaining: Math.round(roomForRepayment_(l, current) * 100) / 100 }))
     .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 // What the save sends when the loans were changed: { id, loan_ids }, or null (panel closed, or the same loans and shares as now).
@@ -44944,8 +44965,10 @@ document.getElementById("settlement-other-cur-btn").addEventListener("click", ()
   openCurrencyScreen_({ current: "", top: true, onPick: (code) => { closeCurrencyModal(); setSettlementPaidCur_(code); document.getElementById("settlement-amount").focus(); } });
 });
 
+let editingSettlementForgiven_ = null;   // what was forgiven on the loans that repayment paid (forgivenNote_)
 function loadSettlementIntoForm_(s) {
   editingSettlementId = s.id;
+  editingSettlementForgiven_ = s.forgiven || null;
   settlementPaidCur_ = "";
   syncSettlementPaidCur_();
   renderSettlementChoose_();
@@ -45228,7 +45251,7 @@ document.getElementById("settlement-delete-btn").addEventListener("click", async
   if (!editingSettlementId) return;
   const repAmt = document.getElementById("settlement-amount").value.trim();
   const repDate = document.getElementById("settlement-date").value;
-  if (!await askConfirmApp_(tr("settle.confirmDelete", { what: describeForConfirm_(repaymentFriendName || "", repAmt ? `${repaymentCurrency} ${repAmt}` : "", repDate) }), tr("confirmBtn.delete"))) return;
+  if (!await askConfirmApp_(tr("settle.confirmDelete", { what: describeForConfirm_(repaymentFriendName || "", repAmt ? `${repaymentCurrency} ${repAmt}` : "", repDate) }) + forgivenNote_(editingSettlementForgiven_), tr("confirmBtn.delete"))) return;
 
   // Closes first, finishes in the background (same as the save button).
   const settlementId = editingSettlementId;
