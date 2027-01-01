@@ -81,3 +81,16 @@ test("an exchange from a waiting item can take a second waiting item as its othe
   assert.equal(rt.rows("Entries").filter((e) => e.status === "pending" && (e.id === outW.id || e.id === inW.id)).length, 0, "nothing left waiting");
   assert.equal(res.out.exchange_pair, res.in.exchange_pair);
 });
+
+test("an edit saved after linking keeps the link, and linking touches nothing else of the entry", () => {
+  const s = setup();
+  const before = s.rt.api("getEntry", { id: s.inn.id });
+  const pair = s.rt.api("linkExchangeSides", { id: s.inn.id, partner_id: s.out.id }).in.exchange_pair;
+  const linked = s.rt.api("getEntry", { id: s.inn.id });
+  ["description", "amount", "date", "category_id", "to_payment_method_id"].forEach((k) => assert.equal(linked[k], before[k]));
+  s.rt.api("updateEntry", { id: s.inn.id, fields: { description: "Edited in the open window", amount: 1001 } });
+  const after = s.rt.api("getEntry", { id: s.inn.id });
+  assert.equal(after.description, "Edited in the open window");
+  assert.equal(after.exchange_pair, pair);
+  assert.equal(s.rt.api("getEntry", { id: s.out.id }).exchange_pair, pair);
+});

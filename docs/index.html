@@ -411,11 +411,13 @@
           </div>
 
           <div id="split-field" hidden>
+            <!-- Tapping a friend IS turning the split on (owner, 2027-01-01): the box stays only as the form's own on/off memory, out of sight. -->
+            <input type="checkbox" id="split-toggle" hidden>
+            <div class="info-row split-head"><label class="has-info" data-i18n="split.toggle">Split this expense</label><button type="button" class="info-btn" data-info="split" data-i18n-aria-label="info.split.name" aria-label="About Split with friends" aria-expanded="false"></button></div>
+            <div class="tags-list" id="split-friend-chips"></div>
+            <p class="hint" id="split-group-hint" data-i18n="split.groupHint" hidden>Entered in Splitwise? Pick the group. Paying only one person back directly? Pick that person.</p>
+            <div class="add-inline" id="split-add-friend-btn" data-i18n="common.addFriend">+ Add friend…</div>
             <button type="button" class="add-inline" id="bill-open-btn" data-i18n="split.openBill">Split a bill by items…</button>
-            <div class="info-row"><label class="checkbox-row">
-              <input type="checkbox" id="split-toggle">
-              <span data-i18n="split.toggle">Split this expense</span>
-            </label><button type="button" class="info-btn" data-info="split" data-i18n-aria-label="info.split.name" aria-label="About Split with friends" aria-expanded="false"></button></div>
             <button type="button" class="add-inline" id="split-client-btn" hidden data-i18n="split.clientRepays">Client will repay this</button>
             <select id="split-client-select" hidden aria-label="Who will repay it?"></select>
 
@@ -428,10 +430,6 @@
               </div>
               <p class="hint split-bill-line" id="split-bill-line" role="button" tabindex="0" hidden></p>
 
-              <label data-i18n="split.sharedWith">Shared with</label>
-              <div class="tags-list" id="split-friend-chips"></div>
-              <p class="hint" id="split-group-hint" data-i18n="split.groupHint" hidden>Entered in Splitwise? Pick the group. Paying only one person back directly? Pick that person.</p>
-              <div class="add-inline" id="split-add-friend-btn" data-i18n="common.addFriend">+ Add friend…</div>
               <div id="split-group-size" hidden>
                 <label for="split-group-count" data-i18n="split.groupCount">People in the group (you included)</label>
                 <div class="interval-row group-count-row">
@@ -4937,10 +4935,10 @@
         </div>
 
         <div id="recurring-split-field" hidden>
-          <label class="checkbox-row">
-            <input type="checkbox" id="recurring-split-toggle">
-            <span data-i18n="split.toggle">Split this expense</span>
-          </label>
+          <input type="checkbox" id="recurring-split-toggle" hidden>
+          <label class="split-head" data-i18n="split.toggle">Split this expense</label>
+          <div class="tags-list" id="recurring-split-friend-chips"></div>
+          <div class="add-inline" id="recurring-split-add-friend-btn" data-i18n="common.addFriend">+ Add friend…</div>
 
           <div id="recurring-split-detail" hidden>
             <div class="type-tabs budget-period-tabs" id="recurring-split-mode-tabs">
@@ -4948,10 +4946,6 @@
               <div class="type-tab" data-mode="percent" data-i18n="split.percent">%</div>
               <div class="type-tab" data-mode="custom" data-i18n="split.custom">Custom</div>
             </div>
-
-            <label data-i18n="split.sharedWith">Shared with</label>
-            <div class="tags-list" id="recurring-split-friend-chips"></div>
-            <div class="add-inline" id="recurring-split-add-friend-btn" data-i18n="common.addFriend">+ Add friend…</div>
 
             <div id="recurring-split-rows"></div>
             <p class="hint" id="recurring-split-summary"></p>

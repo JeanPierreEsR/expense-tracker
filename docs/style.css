@@ -4335,7 +4335,7 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .review-item.review-collapsed .review-more-actions { display: none; }
 
 /* One split control: "By items" is the fourth choice; the old separate link stays in the page, hidden (design review). */
-#split-field > #bill-open-btn { display: none; }
+#split-field:has(#split-toggle:checked) > #bill-open-btn { display: none; }
 #split-mode-tabs, #refund-split-tabs { grid-template-columns: repeat(4, 1fr); }
 
 /* Line icons (option C): the tab bar and More rows. The active tab's icon is drawn in the app blue, a little bolder. */

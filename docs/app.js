@@ -3628,6 +3628,7 @@ function toggleSplitFieldVisibility() {
   if (!show || editingSavedRefund_()) resetSplitState();
   // A bill by items is an expense's (a restaurant bill); an income has Equal / % / Custom only.
   document.getElementById("split-items-tab").hidden = selectedType !== "expense";
+  document.getElementById("bill-open-btn").hidden = selectedType !== "expense";   // (shown only while nobody is picked; then it is the "By items" tab)
   // Only an expense can belong to a trip or event, so the picker follows the same rule.
   document.getElementById("trip-field").hidden = !show || (!(meta.trips || []).length && !tripFieldForced_);
   syncAnnualTagHint_();
@@ -3770,9 +3771,11 @@ function syncSplitToTrip_() {
   syncTripAutoChip_();
   syncAnnualTagHint_();
   const ok = new Set(splitFriendsList_().map((f) => f.id));
+  const had = splitFriendIds.size;
   Array.from(splitFriendIds).forEach((id) => {
     if (!ok.has(id)) { splitFriendIds.delete(id); delete customSplitAmounts[id]; }
   });
+  if (had && !splitFriendIds.size) splitFollowsFriends_();   // the trip's group was the only one in it
   renderSplitFriendChips();
   renderSplitRows();
   renderSplitSummary();
@@ -3824,6 +3827,14 @@ function syncSplitGroupSize_() {
 document.getElementById("split-group-count").addEventListener("input", () => renderSplitSummary());
 document.getElementById("split-group-count").addEventListener("change", () => { setSplitGroupCount_(splitGroupCount_()); renderSplitSummary(); });
 
+// Who shares it decides whether it is split (owner, 2027-01-01): the first friend picked turns the split on, the last one taken off turns
+// it off. Only called after the PERSON changes who shares it: a restored draft still waiting for its friends stays on with nobody in it.
+function splitFollowsFriends_() {
+  const toggle = document.getElementById("split-toggle"), on = splitFriendIds.size > 0;
+  if (toggle.checked === on) return;
+  toggle.checked = on;
+  toggle.dispatchEvent(new Event("change", { bubbles: true }));
+}
 function toggleSplitFriend_(id, on) {
   const f = (meta.friends || []).find((x) => x.id === id);
   if (on === undefined) on = !splitFriendIds.has(id);
@@ -3849,13 +3860,14 @@ function renderSplitFriendChips() {
   const chips = renderFriendQuickChips_({
     box: container, items, selected: splitFriendIds, addBtn: "split-add-friend-btn",
     first: eligible.filter(isGroupFriend_).map((f) => f.id),
-    onToggle: (id) => { toggleSplitFriend_(id); redraw(); saveEntryDraftNow_(); },   // at once: the app can be closed right after a tap
+    onToggle: (id) => { toggleSplitFriend_(id); splitFollowsFriends_(); redraw(); saveEntryDraftNow_(); },   // at once: the app can be closed right after a tap
     onMore: () => openFriendScreen_({
       many: true, items: items.filter((x) => !isGroupFriend_(eligible.find((f) => f.id === x.id))),
       selected: [...splitFriendIds],
       top: friendQuickIds_(items.filter((x) => !isGroupFriend_(eligible.find((f) => f.id === x.id)))),
       onDone: (ids) => {
         eligible.filter((f) => !isGroupFriend_(f)).forEach((f) => toggleSplitFriend_(f.id, ids.includes(f.id)));
+        splitFollowsFriends_();
         redraw();
         saveEntryDraftNow_();
       },
@@ -4321,6 +4333,7 @@ function partsOn_(rows) {
   if (document.getElementById("split-toggle").checked) {   // a whole-purchase split started before goes to the first part
     rows[0].friends = Array.from(splitFriendIds);
   }
+  splitFriendIds = new Set();   // (back to one category, the names must not show picked with the split off)
   document.getElementById("split-toggle").checked = false;
   document.getElementById("split-detail").hidden = true;
   syncPartsField_();
@@ -4525,7 +4538,7 @@ document.getElementById("split-toggle").addEventListener("change", (e) => {
 // goes the other way). At the "Shared with" line, in the + form or while confirming a Needs review item.
 function watchSplitIncomeTip_() {
   popTipWatch_({ key: "splitIncome", place: "entry", help: true, text: tr("pop.splitIncome"),
-    target: () => document.querySelector('#split-detail label[data-i18n="split.sharedWith"]'),
+    target: () => document.getElementById("split-friend-chips"),
     stillWanted: () => selectedType === "income" && document.getElementById("split-toggle").checked &&
       !document.getElementById("split-field").hidden && !document.getElementById("entry-form").hidden });
 }
@@ -4554,6 +4567,7 @@ document.getElementById("split-add-friend-btn").addEventListener("click", async 
   populatePaidByOptions();   // the new friend can be the one who paid, without saving first
   document.getElementById("paid_by").value = paidBy;
   splitFriendIds.add(friend.id);
+  splitFollowsFriends_();
   renderSplitFriendChips();
   renderSplitRows();
   renderSplitSummary();
@@ -10019,7 +10033,15 @@ document.getElementById("delete-entry-btn").addEventListener("click", async () =
 // all of that logic in a second form. Moving a DOM node preserves its
 // event listeners, so everything above keeps working unchanged.
 
+// The entry whose window holds something the person changed (a real tap or typing, never the form filling itself), or "".
+let editTouched_ = "";
+["input", "change", "click"].forEach((type) => document.getElementById("entry-form").addEventListener(type, (e) => {
+  if (!e.isTrusted || !editingEntryId) return;
+  if (type === "click" && !e.target.closest(".tag-chip, .type-tab, .more-chip")) return;
+  editTouched_ = editingEntryId;
+}, true));
 function openEditPopup(entry) {
+  editTouched_ = "";
   if (entrySheetBusyBehind_()) return;
   // A profit distribution opens its own window (partner, net, withholding), not the plain transfer form (testers 2.69.2).
   if (companyCopyOn_() && entry.status === "confirmed" && entry.link && entry.link.kind === "distribution" && entry.link.id) { openDistributionEdit_(entry); return; }
@@ -10231,6 +10253,7 @@ function queueReviewAction_(id, action, fields, extra) {
   dropReviewNotSaved_(id);   // confirmed or discarded again: an earlier "Not saved" note for it is done with
   actions.push({ id, action, fields: fields || null, what: shown ? reviewWhat_(shown, fields) : null, practice: !!(shown && isPracticeReviewEntry_(shown)), splits: extra && extra.splits ? extra.splits : null, tagIds: extra && extra.tagIds ? extra.tagIds : null, planId: extra && extra.planId ? extra.planId : null, learn: !!(extra && extra.learn), personalYes: !!(extra && extra.personalYes), repeat: extra && extra.repeat ? extra.repeat : null,
     split: extra && extra.split ? extra.split : null,   // split: a project split's percentages (Business 2, piece 6)
+    soft: extra && extra.soft ? extra.soft : null,   // a Discard with Undo: what its message needs of the entry (softDiscardOf_)
     parts: extra && extra.parts ? extra.parts : null,   // split by category: the other parts of the purchase
     copy: saveCopy_() });   // the copy of the app it is for
   setQueuedReviewActions_(actions);
@@ -10368,6 +10391,7 @@ function reviewLanded_(a, res) {
     if (res && res.tag_ask) askProgrammedTags_([res.tag_ask]);
     if (res && res.learned) reviewDigitsLearned_(res.learned);
   }
+  if (a.soft) softDiscardLanded_(a.soft, res);   // here, not in the button: a discard sent once the connection is back has nobody waiting
   const followed = res && res.follow ? res.follow : null;
   if (!settleReview_(a.id, null, followed).length) {   // nobody waits (left from before): what the caller would have done
     if (followed) onCategoryFollowed_(followed);
@@ -10407,8 +10431,36 @@ async function sendReviewOne_(a) {
     if (a.tagIds) await callApi("saveEntryTags", { entryId: a.id, tagIds: a.tagIds });
     return res;
   }
+  if (a.soft) return callApi("discardEntries", { ids: [a.id] });
   await callApi("discardEntry", { id: a.id });
   return null;
+}
+
+// A single Discard that acts at once and can be undone: where the backend keeps the safety copy, and not for half of an exchange (its
+// question stays) or a practice's made-up entry.
+function reviewSoftDiscard_(entry) {
+  return !!((meta && meta.capabilities) || {}).entriesRestore && !isPracticeReviewEntry_(entry) && !entry.exchange_pair && !reviewIsXLeg_(entry);
+}
+const softDiscardOf_ = (e) => ({ id: e.id, type: e.type, description: e.description || "", amount: e.amount, currency: e.currency, date: e.date,
+  payment_method_id: e.payment_method_id || "", to_payment_method_id: e.to_payment_method_id || "" });
+function softDiscardLanded_(entry, res) {
+  const what = [entry.description, formatAmount(Math.abs(Number(entry.amount) || 0), entry.currency, { in: "+", out: "−", "": "" }[entryFlowDirection_(entry)])].filter(Boolean).join(" · ");
+  if (res && res.batch_id && res.discarded.includes(entry.id)) {
+    showUndoToast_(tr("review.discardedWhat", { what }), async () => {
+      reviewGoneAt_.delete(entry.id);   // waiting again: drawn again
+      await restoreDeletedBatch_({ batch_id: res.batch_id, ids: [entry.id] });
+    }, "review-discard");
+    return;
+  }
+  const kept = res && (res.kept || []).find((k) => k.id === entry.id && k.reason !== "missing");
+  if (!kept) return;
+  reviewGoneAt_.delete(entry.id);
+  refreshReviewQueue(undefined, true).catch(() => {});
+  if (kept.reason === "refused" || kept.reason === "notPending") { showAppMessage_(tr("reviewBulk.resultKept", { items: `${reviewShortName_(entry)} (${kept.message || tr(`reviewBulk.why.${kept.reason}`)})` })); return; }
+  // Something hangs from it (a debt already paid, a forgiveness): the question it always had, then the full discard.
+  askConfirmApp_(tr("review.confirmDiscard", { what: describeForConfirm_(entry.description || "", formatAmount(entry.amount, entry.currency), entry.date) }), tr("confirmBtn.discard")).then((yes) => {
+    if (yes) saveBehindScreen_(() => callApi("discardEntry", { id: entry.id }), () => allRefreshed_(refreshReviewQueue(), refreshHomeGlance_(true)), reviewFail_(entry));
+  });
 }
 
 // Safe to call anytime, including at the top of every refresh — an
@@ -12628,13 +12680,16 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
         }
         return;
       }
-      if (!await askConfirmApp_(tr("review.confirmDiscard", { what: describeForConfirm_(entry.description || "", formatAmount(entry.amount, entry.currency), entry.date) }), tr("confirmBtn.discard"))) return;
+      // At once, with Undo (owner, 2027-01-01): the server keeps a 30-day copy first, as for several together. Half of an exchange still
+      // asks, and so does anything the server will not discard without a question (it answers why, and the card comes back).
+      const soft = reviewSoftDiscard_(entry) ? softDiscardOf_(entry) : null;
+      if (!soft && !await askConfirmApp_(tr("review.confirmDiscard", { what: describeForConfirm_(entry.description || "", formatAmount(entry.amount, entry.currency), entry.date) }), tr("confirmBtn.discard"))) return;
 
       if (!isPracticeReviewEntry_(entry)) betaRecordEvents_(PerfShare.queueEvents(entry, null, betaEntryPlace_(entry)));
-      queueReviewAction_(entry.id, "discard", null);
+      queueReviewAction_(entry.id, "discard", null, soft ? { soft } : null);
       reviewItemLeaves_(item, list);
 
-      applyReviewAction_({ id: entry.id, action: "discard", fields: null }).catch((err) => {
+      applyReviewAction_({ id: entry.id, action: "discard", fields: null, soft }).catch((err) => {
         // Stays queued, same as above.
         practiceNActionFailed_(entry.id, err);
       });
@@ -13033,14 +13088,20 @@ async function openExchangeLink_(id, side) {
       // A rate far from the table's asks first, as "Exchanges to link" would not even suggest it (testers 2.68.2).
       if (c.far && c.rate && c.table_rate && !await askConfirmApp_(tr("xlink.farAsk", { from: c.from, to: c.to, rate: c.rate.toFixed(c.rate >= 100 ? 2 : 4), table: c.table_rate.toFixed(c.table_rate >= 100 ? 2 : 4) }), tr("xlink.farOk"), { plain: true })) return;
       backdrop.hidden = true;
-      if (!document.getElementById("edit-entry-modal-backdrop").hidden && editingEntryId === id) closeEditPopup();
+      // Something changed in the window and not saved yet: it stays open with it (owner, 2027-01-01: linking used to close the window and
+      // the changes were lost). Linking only writes the pair, and the window's own save never touches it, so neither undoes the other.
+      const typed = editTouched_ === id;
+      if (!document.getElementById("edit-entry-modal-backdrop").hidden && editingEntryId === id) {
+        if (typed) document.getElementById("exchange-link-btn").hidden = true;   // linked now: nothing more to pick
+        else closeEditPopup();
+      }
       saveBehindScreen_(async () => {
         await callApi("linkExchangeSides", { id, partner_id: c.id });
       }, async () => {
         await refreshEntryList().catch(() => {});
         if (searchActive) refreshSearchAfterEdit_().catch(() => {});
         if (currentDrilldown && currentDrilldown.refetch) { try { await currentDrilldown.refetch(); } catch (e) { /* the list shows its own error */ } }
-      });
+      }, { done: () => (typed && !document.getElementById("edit-entry-modal-backdrop").hidden && editingEntryId === id ? tr("xlink.linkedKeep") : "") });
     });
     body.appendChild(row);
   });
@@ -20137,7 +20198,7 @@ const WHATS_NEW_GO_ = {
     target: "#repayment-friend"
   },
   // The + form, More details open: "Split with friends" (then By items holds the tip parts and the bill).
-  bill: { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("expense"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.getElementById("split-toggle").closest(".info-row") : null },
+  bill: { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("expense"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.querySelector("#split-field .split-head") : null },
   // The + form's account box, which starts on "Pick the account…".
   account: { open: () => whatsNewNewEntry_("expense"), target: "#payment_method" },
   // Home's pencil (Edit mode): tick expenses, then Change → Split with friends (2026-12-10).
@@ -32904,6 +32965,12 @@ function resetRecurringSplitState() {
 }
 
 // The same quick buttons as the "+" form's Shared with (owner, 2026-11-19): five used most recently, anyone picked, "More…".
+function recurringSplitFollowsFriends_() {   // as splitFollowsFriends_, for the Programmed item's form
+  const toggle = document.getElementById("recurring-split-toggle"), on = recurringSplitFriendIds.size > 0;
+  if (toggle.checked === on) return;
+  toggle.checked = on;
+  toggle.dispatchEvent(new Event("change", { bubbles: true }));
+}
 function renderRecurringSplitFriendChips() {
   const items = plainFriends_().map((f) => ({ id: f.id, label: friendLabel_(f) }));
   const toggle = (id, on) => {
@@ -32914,10 +32981,10 @@ function renderRecurringSplitFriendChips() {
   const redraw = () => { renderRecurringSplitFriendChips(); renderRecurringSplitRows(); renderRecurringSplitSummary(); };
   renderFriendQuickChips_({
     box: document.getElementById("recurring-split-friend-chips"), items, selected: recurringSplitFriendIds, addBtn: "recurring-split-add-friend-btn",
-    onToggle: (id) => { toggle(id); redraw(); },
+    onToggle: (id) => { toggle(id); recurringSplitFollowsFriends_(); redraw(); },
     onMore: () => openFriendScreen_({
       many: true, items, selected: [...recurringSplitFriendIds], top: friendQuickIds_(items),
-      onDone: (ids) => { items.forEach((x) => toggle(x.id, ids.includes(x.id))); redraw(); },
+      onDone: (ids) => { items.forEach((x) => toggle(x.id, ids.includes(x.id))); recurringSplitFollowsFriends_(); redraw(); },
       onAdd: () => document.getElementById("recurring-split-add-friend-btn").click(),
     }),
   });
@@ -33090,6 +33157,7 @@ document.getElementById("recurring-split-add-friend-btn").addEventListener("clic
   if (!friend) return;
   refreshFriendChips_();
   recurringSplitFriendIds.add(friend.id);
+  recurringSplitFollowsFriends_();
   renderRecurringSplitFriendChips();
   renderRecurringSplitRows();
   renderRecurringSplitSummary();
@@ -37590,8 +37658,6 @@ function practiceSteps_() {
       ok: () => !hasAccounts() || !!document.getElementById("payment_method").value, holdsUntil: "save" },
     { key: "unfold", target: "#more-details-toggle", text: () => tr("spot.g.moreDetails"), tap: "#more-details-toggle", until: () => !moreDetailsFolded_(),
       before: async () => moreDetailsFolded_() },   // the details are folded on a new entry: the person opens them (owner, 2026-11-12)
-    { key: "toggle", target: "#split-field .checkbox-row", text: () => tr("spot.p.s7"), until: () => document.getElementById("split-toggle").checked,
-      ok: () => document.getElementById("split-toggle").checked, holdsUntil: "save" },
     { key: "friend", target: () => [document.getElementById("split-friend-chips"), document.getElementById("split-add-friend-btn")], text: () => practiceHint_ || tr("spot.p.s8"),
       until: practiceFriendOk_, wait: 8000, ok: () => splitFriendIds.size > 0, holdsUntil: "save",
       // The bill is split equally (owner, 2026-11-05: the % split was two more steps; % and Custom stay in the form for real use).
@@ -37805,11 +37871,11 @@ function guidedEntrySteps_() {
     { key: "platform", target: "#to-payment-method-field", text: () => tr("spot.g.platform"), visit: "#to_payment_method",
       ok: () => !is("investment")() || !!document.getElementById("to_payment_method").value, holdsUntil: "save",
       available: is("investment"), before: async () => is("investment")() && shownNow("to-payment-method-field") },
-    { target: "#split-field .checkbox-row", text: () => tr("spot.g.split"), until: splitOn, button: () => tr("spot.g.notNow"),
+    { target: () => [document.querySelector("#split-field .split-head"), document.getElementById("split-friend-chips"), document.getElementById("split-add-friend-btn")], text: () => tr("spot.g.split"), until: splitOn, button: () => tr("spot.g.notNow"),
       available: is("expense"), before: async () => is("expense")() && shownNow("split-field") },
     { key: "splitFriend", target: () => [document.getElementById("split-friend-chips"), document.getElementById("split-add-friend-btn")],
       text: () => tr("spot.g.splitFriend"), until: () => splitFriendIds.size > 0, wait: 8000,
-      ok: () => !splitOn() || splitFriendIds.size > 0, holdsUntil: "save", available: () => is("expense")() && splitOn(), before: async () => is("expense")() && splitOn() },
+      ok: () => !splitOn() || splitFriendIds.size > 0, holdsUntil: "save", available: () => is("expense")() && splitOn() && !splitFriendIds.size, before: async () => is("expense")() && splitOn() && !splitFriendIds.size },
     { target: () => [document.getElementById("split-mode-tabs"), document.getElementById("split-rows"), document.getElementById("split-summary")],
       text: () => splitHowText_(), button: next, available: () => is("expense")() && splitOn() && splitFriendIds.size > 0, before: async () => is("expense")() && splitOn() && splitFriendIds.size > 0 },
     { target: "#tags-field", text: () => tr("spot.g.tags"), tap: "#tags-list", button: next,
@@ -38368,7 +38434,7 @@ function startConvType_(type) {
 }
 // Split: checking "Split this expense" may be only a look, so it asks (in the "+" form and in a Needs review item opened in the full form).
 function splitTarget_() {
-  const row = document.querySelector("#split-field .checkbox-row");
+  const row = document.querySelector("#split-field .split-head");
   if (row && !popInView_(row)) row.scrollIntoView({ block: "center" });
   return row;
 }
@@ -38411,7 +38477,6 @@ function startSplitReal_() {
   el("entry-form").addEventListener("submit", onSubmit, true);
   const steps = [];
   if (moreDetailsFolded_()) steps.push({ target: "#more-details-toggle", text: () => tr("spot.g.moreDetails"), tap: "#more-details-toggle", until: () => !moreDetailsFolded_() });
-  if (!splitOn()) steps.push({ target: "#split-field .checkbox-row", text: () => tr("rt.split.toggle"), until: splitOn });
   if (!amountOk()) steps.push({ key: "amount", field: "amount", target: "#amount", text: (fix) => tr(fix ? "spot.g.amountFix" : "spot.g.amount"), blurTap: true,
     until: () => amountOk() && document.activeElement !== el("amount"), ok: () => submitted || amountOk(), holdsUntil: "save" });
   steps.push({ key: "splitFriend", target: () => [el("split-friend-chips"), el("split-add-friend-btn")], text: () => tr("spot.g.splitFriend"), until: () => splitFriendIds.size > 0, wait: 8000, ok: () => submitted || splitFriendIds.size > 0, holdsUntil: "save" });
