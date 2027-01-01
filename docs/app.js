@@ -34622,6 +34622,7 @@ async function unlinkFromRecurring_(entryId, extra) {
 // "Mark as paid…": a manual override for when automatic matching (same
 // category and currency, about the same amount, within a few days) missed the
 // real payment. Pick the entry that paid it; automatic matching stays on.
+const PAID_TOP_ = 5;
 async function openPaidPicker_(item, currency, isIncome) {
   // The whole bill, not just the owner's share: a shared item is paid in full (by me or by a housemate)
   // and the saved split below then puts the friends' part on their loans.
@@ -34632,6 +34633,7 @@ async function openPaidPicker_(item, currency, isIncome) {
   errorEl.textContent = "";
   list.innerHTML = loadingHtml_();
   document.getElementById("paid-picker-empty").hidden = true;
+  document.getElementById("paid-picker-or").hidden = false;
   document.getElementById("paid-picker-title").textContent = tr("paid.title");
   document.getElementById("paid-picker-hint").textContent =
     tr("paid.hint", { name: item.description || item.category_name, cur: currency, amount: moneyFmt(fullAmount) });
@@ -34664,17 +34666,22 @@ async function openPaidPicker_(item, currency, isIncome) {
     const drawnAt = Date.now();
     list.innerHTML = "";
     document.getElementById("paid-picker-empty").hidden = entries.length > 0;
-    const topCount = entries.filter((e) => e.is_top).length;
-    const addHeading = (text) => {
+    document.getElementById("paid-picker-or").hidden = !entries.length;
+    // Two sections (owner, 2027-01-01): the few most similar in a box of their own, then every entry, newest first (those few
+    // too, so the second list is complete and a date is always where the person looks for it).
+    const top = entries.filter((e) => e.is_top).slice(0, PAID_TOP_);
+    const all = entries.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const addSection = (title, rows, cls) => {
+      const box = document.createElement("div");
+      box.className = "paid-section" + (cls ? " " + cls : "");
       const h = document.createElement("p");
-      h.className = "hint";
-      h.style.cssText = "margin:8px 0 4px;font-weight:600;";
-      h.textContent = text;
-      list.appendChild(h);
+      h.className = "hint paid-section-title";
+      h.textContent = title;
+      box.appendChild(h);
+      rows.forEach((e) => box.appendChild(paidRow(e)));
+      list.appendChild(box);
     };
-    entries.forEach((e, i) => {
-      if (topCount && i === 0) addHeading(tr("paid.mostSimilar"));
-      if (topCount && i === topCount) addHeading(tr("paid.allMonth"));
+    const paidRow = (e) => {
       const row = document.createElement("div");
       row.className = "link-candidate-row";
       row.style.cursor = "pointer";
@@ -34694,8 +34701,10 @@ async function openPaidPicker_(item, currency, isIncome) {
             () => unlinkFromRecurring_(e.id, { removeTagIds: out.tagsAdded || [], clearTrip: !!out.tripSet }), "paid-link");
         }, () => refreshExpectedRecurring());
       });
-      list.appendChild(row);
-    });
+      return row;
+    };
+    if (top.length && all.length > PAID_TOP_) addSection(tr("paid.mostSimilar"), top, "paid-top");   // (five or fewer: one list says it all)
+    if (all.length) addSection(tr("paid.allMonth"), all);
   } catch (err) {
     list.innerHTML = "";
     errorEl.textContent = tr("paid.loadFailed", { error: err.message });

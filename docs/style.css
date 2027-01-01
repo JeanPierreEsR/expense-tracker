@@ -4734,6 +4734,9 @@ body.company-demo #more-signout-btn { display: none; }
 /* "Mark as paid…" opens at its full height (owner, 2026-11-28): a sheet sits at the bottom of the screen, so the list arriving
    later grew it upward and moved "Record the payment…" away from the finger, which then picked an entry. */
 #paid-picker-modal-backdrop .currency-modal { height: 75vh; height: 75dvh; box-sizing: border-box; }
+.paid-section { margin-top: 12px; }
+.paid-section-title { margin: 0 0 4px; font-weight: 600; }
+.paid-section.paid-top { border: 1px solid var(--accent-border); background: var(--accent-bg); border-radius: var(--r-md); padding: 10px 12px 2px; }
 
 /* What's new after an update (owner, 2026-11-28): one feature at a time, as slides that follow the finger; a short title on top,
    the animation (the biggest thing), one short sentence, "Show me", and the dots. No Next button: swipe or tap a dot; ✕ closes. */
