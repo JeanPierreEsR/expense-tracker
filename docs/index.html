@@ -382,6 +382,54 @@
             <select id="payment_method"></select>
           </div>
 
+          <!-- Split with friends is a main field too (owner, 2027-01-01): it does not fold. -->
+          <div id="split-field" hidden>
+            <!-- Tapping a friend IS turning the split on (owner, 2027-01-01): the box stays only as the form's own on/off memory, out of sight. -->
+            <input type="checkbox" id="split-toggle" hidden>
+            <div class="info-row split-head"><label class="has-info" data-i18n="split.toggle">Split this expense</label><button type="button" class="info-btn" data-info="split" data-i18n-aria-label="info.split.name" aria-label="About Split with friends" aria-expanded="false"></button></div>
+            <div class="tags-list" id="split-friend-chips"></div>
+            <p class="hint" id="split-group-hint" data-i18n="split.groupHint" hidden>Entered in Splitwise? Pick the group. Paying only one person back directly? Pick that person.</p>
+            <div class="add-inline" id="split-add-friend-btn" data-i18n="common.addFriend">+ Add friend…</div>
+            <button type="button" class="add-inline" id="bill-open-btn" data-i18n="split.openBill">Split a bill by items…</button>
+            <button type="button" class="add-inline" id="split-client-btn" hidden data-i18n="split.clientRepays">Client will repay this</button>
+            <select id="split-client-select" hidden aria-label="Who will repay it?"></select>
+
+            <div id="split-detail" hidden>
+              <div class="type-tabs budget-period-tabs" id="split-mode-tabs">
+                <button type="button" class="type-tab active" data-mode="equal" data-i18n="split.equal">Equal</button>
+                <button type="button" class="type-tab" data-mode="percent" data-i18n="split.percent">%</button>
+                <button type="button" class="type-tab" data-mode="custom" data-i18n="split.custom">Custom</button>
+                <button type="button" class="type-tab split-items-tab" id="split-items-tab" data-i18n="split.byItems">By items</button>
+              </div>
+              <p class="hint split-bill-line" id="split-bill-line" role="button" tabindex="0" hidden></p>
+
+              <div id="split-group-size" hidden>
+                <label for="split-group-count" data-i18n="split.groupCount">People in the group (you included)</label>
+                <div class="interval-row group-count-row">
+                  <button type="button" class="icon-btn" id="split-group-minus" data-i18n-aria-label="split.groupFewer" aria-label="One person fewer"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
+                  <input type="number" inputmode="numeric" min="2" max="99" step="1" id="split-group-count" value="2">
+                  <button type="button" class="icon-btn" id="split-group-plus" data-i18n-aria-label="split.groupMore" aria-label="One person more"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
+                </div>
+              </div>
+
+              <div id="split-rows"></div>
+              <p class="hint" id="split-summary"></p>
+              <p class="hint error-text" role="alert" id="split-error"></p>
+
+              <div class="add-inline" id="split-due-add" data-i18n="split.addDue">+ Add due date</div>
+              <div id="split-due-block" hidden>
+                <label for="split-due" data-i18n="loan.dueDateOptional">Due date (optional)</label>
+                <input type="date" id="split-due">
+                <div class="tags-list">
+                  <div class="tag-chip" id="split-due-week" data-i18n="split.dueWeek">In 1 week</div>
+                  <div class="tag-chip" id="split-due-month" data-i18n="split.dueMonthEnd">End of month</div>
+                  <div class="tag-chip" id="split-due-clear" data-i18n="split.dueClear">No date</div>
+                </div>
+                <p class="hint" data-i18n="loan.dueDateHint">Optional. Without a date there is no overdue reminder.</p>
+              </div>
+            </div>
+          </div>
+
           <!-- Optional details folded behind one row on a NEW expense or income (owner, 2026-11-12): a summary of what they are set
                to, and a tap opens them. Edits, Needs review confirmations, transfers and investments always show them. -->
           <button type="button" class="more-details-toggle" id="more-details-toggle" aria-expanded="true" aria-controls="more-details-body" hidden>
@@ -408,55 +456,6 @@
             <label for="to_payment_method" id="to-payment-method-label" data-i18n="field.toAccount">To (account it goes into)</label>
             <select id="to_payment_method"></select>
             <p class="hint" id="to-payment-method-hint" data-i18n="transfer.toHint">Optional — e.g. topping up a Starbucks or Yape balance from a card. Lets that account's balance count it.</p>
-          </div>
-
-          <div id="split-field" hidden>
-            <button type="button" class="add-inline" id="bill-open-btn" data-i18n="split.openBill">Split a bill by items…</button>
-            <div class="info-row"><label class="checkbox-row">
-              <input type="checkbox" id="split-toggle">
-              <span data-i18n="split.toggle">Split this expense</span>
-            </label><button type="button" class="info-btn" data-info="split" data-i18n-aria-label="info.split.name" aria-label="About Split with friends" aria-expanded="false"></button></div>
-            <button type="button" class="add-inline" id="split-client-btn" hidden data-i18n="split.clientRepays">Client will repay this</button>
-            <select id="split-client-select" hidden aria-label="Who will repay it?"></select>
-
-            <div id="split-detail" hidden>
-              <div class="type-tabs budget-period-tabs" id="split-mode-tabs">
-                <button type="button" class="type-tab active" data-mode="equal" data-i18n="split.equal">Equal</button>
-                <button type="button" class="type-tab" data-mode="percent" data-i18n="split.percent">%</button>
-                <button type="button" class="type-tab" data-mode="custom" data-i18n="split.custom">Custom</button>
-                <button type="button" class="type-tab split-items-tab" id="split-items-tab" data-i18n="split.byItems">By items</button>
-              </div>
-              <p class="hint split-bill-line" id="split-bill-line" role="button" tabindex="0" hidden></p>
-
-              <label data-i18n="split.sharedWith">Shared with</label>
-              <div class="tags-list" id="split-friend-chips"></div>
-              <p class="hint" id="split-group-hint" data-i18n="split.groupHint" hidden>Entered in Splitwise? Pick the group. Paying only one person back directly? Pick that person.</p>
-              <div class="add-inline" id="split-add-friend-btn" data-i18n="common.addFriend">+ Add friend…</div>
-              <div id="split-group-size" hidden>
-                <label for="split-group-count" data-i18n="split.groupCount">People in the group (you included)</label>
-                <div class="interval-row group-count-row">
-                  <button type="button" class="icon-btn" id="split-group-minus" data-i18n-aria-label="split.groupFewer" aria-label="One person fewer"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M5 12h14"/></svg></button>
-                  <input type="number" inputmode="numeric" min="2" max="99" step="1" id="split-group-count" value="2">
-                  <button type="button" class="icon-btn" id="split-group-plus" data-i18n-aria-label="split.groupMore" aria-label="One person more"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></button>
-                </div>
-              </div>
-
-              <div id="split-rows"></div>
-              <p class="hint" id="split-summary"></p>
-              <p class="hint error-text" role="alert" id="split-error"></p>
-
-              <div class="add-inline" id="split-due-add" data-i18n="split.addDue">+ Add due date</div>
-              <div id="split-due-block" hidden>
-                <label for="split-due" data-i18n="loan.dueDateOptional">Due date (optional)</label>
-                <input type="date" id="split-due">
-                <div class="tags-list">
-                  <div class="tag-chip" id="split-due-week" data-i18n="split.dueWeek">In 1 week</div>
-                  <div class="tag-chip" id="split-due-month" data-i18n="split.dueMonthEnd">End of month</div>
-                  <div class="tag-chip" id="split-due-clear" data-i18n="split.dueClear">No date</div>
-                </div>
-                <p class="hint" data-i18n="loan.dueDateHint">Optional. Without a date there is no overdue reminder.</p>
-              </div>
-            </div>
           </div>
 
           <div id="tags-field">
@@ -631,7 +630,7 @@
           <button type="button" class="icon-btn" id="review-edit-btn" hidden aria-pressed="false" data-i18n-aria-label="friends.edit" aria-label="Edit"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>
         </div>
         <div id="review-body" data-spot-reveal hidden>
-          <p class="hint" data-i18n="review.learns">Confirm the same category twice for a store and the app suggests it from then on.</p>
+          <p class="hint" id="review-learns" data-i18n="review.learns">Confirm the same category twice for a store and the app suggests it from then on.</p>
           <button type="button" class="add-inline" id="review-confirm-ready-btn" hidden></button>
           <div id="review-list"></div>
           <button type="button" class="add-inline" id="review-show-more" hidden></button>
@@ -4937,10 +4936,10 @@
         </div>
 
         <div id="recurring-split-field" hidden>
-          <label class="checkbox-row">
-            <input type="checkbox" id="recurring-split-toggle">
-            <span data-i18n="split.toggle">Split this expense</span>
-          </label>
+          <input type="checkbox" id="recurring-split-toggle" hidden>
+          <label class="split-head" data-i18n="split.toggle">Split this expense</label>
+          <div class="tags-list" id="recurring-split-friend-chips"></div>
+          <div class="add-inline" id="recurring-split-add-friend-btn" data-i18n="common.addFriend">+ Add friend…</div>
 
           <div id="recurring-split-detail" hidden>
             <div class="type-tabs budget-period-tabs" id="recurring-split-mode-tabs">
@@ -4948,10 +4947,6 @@
               <div class="type-tab" data-mode="percent" data-i18n="split.percent">%</div>
               <div class="type-tab" data-mode="custom" data-i18n="split.custom">Custom</div>
             </div>
-
-            <label data-i18n="split.sharedWith">Shared with</label>
-            <div class="tags-list" id="recurring-split-friend-chips"></div>
-            <div class="add-inline" id="recurring-split-add-friend-btn" data-i18n="common.addFriend">+ Add friend…</div>
 
             <div id="recurring-split-rows"></div>
             <p class="hint" id="recurring-split-summary"></p>
