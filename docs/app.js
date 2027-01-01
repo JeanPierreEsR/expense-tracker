@@ -1465,6 +1465,7 @@ function dupWarningKey_(twins) { return twins.length && twins.every((t) => t.nea
 const ONCE_ACTIONS = new Set([
   "fillEntryCharge", "createEntry", "saveEntryAll", "saveEntryAllMany", "recordCurrencyExchange", "recordRepayment", "convertEntryToRepayment", "convertEntryToLoan", "convertLoanToEntry", "convertLoanToRepayment", "convertLoanToLoan", "convertRepaymentToEntry", "convertRepaymentToLoan", "convertRepaymentToRepayment",
   "recordOverpaymentIncome", "recordOverpaymentExpense", "recordTripSettlement", "addLoan", "addFriend", "addRecurringExpense",
+  "forgiveLoans",   // everything a person owes forgiven in one save (2026-12-31)
   "assignUnknownFriend",   // may create a friend (testers 2.68.2, C22)
   "addCompany", "addProject", "addExpectedPayment",   // Business pack: a resend must not create a second one
   "exportData",
@@ -1499,7 +1500,7 @@ const LONG_ACTIONS = { applyStatementDecisions: 150000, undoStatementBatch: 1500
 const ALERT_CHANGING_ACTIONS = new Set(["fillEntryCharge", "createEntry", "saveEntryAll", "saveEntryAllMany", "updateEntry", "deleteEntries", "deleteBudget", "deleteBudgets", "endBudget", "endBudgets", "deleteTrip", "deleteTrips", "deleteLoan", "deleteRepayment", "deleteSettlement", "confirmEntry", "discardEntry", "convertPendingToTransfer",
   "confirmEntries", "discardEntries", "setEntriesCategory", "undoSetEntriesCategory", "setEntriesTrip", "undoSetEntriesTrip", "restoreDeletedEntries", "setEntriesSplit", "undoSetEntriesSplit",   // the bulk ones (QA round 1)
   "saveEntrySplits", "linkEntriesToTrip", "applyStatementDecisions", "addBudget", "updateBudget", "addTrip", "updateTrip",
-  "addLoan", "updateLoan", "recordRepayment", "forgiveLoan", "convertLoanToEntry", "convertLoanToRepayment", "convertLoanToLoan", "convertRepaymentToEntry", "convertRepaymentToLoan", "convertRepaymentToRepayment"]);
+  "addLoan", "updateLoan", "recordRepayment", "forgiveLoan", "forgiveLoans", "convertLoanToEntry", "convertLoanToRepayment", "convertLoanToLoan", "convertRepaymentToEntry", "convertRepaymentToLoan", "convertRepaymentToRepayment"]);
 
 function newRequestId_() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -11158,7 +11159,7 @@ function removeMoneyItem_(id) {
 // What has to refresh once a money save has landed (the screens show the server's truth, not a guess).
 async function afterMoneySaved_(item) {
   const ctx = item.ctx || {};
-  if (["addLoan", "updateLoan", "forgiveLoan", "updateSettlement", "recordRepayment"].includes(item.action)) {
+  if (["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "updateSettlement", "recordRepayment"].includes(item.action)) {
     // The other screens' lists in ONE call (Speed Batch 4), asked for below as before.
     startReads_([["listEntries", { limit: entriesShown + 1 }], waitingIncomeShown_ && ["listExpectedRecurringItems", {}],
       item.action === "recordRepayment" && ["listPendingEntries", {}]]);
@@ -11168,7 +11169,7 @@ async function afterMoneySaved_(item) {
     const detailOpen = !document.getElementById("loan-detail-modal-backdrop").hidden;
     if (detailOpen && ctx.friendId && loanDetailScope_.friendId === ctx.friendId) {
       await openLoanDetail(ctx.friendId, ctx.friendName);
-      if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
+      if (["forgiveLoan", "forgiveLoans", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
     } else if ((ctx.closedScreen || ctx.sayIfSettled) && ctx.friendId && loansOwingIds_ && !loansOwingIds_.has(ctx.friendId)) {   // closed at Save (closeFriendScreenNow_): all paid
       sayFriendSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
     }
@@ -11190,7 +11191,7 @@ async function afterMoneySaved_(item) {
 // Speed Batch 4, 2026-12-17, so the brought-back list was never used).
 function moneyThenReads_(item) {
   const ctx = item.ctx || {};
-  if (["addLoan", "updateLoan", "forgiveLoan", "updateSettlement", "recordRepayment"].includes(item.action)) {
+  if (["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "updateSettlement", "recordRepayment"].includes(item.action)) {
     const detailOpen = ctx.friendId && !document.getElementById("loan-detail-modal-backdrop").hidden && loanDetailScope_.friendId === ctx.friendId;
     return [["listLoanBalances", { ...loansScopePayload_(), withUnreadable: true }], ["listSettledLoanFriends", loansScopePayload_()],
       detailOpen && ["getFriendLoanDetail", { friendId: ctx.friendId }]];
@@ -11256,7 +11257,9 @@ async function flushMoneyQueue_() {
 
 // Tapping the banner when a money save failed: the reason, then "try again" or "throw it away" — nothing is dropped silently.
 // A loan, forgiving or exchange reopens in its own form with what was typed and the reason; the rest can only be tried again.
-const MONEY_REOPENABLE_ = ["addLoan", "updateLoan", "forgiveLoan", "recordCurrencyExchange"];
+const MONEY_REOPENABLE_ = ["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "recordCurrencyExchange"];
+// A forgiving saved before its form could be kept (no loan / debts in its item) only offers try again.
+const moneyNoForm_ = (item) => (item.action === "forgiveLoan" && !(item.ctx && item.ctx.loan)) || (item.action === "forgiveLoans" && !(item.ctx && item.ctx.all));
 let moneyReopen_ = null;   // { id, kind }: the failed item whose form is open now; the next save of that kind replaces it
 
 function takeMoneyReopen_(kind) {
@@ -11292,6 +11295,12 @@ function reopenMoneyItem_(item) {
     if (p.date) document.getElementById("forgive-date").value = p.date;
     document.getElementById("forgive-form-error").textContent = reason;
     moneyReopen_ = { id: item.id, kind: "forgive" };
+  } else if (item.action === "forgiveLoans" && ctx.all) {
+    openForgiveAllModal_(ctx.all.debts, ctx.all.direction, returnFriend || { id: ctx.friendId, name: ctx.friendName });
+    if (p.category_id) document.getElementById("forgive-category").value = p.category_id;
+    if (p.date) document.getElementById("forgive-date").value = p.date;
+    document.getElementById("forgive-form-error").textContent = reason;
+    moneyReopen_ = { id: item.id, kind: "forgive" };
   } else if (item.action === "recordCurrencyExchange") {
     openExchangeModal_({});
     document.getElementById("exchange-date").value = p.date;
@@ -11315,7 +11324,7 @@ function reopenMoneyItem_(item) {
 async function handleMoneyFailure_(id) {
   const item = id ? getMoneyQueue_().find((q) => q.id === id) : getMoneyQueue_().find((q) => q.status === "failed");
   if (!item || item.status !== "failed") return;
-  const reopenable = MONEY_REOPENABLE_.includes(item.action) && !(item.action === "forgiveLoan" && !(item.ctx && item.ctx.loan));
+  const reopenable = MONEY_REOPENABLE_.includes(item.action) && !moneyNoForm_(item);
   if (reopenable) {
     if (await askConfirmApp_(tr("money.failedOpen", { what: item.label, error: item.lastError || "" }), tr("confirmBtn.yes"), { plain: true })) {
       reopenMoneyItem_(item);
@@ -11331,7 +11340,7 @@ async function handleMoneyFailure_(id) {
 
 // The "💾 Saving…" / "⚠️ Couldn't save" rows at the top of the Loans tab and of a person's loan screen (loan, forgiving and
 // repayment changes only: the other money saves show in the top banner).
-const LOAN_QUEUE_ACTIONS_ = ["addLoan", "updateLoan", "forgiveLoan", "updateSettlement", "recordRepayment"];
+const LOAN_QUEUE_ACTIONS_ = ["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "updateSettlement", "recordRepayment"];
 
 function renderMoneyQueueStrips_() {
   const items = getMoneyQueue_().filter((q) => LOAN_QUEUE_ACTIONS_.includes(q.action));
@@ -11476,7 +11485,7 @@ function notSavedRows_() {
     show: () => showReviewNotSaved_(n.id), retry: () => retryReviewNotSaved_(n), drop: () => dropReviewNotSaved_(n.id), dropAsk: false
   }));
   getMoneyQueue_().filter((q) => q.status === "failed").forEach((q) => {
-    const reopenable = MONEY_REOPENABLE_.includes(q.action) && !(q.action === "forgiveLoan" && !(q.ctx && q.ctx.loan));
+    const reopenable = MONEY_REOPENABLE_.includes(q.action) && !moneyNoForm_(q);
     rows.push({
       key: "m:" + q.id, what: q.label, error: q.lastError || "",
       show: reopenable ? () => { closeNotSaved_(); reopenMoneyItem_(q); } : LOAN_QUEUE_ACTIONS_.includes(q.action) ? () => { closeNotSaved_(); showScreen("loans"); } : null,
@@ -36434,7 +36443,7 @@ function popAfterSave_(action, payload, out) {
   }
   if ((action === "addTrip" || action === "updateTrip") && payload.in_budgets) popUsed_("tripBudgets");
   if (/^(add|update)Budget$/.test(action) && String(payload.category_id || "") === "ANNUAL") popUsed_("annualBudget");
-  if (action === "forgiveLoan") popUsed_("forgive");
+  if (action === "forgiveLoan" || action === "forgiveLoans") popUsed_("forgive");
   if (action === "recordEarlyPayment") popUsed_("earlyPay");
   if (action === "saveBankLoan" && payload.opening) popUsed_("bankOpening");
   if (action === "setProjectionOverride") popUsed_("overrides");
@@ -41058,6 +41067,19 @@ function renderForgiveAny_(forgivable, friendId, friendName) {
     pick.innerHTML = "";
     document.getElementById("forgive-pick-title").textContent = tr(both ? "forgivePick.title" : iOwe ? "forgivePick.titleIOwe" : "forgivePick.title");
     document.getElementById("forgive-pick-hint").textContent = tr(hintKey);
+    // "Everything" first, when the backend can do it in one save and 2 or more debts are in this button's direction.
+    const dir = iOwe ? "i_owe_them" : "they_owe_me";
+    const every = forgivable.flatMap((l) => l._loans || [l]).filter((l) => l.direction === dir && l.status !== "forgiven" && l.remaining > 0.004 && !(l.schedule && !l.schedule.interest));
+    if (every.length >= 2 && (meta.capabilities || {}).forgiveAll) {
+      const e = document.createElement("button");
+      e.type = "button";
+      e.className = "more-list-item loan-forgive-choice loan-forgive-all";
+      e.id = "forgive-all-row";
+      const sign = dir === "they_owe_me" ? "+" : "−";
+      e.innerHTML = `<span>${escapeHtml(tr(iOwe ? "forgiveAll.rowIOwe" : "forgiveAll.rowTheyOwe", { name: friendName }))}<span class="hint md-sub">${escapeHtml(tr("forgiveAll.count", { n: every.length }))}</span></span><span class="loan-detail-row-amount ${dir === "they_owe_me" ? "owed-to-me" : "i-owe"}">${forgiveAllTotals_(every).map(([cur, total]) => `<span>${sign}${escapeHtml(cur)} ${moneyFmt(total)}</span>`).join("")}</span>`;
+      e.addEventListener("click", () => { document.getElementById("forgive-pick-backdrop").hidden = true; openForgiveAllModal_(every, dir, friend); });
+      pick.appendChild(e);
+    }
     forgivable.forEach((l) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -45504,7 +45526,7 @@ function openForgiveModal(loan, returnFriend) {
   forgiveBudgets_ = null;
   forgiveBudgetsAsked_ = false;
   document.getElementById("forgive-budget-note").hidden = true;
-  if (hasBalance && entryType === "expense") {
+  if (hasBalance && entryType === "expense" && !loan.all) {   // (several debts in different currencies: no budget line)
     const forLoan = loan;
     forgiveBudgetsAsked_ = true;
     callApi("listBudgets", {}).then((data) => {
@@ -45528,6 +45550,7 @@ function updateForgiveBudgetNote_() {
   const amount = parseFloat(document.getElementById("forgive-amount").value.replace(",", "."));
   note.hidden = true;
   note.classList.remove("over");
+  if (loan && loan.all) return;
   // Picked before the budgets have arrived: the line says it is checking, so it never pops in unannounced (loading sweep 2026-12-18).
   if (loan && !forgiveBudgets_ && forgiveBudgetsAsked_ && categoryId && date && amount > 0) {
     note.textContent = tr("forgive.budgetChecking");
@@ -45572,6 +45595,7 @@ document.getElementById("forgive-save-btn").addEventListener("click", async () =
   const errorEl = document.getElementById("forgive-form-error");
   errorEl.textContent = "";
   if (!forgiveLoanTarget) return;
+  if (forgiveLoanTarget.all) { saveForgiveAll_(); return; }
 
   const convert = forgiveLoanTarget.remaining > 0.004;
   const categoryId = document.getElementById("forgive-category").value;
@@ -45629,6 +45653,65 @@ document.getElementById("forgive-save-btn").addEventListener("click", async () =
     saveBtn.disabled = false;
   }
 });
+
+// Forgive everything one person owes (or everything you owe them) in one save (owner, 2026-12-31; backend forgiveLoans, capability
+// forgiveAll). The same window as one forgiveness, with no amount box: what is listed is sent with the amount seen for each, and the
+// server refuses the whole save if any of them changed meanwhile.
+function forgiveAllTotals_(debts) {
+  const by = new Map();
+  debts.forEach((l) => by.set(l.currency, Math.round(((by.get(l.currency) || 0) + Number(l.remaining)) * 100) / 100));
+  return [...by.entries()];   // [[currency, total], …]: never added across currencies
+}
+function forgiveAllTotalsText_(debts) {
+  return forgiveAllTotals_(debts).map(([cur, total]) => `${cur} ${moneyFmt(total)}`).join(" · ");
+}
+function openForgiveAllModal_(debts, direction, friend) {
+  const debtsNow = debts.map((l) => ({ id: l.id, currency: l.currency, remaining: l.remaining, direction: l.direction, friend_id: l.friend_id || friend.id, pending_income: l.pending_income }));
+  const allPending = debtsNow.every((l) => l.pending_income);
+  // A stand-in for "the loan" so the window opens as it does for one: what it shows and saves is decided by `all`.
+  openForgiveModal({ all: debtsNow, allPending, id: "", direction, friend_id: friend.id, description: "", currency: debtsNow[0].currency, remaining: 1, pending_income: allPending }, friend);
+  document.getElementById("forgive-amount-field").hidden = true;
+  const they = direction === "they_owe_me";
+  document.getElementById("forgive-modal-title").textContent = tr(they ? "forgiveAll.title" : "forgiveAll.titleTheyForgave");
+  document.getElementById("forgive-context").textContent = tr(they ? "forgiveAll.rowTheyOwe" : "forgiveAll.rowIOwe", { name: friend.name }) + ": " +
+    tr("forgiveAll.context", { n: debtsNow.length, totals: forgiveAllTotalsText_(debtsNow) }) +
+    (allPending ? tr("income.forgiveReduces") : tr(they ? "forgive.recordedExpense" : "forgive.recordedIncome"));
+  document.getElementById("forgive-convert-fields").hidden = allPending;
+}
+async function saveForgiveAll_() {
+  const t = forgiveLoanTarget;
+  const categoryId = document.getElementById("forgive-category").value;
+  const date = document.getElementById("forgive-date").value;
+  if (!categoryId && !t.allPending) { showFieldError_(document.getElementById("forgive-category"), tr("error.pickCategory")); return; }
+  if (!date) { showFieldError_(document.getElementById("forgive-date"), tr("error.dateRequired")); return; }
+  const returnFriend = forgiveReturnFriend;
+  const friend = returnFriend || meta.friends.find((f) => f.id === t.friend_id) || { id: t.friend_id, name: "" };
+  // One id per debt, made now: every try of this save carries the same ones, so a repeat never forgives a debt twice.
+  const payload = { direction: t.direction, category_id: categoryId, date,
+    items: t.all.map((l) => ({ id: l.id, remaining: Math.round(Number(l.remaining) * 100) / 100, client_id: newClientEntryId_() })) };
+  const label = `${tr("money.labelForgive")} · ${friend.name} ${forgiveAllTotalsText_(t.all)}`;
+  const ctx = { friendId: friend.id, friendName: friend.name, convert: true, all: { direction: t.direction, debts: t.all } };
+  if (moneyBackground_()) {
+    const replaces = takeMoneyReopen_("forgive");
+    closeForgiveModal();
+    queueMoneyAction_("forgiveLoans", payload, label, ctx, replaces);
+    return;
+  }
+  const errorEl = document.getElementById("forgive-form-error");
+  const saveBtn = document.getElementById("forgive-save-btn");
+  saveBtn.disabled = true;
+  try {
+    await callApi("forgiveLoans", payload);
+    closeForgiveModal();
+    await refreshLoans();
+    if (returnFriend) { await openLoanDetail(returnFriend.id, returnFriend.name); closeLoanDetailIfSettled_(returnFriend.id, returnFriend.name); }
+    await refreshEntryList();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  } finally {
+    saveBtn.disabled = false;
+  }
+}
 
 // ---- Review queue: Mark as repayment / Convert to loan (Phase 5.7) ----
 // Email parsing only catches money the owner sent OUT (expenses); a pending
