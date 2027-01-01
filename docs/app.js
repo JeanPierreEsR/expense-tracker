@@ -46352,6 +46352,7 @@ async function openBalanceModal(pmId) {
   document.getElementById("balance-form-error").textContent = "";
   document.getElementById("balance-check-input").value = "";
   document.getElementById("balance-check-result").textContent = "";
+  document.getElementById("balance-check-use").hidden = true;
 
   const pickerWrap = document.getElementById("balance-account-picker-wrap");
   const picker = document.getElementById("balance-account-picker");
@@ -46769,6 +46770,9 @@ document.getElementById("balance-check-currency").addEventListener("change", () 
 document.getElementById("balance-check-input").addEventListener("input", (e) => {
   const result = document.getElementById("balance-check-result");
   const text = e.target.value.trim().replace(/,/g, "").replace(/[−–]/g, "-");
+  const useBtn = document.getElementById("balance-check-use");
+  useBtn.hidden = true;
+  balanceCheckPick_ = null;
   if (!text || !balanceModalData) { result.textContent = ""; return; }
   const actual = parseFloat(text);
   if (isNaN(actual)) { result.textContent = ""; return; }
@@ -46782,7 +46786,25 @@ document.getElementById("balance-check-input").addEventListener("input", (e) => 
     result.textContent = diff > 0
       ? tr("balance.more", { cur: main.currency, amount: moneyFmt(diff) })
       : tr("balance.less", { cur: main.currency, amount: moneyFmt(-diff) });
+    balanceCheckPick_ = { currency: main.currency, amount: actual };
+    useBtn.hidden = false;
   }
+});
+// "Use this number": the typed number goes into that currency's starting-balance box, dated today, as if typed there by hand.
+// Same sign rule as the box: a negative number ticks "Negative" (a card's owed amount). Nothing is saved until Save.
+let balanceCheckPick_ = null;
+document.getElementById("balance-check-use").addEventListener("click", () => {
+  const pick = balanceCheckPick_;
+  if (!pick) return;
+  const i0 = balanceFormRows.findIndex((r) => r.currency === pick.currency);
+  const fill = { amount: String(Math.round(Math.abs(pick.amount) * 100) / 100), negative: pick.amount < 0, date: todayLocalISO() };
+  if (i0 >= 0) Object.assign(balanceFormRows[i0], fill);
+  else balanceFormRows.push(Object.assign({ currency: pick.currency }, fill));
+  renderBalanceRows_();
+  const i = i0 >= 0 ? i0 : balanceFormRows.length - 1;
+  const row = document.querySelectorAll("#balance-rows .balance-form-row")[i];
+  if (row) { try { row.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* old browsers */ } }
+  document.getElementById("balance-check-use").hidden = true;
 });
 
 document.getElementById("balance-save-btn").addEventListener("click", async () => {

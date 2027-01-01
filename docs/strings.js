@@ -2197,6 +2197,7 @@
     "balance.accountPicker": { en: "Account (✓ = already has balances)", es: "Cuenta (✓ = ya tiene saldos)" },
     "balance.now": { en: "Balance now", es: "Saldo ahora" },
     "balance.check": { en: "Compare with my bank or wallet app", es: "Comparar con la app de mi banco o billetera" },
+    "balance.useNumber": { en: "Use this number", es: "Usar este número" },
     "balance.checkPlaceholder": { en: "What your bank or wallet app (or statement) shows (− if negative)", es: "Lo que muestra la app de tu banco o billetera (o el estado de cuenta) (− si es negativo)" },
     "balance.starting": { en: "Starting balances", es: "Saldos iniciales" },
     "balance.startingHint": { en: "Type the number your bank app shows right now, for each currency of the account (0 if there is nothing in that currency). Entries dated after this balance change it; the ones dated before it count as already inside it, except the recent ones you mark “Not yet” when you save, or that reach the app later from a bank email.", es: "Escribe el número que muestra ahora la app de tu banco, para cada moneda de la cuenta (0 si no hay nada en esa moneda). Los movimientos con fecha posterior a este saldo lo cambian; los de fecha anterior se toman como ya incluidos, salvo los recientes que marques “Todavía no” al guardar o que lleguen después por un correo del banco." },
