@@ -202,7 +202,7 @@ test("a bad date / currency NOT after a description is reported and nothing is s
   const before = { date: entry().date, currency: entry().currency, desc: entry().description };
   reply("fecha 2026-02-30"); reply("moneda xyz"); reply("moneda extranjera");
   assert.deepEqual({ date: entry().date, currency: entry().currency, desc: entry().description }, before);
-  assert.match(sent(), /Didn't recognize that/, "the person is told it was not understood");
+  assert.match(sent(), /I didn't understand .{1,4}fecha 2026-02-30/, "the person is told it was not understood");
   reply("descripción Uber, categoría zzzz");
   assert.equal(entry().description, "Uber", "a mistyped category is reported, not hidden in the text");
 });
@@ -231,5 +231,5 @@ test("a reply with no field keyword is taken as the description; a keyword typo 
   assert.equal(entry().description, "Cena, con amigos");
   reply("category Gorceries");                     // keyword + bad value: NOT turned into a description
   assert.equal(entry().description, "Cena, con amigos");
-  assert.match(sent(), /Didn.t recognize that/);
+  assert.match(sent(), /I didn.t understand .{1,4}category Gorceries/);
 });

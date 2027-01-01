@@ -174,12 +174,12 @@ test("money coming in as a repayment from a friend who owes nothing is refused, 
   assert.match(a.lastBody(), /Nadia Test|owe|debe/i, "the bot says why");
 });
 
-test("a friend's name the app does not know: correct it or add the friend in the app", () => {
+test("a friend's name the app does not know: one short line and an Add button (BotAddFriend.gs)", () => {
   const a = waApp();
   a.text("60 cena");
   const [e] = a.waEntries();
   a.text("loan Zzyzx", { context_id: a.cardIdOf(e.id) });
-  assert.match(a.lastBody(), /Zzyzx[\s\S]*More → Friends/);
+  assert.match(a.lastBody(), /I don.t know "Zzyzx"\. Check the name, or add it\./);
   assert.ok(a.entry(e.id));
 });
 
