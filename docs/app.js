@@ -39020,8 +39020,8 @@ function bankGuideSteps_(ctx) {
     { target: "#bank-opening-how", text: () => tr("rt.bank.openingHow"), button: realNext_, before: async () => realShown_("bank-opening-how") },
     { target: "#bank-next-number-field", text: () => tr("rt.bank.nextNumber"), blurTap: true, visit: "#bank-next-number", button: realNext_, before: async () => realShown_("bank-next-number-field") },
     { target: "#bank-account-field", text: () => tr("rt.bank.account"), visit: "#bank-account", button: realNext_, before: async () => realShown_("bank-account-field") },
-    // The optional description, grace period and fees are folded: the person taps to open them (design-system § Folds); left closed, their steps are skipped.
-    { target: "#bank-more-toggle", text: () => tr("rt.bank.more"), tap: "#bank-more-toggle", until: moreOpen, before: async () => !moreOpen() },
+    // The optional description, grace period and fees are folded: the person taps to open them (design-system § Folds), or Next leaves them closed and their steps are skipped.
+    { target: "#bank-more-toggle", text: () => tr("rt.bank.more"), until: moreOpen, button: realNext_, before: async () => !moreOpen() },
     { target: "#bank-description", text: () => tr("rt.bank.desc"), blurTap: true, visit: "#bank-description", button: realNext_, before: async () => moreOpen() },
     { target: "#bank-mode-box", text: () => tr("rt.bank.mode"), button: realNext_ },
     { target: "#bank-interest-box", text: () => tr("rt.bank.interest"), button: realNext_, before: async () => only() },
