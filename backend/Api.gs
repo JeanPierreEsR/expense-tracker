@@ -221,6 +221,7 @@ var ONCE_ACTIONS_ = {
   recordOverpaymentIncome: 1, recordOverpaymentExpense: 1, recordTripSettlement: 1,
   addCompany: 1, addProject: 1, addExpectedPayment: 1, addIgvPayment: 1,   // Business pack (Business.gs): a resend must not create a second one
   addLoan: 1, addFriend: 1, addRecurringExpense: 1,
+  forgiveLoans: 1,   // forgive everything a person owes in one save: a resend gets the first answer
   assignUnknownFriend: 1,   // may create a friend (testers 2.68.2, C22)
   saveEntryAll: 1,   // may create an entry (the lock also keeps a resend from running next to the first)
   saveEntryAllMany: 1,   // several Needs review confirms in one trip: a resend gets the first one's answer
@@ -313,7 +314,7 @@ function applePayDoor_(e) {
 
 // Checks every money save makes before anything is written (testers 2.68.2, Rafael: a hand-made request saved a made-up account,
 // an amount of 1e308, the currency "ZZZ", the date 2026-13-45, and names of 100,000 characters). The phone never sends these.
-var MONEY_PAYLOAD_ACTIONS_ = { recordRepayment: 1, addLoan: 1, updateLoan: 1, forgiveLoan: 1, recordCurrencyExchange: 1, updateCurrencyExchange: 1,
+var MONEY_PAYLOAD_ACTIONS_ = { recordRepayment: 1, addLoan: 1, updateLoan: 1, forgiveLoan: 1, forgiveLoans: 1, recordCurrencyExchange: 1, updateCurrencyExchange: 1,
   createEntry: 1, saveEntryAll: 1, updateEntry: 1, convertEntryToRepayment: 1, convertEntryToLoan: 1, recordDistribution: 1, changeDistribution: 1, convertEntryToPartnerMoney: 1, addPartnerMoney: 1, saveContract: 1,
   saveBankLoan: 1, recordInstallment: 1, recordEarlyPayment: 1, payLoan: 1, returnUnitDeposit: 1, saveUnitStage: 1, saveUnit: 1, addFriend: 1, addPaymentMethod: 1,
   savePaymentMethod: 1, addCompany: 1, updateCompany: 1, addProject: 1, saveCompanySetup: 1, recordRefund: 1 };
@@ -333,7 +334,7 @@ var TEXT_PAYLOAD_ACTIONS_ = { addTag: 1, addTagsBulk: 1, renameTag: 1, addPayor:
   convertLoanToLoan: 1, convertRepaymentToEntry: 1, convertRepaymentToLoan: 1, convertRepaymentToRepayment: 1 };
 // A Programmed item's amount, when sent, is above zero (the app's form refuses 0 and less).
 var POSITIVE_AMOUNT_ACTIONS_ = { addRecurringExpense: 1, updateRecurringExpense: 1 };
-var MONEY_PM_CHECK_ = { addPartnerMoney: 1, payLoan: 1, recordRefund: 1, recordRepayment: 1, addLoan: 1, recordCurrencyExchange: 1, forgiveLoan: 1, recordInstallment: 1, recordEarlyPayment: 1 };
+var MONEY_PM_CHECK_ = { addPartnerMoney: 1, payLoan: 1, recordRefund: 1, recordRepayment: 1, addLoan: 1, recordCurrencyExchange: 1, forgiveLoan: 1, forgiveLoans: 1, recordInstallment: 1, recordEarlyPayment: 1 };
 function checkMoneyPayload_(action, payload) {
   if ((!MONEY_PAYLOAD_ACTIONS_[action] && !TEXT_PAYLOAD_ACTIONS_[action]) || !payload || typeof payload !== 'object') return;
   if (POSITIVE_AMOUNT_ACTIONS_[action] && payload.amount !== undefined && !(Number(payload.amount) > 0)) throw new Error(tr_('err.amountPositive'));
@@ -949,6 +950,7 @@ function routeActionSwitch_(action, payload) {
     case 'recordOverpaymentIncome': return recordOverpaymentIncome(payload);
     case 'recordOverpaymentExpense': return recordOverpaymentExpense(payload);
     case 'forgiveLoan': return forgiveLoan(payload);
+    case 'forgiveLoans': return forgiveLoans(payload);
     case 'updateSettlement': return updateSettlement(payload);
     case 'deleteSettlement': deleteSettlement(payload.id); return { done: true };
     default: throw new Error('Unknown action: ' + action);

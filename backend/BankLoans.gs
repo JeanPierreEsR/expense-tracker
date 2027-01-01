@@ -88,7 +88,7 @@ function loanScheduleSummaries_() {
     var count = bankInstallmentCount_(rows);
     out[loanId] = {
       count: count, paid: count - open.length,   // (installments paid before the app count as paid)
-      next_due: open.length ? open[0].due_date : '', next_total: open.length ? open[0].total : 0,
+      next_due: open.length ? open[0].due_date : '', next_total: open.length ? open[0].total : 0, next_number: open.length ? open[0].number : 0,   // (the loan screen's "Pay installment n" button)
       overdue: open.some(function (r) { return r.status === 'overdue'; })
     };
     if (interest[loanId]) {

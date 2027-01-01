@@ -2914,8 +2914,6 @@
           <label for="bank-lender" id="bank-lender-label" data-i18n="bank.lender">Bank (who lent it)</label>
           <input type="text" id="bank-lender" list="bank-lender-list" data-i18n-placeholder="bank.lenderPlaceholder" placeholder="The bank's name">
           <datalist id="bank-lender-list"></datalist>
-          <label for="bank-description" data-i18n="field.description">Description</label>
-          <input type="text" id="bank-description" data-i18n-placeholder="common.optional" placeholder="Optional">
           <label for="bank-amount" id="bank-amount-label" data-i18n="field.amount">Amount</label>
           <input type="text" inputmode="decimal" id="bank-amount" placeholder="0.00">
           <label for="bank-currency" data-i18n="field.currency">Currency</label>
@@ -2945,6 +2943,27 @@
             <label for="bank-account" data-i18n="bank.account">Account it arrived in</label>
             <select id="bank-account"></select>
           </div>
+          <!-- Optional parts folded behind one row (owner, 2026-12-31): opens by itself when one has a value or an error. -->
+          <button type="button" class="more-details-toggle more-details-arrow" id="bank-more-toggle" aria-expanded="false" aria-controls="bank-more-body">
+            <span class="more-details-title" data-i18n="entry.moreDetails">More details</span>
+          </button>
+          <div id="bank-more-body" hidden>
+            <label for="bank-description" data-i18n="field.description">Description</label>
+            <input type="text" id="bank-description" data-i18n-placeholder="common.optional" placeholder="Optional">
+            <div id="bank-more-calc">
+              <label for="bank-gen-grace" data-i18n="bank.grace">Grace period: how many payment periods before the installments (0 = none)</label>
+              <input type="text" inputmode="numeric" id="bank-gen-grace" placeholder="0" value="0">
+              <div id="bank-gen-grace-type-box" hidden>
+                <label for="bank-gen-grace-type" data-i18n="bank.graceType">During the grace period</label>
+                <select id="bank-gen-grace-type">
+                  <option value="partial" selected data-i18n="bank.gracePartial">Pay interest only</option>
+                  <option value="total" data-i18n="bank.graceTotal">No payments (the interest is added to the loan)</option>
+                </select>
+              </div>
+              <label for="bank-gen-fee" data-i18n="bank.feePer">Insurance / fees per installment (optional)</label>
+              <input type="text" inputmode="decimal" id="bank-gen-fee" placeholder="0.00">
+            </div>
+          </div>
         </div>
         <div id="bank-mode-box">
           <strong data-i18n="bank.mode">How do you want to enter it?</strong>
@@ -2971,15 +2990,6 @@
             <option value="semiannual" data-i18n="bank.freqSemiannual">Every 6 months</option>
             <option value="yearly" data-i18n="bank.freqYearly">Yearly</option>
           </select>
-          <label for="bank-gen-grace" data-i18n="bank.grace">Grace period: how many payment periods before the installments (0 = none)</label>
-          <input type="text" inputmode="numeric" id="bank-gen-grace" placeholder="0" value="0">
-          <div id="bank-gen-grace-type-box" hidden>
-            <label for="bank-gen-grace-type" data-i18n="bank.graceType">During the grace period</label>
-            <select id="bank-gen-grace-type">
-              <option value="partial" selected data-i18n="bank.gracePartial">Pay interest only</option>
-              <option value="total" data-i18n="bank.graceTotal">No payments (the interest is added to the loan)</option>
-            </select>
-          </div>
           <div id="bank-gen-payment-block" hidden>
             <label for="bank-gen-payment" data-i18n="bank.paymentRequired">Installment total (what the bank charges each time)</label>
             <input type="text" inputmode="decimal" id="bank-gen-payment" placeholder="0.00">
@@ -2993,8 +3003,6 @@
               <option value="period" data-i18n="bank.ratePeriod">Per payment period (for monthly payments, the monthly rate)</option>
             </select>
           </div>
-          <label for="bank-gen-fee" data-i18n="bank.feePer">Insurance / fees per installment (optional)</label>
-          <input type="text" inputmode="decimal" id="bank-gen-fee" placeholder="0.00">
           <p class="hint" id="bank-gen-implied"></p>
           <button type="button" class="add-inline" id="bank-gen-btn" data-i18n="bank.generate">Fill the rows</button>
         </div>
