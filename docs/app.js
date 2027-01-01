@@ -5021,45 +5021,76 @@ function renderRateMeaning_() {
 
 // existingRate (optional) pre-fills the input for editing an already-set
 // rate — omitted, the field just starts blank (a brand-new rate).
-function openRateModal(currency, month, required, existingRate) {
+function openRateModal(currency, month, required, existingRate, opts) {
   return new Promise((resolve) => {
-    // Asked the way it is spoken: the stronger currency as 1 (owner, 2026-11-07); the person can still switch it.
-    // Once rates go through the dollar, `existingRate` is "1 USD = x <currency>" and the window asks "USD 1 = <currency> ?".
-    const usd = ratesUsdOn_();
-    rateModalState = { currency, month, usd, inverted: usd ? strongerThanUsd_(currency, existingRate) : weakerThanMain_(currency, existingRate), resolve, existingRate: existingRate != null ? existingRate : null };
-    // The previous month's rate (for the "that looks far off" check) is fetched while the person types,
-    // so Save has nothing to wait for before it can close.
-    const [yy, mm] = month.split("-").map(Number);
-    const prevMonth = mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, "0")}`;
-    const opening = rateModalState;
-    opening.prevRate = callApi("getLatestRateOnOrBefore", { currency, month: prevMonth }).then((r) => {
-      // A new rate follows the way the earlier one reads, unless the person already switched it or typed.
-      const prev = usd ? r.per_usd : r.rate;
-      if (prev != null && existingRate == null && rateModalState === opening && !opening.switched && !document.getElementById("rate-value-input").value) {
-        opening.inverted = usd ? strongerThanUsd_(currency, prev) : weakerThanMain_(currency, prev);
-        renderRateModalLabels_();
-      }
-      opening.prevKnown = true;
-      if (prev == null) opening.firstEver = true;
-      if (rateModalState === opening) renderRateMeaning_();
-      return prev;
-    }).catch(() => { opening.prevKnown = true; if (rateModalState === opening) renderRateMeaning_(); return null; });
-    document.getElementById("rate-modal-title").textContent = tr("rateModal.titleWithCurrency", { currency });
-    const monthWords = I18n.fmtMonthYear(new Date(yy, mm - 1, 1), true);
-    opening.monthWords = monthWords;
-    document.getElementById("rate-modal-subtitle").textContent = existingRate != null
-      ? tr("rateModal.editing", { currency, month: monthWords })
-      : tr("rateModal.none", { currency, month: monthWords });
+    // { pick: true } (More → Currencies, +): the window also asks the currency and the month, and starts again when either changes.
+    const pick = !!(opts && opts.pick);
+    rateModalStart_(currency, month, existingRate, resolve, pick, false);
+    document.getElementById("rate-pick").hidden = !pick;
     document.getElementById("rate-cancel-btn").hidden = !!required;
     document.getElementById("rate-form-error").textContent = "";
-    renderRateModalLabels_();
     const backdrop = document.getElementById("rate-modal-backdrop");
     bringModalToFront_(backdrop);
     backdrop.hidden = false;
-    document.getElementById("rate-value-input").focus();
+    if (!pick) document.getElementById("rate-value-input").focus();
     popTipVisit_("rateWindow"); watchAgainstMainTip_();
   });
 }
+
+// Sets the window up for one currency and month (first open, or the person changed them in the pick rows); the opener's promise
+// carries over. keepTyped: the number already typed stays when nothing on file replaces it (a month changed, same currency).
+function rateModalStart_(currency, month, existingRate, resolve, pick, keepTyped) {
+  // Asked the way it is spoken: the stronger currency as 1 (owner, 2026-11-07); the person can still switch it.
+  // Once rates go through the dollar, `existingRate` is "1 USD = x <currency>" and the window asks "USD 1 = <currency> ?".
+  const usd = ratesUsdOn_();
+  const typed = document.getElementById("rate-value-input").value;
+  rateModalState = { currency, month, usd, pick, inverted: usd ? strongerThanUsd_(currency, existingRate) : weakerThanMain_(currency, existingRate), resolve, existingRate: existingRate != null ? existingRate : null };
+  // The previous month's rate (for the "that looks far off" check) is fetched while the person types,
+  // so Save has nothing to wait for before it can close.
+  const [yy, mm] = month.split("-").map(Number);
+  const prevMonth = mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, "0")}`;
+  const opening = rateModalState;
+  opening.prevRate = callApi("getLatestRateOnOrBefore", { currency, month: prevMonth }).then((r) => {
+    // A new rate follows the way the earlier one reads, unless the person already switched it or typed.
+    const prev = usd ? r.per_usd : r.rate;
+    if (prev != null && existingRate == null && rateModalState === opening && !opening.switched && !document.getElementById("rate-value-input").value) {
+      opening.inverted = usd ? strongerThanUsd_(currency, prev) : weakerThanMain_(currency, prev);
+      renderRateModalLabels_();
+    }
+    opening.prevKnown = true;
+    if (prev == null) opening.firstEver = true;
+    if (rateModalState === opening) renderRateMeaning_();
+    return prev;
+  }).catch(() => { opening.prevKnown = true; if (rateModalState === opening) renderRateMeaning_(); return null; });
+  document.getElementById("rate-modal-title").textContent = tr("rateModal.titleWithCurrency", { currency });
+  const monthWords = I18n.fmtMonthYear(new Date(yy, mm - 1, 1), true);
+  opening.monthWords = monthWords;
+  document.getElementById("rate-modal-subtitle").textContent = existingRate != null
+    ? tr("rateModal.editing", { currency, month: monthWords })
+    : tr("rateModal.none", { currency, month: monthWords });
+  renderRateModalLabels_();
+  if (keepTyped && existingRate == null && typed) {
+    document.getElementById("rate-value-input").value = typed;
+    renderRateMeaning_();
+  }
+}
+
+// The pick rows of the add window: the currency and month chosen now, and what is already on file for them (a month that has a
+// rate opens with it, so it is edited, never doubled).
+function ratePickChanged_(currencyChanged) {
+  const st = rateModalState;
+  if (!st || !st.pick) return;
+  const cur = String(document.getElementById("rate-pick-currency").value || "").toUpperCase();
+  const month = document.getElementById("rate-pick-month").value;
+  if (!/^[A-Z]{3}$/.test(cur) || !/^\d{4}-\d{2}$/.test(month)) return;   // an empty month is asked about at Save
+  const known = ratesCache_.find((r) => r.currency === cur && r.month === month);
+  const usd = ratesUsdOn_();
+  const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
+  rateModalStart_(cur, month, existing, st.resolve, true, !currencyChanged);
+  document.getElementById("rate-form-error").textContent = cur === homeCur() ? tr("rates.addMain", { cur }) : "";
+}
+document.getElementById("rate-pick-currency").addEventListener("change", () => ratePickChanged_(true));
+document.getElementById("rate-pick-month").addEventListener("change", () => ratePickChanged_(false));
 
 function closeRateModal_(result) {
   document.getElementById("rate-modal-backdrop").hidden = true;
@@ -5113,6 +5144,10 @@ document.getElementById("rate-save-btn").addEventListener("click", async () => {
   const errorEl = document.getElementById("rate-form-error");
   errorEl.textContent = "";
 
+  if (rateModalState.pick) {
+    if (rateModalState.currency === homeCur()) { errorEl.textContent = tr("rates.addMain", { cur: rateModalState.currency }); return; }
+    if (!/^\d{4}-\d{2}$/.test(document.getElementById("rate-pick-month").value)) { errorEl.textContent = tr("rates.addNoMonth"); return; }
+  }
   const raw = parseFloat(document.getElementById("rate-value-input").value);
   if (!raw || raw <= 0) {
     errorEl.textContent = tr("rateModal.validNumber");
@@ -25519,39 +25554,25 @@ const ratesAll_ = new Set();     // currencies showing all their months, not onl
 // Redraws from what the phone already holds (opening a currency's history needs no server call).
 function refreshExchangeRatesFromCache_() { return refreshExchangeRates(ratesCache_); }
 
-// ---- Add an exchange rate (More → Currencies, +; owner 2026-11-07): currency and month, then the usual rate window ----
-function openRatesAdd_() {
-  const sel = document.getElementById("rates-add-currency");
+// ---- Add an exchange rate (More → Currencies, +): ONE window, the rate window with the currency and month on top ----
+async function openRatesAdd_() {
+  const sel = document.getElementById("rate-pick-currency");
   const used = [...new Set(ratesCache_.map((r) => r.currency))];
   const choices = [...new Set(["USD", ...used])].filter((c) => c !== homeCur());
+  if (!choices.length) choices.push((CURRENCIES.find((c) => c.code !== homeCur()) || { code: "USD" }).code);   // (main currency is the dollar and no rate on file yet)
   sel.innerHTML = choices.map((c) => `<option value="${c}">${findCurrency(c).flag} ${c}</option>`).join("");
-  sel.value = choices[0] || "";
+  sel.value = choices[0];
   currencyPickOn_(sel);
   const now = new Date();   // this month on the phone's own calendar
-  document.getElementById("rates-add-month").value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  document.getElementById("rates-add-error").textContent = "";
-  const backdrop = document.getElementById("rates-add-modal-backdrop");
-  bringModalToFront_(backdrop);
-  backdrop.hidden = false;
-}
-function ratesAddClose_() { document.getElementById("rates-add-modal-backdrop").hidden = true; }
-document.getElementById("rates-add-btn").addEventListener("click", openRatesAdd_);
-document.getElementById("rates-add-modal-close").addEventListener("click", ratesAddClose_);
-document.getElementById("rates-add-next").addEventListener("click", async () => {
-  const cur = String(document.getElementById("rates-add-currency").value || "").toUpperCase();
-  const month = document.getElementById("rates-add-month").value;
-  const err = document.getElementById("rates-add-error");
-  if (!/^[A-Z]{3}$/.test(cur)) return;
-  if (cur === homeCur()) { err.textContent = tr("rates.addMain", { cur }); return; }
-  if (!/^\d{4}-\d{2}$/.test(month)) { err.textContent = tr("rates.addNoMonth"); return; }
-  ratesAddClose_();
-  // A month already on file opens with its rate, so it is edited, never doubled.
-  const known = ratesCache_.find((r) => r.currency === cur && r.month === month);
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  document.getElementById("rate-pick-month").value = month;
+  const known = ratesCache_.find((r) => r.currency === choices[0] && r.month === month);
   const usd = ratesUsdOn_();
   const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
-  const newRate = await openRateModal(cur, month, /* required */ false, existing);
-  if (newRate != null) { ratesOpen_.add(cur); refreshExchangeRates(); }
-});
+  const newRate = await openRateModal(choices[0], month, /* required */ false, existing, { pick: true });
+  if (newRate != null) { ratesOpen_.add(document.getElementById("rate-pick-currency").value); refreshExchangeRates(); }
+}
+document.getElementById("rates-add-btn").addEventListener("click", openRatesAdd_);
 
 async function refreshExchangeRates(cached) {
   const list = document.getElementById("exchange-rates-list");

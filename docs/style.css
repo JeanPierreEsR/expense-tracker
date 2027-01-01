@@ -4038,9 +4038,8 @@ label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; 
 .rates-change { text-align: right; color: var(--muted); font-size: 0.875em; }
 .rates-change.rates-jump { color: var(--warn-text); font-weight: 600; }
 .rates-older-btn { margin-top: 6px; }
-#rates-add-modal-backdrop label { display: block; margin-top: 10px; font-weight: 600; }
-#rates-add-modal-backdrop select, #rates-add-modal-backdrop input[type="month"] { width: 100%; margin-top: 4px; }
-#rates-add-next { margin-top: 12px; width: 100%; }
+#rate-pick label { display: block; margin-top: 10px; font-weight: 600; }
+#rate-pick select, #rate-pick input[type="month"] { width: 100%; margin-top: 4px; }
 
 /* Sheets sit above the iPhone keyboard (keepSheetsAboveKeyboard_ in app.js sets --kb-gap / --vv-h while it is open). */
 /* The bar iPhone puts above the keyboard is see-through, and the tab bar showed through it (owner's screenshot, 2026-11-09). A sheet now

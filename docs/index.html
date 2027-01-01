@@ -2365,21 +2365,6 @@
     </div>
   </div>
 
-  <div id="rates-add-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
-    <div class="currency-modal">
-      <div class="currency-modal-header">
-        <span data-i18n="rates.addTitle">Add an exchange rate</span>
-        <button type="button" id="rates-add-modal-close" class="currency-modal-close">✕</button>
-      </div>
-      <label for="rates-add-currency" data-i18n="rates.addCurrency">Currency</label>
-      <select id="rates-add-currency"></select>
-      <label for="rates-add-month" data-i18n="rates.addMonth">Month</label>
-      <input type="month" id="rates-add-month">
-      <p class="hint error-text" role="alert" id="rates-add-error"></p>
-      <button type="button" class="primary" id="rates-add-next" data-i18n="rates.addNext">Next: type the rate</button>
-    </div>
-  </div>
-
   <div id="rates-usd-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
@@ -5332,6 +5317,12 @@
       <div class="currency-modal-header">
         <span id="rate-modal-title" data-i18n="rateModal.title">Exchange rate</span>
         <button type="button" id="rate-modal-close" class="currency-modal-close">✕</button>
+      </div>
+      <div id="rate-pick" hidden>
+        <label for="rate-pick-currency" data-i18n="rates.addCurrency">Currency</label>
+        <select id="rate-pick-currency"></select>
+        <label for="rate-pick-month" data-i18n="rates.addMonth">Month</label>
+        <input type="month" id="rate-pick-month">
       </div>
       <p class="hint" id="rate-modal-subtitle"></p>
 
