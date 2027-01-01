@@ -1379,7 +1379,6 @@ var BACKEND_STRINGS_ = {
   "bot.overpaidOut": { en: " The payment of {cur} {amount} was more than they were owed — the extra is in “Needs review” in the app, waiting for a category.", es: " El pago de {cur} {amount} fue más de lo que se le debía: el extra está en “Por revisar” en la app, esperando una categoría." },
   "bot.loanIOwe": { en: "✅ Converted to a loan — you now owe {friend} {cur} {amount}.", es: "✅ Convertido en préstamo: ahora le debes {cur} {amount} a {friend}." },
   "bot.loanTheyOwe": { en: "✅ Converted to a loan — {friend} now owes you {cur} {amount}.", es: "✅ Convertido en préstamo: {friend} ahora te debe {cur} {amount}." },
-  "bot.notRecognized": { en: "Didn't recognize that.", es: "No entendí eso." },
   "bot.notUnderstood": { en: "I didn't understand \"{text}\". Reply \"help\" to see everything you can write.", es: "No entendí \"{text}\". Responde \"ayuda\" para ver todo lo que puedes escribir." },
   "bot.replyHelpShort": { en: "Reply \"help\" to see everything you can write.", es: "Responde \"ayuda\" para ver todo lo que puedes escribir." },
   "bot.unknownPerson": { en: "I don't know \"{name}\". Check the name, or add it.", es: "No conozco a \"{name}\". Revisa el nombre o agrégalo." },
