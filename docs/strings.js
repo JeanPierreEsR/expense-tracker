@@ -1508,6 +1508,8 @@
     "hist.nc.remove": { en: "Remove it", es: "Eliminarlo" },
     "hist.nc.move": { en: "Paid from another account…", es: "Pagado con otra cuenta…" },
     "hist.nc.keep": { en: "Keep it", es: "Conservarlo" },
+    "hist.nc.keepRest": { en: "Keep the other {n}", es: "Conservar los otros {n}" },
+    "hist.nc.keepAll": { en: { one: "Keep all {n}", other: "Keep all {n}" }, es: { one: "Conservar {n}", other: "Conservar los {n}" } },
     "hist.nc.pickAccount": { en: "Which account?", es: "¿Qué cuenta?" },
     "hist.nc.shared": { en: "It is shared with a friend: what they owe for it goes too. It stays 30 days in Recently deleted (More → My data).", es: "Está compartido con un amigo: lo que te debe por él también se elimina. Queda 30 días en Eliminados recientemente (Más → Mis datos)." },
     "hist.nc.shared.co": { en: "It is shared with a contact: what they owe for it goes too. It stays 30 days in Recently deleted (More → My data).", es: "Está repartido con un contacto: lo que te debe por él también se elimina. Queda 30 días en Eliminados recientemente (Más → Mis datos)." },

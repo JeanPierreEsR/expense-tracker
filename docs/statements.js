@@ -102,6 +102,7 @@
     // A finished run starts over from step 1; a run still in progress keeps its step (the person may have only switched tabs).
     if (stepNow === 4 || !usable.length) { if (stepNow === 4) clearRun(); stepNow = 1; }
     pastOpen = false;
+    $("stmt-s1-undone").hidden = true;
     $("statement-matrix-card").open = false;   // folded again each visit
     setStatusOpen(false);   // the accounts list starts folded: one line says how many are up to date
     inboxOpen = null; inboxEarlierOpen = false;   // the Inbox decides again from what is in it
@@ -161,6 +162,28 @@
     if (on) pickerTimer = setTimeout(() => setPickerWaiting(false), 180000);   // never locked for good if the phone sends neither files nor "cancel"
     updateStepUi();
   }
+  // Check has nothing to ask (owner, 2026-12): every file read is a PDF that adds up, for an account already in the app, with no note,
+  // warning, duplicate/older/added notice and no pay-by date to ask. Then the person goes straight to the preview. A tutorial or practice
+  // keeps the Check step (its steps use it); a spreadsheet always stops (its columns and account are asked there).
+  function checkHasNothing_() {
+    if (screenMode !== "bank" || practiceI_ || (typeof Spotlight !== "undefined" && Spotlight.isRunning()) || readingBusy() || !coverage) return false;
+    const box = $("statement-results"), cards = stmtCards();
+    if (!cards.length || !usable.length || new Set(usable.map(slotOf)).size !== cards.length) return false;   // a card with no reading (unknown, failed, skipped, duplicate)
+    if (box.querySelector(".tm-use, .stmt-verdict.bad, .stmt-verdict.warn, .stmt-note:not(.ok), .stmt-errors, .stmt-loading")) return false;
+    const pms = (typeof meta !== "undefined" && meta && meta.paymentMethods) || [];
+    return usable.every(({ result: r }) => {
+      if (!r.ok || r.kind === "csv" || r.verified === false || r.newAccount || (r.warnings || []).length || (r.errors || []).length) return false;
+      const key = accountKeyOf(r);
+      if (!key || !coverage.accounts.some((a) => a.key === key)) return false;
+      const pm = pms.find((p) => pmLast4All_(p).includes(key));
+      if (!pm) return false;
+      return !(pm.type === "credit" && !r.due);   // a card without a pay-by date read from the file is asked in the preview
+    });
+  }
+  function maybeSkipCheck_() {
+    if (stepNow === 2 && !pastOpen && !$("screen-statements").hidden && checkHasNothing_()) showStep(3);
+  }
+
   function readingBusy() { return filesQueued + filesReading > 0 || pickerWaiting; }
 
   function canGoTo(n) {
@@ -182,6 +205,7 @@
     $("statement-plan-status").innerHTML = "";
     $("statement-review-status").innerHTML = "";
     $("stmt-s4-waiting").innerHTML = "";
+    $("stmt-s1-undone").hidden = true;
     usable = [];
     historyPlan = null;
     addedAccounts = [];
@@ -201,6 +225,7 @@
 
   function renderSteps() {
     const names = ["stmt.step.upload", "stmt.step.check", "stmt.step.preview", "stmt.step.done"];
+    if (stepNow !== 1 || pastOpen) $("stmt-s1-undone").hidden = true;   // the "Undone" line belongs to step 1 only
     $("stmt-stepper").hidden = pastOpen;
     $("stmt-head-card").hidden = pastOpen;   // the past list has its own Back: never two arrows
     $("stmt-stepper").innerHTML = names.map((key, i) => {
@@ -260,8 +285,9 @@
   function renderWaiting() {
     const box = $("stmt-s4-waiting");
     const left = screenMode === "import" || !coverage ? [] : coverage.accounts.filter((a) => a.status === "due" || a.status === "never");
+    // One closed row with its count, like the preview's groups; closed each time (the box is drawn again on arrival).
     box.innerHTML = left.length
-      ? `<p class="stmt-s4-label">${escapeHtml(tr("stmt.s4.waiting"))}</p>` + left.map((a) => `<div class="stmt-row"><div class="stmt-row-main"><div class="stmt-row-title">${escapeHtml(a.label)}</div><div class="stmt-row-sub">${escapeHtml(tr(a.status === "due" ? "stmt.statusDue" : "stmt.statusNever"))}</div></div></div>`).join("")
+      ? `<details class="stmt-group"><summary>${escapeHtml(tr("stmt.s4.waiting"))} <span class="stmt-count">${left.length}</span></summary>` + left.map((a) => `<div class="stmt-row"><div class="stmt-row-main"><div class="stmt-row-title">${escapeHtml(a.label)}</div><div class="stmt-row-sub">${escapeHtml(tr(a.status === "due" ? "stmt.statusDue" : "stmt.statusNever"))}</div></div></div>`).join("") + `</details>`
       : "";
   }
 
@@ -329,6 +355,7 @@
     if (queued) filesQueued--;
     filesReading++;
     try { await fetchAndReadInboxItemNow(id, sender); } finally { filesReading--; updateStepUi(); }
+    maybeSkipCheck_();
   }
   async function fetchAndReadInboxItemNow(id, sender) {
     const att = await callApi("getStatementAttachment", { id });
@@ -2190,6 +2217,7 @@
         await (isTableFile(f) ? readTableFile(f) : readStatementFile(f));
       } finally { filesReading--; updateStepUi(); }
     }
+    maybeSkipCheck_();
   }
 
   // ---- review (read-only) ----
@@ -2746,7 +2774,14 @@
     const todo = all.filter((n, k) => !ncDone_(k)).length;
     // All of one account: named once under the title, not on every row (testers 2.75.0, Tomás).
     const oneAccount = new Set(all.map((n) => n.account)).size === 1 ? all[0].account : "";
-    const rows = all.map((n, k) => {
+    // Entries with a reason line (emailed but never charged, possibly twice, a refund pair) stay first, each with its own choice.
+    const suspect_ = (n) => !!((n.reason && n.reason !== "twice") || n.twinDate || n.refundPair);
+    const order = all.map((n, k) => k).sort((a, b) => (suspect_(all[b]) ? 1 : 0) - (suspect_(all[a]) ? 1 : 0) || a - b);
+    const restNoChoice = all.filter((n, k) => !suspect_(n) && !ncOf_(k)).length;
+    const nSuspect = all.filter(suspect_).length;
+    const keepRest = restNoChoice >= 2 ? `<div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice" id="stmt-nc-keep-rest">${escapeHtml(tr(nSuspect ? "hist.nc.keepRest" : "hist.nc.keepAll", { n: restNoChoice }))}</button></div>` : "";
+    const rows = order.map((k) => {
+      const n = all[k];
       const pick = ncOf_(k), moving = pick === "move" || pick.startsWith("move:");
       const whyTxt = [n.reason && n.reason !== "twice" ? tr("hist.nc.why." + n.reason) : "", n.twinDate ? tr("hist.nc.why.twiceOf", { date: fmtDate(n.twinDate, true) }) : ""].filter(Boolean).join(" ");
       const why = whyTxt ? `<p class="stmt-note warn" style="margin:6px 0 0">${escapeHtml(whyTxt)}</p>` : "";
@@ -2759,9 +2794,12 @@
       const body = `${why}${pair}<div class="stmt-choices" style="padding-left:0">${modeButton(`data-nc="${k}" data-pick="remove"`, pick === "remove", tr("hist.nc.remove"))}${modeButton(`data-nc="${k}" data-pick="move"`, pick.startsWith("move:"), tr("hist.nc.move"))}${modeButton(`data-nc="${k}" data-pick="keep"`, pick === "keep", tr("hist.nc.keep"))}</div>${picker}${pick === "remove" ? shared : ""}`;
       return { n, html: lineRow({ date: n.date, description: n.description || tr("type." + n.type), amount: n.effect, currency: n.currency }, `${oneAccount ? "" : escapeHtml(n.account)}${body}`) };
     });
+    // The button sits right under the last suspicious entry, above the others (or at the top when there is none).
+    const htmls = rows.map((r) => r.html);
+    htmls.splice(nSuspect, 0, keepRest);
     // Strongest first (the server's order: a bank e-mail or Apple Pay, a possible double), then oldest first.
     return `<details class="stmt-group" id="${id}" data-sec="${id}" ${secOpen_(id)}><summary>${escapeHtml(tr("hist.nc.title"))} <span class="stmt-count">${all.length}</span>${toDecideBadge_(todo)}</summary>
-      <p class="hint">${escapeHtml(tr("hist.nc.hint"))}</p>${oneAccount ? `<p class="hint"><b>${escapeHtml(tr("hist.nc.account", { account: oneAccount }))}</b></p>` : ""}${rows.map((r) => r.html).join("")}</details>`;
+      <p class="hint">${escapeHtml(tr("hist.nc.hint"))}</p>${oneAccount ? `<p class="hint"><b>${escapeHtml(tr("hist.nc.account", { account: oneAccount }))}</b></p>` : ""}${htmls.join("")}</details>`;
   }
 
   function flipOf(k) {
@@ -3458,7 +3496,14 @@
     return `<p class="stmt-note warn">${escapeHtml(tr(none ? "hist.rates.none" : "hist.rates.some", { list: none ? needs.noRate.join(", ") : list }))}</p>`;
   }
 
+  // One save at a time: a double tap saves once (the button hides only after the first await on the asking path).
+  let savingHistory_ = false;
   async function saveHistory() {
+    if (savingHistory_) return;
+    savingHistory_ = true;
+    try { await saveHistoryNow_(); } finally { savingHistory_ = false; }
+  }
+  async function saveHistoryNow_() {
     if (!historyPlan || !historyActions().length) return;
     const btn = $("statement-history-save");
     const status = $("statement-review-status");
@@ -3487,7 +3532,10 @@
     const askFull = askText + (fixes ? " " + tr("hist.confirmStartFix", { n: fixes }) : "");
     const dueProblem = applyDueTyped_();   // a pay-by date typed on or before the close: said here, nothing saved
     if (dueProblem) { status.innerHTML = `<p class="stmt-verdict warn">${escapeHtml(dueProblem)}</p>`; return; }
-    if (!practiceNoConfirm_(practiceIOwns_(usable.map((u) => u.group || u.file))) && !await askConfirmApp_(askFull + "\n\n" + tr("stmt.confirmUndoable"), tr("confirmBtn.addToHistory"), { plain: true })) return;   // (the practice's own file asks nothing while the walkthrough runs)
+    // Asked only when the save removes entries, corrects a starting balance, or is another app's file; a save that only adds or updates
+    // says nothing the preview has not already shown (owner, 2026-12: fewer questions).
+    const mustAsk = screenMode === "import" || hc.ncRemoved > 0 || fixes > 0;
+    if (mustAsk && !practiceNoConfirm_(practiceIOwns_(usable.map((u) => u.group || u.file))) && !await askConfirmApp_(askFull + "\n\n" + tr("stmt.confirmUndoable"), tr("confirmBtn.addToHistory"), { plain: true })) return;   // (the practice's own file asks nothing while the walkthrough runs)
     // One id per preview for the real save (owner, 2026-12-11): a second tap after an answer that never came is the SAME save, so the
     // server hands back the first one's result instead of running it again; and the phone can ask what became of it (checkStatementSave).
     const saveId = historyPlan.saveId || (historyPlan.saveId = newRequestId_());
@@ -3841,9 +3889,10 @@
       // Entries put back count once each, the ones removed as never charged included; any that could not come back are named.
       const putBack = (r.entriesPutBack !== undefined ? r.entriesPutBack : r.reverted) + (r.restoredEntries || 0);
       const lost = (r.notRestored || []).map((x) => `${x.date ? fmtDate(x.date, true) + " · " : ""}${x.description || ""}${x.currency ? " · " + fmtMoney(x.currency, x.amount) : ""}`);
-      $("statement-review-status").innerHTML = `<p class="stmt-verdict good">${escapeHtml(tr("stmt.undone", { n: r.deletedEntries, r: putBack }))}</p>`
+      const undoneHtml = `<p class="stmt-verdict good">${escapeHtml(tr("stmt.undone", { n: r.deletedEntries, r: putBack }))}</p>`
         + (lost.length ? `<p class="stmt-note warn">${escapeHtml(tr("stmt.undoneNotBack", { n: lost.length }))}<br>${lost.map(escapeHtml).join("<br>")}</p>` : "")
         + `${r.categoriesRemoved ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneCategories", { n: r.categoriesRemoved }))}</p>` : ""}${r.categoriesKept ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneCategoriesKept", { n: r.categoriesKept }))}</p>` : ""}${r.categoriesRenamedBack ? `<p class="stmt-note info">${escapeHtml(tr("stmt.undoneRenamed", { n: r.categoriesRenamedBack }))}</p>` : ""}`;
+      $("statement-review-status").innerHTML = undoneHtml;
       practiceINote_("undone", batchId);
       lastBatchId = null;
       historyPlan = null;
@@ -3853,6 +3902,14 @@
       refreshStatementGaps();
       refreshStatementBatches();
       refreshOtherScreens();
+      // Undone: back to step 1, ready for a new file, with the result line there. A tutorial or practice keeps step 4 (its steps look at it).
+      if (!Spotlight.isRunning() && $("screen-statements") && !$("screen-statements").hidden) {
+        $("stmt-s1-undone-body").innerHTML = undoneHtml;
+        $("stmt-s1-undone").hidden = false;
+        $("statement-review-status").innerHTML = "";
+        savedThisRun = false;
+        showStep(1);
+      }
     } catch (err) {
       // The server may still be working (or have stopped part-way): say so, and show what Recent uploads says now.
       $("statement-review-status").innerHTML = `<p class="stmt-verdict bad">${escapeHtml(tr("stmt.undoFailed", { error: err.message }))}</p><p class="hint">${escapeHtml(tr("stmt.undoCheck"))}</p>`;
@@ -3983,6 +4040,11 @@
     const rech = e.target.closest("[data-rech]");
     if (rech) {
       historyPlan.rechargeChoice.set(Number(rech.dataset.rech), rechargeOf(Number(rech.dataset.rech)) === rech.dataset.pick ? "" : rech.dataset.pick);
+      renderHistoryPlan();
+      return;
+    }
+    if (e.target.closest("#stmt-nc-keep-rest")) {   // "Keep it" on the entries that have no choice and no reason line; nothing else is touched
+      (historyPlan.summary.notCharged || []).forEach((n, k) => { if (!((n.reason && n.reason !== "twice") || n.twinDate || n.refundPair) && !ncOf_(k)) historyPlan.ncChoice.set(k, "keep"); });
       renderHistoryPlan();
       return;
     }
