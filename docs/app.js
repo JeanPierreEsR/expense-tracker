@@ -16602,7 +16602,7 @@ function openLenderLoanFromEntry_() {
   if (newEntrySheetOpen_) closeNewEntrySheet_();
   openBankLoanForm_();
   if (amount) document.getElementById("bank-amount").value = amount;
-  if (description) document.getElementById("bank-description").value = description;
+  if (description) { document.getElementById("bank-description").value = description; bankMoreOpenIfNeeded_(); }
   if (date) document.getElementById("bank-date").value = date;
   const curSel = document.getElementById("bank-currency");
   if (currency && ![...curSel.options].some((o) => o.value === currency)) { const o = document.createElement("option"); o.value = currency; o.textContent = `${findCurrency(currency).flag} ${currency}`; curSel.appendChild(o); }
@@ -38804,13 +38804,13 @@ function bankGuideSteps_(ctx) {
   const auto = () => bankMode_() !== "manual" && !only();
   const byRate = () => bankMode_() === "rate";
   const byPayment = () => bankMode_() === "installment";
+  const moreOpen = () => !el("bank-more-body").hidden;
   const rowsOk = () => !!bankDraft_ && (only() || bankDraft_.rows.length > 0) && !el("bank-save").disabled;
   const countOk = () => { const n = num("bank-gen-count"); return n >= 1 && n <= 480 && Math.round(n) === n; };
   const left = (id) => document.activeElement !== el(id);
   let fillBase = 0;
   return [
     realNameStep_(ctx, "bank-lender", "rt.bank.lender"),
-    { target: "#bank-description", text: () => tr("rt.bank.desc"), blurTap: true, visit: "#bank-description", button: realNext_ },
     realAmountStep_(ctx, "bank-amount", () => tr("rt.bank.amount"), "rt.bank.amountFix"),
     { target: () => [el("bank-currency"), el("bank-date")], text: () => tr("rt.bank.money"), button: realNext_ },
     // Under the date (owner, 2026-11-12): a date before the first day of use has ticked it already; ticking it by hand moves on; Next is for a loan that is not from before.
@@ -38819,18 +38819,21 @@ function bankGuideSteps_(ctx) {
     { target: "#bank-opening-how", text: () => tr("rt.bank.openingHow"), button: realNext_, before: async () => realShown_("bank-opening-how") },
     { target: "#bank-next-number-field", text: () => tr("rt.bank.nextNumber"), blurTap: true, visit: "#bank-next-number", button: realNext_, before: async () => realShown_("bank-next-number-field") },
     { target: "#bank-account-field", text: () => tr("rt.bank.account"), visit: "#bank-account", button: realNext_, before: async () => realShown_("bank-account-field") },
+    // The optional description, grace period and fees are folded: the person taps to open them (design-system § Folds); left closed, their steps are skipped.
+    { target: "#bank-more-toggle", text: () => tr("rt.bank.more"), tap: "#bank-more-toggle", until: moreOpen, before: async () => !moreOpen() },
+    { target: "#bank-description", text: () => tr("rt.bank.desc"), blurTap: true, visit: "#bank-description", button: realNext_, before: async () => moreOpen() },
     { target: "#bank-mode-box", text: () => tr("rt.bank.mode"), button: realNext_ },
     { target: "#bank-interest-box", text: () => tr("rt.bank.interest"), button: realNext_, before: async () => only() },
     { key: "count", target: "#bank-gen-count", text: (fix) => tr(fix ? "rt.bank.countFix" : "rt.bank.count"), blurTap: true, available: auto, before: async () => auto(),
       until: () => countOk() && left("bank-gen-count"), ok: () => ctx.saving() || !auto() || countOk(), holdsUntil: "fill" },
     { target: () => [el("bank-gen-first"), el("bank-gen-freq")], text: () => tr("rt.bank.when"), button: realNext_, before: async () => auto() },
-    { target: "#bank-gen-grace", text: () => tr("rt.bank.grace"), blurTap: true, visit: "#bank-gen-grace", button: realNext_, before: async () => auto() },
-    { target: "#bank-gen-grace-type-box", text: () => tr("rt.bank.graceType"), visit: "#bank-gen-grace-type", button: realNext_, before: async () => auto() && realShown_("bank-gen-grace-type-box") },
+    { target: "#bank-gen-grace", text: () => tr("rt.bank.grace"), blurTap: true, visit: "#bank-gen-grace", button: realNext_, before: async () => auto() && moreOpen() },
+    { target: "#bank-gen-grace-type-box", text: () => tr("rt.bank.graceType"), visit: "#bank-gen-grace-type", button: realNext_, before: async () => auto() && moreOpen() && realShown_("bank-gen-grace-type-box") },
     { key: "pay", target: "#bank-gen-payment", text: (fix) => tr(fix ? "rt.bank.paymentFix" : "rt.bank.payment"), blurTap: true, available: byPayment, before: async () => byPayment(),
       until: () => num("bank-gen-payment") > 0 && left("bank-gen-payment"), ok: () => ctx.saving() || !byPayment() || num("bank-gen-payment") > 0, holdsUntil: "fill" },
     { target: "#bank-gen-rate", text: () => tr("rt.bank.rate"), blurTap: true, visit: "#bank-gen-rate", button: realNext_, before: async () => byRate() },
     { target: "#bank-gen-rate-type", text: () => tr("rt.bank.rateType"), visit: "#bank-gen-rate-type", button: realNext_, before: async () => byRate() },
-    { target: "#bank-gen-fee", text: () => tr("rt.bank.fee"), blurTap: true, visit: "#bank-gen-fee", button: realNext_, before: async () => auto() },
+    { target: "#bank-gen-fee", text: () => tr("rt.bank.fee"), blurTap: true, visit: "#bank-gen-fee", button: realNext_, before: async () => auto() && moreOpen() },
     { key: "fill", target: () => realSaveTarget_("bank-gen-btn", "bank-error"), text: () => { const e = (el("bank-error").textContent || "").trim(); return e ? tr("rt.bank.fillErr", { error: e }) : tr("rt.bank.fill"); },
       available: auto, before: async () => { fillBase = bankFillClicks_; return auto(); }, until: () => bankFillClicks_ > fillBase && !!bankDraft_ && bankDraft_.rows.length > 0, ok: () => ctx.saving() || !auto() || bankDraft_.rows.length > 0, holdsUntil: "save" },
     { target: () => [el("bank-rows"), el("bank-add-row"), el("bank-totals")], text: () => tr("rt.bank.manual"), blurTap: true, until: () => rowsOk() && !popTyping_(), before: async () => !auto() && !only() },
@@ -41184,6 +41187,15 @@ function buildLoanDetailRow_(l, friendId, friendName) {
       e.stopPropagation();
       openBankSchedule_(l.id, { id: friendId, name: friendName });
     });
+    // The next unpaid installment, one tap away: the same payment window the schedule's row opens (an older backend sends no number: no button).
+    if (!l.schedule.interest && l.schedule.next_number > 0 && l.schedule.next_due && l.status !== "forgiven") {
+      const nextBtn = document.createElement("button");
+      nextBtn.type = "button";
+      nextBtn.className = "add-inline loan-detail-forgive-btn loan-sched-btn loan-next-inst-btn";
+      nextBtn.textContent = tr("bank.payNext", { n: l.schedule.next_number, amount: formatAmount(l.schedule.next_total, l.currency) });
+      nextBtn.addEventListener("click", (e) => { e.stopPropagation(); payNextInstallment_(l, { id: friendId, name: friendName }, nextBtn); });
+      row.appendChild(nextBtn);
+    }
     row.appendChild(schedBtn);
   }
 
@@ -42446,8 +42458,11 @@ function bankRenderTotals_() {
       : tr(left === 1 ? "bank.openingSavedOne" : "bank.openingSaved", { owed: m(owed), left: leftTxt, k: left });
     sumEl.hidden = !ok && !keepsNothing;
   } else sumEl.hidden = true;
-  document.getElementById("bank-save").disabled = !ok || keepsNothing || (bankDraft_.mode === "new" && !document.getElementById("bank-lender").value.trim());
+  // No rows yet in a calculating mode: Save is on with a bank and an amount; it checks the other boxes, fills the rows and asks (bankSaveChecked_).
+  const fillsOnSave = bankFillsOnSave_() && target > 0;
+  document.getElementById("bank-save").disabled = (!ok || keepsNothing || (bankDraft_.mode === "new" && !document.getElementById("bank-lender").value.trim())) && !(fillsOnSave && document.getElementById("bank-lender").value.trim());
 }
+function bankFillsOnSave_() { return !!bankDraft_ && bankDraft_.mode === "new" && !bankDraft_.rows.length && (bankMode_() === "rate" || bankMode_() === "installment"); }
 
 // Like the friends' loan form (owner, 2026-11-08): "Pick the account…" to start (owner, 2026-12-04: never a guess), the accounts, and
 // a named LAST choice for money that moved through none of them — never an empty "None" box. Investment platforms are not offered.
@@ -42524,7 +42539,7 @@ function companySector_() {
 }
 function dentalCopy_() { return companySector_() === "dental"; }
 function companyCopyOn_() { return !!(meta && meta.capabilities && meta.capabilities.companyCopy) && businessOn(); }
-const BANK_CO_KEYS_ = ["bank.addButton", "bank.formTitle", "bank.lender", "bank.lenderPlaceholder", "bank.save"];
+const BANK_CO_KEYS_ = ["bank.addButton", "bank.formTitle", "bank.lender", "bank.lenderPlaceholder", "bank.save", "bank.confirmFilled"];
 function bankWordKey_(key) { return companyCopyOn_() && BANK_CO_KEYS_.includes(key) ? key.replace(/^bank\./, "bank.co.") : key; }
 
 // ---- A loan that pays interest only (owner, 2026-12-22; LoanInterest.gs, company copies) ----
@@ -42682,6 +42697,7 @@ function openBankLoanForm_() {
   document.getElementById("bank-gen-grace").value = "0";
   document.getElementById("bank-gen-grace-type").value = "partial";
   document.getElementById("bank-gen-grace-type-box").hidden = true;
+  bankMoreSet_(false);
   document.getElementById("bank-error").textContent = "";
   const lenders = document.getElementById("bank-lender-list");
   lenders.innerHTML = "";
@@ -42767,6 +42783,7 @@ function bankApplyMode_() {
   bankApplyOpening_();
   if (mode === "interest") interestSync_("bank-interest-box");
   document.getElementById("bank-gen-box").hidden = mode === "manual" || mode === "interest";
+  document.getElementById("bank-more-calc").hidden = mode === "manual" || mode === "interest";   // grace and fees only feed the quick fill
   document.getElementById("bank-gen-rate-block").hidden = mode !== "rate";
   document.getElementById("bank-gen-payment-block").hidden = mode !== "installment";
   document.getElementById("bank-gen-implied").textContent = "";
@@ -42775,8 +42792,28 @@ function bankApplyMode_() {
     bankDraft_.rows.push({ due_date: bankAddPeriod_(todayLocalISO(), "monthly", 1), principal: 0, interest: 0, fees: 0 });
     bankRenderRows_();
   }
+  if (bankDraft_) bankRenderTotals_();   // (Save is on in the two calculating modes while there are no rows yet)
 }
 document.querySelectorAll('input[name="bank-mode"]').forEach((r) => r.addEventListener("change", bankApplyMode_));
+
+// "More details" on the new bank loan form: description, grace period and fees. Closed to start; it opens by itself when one of them has a
+// value (after the person typed, or a loan is reopened) or shows an error, so nothing filled is ever hidden.
+function bankMoreSet_(open) {
+  document.getElementById("bank-more-body").hidden = !open;
+  const t = document.getElementById("bank-more-toggle");
+  t.setAttribute("aria-expanded", String(open));
+  t.classList.toggle("more-details-arrow", !open);
+}
+function bankMoreOpenIfNeeded_() {
+  const body = document.getElementById("bank-more-body");
+  if (!body.hidden) return;
+  const has = document.getElementById("bank-description").value.trim() || bankNum_(document.getElementById("bank-gen-grace").value) > 0 ||
+    bankNum_(document.getElementById("bank-gen-fee").value) > 0 || body.querySelector(".field-invalid, .field-error-msg");
+  if (has) bankMoreSet_(true);
+}
+document.getElementById("bank-more-toggle").addEventListener("click", () => bankMoreSet_(document.getElementById("bank-more-body").hidden));
+["bank-description", "bank-gen-grace", "bank-gen-fee"].forEach((id) => document.getElementById(id).addEventListener("input", bankMoreOpenIfNeeded_));
+new MutationObserver(bankMoreOpenIfNeeded_).observe(document.getElementById("bank-more-body"), { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 
 // The first installment starts one period after the date received, until the person sets it (owner, 2026-11-12: a loan dated years back kept
 // its first installment a month from today, and that whole wait became the first row's interest).
@@ -42789,14 +42826,16 @@ document.getElementById("bank-gen-first").addEventListener("change", (e) => { e.
 document.getElementById("bank-date").addEventListener("change", (e) => { if (e.isTrusted) e.target.dataset.typed = "1"; bankFirstFollowsDate_(); });
 document.getElementById("bank-gen-freq").addEventListener("change", bankFirstFollowsDate_);
 
-document.getElementById("bank-gen-btn").addEventListener("click", async () => {
+document.getElementById("bank-gen-btn").addEventListener("click", () => { bankFillRows_(); });
+// Fills the rows from the boxes ("Fill the rows", and Save when there are none yet). True when rows are there; else the reason is on the error line.
+async function bankFillRows_() {
   const amount = bankNum_(document.getElementById("bank-amount").value);
   const count = Math.round(bankNum_(document.getElementById("bank-gen-count").value));
   const first = document.getElementById("bank-gen-first").value;
   const errEl = document.getElementById("bank-error");
   if (!(amount > 0) || !(count > 0) || count > 480 || !first) {
     errEl.textContent = tr("bank.genNeeds");
-    return;
+    return false;
   }
   errEl.textContent = "";
   const freq = document.getElementById("bank-gen-freq").value;
@@ -42808,29 +42847,29 @@ document.getElementById("bank-gen-btn").addEventListener("click", async () => {
   const startDate = document.getElementById("bank-date").value;
   const typedRate = bankNum_(document.getElementById("bank-gen-rate").value);
   const byDays = bankMode_() === "installment" || document.getElementById("bank-gen-rate-type").value === "tea";
-  if (byDays && (!startDate || first <= startDate)) { errEl.textContent = tr("bank.firstAfterStart"); return; }
+  if (byDays && (!startDate || first <= startDate)) { errEl.textContent = tr("bank.firstAfterStart"); return false; }
   if (bankMode_() === "installment") {
     const payment = bankNum_(document.getElementById("bank-gen-payment").value);
-    if (!(payment > 0)) { errEl.textContent = tr("bank.needPayment"); return; }
+    if (!(payment > 0)) { errEl.textContent = tr("bank.needPayment"); return false; }
     const t = bankSolveTea_(amount, count, payment - fee, startDate, bankDueDates_(first, freq, grace + count), grace, graceType);
-    if (t === null) { errEl.textContent = tr("bank.noRateFits"); return; }
+    if (t === null) { errEl.textContent = tr("bank.noRateFits"); return false; }
     if (t === Infinity) {   // e.g. 50 installments of 50 for a loan of 50: say so instead of a broken schedule (owner, 2026-11-05)
       const cur = bankDraft_.currency || homeCur();
       bankDraft_.rows = [];
       bankRenderRows_();
       errEl.textContent = tr("bank.installmentTooHigh", { n: count, pay: `${cur} ${moneyFmt(payment)}`, amount: `${cur} ${moneyFmt(amount)}` });
-      return;
+      return false;
     }
-    if (!await bankRateLooksRight_(t)) return;
+    if (!await bankRateLooksRight_(t)) return false;
     impliedEl.textContent = tr("bank.impliedRate", { tea: (t * 100).toFixed(2) });
     bankDraft_.rows = bankGenerateRowsDays_(amount, count, startDate, first, t, payment - fee, fee, freq, grace, graceType);
   } else if (byDays) {
-    if (!await bankRateLooksRight_(typedRate / 100)) return;
+    if (!await bankRateLooksRight_(typedRate / 100)) return false;
     bankDraft_.rows = bankGenerateRowsDays_(amount, count, startDate, first, typedRate / 100, 0, fee, freq, grace, graceType);
   } else {
     // a rate per payment period, as a yearly rate for the check: compounded over the periods in a year
     const perYear = { weekly: 52, biweekly: 26, monthly: 12, bimonthly: 6, quarterly: 4, semiannual: 2, yearly: 1 }[freq] || 12;
-    if (!await bankRateLooksRight_(Math.pow(1 + typedRate / 100, perYear) - 1)) return;
+    if (!await bankRateLooksRight_(Math.pow(1 + typedRate / 100, perYear) - 1)) return false;
     // a rate per payment period: the same rate every period, no day count
     bankDraft_.rows = bankGenerateRows_(amount, count, first, 0, typedRate, fee, freq, grace, graceType);
   }
@@ -42838,12 +42877,47 @@ document.getElementById("bank-gen-btn").addEventListener("click", async () => {
     bankDraft_.rows = [];
     bankRenderRows_();
     errEl.textContent = startDate ? tr("bank.firstTooFarDates", { start: listDate_(startDate), first: listDate_(first) }) : tr("bank.firstTooFar");
-    return;
+    return false;
   }
   bankRenderRows_();
-});
+  return true;
+}
 
-document.getElementById("bank-save").addEventListener("click", () => {
+// Save: with no rows yet in a calculating mode it first checks the boxes the fill needs (each missing one is shown on its own field), fills the
+// rows itself and asks once (number of installments, total to pay, first date). Going back leaves the rows filled to review. With rows there
+// (filled by hand or by "Fill the rows") it saves as before, with no extra question.
+let bankSaveBusy_ = false;
+async function bankSaveChecked_() {
+  if (!bankFillsOnSave_()) return true;
+  const errEl = document.getElementById("bank-error");
+  errEl.textContent = "";
+  const el = (id) => document.getElementById(id);
+  const count = bankNum_(el("bank-gen-count").value);
+  let missing = 0;
+  const need = (box, text) => { showFieldError_(box, text); missing++; };
+  if (!(count >= 1 && count <= 480 && Math.round(count) === count)) need(el("bank-gen-count"), tr("bank.needCount"));
+  if (!el("bank-gen-first").value) need(el("bank-gen-first"), tr("bank.needFirst"));
+  if (bankMode_() === "installment" && !(bankNum_(el("bank-gen-payment").value) > 0)) need(el("bank-gen-payment"), tr("bank.needPayment"));
+  if (bankMode_() === "rate" && !el("bank-gen-rate").value.trim()) need(el("bank-gen-rate"), tr("bank.needRate"));
+  if (!bankOpening_() && el("bank-account").value === ACCOUNT_PICK_) { errEl.textContent = tr("error.pickPaymentMethod"); missing++; }
+  if (missing) return false;
+  if (!await bankFillRows_()) return false;
+  const kept = bankOpening_() ? bankOpeningKept_().kept : bankDraft_.rows;
+  if (!kept.length) { errEl.textContent = tr("bank.openingAllBefore"); return false; }
+  if (el("bank-save").disabled) return false;   // (the rows did not add up: the totals line says why)
+  const cur = bankDraft_.currency || homeCur();
+  const total = bankR2_(kept.reduce((n, r) => n + (Number(r.principal) || 0) + (Number(r.interest) || 0) + (Number(r.fees) || 0), 0));
+  return await askConfirmApp_(tr(bankWordKey_("bank.confirmFilled"), { n: kept.length, total: formatAmount(total, cur), date: listDate_(kept[0].due_date) }), el("bank-save").textContent, { plain: true });
+}
+document.getElementById("bank-save").addEventListener("click", async () => {
+  if (bankSaveBusy_) return;
+  bankSaveBusy_ = true;
+  try {
+    if (!await bankSaveChecked_()) return;
+    bankSaveNow_();
+  } finally { bankSaveBusy_ = false; }
+});
+function bankSaveNow_() {
   const errEl = document.getElementById("bank-error");
   const rows = bankDraft_.rows.map((r) => ({ due_date: r.due_date, principal: Number(r.principal) || 0, interest: Number(r.interest) || 0, fees: Number(r.fees) || 0 }));
   errEl.textContent = "";
@@ -42898,7 +42972,28 @@ document.getElementById("bank-save").addEventListener("click", () => {
   };
   const tracked = practiceMTrack_(bankWork_, bankAfter_, newLoan && newLoan.description, "saved");   // the first-use practice follows its own save
   saveBehindScreen_(tracked.work, tracked.after);
-});
+}
+
+// "Pay installment n" on a bank loan's line: reads the schedule (the button says "Loading…" meanwhile), then opens the payment window for the first
+// unpaid row, as tapping that row in the schedule does. After the save the person's screen is redrawn and stays on top.
+async function payNextInstallment_(loan, friend, btn) {
+  if (btn.disabled) return;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = tr("common.loading");
+  try {
+    const sched = await callApi("getLoanSchedule", { loan_id: loan.id });
+    const inst = sched.installments.find((r) => !r.paid);
+    if (!inst) { showAppMessage_(tr("bank.payNextNone")); return; }
+    openBankRecord_(inst, sched);
+    bankRecordCtx_.fromDetail = friend;
+  } catch (err) {
+    showAppMessage_(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
 
 // The loan's schedule: every installment, paid or not; a tap on an unpaid one records it.
 let bankScheduleCtx_ = null;
@@ -43144,7 +43239,7 @@ document.getElementById("bank-early-save").addEventListener("click", () => {
   };
   const newInterest = document.getElementById("bank-early-new-interest-box").hidden ? 0 : bankNum_(document.getElementById("bank-early-new-interest").value);
   if (newInterest > 0) payload.new_interest = newInterest;
-  const friend = bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name };
+  const friend = ctx.fromDetail || (bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name });
   document.getElementById("bank-early-modal-backdrop").hidden = true;
   bankLoanDetailUpdating_(friend);
   saveBehindScreen_(() => callApi("recordEarlyPayment", payload), async () => {
@@ -43152,7 +43247,7 @@ document.getElementById("bank-early-save").addEventListener("click", () => {
     refreshReviewQueue().catch(() => {});
     await refreshLoans();
     await bankLoanDetailRefresh_(friend);
-    await openBankSchedule_(ctx.sched.loan.id, friend, true);
+    if (!ctx.fromDetail) await openBankSchedule_(ctx.sched.loan.id, friend, true);
   });
 });
 
@@ -43252,7 +43347,7 @@ document.getElementById("bank-record-save").addEventListener("click", () => {
   // never paid in part: the capital left over would have no installment of its own (the server refuses it too)
   const missing = ctx.sched.interest ? 0 : bankR2_(Number(ctx.inst.principal) - payload.principal);
   if (missing > 0.004) { document.getElementById("bank-record-error").textContent = tr("pay.installmentShort", { amount: formatAmount(missing, ctx.sched.loan.currency) }); return; }
-  const friend = bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name };
+  const friend = ctx.fromDetail || (bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name });
   document.getElementById("bank-record-modal-backdrop").hidden = true;
   bankLoanDetailUpdating_(friend);
   const tracked = practiceMTrack_(() => callApi("recordInstallment", payload), async () => {
@@ -43260,7 +43355,7 @@ document.getElementById("bank-record-save").addEventListener("click", () => {
     refreshReviewQueue().catch(() => {});
     await refreshLoans();
     await bankLoanDetailRefresh_(friend);
-    await openBankSchedule_(ctx.sched.loan.id, friend, true);
+    if (!ctx.fromDetail) await openBankSchedule_(ctx.sched.loan.id, friend, true);
   }, ctx.sched.loan.description, "recorded");   // the first-use practice follows its own installment
   saveBehindScreen_(tracked.work, tracked.after);
 });
