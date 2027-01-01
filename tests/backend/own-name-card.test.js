@@ -125,7 +125,8 @@ test("the screens: a Home card with ✓ / ✗, the name line in the welcome, and
   assert.match(app, /if \(parts\.ownerNames\) await callApi\("saveOwnerNames"[\s\S]*setBusinessFeatures[\s\S]*saveOnboarding/, "saved before the welcome is marked answered");
   // In one call (Speed Batch 4): the server runs the parts in the same order.
   assert.match(doc("backend", "Api.gs"), /\['ownerNames', 'saveOwnerNames'\],\s*\['business', 'setBusinessFeatures'\][\s\S]*\['onboarding', 'saveOnboarding'\]\]/);
-  assert.match(app, /entry\.maybe_own \?/);
+  // Only while it is an expense or income: once turned into a transfer, the question is answered.
+  assert.match(app, /entry\.maybe_own && \(entry\.type === "expense" \|\| entry\.type === "income"\) \?/);
   for (const k of ["ownName.title", "ownName.hint", "ownName.yes", "ownName.no", "ownName.error", "wa.nameTitle", "wa.nameHint", "wa.namePlaceholder", "review.maybeYours"]) {
     assert.match(strings, new RegExp(`"${k.replace(".", "\\.")}": \\{ en: ".+", es: ".+" \\}`), `${k} in both languages`);
   }

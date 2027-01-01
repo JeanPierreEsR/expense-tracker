@@ -3373,6 +3373,7 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .own-name-actions button { flex: 1; }
 #own-name-yes, #own-name-no { margin: 0; }   /* side by side: no stacked-button margins, so both tops line up */
 .review-maybe-own { margin: 4px 0 0; font-size: 0.875rem; color: var(--muted); }
+.review-maybe-own .review-maybe-own-btn { display: block; margin: 0; padding-left: 0; text-align: left; }
 .review-loan-hint { margin: 4px 0 0; font-size: 0.875rem; color: var(--muted); }
 .review-hint-btn { font-weight: 600; }
 .payee-suggest { margin: 6px 0 0; font-size: 0.875rem; color: var(--muted); display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }

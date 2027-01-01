@@ -12354,7 +12354,8 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           ${reviewAccountLine_(entry) ? `<div class="review-item-meta review-account-line">${escapeHtml(reviewAccountLine_(entry))}</div>` : ""}
           ${Number(entry.paid_amount) > 0 && entry.paid_currency ? `<div class="review-item-meta review-listed-price">${escapeHtml(`${tr("charge.paidLabel")}: ${formatAmount(entry.paid_amount, entry.paid_currency)}`)}</div>` : ""}
           ${entry.wallet_card ? `<div class="review-item-meta review-wallet-card">${escapeHtml(tr("review.applePayCard", { card: entry.wallet_card }))}</div>` : ""}
-          ${entry.maybe_own ? `<div class="review-maybe-own">${escapeHtml(tr("review.maybeYours"))}</div>` : ""}
+          ${entry.maybe_own && (entry.type === "expense" || entry.type === "income") ? `<div class="review-maybe-own">${escapeHtml(tr("review.maybeYours"))} <button type="button" class="add-inline review-maybe-own-btn">${escapeHtml(tr("review.makeTransfer"))} ›</button></div>` : ""}
+          ${entry.type === "transfer" && reviewMadeTransfer_.has(entry.id) ? `<div class="review-item-meta review-made-transfer">${escapeHtml(tr("review.madeTransfer"))}</div>` : ""}
           ${reviewForwardedBy_(entry) ? `<div class="review-item-meta review-forwarded">${escapeHtml(reviewForwardedBy_(entry))}</div>` : ""}
           ${reviewRepayIntentText_(entry) ? `<div class="review-loan-hint review-repay-intent">${escapeHtml(reviewRepayIntentText_(entry))}</div>` : reviewLoanHintText_(entry) ? `<div class="review-loan-hint">${escapeHtml(reviewLoanHintText_(entry))}</div>` : ""}
         </div>
@@ -12792,8 +12793,9 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
       // Not an expense/income at all: the owner's own money moving between accounts. The card comes back as a
       // transfer (From / To), with the account it already had on the matching side.
       const makeTransferBtn = item.querySelector(".review-transfer-btn");
-      if (makeTransferBtn) makeTransferBtn.addEventListener("click", async () => {
-        if (!await askConfirmApp_(tr("review.makeTransferConfirm"), tr("confirmBtn.yes"), { plain: true })) return;
+      if (makeTransferBtn) makeTransferBtn.addEventListener("click", () => {
+        // No question (owner, 2027-01-01): it still waits for a Confirm, and the card says what changed.
+        reviewMadeTransfer_.add(entry.id);
         const amt = parseFloat(amountInput.value.trim());
         const body = {
           id: entry.id,
@@ -12808,6 +12810,8 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
           await allRefreshed_(refreshReviewQueue(), refreshEntryList());
         }, reviewFail_(entry));
       });
+      const maybeOwnBtn = item.querySelector(".review-maybe-own-btn");   // "Was this to one of your own accounts?": the same, one tap away
+      if (maybeOwnBtn && makeTransferBtn) maybeOwnBtn.addEventListener("click", () => makeTransferBtn.click());
       const loanBtn = item.querySelector(".review-loan-btn");
       if (loanBtn) loanBtn.addEventListener("click", withRowEdits((e) => openReviewTransferModal(e, "loan")));
       const paidYes = item.querySelector(".review-loanpaid-yes");
@@ -13559,7 +13563,17 @@ function syncReviewOpen_() {
   document.getElementById("review-queue-card").classList.toggle("review-closed", !reviewOpen_);
   document.getElementById("review-edit-btn").hidden = !(reviewOpen_ && meta && meta.capabilities && meta.capabilities.reviewBulk && reviewEntries_.length);
 }
+const reviewMadeTransfer_ = new Set();   // items turned into a transfer while the app is open: their card says it no longer counts
+// "Confirm the same category twice…" shows the first three times the list is opened (owner, 2027-01-01).
+const REVIEW_LEARNS_KEY_ = "reviewLearnsSeen", REVIEW_LEARNS_MAX_ = 3;
+function countReviewLearns_() {
+  let n = 0;
+  try { n = Number(localStorage.getItem(REVIEW_LEARNS_KEY_)) || 0; } catch (e) { /* ignore */ }
+  document.getElementById("review-learns").hidden = n >= REVIEW_LEARNS_MAX_;
+  if (n < REVIEW_LEARNS_MAX_) try { localStorage.setItem(REVIEW_LEARNS_KEY_, String(n + 1)); } catch (e) { /* ignore */ }
+}
 function setReviewOpen_(on) {
+  if (on && !reviewOpen_) countReviewLearns_();
   reviewOpen_ = on;
   if (!on && reviewEditing_) setReviewEditing_(false);
   syncReviewOpen_();
