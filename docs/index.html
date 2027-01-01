@@ -382,34 +382,7 @@
             <select id="payment_method"></select>
           </div>
 
-          <!-- Optional details folded behind one row on a NEW expense or income (owner, 2026-11-12): a summary of what they are set
-               to, and a tap opens them. Edits, Needs review confirmations, transfers and investments always show them. -->
-          <button type="button" class="more-details-toggle" id="more-details-toggle" aria-expanded="true" aria-controls="more-details-body" hidden>
-            <span class="more-details-title" data-i18n="entry.moreDetails">More details</span>
-            <span class="more-details-sum" id="more-details-sum"></span>
-          </button>
-          <div id="more-details-body">
-          <label for="paid_by" id="paid-by-label" class="has-info" data-i18n="field.paidBy">Paid by</label><button type="button" class="info-btn" id="paid-by-info" data-info="paidBy" data-i18n-aria-label="info.paidBy.name" aria-label="About Paid by" aria-expanded="false"></button>
-          <select id="paid_by"></select>
-          <p class="hint" id="paid-by-friend-hint" hidden></p>
-
-          <div id="income-waiting-field" hidden>
-            <div class="info-row"><label class="checkbox-row">
-              <input type="checkbox" id="income-waiting-toggle">
-              <span data-i18n="income.waitingToggle">Not received yet</span>
-            </label><button type="button" class="info-btn" data-info="notReceived" data-i18n-aria-label="info.notReceived.name" aria-label="About Not received yet" aria-expanded="false"></button></div>
-            <div id="income-waiting-details" hidden>
-              <label for="income-waiting-due" data-i18n="income.waitingDue">Expected by (optional)</label>
-              <input type="date" id="income-waiting-due">
-            </div>
-          </div>
-
-          <div id="to-payment-method-field" hidden>
-            <label for="to_payment_method" id="to-payment-method-label" data-i18n="field.toAccount">To (account it goes into)</label>
-            <select id="to_payment_method"></select>
-            <p class="hint" id="to-payment-method-hint" data-i18n="transfer.toHint">Optional — e.g. topping up a Starbucks or Yape balance from a card. Lets that account's balance count it.</p>
-          </div>
-
+          <!-- Split with friends is a main field too (owner, 2027-01-01): it does not fold. -->
           <div id="split-field" hidden>
             <!-- Tapping a friend IS turning the split on (owner, 2027-01-01): the box stays only as the form's own on/off memory, out of sight. -->
             <input type="checkbox" id="split-toggle" hidden>
@@ -455,6 +428,34 @@
                 <p class="hint" data-i18n="loan.dueDateHint">Optional. Without a date there is no overdue reminder.</p>
               </div>
             </div>
+          </div>
+
+          <!-- Optional details folded behind one row on a NEW expense or income (owner, 2026-11-12): a summary of what they are set
+               to, and a tap opens them. Edits, Needs review confirmations, transfers and investments always show them. -->
+          <button type="button" class="more-details-toggle" id="more-details-toggle" aria-expanded="true" aria-controls="more-details-body" hidden>
+            <span class="more-details-title" data-i18n="entry.moreDetails">More details</span>
+            <span class="more-details-sum" id="more-details-sum"></span>
+          </button>
+          <div id="more-details-body">
+          <label for="paid_by" id="paid-by-label" class="has-info" data-i18n="field.paidBy">Paid by</label><button type="button" class="info-btn" id="paid-by-info" data-info="paidBy" data-i18n-aria-label="info.paidBy.name" aria-label="About Paid by" aria-expanded="false"></button>
+          <select id="paid_by"></select>
+          <p class="hint" id="paid-by-friend-hint" hidden></p>
+
+          <div id="income-waiting-field" hidden>
+            <div class="info-row"><label class="checkbox-row">
+              <input type="checkbox" id="income-waiting-toggle">
+              <span data-i18n="income.waitingToggle">Not received yet</span>
+            </label><button type="button" class="info-btn" data-info="notReceived" data-i18n-aria-label="info.notReceived.name" aria-label="About Not received yet" aria-expanded="false"></button></div>
+            <div id="income-waiting-details" hidden>
+              <label for="income-waiting-due" data-i18n="income.waitingDue">Expected by (optional)</label>
+              <input type="date" id="income-waiting-due">
+            </div>
+          </div>
+
+          <div id="to-payment-method-field" hidden>
+            <label for="to_payment_method" id="to-payment-method-label" data-i18n="field.toAccount">To (account it goes into)</label>
+            <select id="to_payment_method"></select>
+            <p class="hint" id="to-payment-method-hint" data-i18n="transfer.toHint">Optional — e.g. topping up a Starbucks or Yape balance from a card. Lets that account's balance count it.</p>
           </div>
 
           <div id="tags-field">

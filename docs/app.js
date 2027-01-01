@@ -13445,7 +13445,7 @@ function entrySheetBusyBehind_() {
 
 let entryFormLeftOpen_ = false;
 // ---- "More details": the optional fields folded on a new expense or income (owner, 2026-11-12) ----
-// Paid by, "not received yet", split, tags, trip and company sit behind one row (the account stays outside, owner 2026-11-13) with a summary of what they are set
+// Paid by, "not received yet", tags, trip and company sit behind one row (the account, owner 2026-11-13, and the split, 2027-01-01, stay outside) with a summary of what they are set
 // to. Only a NEW expense or income folds them; an edit, a Needs review confirmation, a transfer or an investment shows them.
 let moreDetailsOpen_ = false;
 function moreDetailsFoldable_() {
@@ -13458,7 +13458,6 @@ function moreDetailsSummary_() {
   const opt = (id) => { const sel = el(id); return sel && sel.selectedOptions && sel.selectedOptions[0] ? sel.selectedOptions[0].textContent.trim() : ""; };
   const parts = [];
   if (shown("paid_by") && el("paid_by").value && opt("paid_by")) parts.push(opt("paid_by"));   // "Pick a payer…" (no payer) says nothing
-  if (shown("split-field") && el("split-toggle").checked) parts.push(splitFriendIds.size ? tr("entry.moreSplit", { n: splitFriendIds.size }) : tr("entry.moreSplitNone"));   // never "split with 0" (Diego)
   if (shown("trip-field") && el("entry-trip").value) parts.push(opt("entry-trip"));
   if (selectedTagIds.size) parts.push(tr("entry.moreTags", { n: selectedTagIds.size }));
   return parts.join(" · ");
@@ -20197,8 +20196,8 @@ const WHATS_NEW_GO_ = {
     open: () => { WHATS_NEW_GO_.repay.open(); const b = document.querySelector('#repayment-direction-tabs [data-direction="they_owe_me"]'); if (b) b.click(); },
     target: "#repayment-friend"
   },
-  // The + form, More details open: "Split with friends" (then By items holds the tip parts and the bill).
-  bill: { ready: () => !companyCopyOn_(), open: () => { whatsNewNewEntry_("expense"); setMoreDetailsOpen_(true); }, target: () => (document.getElementById("split-toggle") || {}).closest ? document.querySelector("#split-field .split-head") : null },
+  // The + form: "Split with friends" (then By items holds the tip parts and the bill).
+  bill: { ready: () => !companyCopyOn_(), open: () => whatsNewNewEntry_("expense"), target: () => (document.getElementById("split-toggle") || {}).closest ? document.querySelector("#split-field .split-head") : null },
   // The + form's account box, which starts on "Pick the account…".
   account: { open: () => whatsNewNewEntry_("expense"), target: "#payment_method" },
   // Home's pencil (Edit mode): tick expenses, then Change → Split with friends (2026-12-10).
@@ -37656,8 +37655,6 @@ function practiceSteps_() {
       } },
     { key: "account", target: "#payment-method-field", text: (fix) => tr(fix ? "spot.p.s6fix" : "spot.p.s6"), visit: "#payment_method",
       ok: () => !hasAccounts() || !!document.getElementById("payment_method").value, holdsUntil: "save" },
-    { key: "unfold", target: "#more-details-toggle", text: () => tr("spot.g.moreDetails"), tap: "#more-details-toggle", until: () => !moreDetailsFolded_(),
-      before: async () => moreDetailsFolded_() },   // the details are folded on a new entry: the person opens them (owner, 2026-11-12)
     { key: "friend", target: () => [document.getElementById("split-friend-chips"), document.getElementById("split-add-friend-btn")], text: () => practiceHint_ || tr("spot.p.s8"),
       until: practiceFriendOk_, wait: 8000, ok: () => splitFriendIds.size > 0, holdsUntil: "save",
       // The bill is split equally (owner, 2026-11-05: the % split was two more steps; % and Custom stay in the form for real use).
@@ -37859,6 +37856,13 @@ function guidedEntrySteps_() {
     // The account is a main field, above "More details" (owner, 2026-11-13): it comes before the fold is opened.
     { field: selectedType === "income" ? "accountIn" : "account", target: "#payment-method-field", text: () => tr(accountText[selectedType] || "spot.g.accExp"), visit: "#payment_method", button: next,
       before: async () => shownNow("payment-method-field") },
+    { target: () => [document.querySelector("#split-field .split-head"), document.getElementById("split-friend-chips"), document.getElementById("split-add-friend-btn")], text: () => tr("spot.g.split"), until: splitOn, button: () => tr("spot.g.notNow"),
+      available: is("expense"), before: async () => is("expense")() && shownNow("split-field") },
+    { key: "splitFriend", target: () => [document.getElementById("split-friend-chips"), document.getElementById("split-add-friend-btn")],
+      text: () => tr("spot.g.splitFriend"), until: () => splitFriendIds.size > 0, wait: 8000,
+      ok: () => !splitOn() || splitFriendIds.size > 0, holdsUntil: "save", available: () => is("expense")() && splitOn() && !splitFriendIds.size, before: async () => is("expense")() && splitOn() && !splitFriendIds.size },
+    { target: () => [document.getElementById("split-mode-tabs"), document.getElementById("split-rows"), document.getElementById("split-summary")],
+      text: () => splitHowText_(), button: next, available: () => is("expense")() && splitOn() && splitFriendIds.size > 0, before: async () => is("expense")() && splitOn() && splitFriendIds.size > 0 },
     // The optional details are folded on a new entry: the person taps to open them (owner, 2026-11-12).
     { key: "unfold", target: "#more-details-toggle", text: () => tr("spot.g.moreDetails"), tap: "#more-details-toggle", until: () => !moreDetailsFolded_(),
       available: () => is("expense")() || is("income")(), before: async () => moreDetailsFolded_() },
@@ -37871,13 +37875,6 @@ function guidedEntrySteps_() {
     { key: "platform", target: "#to-payment-method-field", text: () => tr("spot.g.platform"), visit: "#to_payment_method",
       ok: () => !is("investment")() || !!document.getElementById("to_payment_method").value, holdsUntil: "save",
       available: is("investment"), before: async () => is("investment")() && shownNow("to-payment-method-field") },
-    { target: () => [document.querySelector("#split-field .split-head"), document.getElementById("split-friend-chips"), document.getElementById("split-add-friend-btn")], text: () => tr("spot.g.split"), until: splitOn, button: () => tr("spot.g.notNow"),
-      available: is("expense"), before: async () => is("expense")() && shownNow("split-field") },
-    { key: "splitFriend", target: () => [document.getElementById("split-friend-chips"), document.getElementById("split-add-friend-btn")],
-      text: () => tr("spot.g.splitFriend"), until: () => splitFriendIds.size > 0, wait: 8000,
-      ok: () => !splitOn() || splitFriendIds.size > 0, holdsUntil: "save", available: () => is("expense")() && splitOn() && !splitFriendIds.size, before: async () => is("expense")() && splitOn() && !splitFriendIds.size },
-    { target: () => [document.getElementById("split-mode-tabs"), document.getElementById("split-rows"), document.getElementById("split-summary")],
-      text: () => splitHowText_(), button: next, available: () => is("expense")() && splitOn() && splitFriendIds.size > 0, before: async () => is("expense")() && splitOn() && splitFriendIds.size > 0 },
     { target: "#tags-field", text: () => tr("spot.g.tags"), tap: "#tags-list", button: next,
       available: is("expense"), before: async () => is("expense")() && shownNow("tags-field") },
     { target: "#trip-field", text: () => tr("spot.g.trip"), visit: "#entry-trip", button: next,
@@ -38476,7 +38473,6 @@ function startSplitReal_() {
   const onSubmit = () => { submitted = true; };
   el("entry-form").addEventListener("submit", onSubmit, true);
   const steps = [];
-  if (moreDetailsFolded_()) steps.push({ target: "#more-details-toggle", text: () => tr("spot.g.moreDetails"), tap: "#more-details-toggle", until: () => !moreDetailsFolded_() });
   if (!amountOk()) steps.push({ key: "amount", field: "amount", target: "#amount", text: (fix) => tr(fix ? "spot.g.amountFix" : "spot.g.amount"), blurTap: true,
     until: () => amountOk() && document.activeElement !== el("amount"), ok: () => submitted || amountOk(), holdsUntil: "save" });
   steps.push({ key: "splitFriend", target: () => [el("split-friend-chips"), el("split-add-friend-btn")], text: () => tr("spot.g.splitFriend"), until: () => splitFriendIds.size > 0, wait: 8000, ok: () => submitted || splitFriendIds.size > 0, holdsUntil: "save" });
