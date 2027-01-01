@@ -558,6 +558,7 @@ function selectCurrency(code, target, byPerson) {
   } else if (resolvedTarget === "trip") {
     refreshTripRateWarning_(true);   // a newly chosen trip currency with no rate on file asks for one
     syncTripDebtCurrency_();   // the group's quick currency buttons start with the trip's currency
+    syncTripMore_();
   }
 }
 
@@ -1465,6 +1466,7 @@ function dupWarningKey_(twins) { return twins.length && twins.every((t) => t.nea
 const ONCE_ACTIONS = new Set([
   "fillEntryCharge", "createEntry", "saveEntryAll", "saveEntryAllMany", "recordCurrencyExchange", "recordRepayment", "convertEntryToRepayment", "convertEntryToLoan", "convertLoanToEntry", "convertLoanToRepayment", "convertLoanToLoan", "convertRepaymentToEntry", "convertRepaymentToLoan", "convertRepaymentToRepayment",
   "recordOverpaymentIncome", "recordOverpaymentExpense", "recordTripSettlement", "addLoan", "addFriend", "addRecurringExpense",
+  "forgiveLoans",   // everything a person owes forgiven in one save (2026-12-31)
   "assignUnknownFriend",   // may create a friend (testers 2.68.2, C22)
   "addCompany", "addProject", "addExpectedPayment",   // Business pack: a resend must not create a second one
   "exportData",
@@ -1499,7 +1501,7 @@ const LONG_ACTIONS = { applyStatementDecisions: 150000, undoStatementBatch: 1500
 const ALERT_CHANGING_ACTIONS = new Set(["fillEntryCharge", "createEntry", "saveEntryAll", "saveEntryAllMany", "updateEntry", "deleteEntries", "deleteBudget", "deleteBudgets", "endBudget", "endBudgets", "deleteTrip", "deleteTrips", "deleteLoan", "deleteRepayment", "deleteSettlement", "confirmEntry", "discardEntry", "convertPendingToTransfer",
   "confirmEntries", "discardEntries", "setEntriesCategory", "undoSetEntriesCategory", "setEntriesTrip", "undoSetEntriesTrip", "restoreDeletedEntries", "setEntriesSplit", "undoSetEntriesSplit",   // the bulk ones (QA round 1)
   "saveEntrySplits", "linkEntriesToTrip", "applyStatementDecisions", "addBudget", "updateBudget", "addTrip", "updateTrip",
-  "addLoan", "updateLoan", "recordRepayment", "forgiveLoan", "convertLoanToEntry", "convertLoanToRepayment", "convertLoanToLoan", "convertRepaymentToEntry", "convertRepaymentToLoan", "convertRepaymentToRepayment"]);
+  "addLoan", "updateLoan", "recordRepayment", "forgiveLoan", "forgiveLoans", "convertLoanToEntry", "convertLoanToRepayment", "convertLoanToLoan", "convertRepaymentToEntry", "convertRepaymentToLoan", "convertRepaymentToRepayment"]);
 
 function newRequestId_() {
   if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -5021,45 +5023,76 @@ function renderRateMeaning_() {
 
 // existingRate (optional) pre-fills the input for editing an already-set
 // rate — omitted, the field just starts blank (a brand-new rate).
-function openRateModal(currency, month, required, existingRate) {
+function openRateModal(currency, month, required, existingRate, opts) {
   return new Promise((resolve) => {
-    // Asked the way it is spoken: the stronger currency as 1 (owner, 2026-11-07); the person can still switch it.
-    // Once rates go through the dollar, `existingRate` is "1 USD = x <currency>" and the window asks "USD 1 = <currency> ?".
-    const usd = ratesUsdOn_();
-    rateModalState = { currency, month, usd, inverted: usd ? strongerThanUsd_(currency, existingRate) : weakerThanMain_(currency, existingRate), resolve, existingRate: existingRate != null ? existingRate : null };
-    // The previous month's rate (for the "that looks far off" check) is fetched while the person types,
-    // so Save has nothing to wait for before it can close.
-    const [yy, mm] = month.split("-").map(Number);
-    const prevMonth = mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, "0")}`;
-    const opening = rateModalState;
-    opening.prevRate = callApi("getLatestRateOnOrBefore", { currency, month: prevMonth }).then((r) => {
-      // A new rate follows the way the earlier one reads, unless the person already switched it or typed.
-      const prev = usd ? r.per_usd : r.rate;
-      if (prev != null && existingRate == null && rateModalState === opening && !opening.switched && !document.getElementById("rate-value-input").value) {
-        opening.inverted = usd ? strongerThanUsd_(currency, prev) : weakerThanMain_(currency, prev);
-        renderRateModalLabels_();
-      }
-      opening.prevKnown = true;
-      if (prev == null) opening.firstEver = true;
-      if (rateModalState === opening) renderRateMeaning_();
-      return prev;
-    }).catch(() => { opening.prevKnown = true; if (rateModalState === opening) renderRateMeaning_(); return null; });
-    document.getElementById("rate-modal-title").textContent = tr("rateModal.titleWithCurrency", { currency });
-    const monthWords = I18n.fmtMonthYear(new Date(yy, mm - 1, 1), true);
-    opening.monthWords = monthWords;
-    document.getElementById("rate-modal-subtitle").textContent = existingRate != null
-      ? tr("rateModal.editing", { currency, month: monthWords })
-      : tr("rateModal.none", { currency, month: monthWords });
+    // { pick: true } (More → Currencies, +): the window also asks the currency and the month, and starts again when either changes.
+    const pick = !!(opts && opts.pick);
+    rateModalStart_(currency, month, existingRate, resolve, pick, false);
+    document.getElementById("rate-pick").hidden = !pick;
     document.getElementById("rate-cancel-btn").hidden = !!required;
     document.getElementById("rate-form-error").textContent = "";
-    renderRateModalLabels_();
     const backdrop = document.getElementById("rate-modal-backdrop");
     bringModalToFront_(backdrop);
     backdrop.hidden = false;
-    document.getElementById("rate-value-input").focus();
+    if (!pick) document.getElementById("rate-value-input").focus();
     popTipVisit_("rateWindow"); watchAgainstMainTip_();
   });
 }
+
+// Sets the window up for one currency and month (first open, or the person changed them in the pick rows); the opener's promise
+// carries over. keepTyped: the number already typed stays when nothing on file replaces it (a month changed, same currency).
+function rateModalStart_(currency, month, existingRate, resolve, pick, keepTyped) {
+  // Asked the way it is spoken: the stronger currency as 1 (owner, 2026-11-07); the person can still switch it.
+  // Once rates go through the dollar, `existingRate` is "1 USD = x <currency>" and the window asks "USD 1 = <currency> ?".
+  const usd = ratesUsdOn_();
+  const typed = document.getElementById("rate-value-input").value;
+  rateModalState = { currency, month, usd, pick, inverted: usd ? strongerThanUsd_(currency, existingRate) : weakerThanMain_(currency, existingRate), resolve, existingRate: existingRate != null ? existingRate : null };
+  // The previous month's rate (for the "that looks far off" check) is fetched while the person types,
+  // so Save has nothing to wait for before it can close.
+  const [yy, mm] = month.split("-").map(Number);
+  const prevMonth = mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, "0")}`;
+  const opening = rateModalState;
+  opening.prevRate = callApi("getLatestRateOnOrBefore", { currency, month: prevMonth }).then((r) => {
+    // A new rate follows the way the earlier one reads, unless the person already switched it or typed.
+    const prev = usd ? r.per_usd : r.rate;
+    if (prev != null && existingRate == null && rateModalState === opening && !opening.switched && !document.getElementById("rate-value-input").value) {
+      opening.inverted = usd ? strongerThanUsd_(currency, prev) : weakerThanMain_(currency, prev);
+      renderRateModalLabels_();
+    }
+    opening.prevKnown = true;
+    if (prev == null) opening.firstEver = true;
+    if (rateModalState === opening) renderRateMeaning_();
+    return prev;
+  }).catch(() => { opening.prevKnown = true; if (rateModalState === opening) renderRateMeaning_(); return null; });
+  document.getElementById("rate-modal-title").textContent = tr("rateModal.titleWithCurrency", { currency });
+  const monthWords = I18n.fmtMonthYear(new Date(yy, mm - 1, 1), true);
+  opening.monthWords = monthWords;
+  document.getElementById("rate-modal-subtitle").textContent = existingRate != null
+    ? tr("rateModal.editing", { currency, month: monthWords })
+    : tr("rateModal.none", { currency, month: monthWords });
+  renderRateModalLabels_();
+  if (keepTyped && existingRate == null && typed) {
+    document.getElementById("rate-value-input").value = typed;
+    renderRateMeaning_();
+  }
+}
+
+// The pick rows of the add window: the currency and month chosen now, and what is already on file for them (a month that has a
+// rate opens with it, so it is edited, never doubled).
+function ratePickChanged_(currencyChanged) {
+  const st = rateModalState;
+  if (!st || !st.pick) return;
+  const cur = String(document.getElementById("rate-pick-currency").value || "").toUpperCase();
+  const month = document.getElementById("rate-pick-month").value;
+  if (!/^[A-Z]{3}$/.test(cur) || !/^\d{4}-\d{2}$/.test(month)) return;   // an empty month is asked about at Save
+  const known = ratesCache_.find((r) => r.currency === cur && r.month === month);
+  const usd = ratesUsdOn_();
+  const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
+  rateModalStart_(cur, month, existing, st.resolve, true, !currencyChanged);
+  document.getElementById("rate-form-error").textContent = cur === homeCur() ? tr("rates.addMain", { cur }) : "";
+}
+document.getElementById("rate-pick-currency").addEventListener("change", () => ratePickChanged_(true));
+document.getElementById("rate-pick-month").addEventListener("change", () => ratePickChanged_(false));
 
 function closeRateModal_(result) {
   document.getElementById("rate-modal-backdrop").hidden = true;
@@ -5113,6 +5146,10 @@ document.getElementById("rate-save-btn").addEventListener("click", async () => {
   const errorEl = document.getElementById("rate-form-error");
   errorEl.textContent = "";
 
+  if (rateModalState.pick) {
+    if (rateModalState.currency === homeCur()) { errorEl.textContent = tr("rates.addMain", { cur: rateModalState.currency }); return; }
+    if (!/^\d{4}-\d{2}$/.test(document.getElementById("rate-pick-month").value)) { errorEl.textContent = tr("rates.addNoMonth"); return; }
+  }
   const raw = parseFloat(document.getElementById("rate-value-input").value);
   if (!raw || raw <= 0) {
     errorEl.textContent = tr("rateModal.validNumber");
@@ -11158,7 +11195,7 @@ function removeMoneyItem_(id) {
 // What has to refresh once a money save has landed (the screens show the server's truth, not a guess).
 async function afterMoneySaved_(item) {
   const ctx = item.ctx || {};
-  if (["addLoan", "updateLoan", "forgiveLoan", "updateSettlement", "recordRepayment"].includes(item.action)) {
+  if (["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "updateSettlement", "recordRepayment"].includes(item.action)) {
     // The other screens' lists in ONE call (Speed Batch 4), asked for below as before.
     startReads_([["listEntries", { limit: entriesShown + 1 }], waitingIncomeShown_ && ["listExpectedRecurringItems", {}],
       item.action === "recordRepayment" && ["listPendingEntries", {}]]);
@@ -11168,7 +11205,7 @@ async function afterMoneySaved_(item) {
     const detailOpen = !document.getElementById("loan-detail-modal-backdrop").hidden;
     if (detailOpen && ctx.friendId && loanDetailScope_.friendId === ctx.friendId) {
       await openLoanDetail(ctx.friendId, ctx.friendName);
-      if (["forgiveLoan", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
+      if (["forgiveLoan", "forgiveLoans", "recordRepayment"].includes(item.action)) closeLoanDetailIfSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
     } else if ((ctx.closedScreen || ctx.sayIfSettled) && ctx.friendId && loansOwingIds_ && !loansOwingIds_.has(ctx.friendId)) {   // closed at Save (closeFriendScreenNow_): all paid
       sayFriendSettled_(ctx.friendId, ctx.friendName, item.overpaid, item.overpaidInfo);
     }
@@ -11190,7 +11227,7 @@ async function afterMoneySaved_(item) {
 // Speed Batch 4, 2026-12-17, so the brought-back list was never used).
 function moneyThenReads_(item) {
   const ctx = item.ctx || {};
-  if (["addLoan", "updateLoan", "forgiveLoan", "updateSettlement", "recordRepayment"].includes(item.action)) {
+  if (["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "updateSettlement", "recordRepayment"].includes(item.action)) {
     const detailOpen = ctx.friendId && !document.getElementById("loan-detail-modal-backdrop").hidden && loanDetailScope_.friendId === ctx.friendId;
     return [["listLoanBalances", { ...loansScopePayload_(), withUnreadable: true }], ["listSettledLoanFriends", loansScopePayload_()],
       detailOpen && ["getFriendLoanDetail", { friendId: ctx.friendId }]];
@@ -11256,7 +11293,9 @@ async function flushMoneyQueue_() {
 
 // Tapping the banner when a money save failed: the reason, then "try again" or "throw it away" — nothing is dropped silently.
 // A loan, forgiving or exchange reopens in its own form with what was typed and the reason; the rest can only be tried again.
-const MONEY_REOPENABLE_ = ["addLoan", "updateLoan", "forgiveLoan", "recordCurrencyExchange"];
+const MONEY_REOPENABLE_ = ["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "recordCurrencyExchange"];
+// A forgiving saved before its form could be kept (no loan / debts in its item) only offers try again.
+const moneyNoForm_ = (item) => (item.action === "forgiveLoan" && !(item.ctx && item.ctx.loan)) || (item.action === "forgiveLoans" && !(item.ctx && item.ctx.all));
 let moneyReopen_ = null;   // { id, kind }: the failed item whose form is open now; the next save of that kind replaces it
 
 function takeMoneyReopen_(kind) {
@@ -11292,6 +11331,12 @@ function reopenMoneyItem_(item) {
     if (p.date) document.getElementById("forgive-date").value = p.date;
     document.getElementById("forgive-form-error").textContent = reason;
     moneyReopen_ = { id: item.id, kind: "forgive" };
+  } else if (item.action === "forgiveLoans" && ctx.all) {
+    openForgiveAllModal_(ctx.all.debts, ctx.all.direction, returnFriend || { id: ctx.friendId, name: ctx.friendName });
+    if (p.category_id) document.getElementById("forgive-category").value = p.category_id;
+    if (p.date) document.getElementById("forgive-date").value = p.date;
+    document.getElementById("forgive-form-error").textContent = reason;
+    moneyReopen_ = { id: item.id, kind: "forgive" };
   } else if (item.action === "recordCurrencyExchange") {
     openExchangeModal_({});
     document.getElementById("exchange-date").value = p.date;
@@ -11315,7 +11360,7 @@ function reopenMoneyItem_(item) {
 async function handleMoneyFailure_(id) {
   const item = id ? getMoneyQueue_().find((q) => q.id === id) : getMoneyQueue_().find((q) => q.status === "failed");
   if (!item || item.status !== "failed") return;
-  const reopenable = MONEY_REOPENABLE_.includes(item.action) && !(item.action === "forgiveLoan" && !(item.ctx && item.ctx.loan));
+  const reopenable = MONEY_REOPENABLE_.includes(item.action) && !moneyNoForm_(item);
   if (reopenable) {
     if (await askConfirmApp_(tr("money.failedOpen", { what: item.label, error: item.lastError || "" }), tr("confirmBtn.yes"), { plain: true })) {
       reopenMoneyItem_(item);
@@ -11331,7 +11376,7 @@ async function handleMoneyFailure_(id) {
 
 // The "💾 Saving…" / "⚠️ Couldn't save" rows at the top of the Loans tab and of a person's loan screen (loan, forgiving and
 // repayment changes only: the other money saves show in the top banner).
-const LOAN_QUEUE_ACTIONS_ = ["addLoan", "updateLoan", "forgiveLoan", "updateSettlement", "recordRepayment"];
+const LOAN_QUEUE_ACTIONS_ = ["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "updateSettlement", "recordRepayment"];
 
 function renderMoneyQueueStrips_() {
   const items = getMoneyQueue_().filter((q) => LOAN_QUEUE_ACTIONS_.includes(q.action));
@@ -11476,7 +11521,7 @@ function notSavedRows_() {
     show: () => showReviewNotSaved_(n.id), retry: () => retryReviewNotSaved_(n), drop: () => dropReviewNotSaved_(n.id), dropAsk: false
   }));
   getMoneyQueue_().filter((q) => q.status === "failed").forEach((q) => {
-    const reopenable = MONEY_REOPENABLE_.includes(q.action) && !(q.action === "forgiveLoan" && !(q.ctx && q.ctx.loan));
+    const reopenable = MONEY_REOPENABLE_.includes(q.action) && !moneyNoForm_(q);
     rows.push({
       key: "m:" + q.id, what: q.label, error: q.lastError || "",
       show: reopenable ? () => { closeNotSaved_(); reopenMoneyItem_(q); } : LOAN_QUEUE_ACTIONS_.includes(q.action) ? () => { closeNotSaved_(); showScreen("loans"); } : null,
@@ -16593,7 +16638,7 @@ function openLenderLoanFromEntry_() {
   if (newEntrySheetOpen_) closeNewEntrySheet_();
   openBankLoanForm_();
   if (amount) document.getElementById("bank-amount").value = amount;
-  if (description) document.getElementById("bank-description").value = description;
+  if (description) { document.getElementById("bank-description").value = description; bankMoreOpenIfNeeded_(); }
   if (date) document.getElementById("bank-date").value = date;
   const curSel = document.getElementById("bank-currency");
   if (currency && ![...curSel.options].some((o) => o.value === currency)) { const o = document.createElement("option"); o.value = currency; o.textContent = `${findCurrency(currency).flag} ${currency}`; curSel.appendChild(o); }
@@ -18126,6 +18171,17 @@ document.getElementById("drilldown-menu-edit").addEventListener("click", () => {
   if (drilldownBudget) openBudgetModal(drilldownBudget);
   else if (drilldownTag_) openTagModal_(drilldownTag_);
 });
+
+// A pencil beside ⋯ does what the menu's "Modify budget" row does (owner, 2026-12-31); only where that row is offered: a budget's window.
+(function watchDrilldownEditBtn_() {
+  const btn = document.getElementById("drilldown-edit-btn");
+  const menuBtn = document.getElementById("drilldown-menu-btn");
+  const sync = () => { btn.hidden = !(drilldownBudget && !menuBtn.hidden); };
+  const opts = { attributes: true, attributeFilter: ["hidden"] };
+  new MutationObserver(sync).observe(menuBtn, opts);
+  new MutationObserver(sync).observe(document.getElementById("drilldown-modal-backdrop"), opts);
+  btn.addEventListener("click", () => { if (!btn.hidden) document.getElementById("drilldown-menu-edit").click(); });
+})();
 
 document.getElementById("drilldown-menu-delete").addEventListener("click", () => {
   document.getElementById("drilldown-menu").hidden = true;
@@ -20236,7 +20292,7 @@ const WHATS_NEW_GO_ = {
   "trip-debts": {
     screen: true,   // a window of its own: wait for it to open
     ready: () => !!whatsNewTrip_(),
-    open: () => { showScreen("more"); showTripsScreen(); const t = whatsNewTrip_(); if (t) openTripModal_(t); },
+    open: () => { showScreen("more"); showTripsScreen(); const t = whatsNewTrip_(); if (t) { openTripModal_(t); setTripMoreOpen_(true); } },   // (the note is about a field under More details)
     target: () => (document.getElementById("trip-debtcur-field") || {}).hidden === false ? document.getElementById("trip-debtcur-field") : null,
     below: true   // above it sit the trip's own currency buttons; under it, only the budget
   }
@@ -21221,7 +21277,7 @@ const WELCOME_STEP_TAP_MS_ = 400;
 let welcomeStepAt_ = 0;
 document.getElementById("welcome-overlay").addEventListener("click", (e) => {
   if (!e.isTrusted || Date.now() - welcomeStepAt_ >= WELCOME_STEP_TAP_MS_) return;
-  if (!e.target.closest || !e.target.closest(".welcome-tour-buttons button, .welcome-skip-top, #wf-skip-btn, #welcome-continue-btn")) return;
+  if (!e.target.closest || !e.target.closest(".welcome-tour-buttons button, .welcome-skip-top, #wf-skip-btn, .welcome-start-now, #welcome-continue-btn")) return;
   e.preventDefault();
   e.stopImmediatePropagation();
 }, true);
@@ -21259,6 +21315,7 @@ function showWelcomeStep_(step) {
   welcomeEl_("welcome-accounts").hidden = step !== 3;
   welcomeEl_("welcome-platforms").hidden = step !== 4;
   welcomeEl_("welcome-saving").hidden = true;
+  welcomeEl_("wa-start-btn").hidden = company;   // (a company copy's step 3 already ends the setup with Next)
   welcomeEl_("welcome-overlay").scrollTop = 0;
   if (step === 3) { welcome_.bankOpen = null; welcome_.form = null; renderWelcomeAccounts_(); }
   else if (step === 4) renderWelcomePlatforms_();
@@ -21306,6 +21363,12 @@ function renderWelcomeCompany_() {
     list.appendChild(b);
   });
   list.hidden = !co.projects.length;
+  syncWelcomeCompanyStart_();
+}
+// "Start using the app" waits until the required answers (sector, company name) are there.
+function syncWelcomeCompanyStart_() {
+  const co = welcome_.company;
+  welcomeEl_("wc-start-btn").hidden = !(co.sector && co.name.trim());
 }
 function addWelcomeProject_() {
   const input = welcomeEl_("wc-project-input");
@@ -21315,7 +21378,7 @@ function addWelcomeProject_() {
   input.value = "";
   renderWelcomeCompany_();
 }
-welcomeEl_("wc-name").addEventListener("input", (e) => { welcome_.company.name = e.target.value; welcomeEl_("wc-error").textContent = ""; });
+welcomeEl_("wc-name").addEventListener("input", (e) => { welcome_.company.name = e.target.value; welcomeEl_("wc-error").textContent = ""; syncWelcomeCompanyStart_(); });
 welcomeEl_("wc-project-add").addEventListener("click", addWelcomeProject_);
 welcomeEl_("wc-project-input").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); addWelcomeProject_(); } });
 welcomeEl_("wc-back-btn").addEventListener("click", () => showWelcomeStep_(1));
@@ -21740,23 +21803,7 @@ welcomeEl_("welcome-continue-btn").addEventListener("click", () => showWelcomeSt
 
 // The end of step 3 (accounts): check the Yape / Plin links, then on to step 4 (nothing is saved yet).
 async function waNext_() {
-  const typed = waEl_("wa-name").value.trim().replace(/\s+/g, " ");
-  if (typed && !ownerNameLooksReal_(typed)) { waEl_("wa-welcome-error").textContent = tr("ownerNames.badName", { name: typed }); return; }
-  welcome_.ownName = typed;
-  // Plin picked, its bank not: asked for here, or nothing would be linked and nobody told (testers, 2026-12-29).
-  if (welcome_.plinAsk && !welcome_.links.plin_pen) {
-    waEl_("wa-welcome-error").textContent = tr("wa.plinNeedsBank");
-    const box = waEl_("wa-wallet-q");
-    box.scrollIntoView({ block: "center" });
-    const sel = box.querySelector("select");
-    if (sel) sel.focus({ preventScroll: true });
-    return;
-  }
-  // When an account could carry Yape or Plin but none has been ticked: ASK whether the person uses them (journeys run, 2026-11-17: 9
-  // people who never used either were told they had not linked them); "I don't use them" goes on, the other answer goes back.
-  const canLink = welcome_.accounts.some((a) => waSlots_(a.bank, a.kind).length);
-  const linked = WA_RAILS.some((k) => welcome_.accounts.some((a) => a.cid === welcome_.links[k]));
-  if (canLink && !linked && !await askConfirmApp_(tr("wallets.confirm"), tr("confirmBtn.dontUseWallets"), { plain: true, cancel: tr("confirmBtn.goBackCheck") })) return;
+  if (!await waChecks_()) return;
   // A company copy has no investment platforms step (owner, 2026-11-24, after the testers): the welcome saves from here. The step's
   // own box only shows a refusal, with Back / Next to try again.
   if (companyWelcome_()) {
@@ -21767,6 +21814,27 @@ async function waNext_() {
   }
   delete waEl_("welcome-platforms").dataset.company;
   showWelcomeStep_(4);
+}
+// What step 3 checks before leaving it (also before "Start using the app"): false = stay here, its message is showing.
+async function waChecks_() {
+  const typed = waEl_("wa-name").value.trim().replace(/\s+/g, " ");
+  if (typed && !ownerNameLooksReal_(typed)) { waEl_("wa-welcome-error").textContent = tr("ownerNames.badName", { name: typed }); return false; }
+  welcome_.ownName = typed;
+  // Plin picked, its bank not: asked for here, or nothing would be linked and nobody told (testers, 2026-12-29).
+  if (welcome_.plinAsk && !welcome_.links.plin_pen) {
+    waEl_("wa-welcome-error").textContent = tr("wa.plinNeedsBank");
+    const box = waEl_("wa-wallet-q");
+    box.scrollIntoView({ block: "center" });
+    const sel = box.querySelector("select");
+    if (sel) sel.focus({ preventScroll: true });
+    return false;
+  }
+  // When an account could carry Yape or Plin but none has been ticked: ASK whether the person uses them (journeys run, 2026-11-17: 9
+  // people who never used either were told they had not linked them); "I don't use them" goes on, the other answer goes back.
+  const canLink = welcome_.accounts.some((a) => waSlots_(a.bank, a.kind).length);
+  const linked = WA_RAILS.some((k) => welcome_.accounts.some((a) => a.cid === welcome_.links[k]));
+  if (canLink && !linked && !await askConfirmApp_(tr("wallets.confirm"), tr("confirmBtn.dontUseWallets"), { plain: true, cancel: tr("confirmBtn.goBackCheck") })) return false;
+  return true;
 }
 
 // Step 4 (optional): investment platforms, in groups. Brand names are the same in both languages; only a bank's fund arm
@@ -21948,6 +22016,22 @@ document.querySelectorAll("[data-welcome-business]").forEach((b) => b.addEventLi
   renderWelcomeFits_();
 }));
 waEl_("wp-next-btn").addEventListener("click", finishWelcome_);
+// "Start using the app" on steps 2, 3 and 4 (owner, 2026-12-31): ends the setup at once, saving what is chosen so far the way the last step does.
+// The preview only ends (nothing is saved). A company copy's step 2 needs its sector and name first; its step 3 already ends the setup.
+async function welcomeStartNow_(from) {
+  if (!welcome_ || !welcomeEl_("welcome-saving").hidden) return;
+  if (from === 2 && companyWelcome_()) {
+    addWelcomeProject_();
+    const co = welcome_.company;
+    if (!co.sector || !co.name.trim()) return;
+    waEl_("welcome-platforms").dataset.company = "1";
+  }
+  if (from === 3 && !await waChecks_()) return;
+  if (from === 3 && companyWelcome_()) waEl_("welcome-platforms").dataset.company = "1";
+  if (welcome_.preview) { window.location.reload(); return; }   // (as "Exit preview": nothing was stored)
+  finishWelcome_();
+}
+[["wf-start-btn", 2], ["wc-start-btn", 2], ["wa-start-btn", 3], ["wp-start-btn", 4]].forEach(([id, from]) => waEl_(id).addEventListener("click", () => welcomeStartNow_(from)));
 waEl_("wp-skip-btn").addEventListener("click", finishWelcome_);
 
 let tour_ = null;
@@ -25521,39 +25605,25 @@ const ratesAll_ = new Set();     // currencies showing all their months, not onl
 // Redraws from what the phone already holds (opening a currency's history needs no server call).
 function refreshExchangeRatesFromCache_() { return refreshExchangeRates(ratesCache_); }
 
-// ---- Add an exchange rate (More → Currencies, +; owner 2026-11-07): currency and month, then the usual rate window ----
-function openRatesAdd_() {
-  const sel = document.getElementById("rates-add-currency");
+// ---- Add an exchange rate (More → Currencies, +): ONE window, the rate window with the currency and month on top ----
+async function openRatesAdd_() {
+  const sel = document.getElementById("rate-pick-currency");
   const used = [...new Set(ratesCache_.map((r) => r.currency))];
   const choices = [...new Set(["USD", ...used])].filter((c) => c !== homeCur());
+  if (!choices.length) choices.push((CURRENCIES.find((c) => c.code !== homeCur()) || { code: "USD" }).code);   // (main currency is the dollar and no rate on file yet)
   sel.innerHTML = choices.map((c) => `<option value="${c}">${findCurrency(c).flag} ${c}</option>`).join("");
-  sel.value = choices[0] || "";
+  sel.value = choices[0];
   currencyPickOn_(sel);
   const now = new Date();   // this month on the phone's own calendar
-  document.getElementById("rates-add-month").value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  document.getElementById("rates-add-error").textContent = "";
-  const backdrop = document.getElementById("rates-add-modal-backdrop");
-  bringModalToFront_(backdrop);
-  backdrop.hidden = false;
-}
-function ratesAddClose_() { document.getElementById("rates-add-modal-backdrop").hidden = true; }
-document.getElementById("rates-add-btn").addEventListener("click", openRatesAdd_);
-document.getElementById("rates-add-modal-close").addEventListener("click", ratesAddClose_);
-document.getElementById("rates-add-next").addEventListener("click", async () => {
-  const cur = String(document.getElementById("rates-add-currency").value || "").toUpperCase();
-  const month = document.getElementById("rates-add-month").value;
-  const err = document.getElementById("rates-add-error");
-  if (!/^[A-Z]{3}$/.test(cur)) return;
-  if (cur === homeCur()) { err.textContent = tr("rates.addMain", { cur }); return; }
-  if (!/^\d{4}-\d{2}$/.test(month)) { err.textContent = tr("rates.addNoMonth"); return; }
-  ratesAddClose_();
-  // A month already on file opens with its rate, so it is edited, never doubled.
-  const known = ratesCache_.find((r) => r.currency === cur && r.month === month);
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  document.getElementById("rate-pick-month").value = month;
+  const known = ratesCache_.find((r) => r.currency === choices[0] && r.month === month);
   const usd = ratesUsdOn_();
   const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
-  const newRate = await openRateModal(cur, month, /* required */ false, existing);
-  if (newRate != null) { ratesOpen_.add(cur); refreshExchangeRates(); }
-});
+  const newRate = await openRateModal(choices[0], month, /* required */ false, existing, { pick: true });
+  if (newRate != null) { ratesOpen_.add(document.getElementById("rate-pick-currency").value); refreshExchangeRates(); }
+}
+document.getElementById("rates-add-btn").addEventListener("click", openRatesAdd_);
 
 async function refreshExchangeRates(cached) {
   const list = document.getElementById("exchange-rates-list");
@@ -26457,7 +26527,25 @@ document.getElementById("pm-delete-btn").addEventListener("click", async () => {
   errorEl.textContent = "";
   const pm = meta.paymentMethods.find((p) => p.id === pmModalState.id);
   const one = pmRemoveOne_();
-  if (!pm || (!practiceNoConfirm_(isPracticeAccountName_(pm.nickname)) && !await askConfirmApp_(tr(one ? "accounts.confirmRemove" : "accounts.confirmDelete", { name: pm.nickname }), tr("confirmBtn.remove")))) return;
+  if (!pm) return;
+  if (!practiceNoConfirm_(isPracticeAccountName_(pm.nickname))) {
+    // The question says what will really happen: the server's own count of what uses the account (getPaymentMethodUse), with a
+    // "Loading…" while it is read; if that fails, or the backend is older, today's question.
+    let use = null;
+    if (one && meta.capabilities.pmUse) {
+      const loading = tr("common.loading");
+      showToast_(loading, true);
+      try { use = await callApi("getPaymentMethodUse", { id: pm.id }); } catch (err) { use = null; }
+      hideToast_(loading);
+      if (!pmModalState || pmModalState.id !== pm.id) return;   // the window was closed meanwhile
+    }
+    let text = tr(one ? "accounts.confirmRemove" : "accounts.confirmDelete", { name: pm.nickname }), label = tr("confirmBtn.remove");
+    if (use && !use.rail && typeof use.used === "number") {   // (one linked to Yape / Plin keeps its refusal: the old question, then the server says no)
+      if (use.used > 0) { text = tr(use.entries > 0 ? "accounts.askHideEntries" : "accounts.askHideHistory", { name: pm.nickname }); label = tr("confirmBtn.hide"); }
+      else { text = tr("accounts.askDeleteUnused", { name: pm.nickname }); label = tr("confirmBtn.delete"); }
+    }
+    if (!await askConfirmApp_(text, label)) return;
+  }
   // Saving standard: back to the list at once; the account's row says "Deleting…" until the server is done.
   markDeleting_("pm:" + pm.id);
   closePmModal_();
@@ -27554,6 +27642,8 @@ function openCatModal_(cat) {
   const manageable = !!cat && cat.key !== "other";
   document.getElementById("cat-manage").hidden = !manageable;
   if (manageable) document.getElementById("cat-hide-btn").textContent = tr(catHidden_(cat) ? "categories.show" : "categories.hide");
+  // Merging needs another category of the same kind to move to.
+  document.getElementById("cat-merge-btn").hidden = !manageable || !meta.categories.some((c) => c.type === cat.type && c.id !== cat.id);
   updateCatPreview_();
   const backdrop = document.getElementById("cat-modal-backdrop");
   bringModalToFront_(backdrop);
@@ -27647,6 +27737,8 @@ document.getElementById("cat-hide-btn").addEventListener("click", async () => {
 
 // Where a deleted category's records can move: any other category of the same type.
 function showCatReassign_(cat, hintKey, n) {
+  const merging = hintKey === "categories.mergeHint" || hintKey === "categories.mergeHintNone";
+  document.getElementById("cat-reassign-btn").textContent = tr(merging ? "categories.merge" : "categories.moveAndDelete");
   const sel = document.getElementById("cat-reassign-select");
   sel.innerHTML = "";
   sortedCategories_(meta.categories.filter((c) => c.type === cat.type && c.id !== cat.id)).forEach((c) => {
@@ -27657,7 +27749,19 @@ function showCatReassign_(cat, hintKey, n) {
   });
   document.getElementById("cat-reassign-hint").textContent = tr(hintKey, { n, name: cat.name });
   document.getElementById("cat-reassign").hidden = false;
+  if (merging) { try { document.getElementById("cat-reassign").scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* old browsers */ } }
 }
+
+// "Merge into another category…": the same step Delete opens when entries use the category, with "Merge" on its button.
+// The server's rule is the same as Delete's (deleteCategory with reassign_to), so nothing new is needed there.
+document.getElementById("cat-merge-btn").addEventListener("click", () => {
+  if (!catModalState || !catModalState.id) return;
+  document.getElementById("cat-form-error").textContent = "";
+  const cat = meta.categories.find((c) => c.id === catModalState.id);
+  if (!cat) return;
+  const n = categoryCounts_[cat.id] || 0;
+  showCatReassign_(cat, n > 0 ? "categories.mergeHint" : "categories.mergeHintNone", n);
+});
 
 document.getElementById("cat-delete-btn").addEventListener("click", async () => {
   if (!catModalState || !catModalState.id) return;
@@ -28509,6 +28613,44 @@ function renderTripEstimates_(d) {
   });
 }
 
+// "More details" of the trip form (owner, 2026-12-31): currency, debts with the group, alerts and "In my budgets" fold behind one row.
+// Closed, the row says what is not the usual; it opens by itself when a refused save points at a box inside.
+let tripMoreOpen_ = false;
+function setTripMoreOpen_(open) { tripMoreOpen_ = open; syncTripMore_(); }
+function tripMoreSummary_() {
+  const el = (id) => document.getElementById(id);
+  const parts = [];
+  const cur = el("trip-currency").value || homeCur();
+  if (cur !== homeCur()) parts.push(cur);
+  if (!el("trip-rate-warning").hidden) parts.push(tr("trips.moreNoRate"));
+  if (!el("trip-debtcur-field").hidden && tripDebtSome_() && tripDebtPicked_.length) parts.push(tr("trips.moreDebts", { cur: tripDebtPicked_.join(", ") }));
+  const alerts = el("trip-alerts").value.trim();
+  if (alerts) parts.push(tr("trips.moreAlerts", { list: alerts }));
+  if (!el("trip-inbudgets-field").hidden) {
+    const mode = tripInBudgetsMode_();
+    if (mode === "none") parts.push(tr("trips.moreBudgetsNone"));
+    else if (mode === "only") parts.push(tr("trips.moreBudgetsOnly"));
+  }
+  return parts.join(" · ");
+}
+function syncTripMore_() {
+  const toggle = document.getElementById("trip-more-toggle");
+  const body = document.getElementById("trip-more-body");
+  const closed = !tripMoreOpen_;
+  body.hidden = closed;
+  toggle.setAttribute("aria-expanded", String(!closed));
+  const summary = tripMoreSummary_();
+  const sumEl = document.getElementById("trip-more-sum");
+  sumEl.textContent = summary ? summary + (closed ? " ›" : "") : "";
+  sumEl.hidden = !summary;
+  toggle.classList.toggle("more-details-arrow", closed && !summary);
+  // The budget box says which currency it is in (the currency itself sits in the fold).
+  document.getElementById("trip-budget-cur").textContent = tr("trips.budgetIn", { cur: document.getElementById("trip-currency").value || homeCur() });
+}
+document.getElementById("trip-more-toggle").addEventListener("click", () => setTripMoreOpen_(!tripMoreOpen_));
+document.getElementById("trip-more-body").addEventListener("input", () => syncTripMore_());
+document.getElementById("trip-more-body").addEventListener("change", () => syncTripMore_());
+
 function openTripModal_(trip) {
   refreshAlertHints_();
   editingTripId_ = trip ? trip.id : null;
@@ -28529,6 +28671,7 @@ function openTripModal_(trip) {
   refreshTripRateWarning_(false);
   setTripInBudgets_(trip);
   setTripDebtCurrency_(trip);
+  setTripMoreOpen_(false);   // the less-used choices start folded; the row says what differs from the usual
   document.getElementById("trip-delete-btn").hidden = !trip;
   const backdrop = document.getElementById("trip-modal-backdrop");
   bringModalToFront_(backdrop);
@@ -28596,6 +28739,7 @@ function renderTripInBudgets_(failed) {
   }
   hint.textContent = hintText;
   hint.hidden = !hintText;
+  syncTripMore_();
 }
 document.querySelectorAll('input[name="trip-inbudgets"]').forEach((r) => r.addEventListener("change", () => {
   tripInBudgetsLost_ = false;
@@ -28670,6 +28814,7 @@ function syncTripDebtCurrency_() {
   });
   const hint = document.getElementById("trip-debtcur-hint");
   hint.textContent = !some ? tr("trips.debtCurOwnHint") : tr("trips.debtCurOnlyGroup") + " " + (tripDebtPicked_.length ? tr("trips.debtCurSomeHint", { cur: tripDebtPicked_[0] }) : tr("trips.debtCurPick"));
+  syncTripMore_();
 }
 // Adding debt currencies: the trip's own currency, when added, becomes the first (what anything else converts into), whatever
 // the order of the taps (testers 2.110, Mark: on a USD trip, tapping PEN then USD made PEN the default). The "converts into"
@@ -28707,7 +28852,7 @@ let tripRateCheck_ = null;   // { key: "USD|2026-12", at, p: promise of has-a-ra
 async function refreshTripRateWarning_(promptIfMissing) {
   const warning = document.getElementById("trip-rate-warning");
   const currency = document.getElementById("trip-currency").value;
-  if (currency === homeCur()) { warning.hidden = true; return; }
+  if (currency === homeCur()) { warning.hidden = true; syncTripMore_(); return; }
   const month = (document.getElementById("trip-start").value || todayLocalISO()).slice(0, 7);
   // The same check asked again within a few seconds (picking on the currency screen asked twice, speed audit 2026-12-16) reuses the answer.
   const key = currency + "|" + month;
@@ -28717,6 +28862,7 @@ async function refreshTripRateWarning_(promptIfMissing) {
   const hasRate = await tripRateCheck_.p;
   if (document.getElementById("trip-currency").value !== currency) return;   // changed again while checking
   warning.hidden = hasRate;
+  syncTripMore_();
   if (hasRate) return;
   document.getElementById("trip-rate-warning-text").textContent = tr("trips.noRate", { currency });
   if (promptIfMissing) await setTripCurrencyRate_(currency, month);
@@ -28918,10 +29064,11 @@ document.getElementById("trip-save-btn").addEventListener("click", async () => {
   const saveBtn = document.getElementById("trip-save-btn");
   if (!document.getElementById("trip-name").value.trim()) { formError_(errorEl, tr("accounts.errName"), document.getElementById("trip-name")); return; }
   if (!document.getElementById("trip-inbudgets-field").hidden && tripInBudgetsMode_() === "only" && !tripInBudgetIds_.size) {
+    setTripMoreOpen_(true);
     formError_(errorEl, tr(tripBudgetChoices_ && !tripBudgetChoices_.length ? "trips.inBudgetsNoBudgets" : "trips.inBudgetsPick"), document.getElementById("trip-inbudgets-chips"));
     return;
   }
-  if (!document.getElementById("trip-debtcur-field").hidden && tripDebtSome_() && !tripDebtPicked_.length) { formError_(errorEl, tr("trips.debtCurPick"), document.getElementById("trip-debtcur-chips")); return; }
+  if (!document.getElementById("trip-debtcur-field").hidden && tripDebtSome_() && !tripDebtPicked_.length) { setTripMoreOpen_(true); formError_(errorEl, tr("trips.debtCurPick"), document.getElementById("trip-debtcur-chips")); return; }
   saveBtn.disabled = true;
   try {
     const budget = document.getElementById("trip-budget").value.trim();
@@ -34353,6 +34500,7 @@ document.querySelectorAll(".income-toggle-btn").forEach((btn) => {
 // The card's closed row: how many items and their total in the main currency (money in +, out −). A group with no rate
 // for its currency makes the total "≈" and says how many need a rate, so it never looks exact when it isn't.
 let expectedOpen_ = false;
+let expectedLastGroups_ = [];   // the server's last answer, before skips in flight are taken off
 function renderExpectedHead_(groups) {
   const now = expectedSum_(groups, (i) => !i.from_month), old = expectedSum_(groups, (i) => !!i.from_month);
   const line = (s) => `${s.count} · ${s.money}`;
@@ -34407,6 +34555,7 @@ function renderExpectedSkipAll_(groups) {
 }
 function setExpectedOpen_(open) {
   expectedOpen_ = open;
+  if (!open) expectedOpenGroups_.clear();
   document.getElementById("expected-recurring-body").hidden = !open;
   document.getElementById("expected-head").setAttribute("aria-expanded", String(open));
   const sum = document.getElementById("expected-head-sum");
@@ -34438,6 +34587,8 @@ async function refreshExpectedRecurring(prefetchedGroups) {
     }
   }
 
+  expectedLastGroups_ = groups;
+  groups = expectedWithoutSkipping_(groups);   // a skip just tapped (or on its way) is already gone from the list
   expectedShown_ = new Map();
   groups.forEach((g) => g.items.forEach((i) => { if (!i.refund) expectedShown_.set(i.id, i); }));
   waitingIncomeShown_ = groups.some((g) => g.items.some((i) => i.waiting));
@@ -34548,7 +34699,12 @@ async function refreshExpectedRecurring(prefetchedGroups) {
       <span class="expected-recurring-summary-label">${g.refund ? escapeHtml(tr("refund.groupCount", { n: g.items.length }) + (g.currency !== homeCur() ? " " + g.currency : "")) : tr(g.pending ? "expected.countPending" : "expected.count", { n: g.items.length, kind: tr(g.pending ? "summary.pendingIncome" : isIncome ? "summary.income" : g.type === "investment" ? "summary.investments" : "summary.expenses") + (g.currency !== homeCur() ? " " + g.currency : "") })}</span>
       <span class="expected-recurring-amount${isIncome ? " income" : ""}">${isIncome ? sensitiveHtml_(amountHtml) : amountHtml}</span>
     `;
-    summary.addEventListener("click", () => { detail.hidden = !detail.hidden; });
+    const groupKey = expectedGroupKey_(g);
+    detail.hidden = !expectedOpenGroups_.has(groupKey);   // a group left open stays open when the list is drawn again
+    summary.addEventListener("click", () => {
+      detail.hidden = !detail.hidden;
+      if (detail.hidden) expectedOpenGroups_.delete(groupKey); else expectedOpenGroups_.add(groupKey);
+    });
 
     group.appendChild(summary);
     const oldPart = expectedSum_([g], (i) => !!i.from_month);
@@ -34591,14 +34747,55 @@ function expectedMonthName_(ym) {
 // "Skip this month": that one occurrence stops counting as expected (here, in
 // Budgets and in Projections); the item itself and its other months are
 // untouched, and it can be undone from the item's edit screen.
+// Skips that were tapped and are not finished (key "id|month" → { undone, promise }): the row is already gone, even when a list
+// that was on its way arrives; an entry leaves when its save is done (failed or not).
+const expectedSkipping_ = new Map();
+const expectedOpenGroups_ = new Set();   // which groups of "Programmed this month" are open (by expectedGroupKey_)
+const expectedGroupKey_ = (g) => [g.type, g.currency, g.pending ? 1 : 0, g.refund ? 1 : 0].join("|");
+function expectedWithoutSkipping_(groups) {
+  if (!expectedSkipping_.size) return groups;
+  const out = [];
+  groups.forEach((g) => {
+    const items = g.items.filter((i) => i.refund || i.waiting || !expectedSkipping_.has(`${i.id}|${i.from_month || todayLocalISO().slice(0, 7)}`));
+    if (!items.length) return;
+    if (items.length === g.items.length) { out.push(g); return; }
+    const total = Math.round(items.reduce((n, i) => n + Number(i.amount), 0) * 100) / 100;
+    out.push(Object.assign({}, g, { items, total, totalPen: g.totalPen == null ? null : g.total ? g.totalPen * total / g.total : 0 }));
+  });
+  return out;
+}
+// "Skip this month": no question; the row goes at once and a toast offers Undo (owner, 2026-12-31). That one occurrence stops
+// counting as expected (here, in Budgets and in Projections); the item and its other months are untouched. Undo tapped before the
+// server heard of the skip cancels it; after, it sends "Undo skip". An item of an earlier month skips that month.
 async function skipRecurringThisMonth_(item) {
   const label = item.description || item.category_name;
-  if (!await askConfirmApp_(item.from_month ? tr("expected.confirmSkipFrom", { label, month: expectedMonthName_(item.from_month) }) : tr("expected.confirmSkip", { label }), tr("confirmBtn.yes"), { plain: true })) return;
-  // Behind the screen (saving standard; speed sweep 2026-11-21): "Saving…" at once, the list follows when the server is done.
   const month = item.from_month || todayLocalISO().slice(0, 7);
-  saveBehindScreen_(() => callApi("skipRecurringOccurrence", { id: item.id, month }), async () => {
-    await allRefreshed_(refreshExpectedRecurring(), refreshRecurringExpenses());
-  });
+  const key = `${item.id}|${month}`;
+  if (expectedSkipping_.has(key)) return;
+  const st = { undone: false, promise: null };
+  expectedSkipping_.set(key, st);
+  const redraw = () => allRefreshed_(refreshExpectedRecurring(), refreshRecurringExpenses());
+  refreshExpectedRecurring(expectedLastGroups_).catch(() => {});
+  showUndoToast_(tr("expected.skipped", { name: label, month: expectedMonthName_(month) }), async () => {
+    st.undone = true;
+    if (st.promise) {   // the server has (or is getting) the skip: take it back once that is settled
+      let landed = true;
+      try { await st.promise; } catch (e) { landed = false; }
+      if (landed) await callApi("unskipRecurringOccurrence", { id: item.id, month });
+    }
+    expectedSkipping_.delete(key);
+    await redraw();
+  }, "expected-skip");
+  saveBehindScreen_(() => {
+    if (st.undone) return;   // Undo came first: nothing to send
+    st.promise = callApi("skipRecurringOccurrence", { id: item.id, month });
+    st.promise.catch(() => { st.failed = true; });
+    return st.promise;
+  }, async () => {
+    if (st.failed) dropUndoKind_("expected-skip");   // it did not go through: no Undo for it (the row is back, "Not saved" says why)
+    if (!st.undone) expectedSkipping_.delete(key);   // (an undone skip is removed by its Undo, after taking it back)
+    await redraw();
+  }, { what: () => `${tr("expected.skipMonth")} · ${label}`, at: "entries" });
 }
 
 // "Record the payment…": opens the new-entry sheet filled in from the programmed item — its category, whole bill,
@@ -34652,6 +34849,7 @@ async function unlinkFromRecurring_(entryId, extra) {
 // "Mark as paid…": a manual override for when automatic matching (same
 // category and currency, about the same amount, within a few days) missed the
 // real payment. Pick the entry that paid it; automatic matching stays on.
+const PAID_TOP_ = 5;
 async function openPaidPicker_(item, currency, isIncome) {
   // The whole bill, not just the owner's share: a shared item is paid in full (by me or by a housemate)
   // and the saved split below then puts the friends' part on their loans.
@@ -34662,6 +34860,7 @@ async function openPaidPicker_(item, currency, isIncome) {
   errorEl.textContent = "";
   list.innerHTML = loadingHtml_();
   document.getElementById("paid-picker-empty").hidden = true;
+  document.getElementById("paid-picker-or").hidden = false;
   document.getElementById("paid-picker-title").textContent = tr("paid.title");
   document.getElementById("paid-picker-hint").textContent =
     tr("paid.hint", { name: item.description || item.category_name, cur: currency, amount: moneyFmt(fullAmount) });
@@ -34694,17 +34893,22 @@ async function openPaidPicker_(item, currency, isIncome) {
     const drawnAt = Date.now();
     list.innerHTML = "";
     document.getElementById("paid-picker-empty").hidden = entries.length > 0;
-    const topCount = entries.filter((e) => e.is_top).length;
-    const addHeading = (text) => {
+    document.getElementById("paid-picker-or").hidden = !entries.length;
+    // Two sections (owner, 2027-01-01): the few most similar in a box of their own, then every entry, newest first (those few
+    // too, so the second list is complete and a date is always where the person looks for it).
+    const top = entries.filter((e) => e.is_top).slice(0, PAID_TOP_);
+    const all = entries.slice().sort((a, b) => String(b.date).localeCompare(String(a.date)));
+    const addSection = (title, rows, cls) => {
+      const box = document.createElement("div");
+      box.className = "paid-section" + (cls ? " " + cls : "");
       const h = document.createElement("p");
-      h.className = "hint";
-      h.style.cssText = "margin:8px 0 4px;font-weight:600;";
-      h.textContent = text;
-      list.appendChild(h);
+      h.className = "hint paid-section-title";
+      h.textContent = title;
+      box.appendChild(h);
+      rows.forEach((e) => box.appendChild(paidRow(e)));
+      list.appendChild(box);
     };
-    entries.forEach((e, i) => {
-      if (topCount && i === 0) addHeading(tr("paid.mostSimilar"));
-      if (topCount && i === topCount) addHeading(tr("paid.allMonth"));
+    const paidRow = (e) => {
       const row = document.createElement("div");
       row.className = "link-candidate-row";
       row.style.cursor = "pointer";
@@ -34724,8 +34928,10 @@ async function openPaidPicker_(item, currency, isIncome) {
             () => unlinkFromRecurring_(e.id, { removeTagIds: out.tagsAdded || [], clearTrip: !!out.tripSet }), "paid-link");
         }, () => refreshExpectedRecurring());
       });
-      list.appendChild(row);
-    });
+      return row;
+    };
+    if (top.length && all.length > PAID_TOP_) addSection(tr("paid.mostSimilar"), top, "paid-top");   // (five or fewer: one list says it all)
+    if (all.length) addSection(tr("paid.allMonth"), all);
   } catch (err) {
     list.innerHTML = "";
     errorEl.textContent = tr("paid.loadFailed", { error: err.message });
@@ -36289,6 +36495,7 @@ const LINK_ICON_RULES_ = [
   [/^(more actions|más acciones|more…|más…)$|^(more actions|más acciones)/i, "dots"],
   [/^(load more|cargar más)/i, "down"],
   [/^(edit|editar|change|cambiar|method|método|complete|completar)\b/i, "pencil"],
+  [/^(start using|empezar a usar)/i, "check"],   // the welcome's "Start using the app" (ends the setup)
   [/^(reset|restablecer|start|empezar|volver|go back|reload|recargar|reactivate|reactivar|work out|recalcular)/i, "refresh"],
   [/^(skip|omitir)\b/i, "skip"],
   [/^(choose which loans|elegir qué préstamos)/i, "down"],   // it opens the list of loans; a tick read as "done" (testers 2.68.2)
@@ -36464,7 +36671,7 @@ function popAfterSave_(action, payload, out) {
   }
   if ((action === "addTrip" || action === "updateTrip") && payload.in_budgets) popUsed_("tripBudgets");
   if (/^(add|update)Budget$/.test(action) && String(payload.category_id || "") === "ANNUAL") popUsed_("annualBudget");
-  if (action === "forgiveLoan") popUsed_("forgive");
+  if (action === "forgiveLoan" || action === "forgiveLoans") popUsed_("forgive");
   if (action === "recordEarlyPayment") popUsed_("earlyPay");
   if (action === "saveBankLoan" && payload.opening) popUsed_("bankOpening");
   if (action === "setProjectionOverride") popUsed_("overrides");
@@ -36959,6 +37166,7 @@ async function openTripForBudgets_(tripId) {
   try { const all = await callApi("listTrips", {}); meta.trips = all; trip = all.find((t) => t.id === tripId) || trip; } catch (e) { /* the copy on the phone will do */ }
   if (!trip) return;
   openTripModal_(trip);
+  setTripMoreOpen_(true);   // "In my budgets" sits under More details; coming here for it, it is already open
   const field = document.getElementById("trip-inbudgets-field");
   if (!field.hidden) field.scrollIntoView({ block: "center" });
 }
@@ -38786,6 +38994,8 @@ function tripGuideSteps_(ctx) {
     { target: () => document.getElementById("trip-start").previousElementSibling, text: () => tr("rt.trip.dates"), button: realNext_ },   // (the date field the app draws in place of the two boxes)
     { target: "#trip-emoji", text: () => tr("rt.trip.icon"), blurTap: true, visit: "#trip-emoji", button: realNext_ },
     { target: "#trip-budget", text: () => tr("rt.trip.budget"), blurTap: true, visit: "#trip-budget", button: realNext_ },
+    // Currency and alerts sit behind "More details": the person taps to open it (specs/design-system.md § Folds).
+    { key: "unfold", target: "#trip-more-toggle", text: () => tr("rt.trip.more"), tap: "#trip-more-toggle", until: () => tripMoreOpen_, before: async () => !tripMoreOpen_ },
     realCurrencyStep_("trip-currency-chips", "trip-rate-warning"),
     { target: "#trip-alert-fields", text: () => tr("rt.trip.alerts"), blurTap: true, visit: "#trip-alerts", button: realNext_, before: async () => realShown_("trip-alert-fields") }
   ].concat(realSaveSteps_(ctx, "trip-save-btn", "trip-form-error", "rt.trip.done", { find: row }));
@@ -38825,13 +39035,13 @@ function bankGuideSteps_(ctx) {
   const auto = () => bankMode_() !== "manual" && !only();
   const byRate = () => bankMode_() === "rate";
   const byPayment = () => bankMode_() === "installment";
+  const moreOpen = () => !el("bank-more-body").hidden;
   const rowsOk = () => !!bankDraft_ && (only() || bankDraft_.rows.length > 0) && !el("bank-save").disabled;
   const countOk = () => { const n = num("bank-gen-count"); return n >= 1 && n <= 480 && Math.round(n) === n; };
   const left = (id) => document.activeElement !== el(id);
   let fillBase = 0;
   return [
     realNameStep_(ctx, "bank-lender", "rt.bank.lender"),
-    { target: "#bank-description", text: () => tr("rt.bank.desc"), blurTap: true, visit: "#bank-description", button: realNext_ },
     realAmountStep_(ctx, "bank-amount", () => tr("rt.bank.amount"), "rt.bank.amountFix"),
     { target: () => [el("bank-currency"), el("bank-date")], text: () => tr("rt.bank.money"), button: realNext_ },
     // Under the date (owner, 2026-11-12): a date before the first day of use has ticked it already; ticking it by hand moves on; Next is for a loan that is not from before.
@@ -38840,18 +39050,21 @@ function bankGuideSteps_(ctx) {
     { target: "#bank-opening-how", text: () => tr("rt.bank.openingHow"), button: realNext_, before: async () => realShown_("bank-opening-how") },
     { target: "#bank-next-number-field", text: () => tr("rt.bank.nextNumber"), blurTap: true, visit: "#bank-next-number", button: realNext_, before: async () => realShown_("bank-next-number-field") },
     { target: "#bank-account-field", text: () => tr("rt.bank.account"), visit: "#bank-account", button: realNext_, before: async () => realShown_("bank-account-field") },
+    // The optional description, grace period and fees are folded: the person taps to open them (design-system § Folds), or Next leaves them closed and their steps are skipped.
+    { target: "#bank-more-toggle", text: () => tr("rt.bank.more"), until: moreOpen, button: realNext_, before: async () => !moreOpen() },
+    { target: "#bank-description", text: () => tr("rt.bank.desc"), blurTap: true, visit: "#bank-description", button: realNext_, before: async () => moreOpen() },
     { target: "#bank-mode-box", text: () => tr("rt.bank.mode"), button: realNext_ },
     { target: "#bank-interest-box", text: () => tr("rt.bank.interest"), button: realNext_, before: async () => only() },
     { key: "count", target: "#bank-gen-count", text: (fix) => tr(fix ? "rt.bank.countFix" : "rt.bank.count"), blurTap: true, available: auto, before: async () => auto(),
       until: () => countOk() && left("bank-gen-count"), ok: () => ctx.saving() || !auto() || countOk(), holdsUntil: "fill" },
     { target: () => [el("bank-gen-first"), el("bank-gen-freq")], text: () => tr("rt.bank.when"), button: realNext_, before: async () => auto() },
-    { target: "#bank-gen-grace", text: () => tr("rt.bank.grace"), blurTap: true, visit: "#bank-gen-grace", button: realNext_, before: async () => auto() },
-    { target: "#bank-gen-grace-type-box", text: () => tr("rt.bank.graceType"), visit: "#bank-gen-grace-type", button: realNext_, before: async () => auto() && realShown_("bank-gen-grace-type-box") },
+    { target: "#bank-gen-grace", text: () => tr("rt.bank.grace"), blurTap: true, visit: "#bank-gen-grace", button: realNext_, before: async () => auto() && moreOpen() },
+    { target: "#bank-gen-grace-type-box", text: () => tr("rt.bank.graceType"), visit: "#bank-gen-grace-type", button: realNext_, before: async () => auto() && moreOpen() && realShown_("bank-gen-grace-type-box") },
     { key: "pay", target: "#bank-gen-payment", text: (fix) => tr(fix ? "rt.bank.paymentFix" : "rt.bank.payment"), blurTap: true, available: byPayment, before: async () => byPayment(),
       until: () => num("bank-gen-payment") > 0 && left("bank-gen-payment"), ok: () => ctx.saving() || !byPayment() || num("bank-gen-payment") > 0, holdsUntil: "fill" },
     { target: "#bank-gen-rate", text: () => tr("rt.bank.rate"), blurTap: true, visit: "#bank-gen-rate", button: realNext_, before: async () => byRate() },
     { target: "#bank-gen-rate-type", text: () => tr("rt.bank.rateType"), visit: "#bank-gen-rate-type", button: realNext_, before: async () => byRate() },
-    { target: "#bank-gen-fee", text: () => tr("rt.bank.fee"), blurTap: true, visit: "#bank-gen-fee", button: realNext_, before: async () => auto() },
+    { target: "#bank-gen-fee", text: () => tr("rt.bank.fee"), blurTap: true, visit: "#bank-gen-fee", button: realNext_, before: async () => auto() && moreOpen() },
     { key: "fill", target: () => realSaveTarget_("bank-gen-btn", "bank-error"), text: () => { const e = (el("bank-error").textContent || "").trim(); return e ? tr("rt.bank.fillErr", { error: e }) : tr("rt.bank.fill"); },
       available: auto, before: async () => { fillBase = bankFillClicks_; return auto(); }, until: () => bankFillClicks_ > fillBase && !!bankDraft_ && bankDraft_.rows.length > 0, ok: () => ctx.saving() || !auto() || bankDraft_.rows.length > 0, holdsUntil: "save" },
     { target: () => [el("bank-rows"), el("bank-add-row"), el("bank-totals")], text: () => tr("rt.bank.manual"), blurTap: true, until: () => rowsOk() && !popTyping_(), before: async () => !auto() && !only() },
@@ -39926,7 +40139,7 @@ function practiceTSteps_() {
   return [
     { key: "intro", text: () => tr("spot.t.intro"), button: () => tr("spot.t.start") },
     { target: "#trips-add-btn", text: () => tr("spot.t.s1"), tap: "#trips-add-btn", before: async () => { if (document.getElementById("screen-trips").hidden) await showTripsScreen(); } },
-    { key: "budget", target: () => [budgetEl(), document.getElementById("trip-alert-fields")], text: (fix) => tr(fix ? "spot.t.s3fix" : "spot.t.s3", { cur }), blurTap: true, until: budgetDone,
+    { key: "budget", target: () => [budgetEl(), document.getElementById("trip-more-body").hidden ? null : document.getElementById("trip-alert-fields")].filter(Boolean), text: (fix) => tr(fix ? "spot.t.s3fix" : "spot.t.s3", { cur }), blurTap: true, until: budgetDone,
       ok: () => budgetVal() > 0, holdsUntil: "save", before: async () => { fillTrip(); } },
     { key: "save", target: () => [document.getElementById("trip-save-btn"), document.getElementById("trip-form-error")],
       text: () => { const err = lastError("trip-form-error"); return err ? tr("spot.t.s4err", { error: err }) : tr("spot.t.s4"); },
@@ -41088,6 +41301,19 @@ function renderForgiveAny_(forgivable, friendId, friendName) {
     pick.innerHTML = "";
     document.getElementById("forgive-pick-title").textContent = tr(both ? "forgivePick.title" : iOwe ? "forgivePick.titleIOwe" : "forgivePick.title");
     document.getElementById("forgive-pick-hint").textContent = tr(hintKey);
+    // "Everything" first, when the backend can do it in one save and 2 or more debts are in this button's direction.
+    const dir = iOwe ? "i_owe_them" : "they_owe_me";
+    const every = forgivable.flatMap((l) => l._loans || [l]).filter((l) => l.direction === dir && l.status !== "forgiven" && l.remaining > 0.004 && !(l.schedule && !l.schedule.interest));
+    if (every.length >= 2 && (meta.capabilities || {}).forgiveAll) {
+      const e = document.createElement("button");
+      e.type = "button";
+      e.className = "more-list-item loan-forgive-choice loan-forgive-all";
+      e.id = "forgive-all-row";
+      const sign = dir === "they_owe_me" ? "+" : "−";
+      e.innerHTML = `<span>${escapeHtml(tr(iOwe ? "forgiveAll.rowIOwe" : "forgiveAll.rowTheyOwe", { name: friendName }))}<span class="hint md-sub">${escapeHtml(tr("forgiveAll.count", { n: every.length }))}</span></span><span class="loan-detail-row-amount ${dir === "they_owe_me" ? "owed-to-me" : "i-owe"}">${forgiveAllTotals_(every).map(([cur, total]) => `<span>${sign}${escapeHtml(cur)} ${moneyFmt(total)}</span>`).join("")}</span>`;
+      e.addEventListener("click", () => { document.getElementById("forgive-pick-backdrop").hidden = true; openForgiveAllModal_(every, dir, friend); });
+      pick.appendChild(e);
+    }
     forgivable.forEach((l) => {
       const b = document.createElement("button");
       b.type = "button";
@@ -41192,6 +41418,15 @@ function buildLoanDetailRow_(l, friendId, friendName) {
       e.stopPropagation();
       openBankSchedule_(l.id, { id: friendId, name: friendName });
     });
+    // The next unpaid installment, one tap away: the same payment window the schedule's row opens (an older backend sends no number: no button).
+    if (!l.schedule.interest && l.schedule.next_number > 0 && l.schedule.next_due && l.status !== "forgiven") {
+      const nextBtn = document.createElement("button");
+      nextBtn.type = "button";
+      nextBtn.className = "add-inline loan-detail-forgive-btn loan-sched-btn loan-next-inst-btn";
+      nextBtn.textContent = tr("bank.payNext", { n: l.schedule.next_number, amount: formatAmount(l.schedule.next_total, l.currency) });
+      nextBtn.addEventListener("click", (e) => { e.stopPropagation(); payNextInstallment_(l, { id: friendId, name: friendName }, nextBtn); });
+      row.appendChild(nextBtn);
+    }
     row.appendChild(schedBtn);
   }
 
@@ -42454,8 +42689,11 @@ function bankRenderTotals_() {
       : tr(left === 1 ? "bank.openingSavedOne" : "bank.openingSaved", { owed: m(owed), left: leftTxt, k: left });
     sumEl.hidden = !ok && !keepsNothing;
   } else sumEl.hidden = true;
-  document.getElementById("bank-save").disabled = !ok || keepsNothing || (bankDraft_.mode === "new" && !document.getElementById("bank-lender").value.trim());
+  // No rows yet in a calculating mode: Save is on with a bank and an amount; it checks the other boxes, fills the rows and asks (bankSaveChecked_).
+  const fillsOnSave = bankFillsOnSave_() && target > 0;
+  document.getElementById("bank-save").disabled = (!ok || keepsNothing || (bankDraft_.mode === "new" && !document.getElementById("bank-lender").value.trim())) && !(fillsOnSave && document.getElementById("bank-lender").value.trim());
 }
+function bankFillsOnSave_() { return !!bankDraft_ && bankDraft_.mode === "new" && !bankDraft_.rows.length && (bankMode_() === "rate" || bankMode_() === "installment"); }
 
 // Like the friends' loan form (owner, 2026-11-08): "Pick the account…" to start (owner, 2026-12-04: never a guess), the accounts, and
 // a named LAST choice for money that moved through none of them — never an empty "None" box. Investment platforms are not offered.
@@ -42532,7 +42770,7 @@ function companySector_() {
 }
 function dentalCopy_() { return companySector_() === "dental"; }
 function companyCopyOn_() { return !!(meta && meta.capabilities && meta.capabilities.companyCopy) && businessOn(); }
-const BANK_CO_KEYS_ = ["bank.addButton", "bank.formTitle", "bank.lender", "bank.lenderPlaceholder", "bank.save"];
+const BANK_CO_KEYS_ = ["bank.addButton", "bank.formTitle", "bank.lender", "bank.lenderPlaceholder", "bank.save", "bank.confirmFilled"];
 function bankWordKey_(key) { return companyCopyOn_() && BANK_CO_KEYS_.includes(key) ? key.replace(/^bank\./, "bank.co.") : key; }
 
 // ---- A loan that pays interest only (owner, 2026-12-22; LoanInterest.gs, company copies) ----
@@ -42690,6 +42928,7 @@ function openBankLoanForm_() {
   document.getElementById("bank-gen-grace").value = "0";
   document.getElementById("bank-gen-grace-type").value = "partial";
   document.getElementById("bank-gen-grace-type-box").hidden = true;
+  bankMoreSet_(false);
   document.getElementById("bank-error").textContent = "";
   const lenders = document.getElementById("bank-lender-list");
   lenders.innerHTML = "";
@@ -42775,6 +43014,7 @@ function bankApplyMode_() {
   bankApplyOpening_();
   if (mode === "interest") interestSync_("bank-interest-box");
   document.getElementById("bank-gen-box").hidden = mode === "manual" || mode === "interest";
+  document.getElementById("bank-more-calc").hidden = mode === "manual" || mode === "interest";   // grace and fees only feed the quick fill
   document.getElementById("bank-gen-rate-block").hidden = mode !== "rate";
   document.getElementById("bank-gen-payment-block").hidden = mode !== "installment";
   document.getElementById("bank-gen-implied").textContent = "";
@@ -42783,8 +43023,28 @@ function bankApplyMode_() {
     bankDraft_.rows.push({ due_date: bankAddPeriod_(todayLocalISO(), "monthly", 1), principal: 0, interest: 0, fees: 0 });
     bankRenderRows_();
   }
+  if (bankDraft_) bankRenderTotals_();   // (Save is on in the two calculating modes while there are no rows yet)
 }
 document.querySelectorAll('input[name="bank-mode"]').forEach((r) => r.addEventListener("change", bankApplyMode_));
+
+// "More details" on the new bank loan form: description, grace period and fees. Closed to start; it opens by itself when one of them has a
+// value (after the person typed, or a loan is reopened) or shows an error, so nothing filled is ever hidden.
+function bankMoreSet_(open) {
+  document.getElementById("bank-more-body").hidden = !open;
+  const t = document.getElementById("bank-more-toggle");
+  t.setAttribute("aria-expanded", String(open));
+  t.classList.toggle("more-details-arrow", !open);
+}
+function bankMoreOpenIfNeeded_() {
+  const body = document.getElementById("bank-more-body");
+  if (!body.hidden) return;
+  const has = document.getElementById("bank-description").value.trim() || bankNum_(document.getElementById("bank-gen-grace").value) > 0 ||
+    bankNum_(document.getElementById("bank-gen-fee").value) > 0 || body.querySelector(".field-invalid, .field-error-msg");
+  if (has) bankMoreSet_(true);
+}
+document.getElementById("bank-more-toggle").addEventListener("click", () => bankMoreSet_(document.getElementById("bank-more-body").hidden));
+["bank-description", "bank-gen-grace", "bank-gen-fee"].forEach((id) => document.getElementById(id).addEventListener("input", bankMoreOpenIfNeeded_));
+new MutationObserver(bankMoreOpenIfNeeded_).observe(document.getElementById("bank-more-body"), { subtree: true, childList: true, attributes: true, attributeFilter: ["class"] });
 
 // The first installment starts one period after the date received, until the person sets it (owner, 2026-11-12: a loan dated years back kept
 // its first installment a month from today, and that whole wait became the first row's interest).
@@ -42797,14 +43057,16 @@ document.getElementById("bank-gen-first").addEventListener("change", (e) => { e.
 document.getElementById("bank-date").addEventListener("change", (e) => { if (e.isTrusted) e.target.dataset.typed = "1"; bankFirstFollowsDate_(); });
 document.getElementById("bank-gen-freq").addEventListener("change", bankFirstFollowsDate_);
 
-document.getElementById("bank-gen-btn").addEventListener("click", async () => {
+document.getElementById("bank-gen-btn").addEventListener("click", () => { bankFillRows_(); });
+// Fills the rows from the boxes ("Fill the rows", and Save when there are none yet). True when rows are there; else the reason is on the error line.
+async function bankFillRows_() {
   const amount = bankNum_(document.getElementById("bank-amount").value);
   const count = Math.round(bankNum_(document.getElementById("bank-gen-count").value));
   const first = document.getElementById("bank-gen-first").value;
   const errEl = document.getElementById("bank-error");
   if (!(amount > 0) || !(count > 0) || count > 480 || !first) {
     errEl.textContent = tr("bank.genNeeds");
-    return;
+    return false;
   }
   errEl.textContent = "";
   const freq = document.getElementById("bank-gen-freq").value;
@@ -42816,29 +43078,29 @@ document.getElementById("bank-gen-btn").addEventListener("click", async () => {
   const startDate = document.getElementById("bank-date").value;
   const typedRate = bankNum_(document.getElementById("bank-gen-rate").value);
   const byDays = bankMode_() === "installment" || document.getElementById("bank-gen-rate-type").value === "tea";
-  if (byDays && (!startDate || first <= startDate)) { errEl.textContent = tr("bank.firstAfterStart"); return; }
+  if (byDays && (!startDate || first <= startDate)) { errEl.textContent = tr("bank.firstAfterStart"); return false; }
   if (bankMode_() === "installment") {
     const payment = bankNum_(document.getElementById("bank-gen-payment").value);
-    if (!(payment > 0)) { errEl.textContent = tr("bank.needPayment"); return; }
+    if (!(payment > 0)) { errEl.textContent = tr("bank.needPayment"); return false; }
     const t = bankSolveTea_(amount, count, payment - fee, startDate, bankDueDates_(first, freq, grace + count), grace, graceType);
-    if (t === null) { errEl.textContent = tr("bank.noRateFits"); return; }
+    if (t === null) { errEl.textContent = tr("bank.noRateFits"); return false; }
     if (t === Infinity) {   // e.g. 50 installments of 50 for a loan of 50: say so instead of a broken schedule (owner, 2026-11-05)
       const cur = bankDraft_.currency || homeCur();
       bankDraft_.rows = [];
       bankRenderRows_();
       errEl.textContent = tr("bank.installmentTooHigh", { n: count, pay: `${cur} ${moneyFmt(payment)}`, amount: `${cur} ${moneyFmt(amount)}` });
-      return;
+      return false;
     }
-    if (!await bankRateLooksRight_(t)) return;
+    if (!await bankRateLooksRight_(t)) return false;
     impliedEl.textContent = tr("bank.impliedRate", { tea: (t * 100).toFixed(2) });
     bankDraft_.rows = bankGenerateRowsDays_(amount, count, startDate, first, t, payment - fee, fee, freq, grace, graceType);
   } else if (byDays) {
-    if (!await bankRateLooksRight_(typedRate / 100)) return;
+    if (!await bankRateLooksRight_(typedRate / 100)) return false;
     bankDraft_.rows = bankGenerateRowsDays_(amount, count, startDate, first, typedRate / 100, 0, fee, freq, grace, graceType);
   } else {
     // a rate per payment period, as a yearly rate for the check: compounded over the periods in a year
     const perYear = { weekly: 52, biweekly: 26, monthly: 12, bimonthly: 6, quarterly: 4, semiannual: 2, yearly: 1 }[freq] || 12;
-    if (!await bankRateLooksRight_(Math.pow(1 + typedRate / 100, perYear) - 1)) return;
+    if (!await bankRateLooksRight_(Math.pow(1 + typedRate / 100, perYear) - 1)) return false;
     // a rate per payment period: the same rate every period, no day count
     bankDraft_.rows = bankGenerateRows_(amount, count, first, 0, typedRate, fee, freq, grace, graceType);
   }
@@ -42846,12 +43108,47 @@ document.getElementById("bank-gen-btn").addEventListener("click", async () => {
     bankDraft_.rows = [];
     bankRenderRows_();
     errEl.textContent = startDate ? tr("bank.firstTooFarDates", { start: listDate_(startDate), first: listDate_(first) }) : tr("bank.firstTooFar");
-    return;
+    return false;
   }
   bankRenderRows_();
-});
+  return true;
+}
 
-document.getElementById("bank-save").addEventListener("click", () => {
+// Save: with no rows yet in a calculating mode it first checks the boxes the fill needs (each missing one is shown on its own field), fills the
+// rows itself and asks once (number of installments, total to pay, first date). Going back leaves the rows filled to review. With rows there
+// (filled by hand or by "Fill the rows") it saves as before, with no extra question.
+let bankSaveBusy_ = false;
+async function bankSaveChecked_() {
+  if (!bankFillsOnSave_()) return true;
+  const errEl = document.getElementById("bank-error");
+  errEl.textContent = "";
+  const el = (id) => document.getElementById(id);
+  const count = bankNum_(el("bank-gen-count").value);
+  let missing = 0;
+  const need = (box, text) => { showFieldError_(box, text); missing++; };
+  if (!(count >= 1 && count <= 480 && Math.round(count) === count)) need(el("bank-gen-count"), tr("bank.needCount"));
+  if (!el("bank-gen-first").value) need(el("bank-gen-first"), tr("bank.needFirst"));
+  if (bankMode_() === "installment" && !(bankNum_(el("bank-gen-payment").value) > 0)) need(el("bank-gen-payment"), tr("bank.needPayment"));
+  if (bankMode_() === "rate" && !el("bank-gen-rate").value.trim()) need(el("bank-gen-rate"), tr("bank.needRate"));
+  if (!bankOpening_() && el("bank-account").value === ACCOUNT_PICK_) { errEl.textContent = tr("error.pickPaymentMethod"); missing++; }
+  if (missing) return false;
+  if (!await bankFillRows_()) return false;
+  const kept = bankOpening_() ? bankOpeningKept_().kept : bankDraft_.rows;
+  if (!kept.length) { errEl.textContent = tr("bank.openingAllBefore"); return false; }
+  if (el("bank-save").disabled) return false;   // (the rows did not add up: the totals line says why)
+  const cur = bankDraft_.currency || homeCur();
+  const total = bankR2_(kept.reduce((n, r) => n + (Number(r.principal) || 0) + (Number(r.interest) || 0) + (Number(r.fees) || 0), 0));
+  return await askConfirmApp_(tr(bankWordKey_("bank.confirmFilled"), { n: kept.length, total: formatAmount(total, cur), date: listDate_(kept[0].due_date) }), el("bank-save").textContent, { plain: true });
+}
+document.getElementById("bank-save").addEventListener("click", async () => {
+  if (bankSaveBusy_) return;
+  bankSaveBusy_ = true;
+  try {
+    if (!await bankSaveChecked_()) return;
+    bankSaveNow_();
+  } finally { bankSaveBusy_ = false; }
+});
+function bankSaveNow_() {
   const errEl = document.getElementById("bank-error");
   const rows = bankDraft_.rows.map((r) => ({ due_date: r.due_date, principal: Number(r.principal) || 0, interest: Number(r.interest) || 0, fees: Number(r.fees) || 0 }));
   errEl.textContent = "";
@@ -42906,7 +43203,28 @@ document.getElementById("bank-save").addEventListener("click", () => {
   };
   const tracked = practiceMTrack_(bankWork_, bankAfter_, newLoan && newLoan.description, "saved");   // the first-use practice follows its own save
   saveBehindScreen_(tracked.work, tracked.after);
-});
+}
+
+// "Pay installment n" on a bank loan's line: reads the schedule (the button says "Loading…" meanwhile), then opens the payment window for the first
+// unpaid row, as tapping that row in the schedule does. After the save the person's screen is redrawn and stays on top.
+async function payNextInstallment_(loan, friend, btn) {
+  if (btn.disabled) return;
+  const label = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = tr("common.loading");
+  try {
+    const sched = await callApi("getLoanSchedule", { loan_id: loan.id });
+    const inst = sched.installments.find((r) => !r.paid);
+    if (!inst) { showAppMessage_(tr("bank.payNextNone")); return; }
+    openBankRecord_(inst, sched);
+    bankRecordCtx_.fromDetail = friend;
+  } catch (err) {
+    showAppMessage_(err.message);
+  } finally {
+    btn.disabled = false;
+    btn.textContent = label;
+  }
+}
 
 // The loan's schedule: every installment, paid or not; a tap on an unpaid one records it.
 let bankScheduleCtx_ = null;
@@ -43152,7 +43470,7 @@ document.getElementById("bank-early-save").addEventListener("click", () => {
   };
   const newInterest = document.getElementById("bank-early-new-interest-box").hidden ? 0 : bankNum_(document.getElementById("bank-early-new-interest").value);
   if (newInterest > 0) payload.new_interest = newInterest;
-  const friend = bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name };
+  const friend = ctx.fromDetail || (bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name });
   document.getElementById("bank-early-modal-backdrop").hidden = true;
   bankLoanDetailUpdating_(friend);
   saveBehindScreen_(() => callApi("recordEarlyPayment", payload), async () => {
@@ -43160,7 +43478,7 @@ document.getElementById("bank-early-save").addEventListener("click", () => {
     refreshReviewQueue().catch(() => {});
     await refreshLoans();
     await bankLoanDetailRefresh_(friend);
-    await openBankSchedule_(ctx.sched.loan.id, friend, true);
+    if (!ctx.fromDetail) await openBankSchedule_(ctx.sched.loan.id, friend, true);
   });
 });
 
@@ -43260,7 +43578,7 @@ document.getElementById("bank-record-save").addEventListener("click", () => {
   // never paid in part: the capital left over would have no installment of its own (the server refuses it too)
   const missing = ctx.sched.interest ? 0 : bankR2_(Number(ctx.inst.principal) - payload.principal);
   if (missing > 0.004) { document.getElementById("bank-record-error").textContent = tr("pay.installmentShort", { amount: formatAmount(missing, ctx.sched.loan.currency) }); return; }
-  const friend = bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name };
+  const friend = ctx.fromDetail || (bankScheduleCtx_ ? bankScheduleCtx_.friend : { id: ctx.sched.loan.friend_id, name: ctx.sched.loan.friend_name });
   document.getElementById("bank-record-modal-backdrop").hidden = true;
   bankLoanDetailUpdating_(friend);
   const tracked = practiceMTrack_(() => callApi("recordInstallment", payload), async () => {
@@ -43268,7 +43586,7 @@ document.getElementById("bank-record-save").addEventListener("click", () => {
     refreshReviewQueue().catch(() => {});
     await refreshLoans();
     await bankLoanDetailRefresh_(friend);
-    await openBankSchedule_(ctx.sched.loan.id, friend, true);
+    if (!ctx.fromDetail) await openBankSchedule_(ctx.sched.loan.id, friend, true);
   }, ctx.sched.loan.description, "recorded");   // the first-use practice follows its own installment
   saveBehindScreen_(tracked.work, tracked.after);
 });
@@ -45534,7 +45852,7 @@ function openForgiveModal(loan, returnFriend) {
   forgiveBudgets_ = null;
   forgiveBudgetsAsked_ = false;
   document.getElementById("forgive-budget-note").hidden = true;
-  if (hasBalance && entryType === "expense") {
+  if (hasBalance && entryType === "expense" && !loan.all) {   // (several debts in different currencies: no budget line)
     const forLoan = loan;
     forgiveBudgetsAsked_ = true;
     callApi("listBudgets", {}).then((data) => {
@@ -45558,6 +45876,7 @@ function updateForgiveBudgetNote_() {
   const amount = parseFloat(document.getElementById("forgive-amount").value.replace(",", "."));
   note.hidden = true;
   note.classList.remove("over");
+  if (loan && loan.all) return;
   // Picked before the budgets have arrived: the line says it is checking, so it never pops in unannounced (loading sweep 2026-12-18).
   if (loan && !forgiveBudgets_ && forgiveBudgetsAsked_ && categoryId && date && amount > 0) {
     note.textContent = tr("forgive.budgetChecking");
@@ -45602,6 +45921,7 @@ document.getElementById("forgive-save-btn").addEventListener("click", async () =
   const errorEl = document.getElementById("forgive-form-error");
   errorEl.textContent = "";
   if (!forgiveLoanTarget) return;
+  if (forgiveLoanTarget.all) { saveForgiveAll_(); return; }
 
   const convert = forgiveLoanTarget.remaining > 0.004;
   const categoryId = document.getElementById("forgive-category").value;
@@ -45659,6 +45979,65 @@ document.getElementById("forgive-save-btn").addEventListener("click", async () =
     saveBtn.disabled = false;
   }
 });
+
+// Forgive everything one person owes (or everything you owe them) in one save (owner, 2026-12-31; backend forgiveLoans, capability
+// forgiveAll). The same window as one forgiveness, with no amount box: what is listed is sent with the amount seen for each, and the
+// server refuses the whole save if any of them changed meanwhile.
+function forgiveAllTotals_(debts) {
+  const by = new Map();
+  debts.forEach((l) => by.set(l.currency, Math.round(((by.get(l.currency) || 0) + Number(l.remaining)) * 100) / 100));
+  return [...by.entries()];   // [[currency, total], …]: never added across currencies
+}
+function forgiveAllTotalsText_(debts) {
+  return forgiveAllTotals_(debts).map(([cur, total]) => `${cur} ${moneyFmt(total)}`).join(" · ");
+}
+function openForgiveAllModal_(debts, direction, friend) {
+  const debtsNow = debts.map((l) => ({ id: l.id, currency: l.currency, remaining: l.remaining, direction: l.direction, friend_id: l.friend_id || friend.id, pending_income: l.pending_income }));
+  const allPending = debtsNow.every((l) => l.pending_income);
+  // A stand-in for "the loan" so the window opens as it does for one: what it shows and saves is decided by `all`.
+  openForgiveModal({ all: debtsNow, allPending, id: "", direction, friend_id: friend.id, description: "", currency: debtsNow[0].currency, remaining: 1, pending_income: allPending }, friend);
+  document.getElementById("forgive-amount-field").hidden = true;
+  const they = direction === "they_owe_me";
+  document.getElementById("forgive-modal-title").textContent = tr(they ? "forgiveAll.title" : "forgiveAll.titleTheyForgave");
+  document.getElementById("forgive-context").textContent = tr(they ? "forgiveAll.rowTheyOwe" : "forgiveAll.rowIOwe", { name: friend.name }) + ": " +
+    tr("forgiveAll.context", { n: debtsNow.length, totals: forgiveAllTotalsText_(debtsNow) }) +
+    (allPending ? tr("income.forgiveReduces") : tr(they ? "forgive.recordedExpense" : "forgive.recordedIncome"));
+  document.getElementById("forgive-convert-fields").hidden = allPending;
+}
+async function saveForgiveAll_() {
+  const t = forgiveLoanTarget;
+  const categoryId = document.getElementById("forgive-category").value;
+  const date = document.getElementById("forgive-date").value;
+  if (!categoryId && !t.allPending) { showFieldError_(document.getElementById("forgive-category"), tr("error.pickCategory")); return; }
+  if (!date) { showFieldError_(document.getElementById("forgive-date"), tr("error.dateRequired")); return; }
+  const returnFriend = forgiveReturnFriend;
+  const friend = returnFriend || meta.friends.find((f) => f.id === t.friend_id) || { id: t.friend_id, name: "" };
+  // One id per debt, made now: every try of this save carries the same ones, so a repeat never forgives a debt twice.
+  const payload = { direction: t.direction, category_id: categoryId, date,
+    items: t.all.map((l) => ({ id: l.id, remaining: Math.round(Number(l.remaining) * 100) / 100, client_id: newClientEntryId_() })) };
+  const label = `${tr("money.labelForgive")} · ${friend.name} ${forgiveAllTotalsText_(t.all)}`;
+  const ctx = { friendId: friend.id, friendName: friend.name, convert: true, all: { direction: t.direction, debts: t.all } };
+  if (moneyBackground_()) {
+    const replaces = takeMoneyReopen_("forgive");
+    closeForgiveModal();
+    queueMoneyAction_("forgiveLoans", payload, label, ctx, replaces);
+    return;
+  }
+  const errorEl = document.getElementById("forgive-form-error");
+  const saveBtn = document.getElementById("forgive-save-btn");
+  saveBtn.disabled = true;
+  try {
+    await callApi("forgiveLoans", payload);
+    closeForgiveModal();
+    await refreshLoans();
+    if (returnFriend) { await openLoanDetail(returnFriend.id, returnFriend.name); closeLoanDetailIfSettled_(returnFriend.id, returnFriend.name); }
+    await refreshEntryList();
+  } catch (err) {
+    errorEl.textContent = err.message;
+  } finally {
+    saveBtn.disabled = false;
+  }
+}
 
 // ---- Review queue: Mark as repayment / Convert to loan (Phase 5.7) ----
 // Email parsing only catches money the owner sent OUT (expenses); a pending
@@ -46382,6 +46761,7 @@ async function openBalanceModal(pmId) {
   document.getElementById("balance-form-error").textContent = "";
   document.getElementById("balance-check-input").value = "";
   document.getElementById("balance-check-result").textContent = "";
+  document.getElementById("balance-check-use").hidden = true;
 
   const pickerWrap = document.getElementById("balance-account-picker-wrap");
   const picker = document.getElementById("balance-account-picker");
@@ -46799,6 +47179,9 @@ document.getElementById("balance-check-currency").addEventListener("change", () 
 document.getElementById("balance-check-input").addEventListener("input", (e) => {
   const result = document.getElementById("balance-check-result");
   const text = e.target.value.trim().replace(/,/g, "").replace(/[−–]/g, "-");
+  const useBtn = document.getElementById("balance-check-use");
+  useBtn.hidden = true;
+  balanceCheckPick_ = null;
   if (!text || !balanceModalData) { result.textContent = ""; return; }
   const actual = parseFloat(text);
   if (isNaN(actual)) { result.textContent = ""; return; }
@@ -46812,7 +47195,25 @@ document.getElementById("balance-check-input").addEventListener("input", (e) => 
     result.textContent = diff > 0
       ? tr("balance.more", { cur: main.currency, amount: moneyFmt(diff) })
       : tr("balance.less", { cur: main.currency, amount: moneyFmt(-diff) });
+    balanceCheckPick_ = { currency: main.currency, amount: actual };
+    useBtn.hidden = false;
   }
+});
+// "Use this number": the typed number goes into that currency's starting-balance box, dated today, as if typed there by hand.
+// Same sign rule as the box: a negative number ticks "Negative" (a card's owed amount). Nothing is saved until Save.
+let balanceCheckPick_ = null;
+document.getElementById("balance-check-use").addEventListener("click", () => {
+  const pick = balanceCheckPick_;
+  if (!pick) return;
+  const i0 = balanceFormRows.findIndex((r) => r.currency === pick.currency);
+  const fill = { amount: String(Math.round(Math.abs(pick.amount) * 100) / 100), negative: pick.amount < 0, date: todayLocalISO() };
+  if (i0 >= 0) Object.assign(balanceFormRows[i0], fill);
+  else balanceFormRows.push(Object.assign({ currency: pick.currency }, fill));
+  renderBalanceRows_();
+  const i = i0 >= 0 ? i0 : balanceFormRows.length - 1;
+  const row = document.querySelectorAll("#balance-rows .balance-form-row")[i];
+  if (row) { try { row.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* old browsers */ } }
+  document.getElementById("balance-check-use").hidden = true;
 });
 
 document.getElementById("balance-save-btn").addEventListener("click", async () => {

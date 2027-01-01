@@ -3373,6 +3373,60 @@ function forgiveLoan(payload) {
   return { loan: getAllRows('Loans').find(function (l) { return l.id === loan.id; }), entry: entry };
 }
 
+// Forgive everything one person owes (or everything you owe them) in ONE save (owner's plan, 2026-12-31; capability forgiveAll).
+//   payload: { direction, category_id, date, items: [{ id, remaining, client_id }] }  (the debts the phone listed, with the amount it saw)
+// Every debt is booked exactly as forgiveLoan books it alone (its own entry, so each can be undone on its own). All of them are
+// checked BEFORE anything is written: one that changed meanwhile (repaid, forgiven, edited) refuses the whole save. Each debt's
+// client_id makes a repeat of the request finish or answer again without booking twice (an item already done is skipped).
+var FORGIVE_ALL_MAX_ = 50;
+function forgiveLoans(payload) {
+  var items = (payload && payload.items) || [];
+  if (!Array.isArray(items) || !items.length) throw new Error(tr_('forgiveAll.none'));
+  if (items.length > FORGIVE_ALL_MAX_) throw new Error(tr_('forgiveAll.tooMany', { n: FORGIVE_ALL_MAX_ }));
+  var direction = String(payload.direction || '');
+  if (direction !== 'they_owe_me' && direction !== 'i_owe_them') throw new Error(tr_('forgiveAll.changed'));
+  var seen = {};
+  var loansById = rowsById_(getAllRows('Loans'));
+  var settledBy = buildSettlementTotalsByLoan_();
+  var schedules = loanScheduleSummaries_();
+  var plan = items.map(function (it) {
+    var id = String((it && it.id) || ''), cid = clientSaveId_(it);
+    if (!id || !cid || seen[id] || seen[cid]) throw new Error(tr_('forgiveAll.changed'));
+    seen[id] = seen[cid] = true;
+    var loan = loansById[id];
+    if (!loan) throw new Error(tr_('forgiveAll.changed'));
+    var done = !!cid && !!getEntryById_(cid) && (forgivenessOfEntry_(cid) || loanForgivenParts_(loan).some(function (p) { return p.entry_id === cid; }));
+    return { loan: loan, cid: cid, seenRemaining: Math.round(Number(it.remaining) * 100) / 100, done: !!done };
+  });
+  var todo = plan.filter(function (p) { return !p.done; });
+  if (!todo.length) return { repeat: true, forgiven: [] };   // the same request came again: everything was booked the first time
+  var needsCategory = false;
+  todo.forEach(function (p) {
+    var loan = p.loan;
+    var left = Math.round((Number(loan.amount) - (settledBy[loan.id] || 0)) * 100) / 100;
+    var sched = schedules[loan.id];
+    if (loan.status === 'forgiven' || loan.direction !== direction || !(left > 0.004) || Math.abs(left - p.seenRemaining) > 0.004 ||
+        (sched && !sched.interest)) throw new Error(tr_('forgiveAll.changed'));
+    if (String(loan.pending_income) !== '1') needsCategory = true;
+    p.left = left;
+  });
+  if (needsCategory && !payload.category_id) throw new Error(tr_('err.pickCategory'));
+  if (!payload.date) throw new Error(tr_('err.dateRequired'));
+  var booked = [], results = [];
+  try {
+    todo.forEach(function (p) {
+      var res = forgiveLoan({ id: p.loan.id, amount: p.left, category_id: payload.category_id, date: payload.date, client_id: p.cid });
+      booked.push(res);
+      results.push({ id: p.loan.id, entry_id: res.entry ? res.entry.id : '', amount: p.left, currency: p.loan.currency });
+    });
+  } catch (err) {
+    // Never half-done: what this call booked is taken back (a repeat also finishes one cut off in the middle).
+    booked.forEach(function (r) { try { if (r.entry) discardEntryWithRepayments_(r.entry.id, 'keep'); } catch (e2) { /* the repeat finishes it */ } });
+    throw err;
+  }
+  return { forgiven: results };
+}
+
 // Every settlement for every one of this friend's loans in one currency
 // — the Repayments sheet's own list, newest first. Not scoped to a
 // single loan (see recordRepayment, above) — each row carries which loan

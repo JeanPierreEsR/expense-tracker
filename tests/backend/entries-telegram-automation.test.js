@@ -188,7 +188,7 @@ test("'from none' clears the From end, 'to none' clears the To end; an unknown n
   assert.equal(row(rt, e.id).to_payment_method_id, data.pms[2].id);
   edit(rt, e.id, "to none");
   assert.equal(row(rt, e.id).to_payment_method_id, "");
-  assert.match(edit(rt, e.id, "from Nonexistent Bank").message, /Didn.t recognize/);
+  assert.match(edit(rt, e.id, "from Nonexistent Bank").message, /I didn.t understand/);
 });
 
 test("the income-transfer move round-trips: transfer -> 'type income' receives at the To account", () => {

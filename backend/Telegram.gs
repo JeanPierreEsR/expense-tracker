@@ -1121,12 +1121,22 @@ function handleTelegramMessage_(msg) {
   // On Telegram the card itself changes, and one short line quotes it (a tap on the quote goes there), instead of a new card (owner,
   // 2026-12-29). '' = it could not be changed (or this is WhatsApp): the message and a fresh card, as before.
   var sameCard = result.entry && !result.removed ? cardInPlace_(result.entry, targetMessageId) : '';
+  // "repayment Zoe" / "loan Zoe" with no friend of that name: the same short answer and "Add Zoe" button as an edit (BotAddFriend.gs).
+  if (result.unknownName && botNameLooksReal_(result.unknownName)) {
+    botFriendWaitSave_(mapping.entry_id, text, result.unknownName);
+    result.addFriend = { entryId: mapping.entry_id, name: result.unknownName };
+    result.message = tr_('bot.unknownPerson', { name: botClip_(result.unknownName, 40) });
+  } else if (result.unknownName) {
+    result.message = tr_('bot.notUnderstood', { text: botClip_(String(text).replace(/\s+/g, ' '), 60) });
+  }
   var say = result.message || (sameCard ? result.line : '');
   if (say) {
-    telegramApi_('sendMessage', {
+    var sayPayload = {
       chat_id: msg.chat.id, text: say,
       reply_to_message_id: sameCard ? Number(sameCard) : msg.message_id, allow_sending_without_reply: true
-    });
+    };
+    if (result.addFriend) sayPayload.reply_markup = botFriendOfferMarkup_(result.addFriend);
+    telegramApi_('sendMessage', sayPayload);
   }
 
   // A terminal action already removed the entry — nothing left to show a
@@ -1244,7 +1254,8 @@ function applyTerminalReviewAction_(entryId, fullText, friendText, friendObj) {
   } else {
     friend = fuzzyFindFriend_(String(friendText).trim());
     if (!friend) {
-      return { message: tr_('bot.unknownFriend', { name: String(friendText).trim() }) };
+      // unknownName: the reply handlers offer to add them (botFriendOffer_); the words stay as they were for a typed loan (TypedEntry.gs).
+      return { message: tr_('bot.unknownFriend', { name: String(friendText).trim() }), unknownName: PICK_AMBIGUOUS_ ? '' : String(friendText).trim() };
     }
   }
 
@@ -1559,6 +1570,8 @@ function applyEditCommand_(entryId, text, opts) {
   var negativeAmount = false;   // "amount -7": answered in its own words, never as "didn't recognize that" (owner, 2026-12-25)
   var entryBefore = getEntryById_(entryId) || {};
   var statusBefore = entryBefore.status;
+  var originalText = String(text);
+  var unknownNames = [];   // names in the reply that no friend has, in order (the first is offered: botFriendOffer_)
 
   // No field keyword at the start ("Uber to the airport"): the person meant
   // the description, so say it for them. A message that DOES start with a
@@ -1574,6 +1587,7 @@ function applyEditCommand_(entryId, text, opts) {
     segments.forEach(function (segment) {
       var asAmount = /^(?:amount|monto)\s+(.+)$/i.exec(String(segment).trim());
       if (asAmount && typedOnlyNegative_(asAmount[1])) { negativeAmount = true; previousField = null; return; }
+      EDIT_UNKNOWN_NAME_ = '';
       var field = applyOneEditSegment_(sheet, headers, rowIndex, entryId, segment);
       if (field) {
         appliedFields.push(field);
@@ -1586,13 +1600,20 @@ function applyEditCommand_(entryId, text, opts) {
         setCellByRow_(sheet, headers, rowIndex, 'description', String(current.description || '') + ', ' + segment);
       } else {
         failedSegments.push(segment);
+        unknownNames.push(EDIT_UNKNOWN_NAME_);
         previousField = null;
       }
     });
   });
+  EDIT_UNKNOWN_NAME_ = '';
 
-  // Same text as the "help" reply, so the two never drift apart.
-  var helpText = telegramEditHelpText_(getEntryById_(entryId));
+  // The first name no friend has, when it looks like a name: the answer offers to add them (botFriendOffer_).
+  var offerAt = -1;
+  for (var u = 0; u < unknownNames.length && offerAt < 0; u++) if (botNameLooksReal_(unknownNames[u])) offerAt = u;
+  if (opts && opts.keepWaiting) offerAt = -1;   // a conversion follows this reply's edits: its own answer says what is missing
+  var offerName = offerAt >= 0 ? unknownNames[offerAt] : '';
+  var otherFailed = failedSegments.filter(function (_, i) { return i !== offerAt; });
+  var failedList = function (list) { return list.map(function (s) { return '"' + botClip_(s, 40) + '"'; }).join(', '); };
 
   // A loan's money entry and the loan are ONE thing: what was just typed (date, amount, currency, account, description)
   // goes to the loan too. If the loan refuses (e.g. an amount below what is already repaid) the entry is put back and the
@@ -1614,7 +1635,14 @@ function applyEditCommand_(entryId, text, opts) {
   if (!appliedFields.length) {
     noteReplyHintStuck_();
     if (negativeAmount && !failedSegments.length) return { message: tr_('typed.negativeEdit'), failed: true };
-    return { message: (negativeAmount ? tr_('typed.negativeEdit') + '\n\n' : '') + tr_('bot.notRecognized') + '\n\n' + helpText, failed: true };
+    var negLead = negativeAmount ? tr_('typed.negativeEdit') + '\n\n' : '';
+    if (offerName) {
+      botFriendWaitSave_(entryId, originalText, offerName);
+      return { message: negLead + tr_('bot.unknownPerson', { name: botClip_(offerName, 40) }) + (otherFailed.length ? ' ' + tr_('bot.couldntApply', { list: failedList(otherFailed) }) : ''),
+        failed: true, addFriend: { entryId: entryId, name: offerName } };
+    }
+    // Short: what was not understood and where the full list is, never the whole list (owner, 2026-12-31).
+    return { message: negLead + tr_('bot.notUnderstood', { text: botClip_(originalText.replace(/\s+/g, ' '), 60) }), failed: true };
   }
   if (failedSegments.length || negativeAmount) noteReplyHintStuck_();
   else noteReplyHintEdit_();
@@ -1624,9 +1652,11 @@ function applyEditCommand_(entryId, text, opts) {
   if (statusNote) messageParts.push(statusNote);
   if (loanRefusal) messageParts.push(loanRefusal);
   if (negativeAmount) messageParts.push(tr_('typed.negativeEdit'));
-  if (failedSegments.length) {
-    messageParts.push(tr_('bot.couldntApply', { list: failedSegments.map(function (s) { return '"' + s + '"'; }).join(', ') }) + '\n\n' + helpText);
+  if (offerName) {
+    botFriendWaitSave_(entryId, originalText, offerName);
+    messageParts.push(tr_('bot.unknownPerson', { name: botClip_(offerName, 40) }));
   }
+  if (otherFailed.length) messageParts.push(tr_('bot.couldntApply', { list: failedList(otherFailed) }) + ' ' + tr_('bot.replyHelpShort'));
 
   var updated = getEntryById_(entryId);
   var categoryName = null;
@@ -1640,7 +1670,8 @@ function applyEditCommand_(entryId, text, opts) {
   var quiet = !failedSegments.length && !negativeAmount && !statusNote && !loanRefusal;
   // Where the card changes in place (Telegram), a line says so: what changed, and whether it is confirmed (cardInPlace_).
   var line = messageParts[0] + (updated.status === 'pending' ? ' ' + tr_('bot.confirmAbove') : statusBefore === 'pending' ? ' ' + tr_('bot.confirmed') : '');
-  return { message: quiet ? '' : messageParts.join(' '), line: line, entry: updated, categoryName: categoryName, failed: failedSegments.length > 0 || negativeAmount };
+  return { message: quiet ? '' : messageParts.join(' '), line: line, entry: updated, categoryName: categoryName, failed: failedSegments.length > 0 || negativeAmount,
+    addFriend: offerName ? { entryId: entryId, name: offerName } : undefined };
 }
 
 // Keywords whose value must have a strict shape. Only these are folded back into
@@ -1740,7 +1771,7 @@ function applyOneEditSegment_(sheet, headers, rowIndex, entryId, text) {
     if (/^(?:me|yo)$/i.test(value.trim())) {
       setCellByRow_(sheet, headers, rowIndex, 'paid_by', 'me');
     } else {
-      var friend = fuzzyFindFriend_(value);
+      var friend = friendOrNote_(value);
       if (!friend) return null;
       setCellByRow_(sheet, headers, rowIndex, 'paid_by', friend.id);
     }
@@ -1977,7 +2008,7 @@ function parseSplitCommand_(entry, text) {
     if (!names.length) return null;
     var friends = [];
     for (var i = 0; i < names.length; i++) {
-      var f = fuzzyFindFriend_(names[i]);
+      var f = friendOrNote_(names[i]);
       if (!f) return null;
       friends.push(f);
     }
@@ -2010,7 +2041,7 @@ function parseSplitCommand_(entry, text) {
     var fixed = [], open = [], fixedTotal = 0;
     for (var p = 0; p < others.length; p++) {
       var pm2 = parseSplitPart_(others[p]);
-      var fr2 = fuzzyFindFriend_(pm2 ? pm2.name : others[p]);
+      var fr2 = friendOrNote_(pm2 ? pm2.name : others[p]);
       if (!fr2) return null;
       if (pm2) {
         var a2 = splitPartAmount_(pm2, entry);
@@ -2039,8 +2070,9 @@ function parseSplitCommand_(entry, text) {
   var assigned = 0;
   for (var j = 0; j < parts.length; j++) {
     var m = parseSplitPart_(parts[j]);
-    if (!m) return null;
-    var friend2 = fuzzyFindFriend_(m.name);
+    // "split Zoe": one name alone, no amount, is an equal split, like tapping a name in the app.
+    if (!m) return parts.length === 1 && !/\d/.test(parts[j]) ? parseSplitCommand_(entry, 'equal ' + parts[j]) : null;
+    var friend2 = friendOrNote_(m.name);
     if (!friend2) return null;
     var amt = splitPartAmount_(m, entry);
     if (amt === null || amt <= 0) return null;
@@ -2111,7 +2143,9 @@ function normalizeName_(s) {
 // wrong pick here means a debt or an expense on the wrong person/category.
 // One or two letters typed ("loan o 10") only ever match a name that is exactly that (testers 2.94.2: "o" made a loan to
 // Omar at once); otherwise nothing, and the caller says it doesn't know that name.
+var PICK_AMBIGUOUS_ = false;   // the last pickByName_ found nothing because SEVERAL matched (a name to check, never one to add)
 function pickByName_(items, text, nameOf) {
+  PICK_AMBIGUOUS_ = false;
   var q = normalizeName_(text);
   if (!q) return null;
   var exactOnly = q.replace(/ /g, '').length <= 2;
@@ -2128,7 +2162,7 @@ function pickByName_(items, text, nameOf) {
   });
   for (var i = 0; i < tiers.length; i++) {
     if (tiers[i].length === 1) return tiers[i][0];
-    if (tiers[i].length > 1) return i === 0 ? tiers[i][0] : null;
+    if (tiers[i].length > 1) { if (i === 0) return tiers[i][0]; PICK_AMBIGUOUS_ = true; return null; }
   }
   return null;
 }
@@ -2142,6 +2176,15 @@ function fuzzyFindCategory_(text, type) {
 
 function fuzzyFindFriend_(text) {
   return pickByName_(getAllRows('Friends'), text, function (f) { return f.name; });
+}
+
+// A reply's friend lookup that remembers a name NO friend has (never an ambiguous one), so the answer can offer to add them
+// (botFriendOffer_). applyEditCommand_ clears it before each piece of the reply.
+var EDIT_UNKNOWN_NAME_ = '';
+function friendOrNote_(text) {
+  var f = fuzzyFindFriend_(text);
+  if (!f && !PICK_AMBIGUOUS_ && !EDIT_UNKNOWN_NAME_) EDIT_UNKNOWN_NAME_ = String(text).trim();
+  return f;
 }
 
 // "trip none" (or clear/off/ninguno) unlinks; otherwise the name must match exactly one trip or event

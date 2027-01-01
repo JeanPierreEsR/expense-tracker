@@ -2137,6 +2137,10 @@ body.income-revealed .sens-mask { display: none; }
 .paste-manual summary { cursor: pointer; color: var(--muted); }
 .perf-share-more { margin: 0 0 12px; }
 .welcome-skip-top { margin: 4px 0 12px; }
+/* "Start using the app": a quiet link under Back / Next, left-aligned like "Skip this step". */
+.welcome-start-now { display: block; margin: 6px 0 0; text-align: left; }
+.welcome-start-now[hidden] { display: none; }
+#welcome-platforms[data-company] .welcome-start-now { display: none; }
 .perf-share-more summary { cursor: pointer; color: var(--accent); font-size: 0.875rem; }
 .paste-manual textarea { width: 100%; box-sizing: border-box; margin: 8px 0; font: inherit; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); }
 
@@ -4038,9 +4042,8 @@ label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; 
 .rates-change { text-align: right; color: var(--muted); font-size: 0.875em; }
 .rates-change.rates-jump { color: var(--warn-text); font-weight: 600; }
 .rates-older-btn { margin-top: 6px; }
-#rates-add-modal-backdrop label { display: block; margin-top: 10px; font-weight: 600; }
-#rates-add-modal-backdrop select, #rates-add-modal-backdrop input[type="month"] { width: 100%; margin-top: 4px; }
-#rates-add-next { margin-top: 12px; width: 100%; }
+#rate-pick label { display: block; margin-top: 10px; font-weight: 600; }
+#rate-pick select, #rate-pick input[type="month"] { width: 100%; margin-top: 4px; }
 
 /* Sheets sit above the iPhone keyboard (keepSheetsAboveKeyboard_ in app.js sets --kb-gap / --vv-h while it is open). */
 /* The bar iPhone puts above the keyboard is see-through, and the tab bar showed through it (owner's screenshot, 2026-11-09). A sheet now
@@ -4273,6 +4276,7 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .loan-forgive-any[hidden] { display: none; }
 .loan-forgive-any .loan-forgive-hint { margin: 6px 0 0; text-align: center; }
 #loan-forgive-any-btn { color: var(--text); }
+.loan-forgive-pick .loan-forgive-choice .loan-detail-row-amount { display: flex; flex-direction: column; align-items: flex-end; }
 .loan-forgive-pick .loan-forgive-choice > span:first-child { display: flex; flex-direction: column; min-width: 0; }
 
 /* "+" → Repayment: what is owed, under the person (design review batch 3). */
@@ -4456,6 +4460,7 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 .info-row { display: flex; align-items: center; }
 .info-row > .checkbox-row { flex: 0 1 auto; }
 .info-row > .info-btn { margin-top: 12px; margin-left: 8px; }
+.info-row > .balance-section-title + .info-btn { margin-top: 16px; }   /* level with the heading, whose own margins are 20 and 4 */
 .fold-head > .expected-head { align-items: center; }
 /* Overview's annual choices (owner, 2026-11-16): a small heading, then one row of three equal parts. */
 .ov-annual-views { margin: 4px 0 12px; }
@@ -4752,6 +4757,9 @@ body.review-copy .currency-modal.expanded, body.review-copy .currency-modal.curr
 /* "Mark as paid…" opens at its full height (owner, 2026-11-28): a sheet sits at the bottom of the screen, so the list arriving
    later grew it upward and moved "Record the payment…" away from the finger, which then picked an entry. */
 #paid-picker-modal-backdrop .currency-modal { height: 75vh; height: 75dvh; box-sizing: border-box; }
+.paid-section { margin-top: 12px; }
+.paid-section-title { margin: 0 0 4px; font-weight: 600; }
+.paid-section.paid-top { border: 1px solid var(--accent-border); background: var(--accent-bg); border-radius: var(--r-md); padding: 10px 12px 2px; }
 
 /* What's new after an update (owner, 2026-11-28): one feature at a time, as slides that follow the finger; a short title on top,
    the animation (the biggest thing), one short sentence, "Show me", and the dots. No Next button: swipe or tap a dot; ✕ closes. */
@@ -4806,3 +4814,4 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 .pm-also-chip { display: inline-flex; align-items: center; gap: 4px; border: 1px solid var(--border); border-radius: var(--r-pill); padding: 0 4px 0 12px; font-size: 0.8125rem; min-height: 44px; }
 .pm-also-x { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; }
 #change-category-btn, #recurring-change-category-btn { color: var(--accent-dark); }   /* small link: 4.5:1 (Paola) */
+.loan-next-inst-btn { font-weight: 600; }

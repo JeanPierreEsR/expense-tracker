@@ -1132,7 +1132,7 @@
           </span>
         </div>
         <h2 class="screen-title" style="margin-top:0;" data-i18n="recurring.title">Programmed income/expenses</h2>
-        <p class="hint" data-i18n="recurring.intro">Known amounts you want accounted for ahead of time — Budgets and Projections use these to tell known, certain amounts apart from the rest.</p>
+        <p class="hint" data-i18n="recurring.intro">Payments and income you already know about. Budgets and Projections count them ahead of time. The app never pays them for you.</p>
 
         <div class="list-search entry-search-row" id="recurring-search-box" hidden>
           <div class="entry-search-box">
@@ -2096,7 +2096,7 @@
           <button type="button" class="be-tab active" id="stmt-mode-bank" role="tab" aria-selected="true" data-mode="bank" data-i18n="md.bank">Bank statements</button>
           <button type="button" class="be-tab" id="stmt-mode-import" role="tab" aria-selected="false" data-mode="import" data-i18n="md.importTab">From another app</button>
         </div>
-        <p class="hint stmt-import-only" data-i18n="imp.hint">Bring in what you recorded in another app: export it as a CSV or Excel file with a category on every line, then pick the file here. You check the columns once and the app remembers them for the next file from the same app. The file is read on this device, nothing is saved until you confirm, and one Undo reverses the whole import.</p>
+        <p class="hint stmt-import-only" data-i18n="imp.hint">Export a CSV or Excel file from your other app, with a category on every line, and pick it here. Nothing is saved until you confirm, and you can undo it all.</p>
         <div class="stmt-stepper" id="stmt-stepper" role="list"></div>
       </div>
 
@@ -2112,6 +2112,8 @@
         </div>
 
         <div class="card stmt-bank-only" id="stmt-digits-card" hidden></div>
+
+        <div class="card" id="stmt-s1-undone" hidden><div id="stmt-s1-undone-body"></div></div>
 
         <div class="card" id="stmt-upload-card">
           <h2 style="margin-top:0;" class="stmt-bank-only" data-i18n="stmt.s1.title">Upload your statements</h2>
@@ -2369,21 +2371,6 @@
     </div>
   </div>
 
-  <div id="rates-add-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
-    <div class="currency-modal">
-      <div class="currency-modal-header">
-        <span data-i18n="rates.addTitle">Add an exchange rate</span>
-        <button type="button" id="rates-add-modal-close" class="currency-modal-close">✕</button>
-      </div>
-      <label for="rates-add-currency" data-i18n="rates.addCurrency">Currency</label>
-      <select id="rates-add-currency"></select>
-      <label for="rates-add-month" data-i18n="rates.addMonth">Month</label>
-      <input type="month" id="rates-add-month">
-      <p class="hint error-text" role="alert" id="rates-add-error"></p>
-      <button type="button" class="primary" id="rates-add-next" data-i18n="rates.addNext">Next: type the rate</button>
-    </div>
-  </div>
-
   <div id="rates-usd-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
@@ -2419,6 +2406,7 @@
           <button type="button" id="drilldown-period-next" class="period-nav-btn" hidden data-i18n-aria-label="period.next" aria-label="Next period">›</button>
         </div>
         <div class="drilldown-header-actions">
+          <button type="button" class="icon-btn" id="drilldown-edit-btn" hidden data-i18n-aria-label="drill.modifyBudget" aria-label="Modify budget"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>
           <div class="drilldown-menu-wrap">
             <button type="button" id="drilldown-menu-btn" class="drilldown-menu-btn" data-i18n-aria-label="drill.budgetOptions" aria-label="Budget options" hidden>⋯</button>
             <div id="drilldown-menu" class="drilldown-menu" hidden>
@@ -2916,8 +2904,6 @@
           <label for="bank-lender" id="bank-lender-label" data-i18n="bank.lender">Bank (who lent it)</label>
           <input type="text" id="bank-lender" list="bank-lender-list" data-i18n-placeholder="bank.lenderPlaceholder" placeholder="The bank's name">
           <datalist id="bank-lender-list"></datalist>
-          <label for="bank-description" data-i18n="field.description">Description</label>
-          <input type="text" id="bank-description" data-i18n-placeholder="common.optional" placeholder="Optional">
           <label for="bank-amount" id="bank-amount-label" data-i18n="field.amount">Amount</label>
           <input type="text" inputmode="decimal" id="bank-amount" placeholder="0.00">
           <label for="bank-currency" data-i18n="field.currency">Currency</label>
@@ -2947,6 +2933,27 @@
             <label for="bank-account" data-i18n="bank.account">Account it arrived in</label>
             <select id="bank-account"></select>
           </div>
+          <!-- Optional parts folded behind one row (owner, 2026-12-31): opens by itself when one has a value or an error. -->
+          <button type="button" class="more-details-toggle more-details-arrow" id="bank-more-toggle" aria-expanded="false" aria-controls="bank-more-body">
+            <span class="more-details-title" data-i18n="entry.moreDetails">More details</span>
+          </button>
+          <div id="bank-more-body" hidden>
+            <label for="bank-description" data-i18n="field.description">Description</label>
+            <input type="text" id="bank-description" data-i18n-placeholder="common.optional" placeholder="Optional">
+            <div id="bank-more-calc">
+              <label for="bank-gen-grace" data-i18n="bank.grace">Grace period: how many payment periods before the installments (0 = none)</label>
+              <input type="text" inputmode="numeric" id="bank-gen-grace" placeholder="0" value="0">
+              <div id="bank-gen-grace-type-box" hidden>
+                <label for="bank-gen-grace-type" data-i18n="bank.graceType">During the grace period</label>
+                <select id="bank-gen-grace-type">
+                  <option value="partial" selected data-i18n="bank.gracePartial">Pay interest only</option>
+                  <option value="total" data-i18n="bank.graceTotal">No payments (the interest is added to the loan)</option>
+                </select>
+              </div>
+              <label for="bank-gen-fee" data-i18n="bank.feePer">Insurance / fees per installment (optional)</label>
+              <input type="text" inputmode="decimal" id="bank-gen-fee" placeholder="0.00">
+            </div>
+          </div>
         </div>
         <div id="bank-mode-box">
           <strong data-i18n="bank.mode">How do you want to enter it?</strong>
@@ -2973,15 +2980,6 @@
             <option value="semiannual" data-i18n="bank.freqSemiannual">Every 6 months</option>
             <option value="yearly" data-i18n="bank.freqYearly">Yearly</option>
           </select>
-          <label for="bank-gen-grace" data-i18n="bank.grace">Grace period: how many payment periods before the installments (0 = none)</label>
-          <input type="text" inputmode="numeric" id="bank-gen-grace" placeholder="0" value="0">
-          <div id="bank-gen-grace-type-box" hidden>
-            <label for="bank-gen-grace-type" data-i18n="bank.graceType">During the grace period</label>
-            <select id="bank-gen-grace-type">
-              <option value="partial" selected data-i18n="bank.gracePartial">Pay interest only</option>
-              <option value="total" data-i18n="bank.graceTotal">No payments (the interest is added to the loan)</option>
-            </select>
-          </div>
           <div id="bank-gen-payment-block" hidden>
             <label for="bank-gen-payment" data-i18n="bank.paymentRequired">Installment total (what the bank charges each time)</label>
             <input type="text" inputmode="decimal" id="bank-gen-payment" placeholder="0.00">
@@ -2995,8 +2993,6 @@
               <option value="period" data-i18n="bank.ratePeriod">Per payment period (for monthly payments, the monthly rate)</option>
             </select>
           </div>
-          <label for="bank-gen-fee" data-i18n="bank.feePer">Insurance / fees per installment (optional)</label>
-          <input type="text" inputmode="decimal" id="bank-gen-fee" placeholder="0.00">
           <p class="hint" id="bank-gen-implied"></p>
           <button type="button" class="add-inline" id="bank-gen-btn" data-i18n="bank.generate">Fill the rows</button>
         </div>
@@ -3278,6 +3274,7 @@
           <select id="balance-check-currency" hidden></select>
           <input type="text" id="balance-check-input" data-i18n-placeholder="balance.checkPlaceholder" placeholder="What the real app/statement shows (− if negative)">
           <p class="hint" id="balance-check-result"></p>
+          <button type="button" class="add-inline" id="balance-check-use" hidden data-i18n="balance.useNumber">Use this number</button>
         </div>
 
         <div id="balance-stmt-tip" class="balance-stmt-tip" hidden>
@@ -3285,8 +3282,8 @@
           <button type="button" class="add-inline" id="balance-stmt-tip-btn" data-i18n="balance.stmtTipBtn">Read a statement ›</button>
         </div>
         <button type="button" class="add-inline" id="inproc-open-btn" data-i18n="inproc.open">Add up payments in process…</button>
-        <h3 class="balance-section-title" data-i18n="balance.starting">Starting balances</h3>
-        <p class="hint" id="balance-starting-hint" data-i18n="balance.startingHint">One per currency the account holds. Type what the account holds at that moment: for today, that is right now, at this time of day. Only entries after that moment change the balance; earlier ones are ignored.</p>
+        <div class="info-row"><h3 class="balance-section-title has-info" data-i18n="balance.starting">Starting balances</h3><button type="button" class="info-btn" data-info="startBal" data-i18n-aria-label="info.startBal.name" aria-label="About Starting balances" aria-expanded="false"></button></div>
+        <p class="hint" id="balance-starting-hint" data-i18n="balance.startingHint">Type what your bank shows right now, in each currency (0 if none). Entries after today will change it.</p>
         <div id="balance-rows"></div>
         <button type="button" class="add-inline" id="balance-add-row-btn" data-i18n="balance.addCurrency">+ Add another currency</button>
 
@@ -3806,6 +3803,7 @@
           <button type="button" id="wc-back-btn" data-i18n="tour.back">Back</button>
           <button type="button" class="primary" id="wc-next-btn" data-i18n="welcome.next">Next</button>
         </div>
+        <button type="button" class="add-inline welcome-start-now" hidden id="wc-start-btn" data-i18n="welcome.startNow">Start using the app</button>
       </div>
 
       <div id="welcome-fits" hidden>
@@ -3828,6 +3826,7 @@
           <button type="button" class="primary" id="wf-next-btn" data-i18n="welcome.next">Next</button>
         </div>
         <button type="button" class="add-inline" id="wf-skip-btn" data-i18n="wp.skip">Skip this step</button>
+        <button type="button" class="add-inline welcome-start-now" id="wf-start-btn" data-i18n="welcome.startNow">Start using the app</button>
       </div>
 
       <div id="welcome-accounts" hidden>
@@ -3857,6 +3856,7 @@
             <button type="button" id="wa-back-btn" data-i18n="tour.back">Back</button>
             <button type="button" class="primary" id="wa-next-btn" data-i18n="welcome.next">Next</button>
           </div>
+          <button type="button" class="add-inline welcome-start-now" id="wa-start-btn" data-i18n="welcome.startNow">Start using the app</button>
         </div>
         <div id="wa-bank" hidden>
           <button type="button" class="icon-btn" id="wa-bank-back" data-i18n-aria-label="wa.banksBack" aria-label="Back to banks"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
@@ -3908,6 +3908,7 @@
           <button type="button" id="wp-back-btn" data-i18n="tour.back">Back</button>
           <button type="button" class="primary" id="wp-next-btn" data-i18n="welcome.next">Next</button>
         </div>
+        <button type="button" class="add-inline welcome-start-now" id="wp-start-btn" data-i18n="welcome.startNow">Start using the app</button>
       </div>
 
       <div id="welcome-saving" class="welcome-saving" role="status" hidden>
@@ -4248,7 +4249,7 @@
           <p class="hint" style="margin:0 0 6px;font-weight:600;" data-i18n="paid.newTitle">Not logged yet? Record it now</p>
           <button type="button" id="paid-new-save" class="primary" data-i18n="paid.newSave">Record the payment…</button>
         </div>
-        <p class="hint" style="margin:10px 0 0;font-weight:600;" data-i18n="paid.orPick">Or pick an entry you already logged</p>
+        <p class="hint" id="paid-picker-or" style="margin:10px 0 0;font-weight:600;" data-i18n="paid.orPick">Or pick an entry you already logged</p>
         <div id="paid-picker-list"></div>
         <p class="hint" id="paid-picker-empty" hidden data-i18n="paid.empty">No confirmed entries this month yet.</p>
         <p class="hint error-text" role="alert" id="paid-picker-error"></p>
@@ -4469,13 +4470,24 @@
 
         <label data-i18n="trips.dates">Dates</label>
         <div><input type="date" id="trip-start"><input type="date" id="trip-end"></div>
-        <p class="hint" data-i18n="trips.datesHint">Tap the first day, then the last. A single day needs only the first.</p>
+        <p class="hint" data-i18n="trips.datesHint">Tap the first day, then the last. For a single day, tap only the first.</p>
         <p class="stmt-note warn" id="trip-oneday-note" hidden></p>
 
+        <label for="trip-budget" data-i18n="trips.budget">Budget (optional)</label>
+        <input type="text" inputmode="decimal" id="trip-budget" placeholder="0.00">
+        <p class="hint" data-i18n="trips.budgetHint">Only a guide for this trip or event.</p>
+        <p class="hint" id="trip-budget-cur"></p>
+
+        <!-- The trip's less-used choices fold behind one row (owner, 2026-12-31); it says what differs from the usual. -->
+        <button type="button" class="more-details-toggle" id="trip-more-toggle" aria-expanded="false" aria-controls="trip-more-body">
+          <span class="more-details-title" data-i18n="entry.moreDetails">More details</span>
+          <span class="more-details-sum" id="trip-more-sum" hidden></span>
+        </button>
+        <div id="trip-more-body" hidden>
         <label id="trip-currency-label" data-i18n="trips.currency">Currency of this trip</label>
         <input type="hidden" id="trip-currency" value="PEN">
         <div class="currency-chips" id="trip-currency-chips" role="group" aria-labelledby="trip-currency-label"></div>
-        <p class="hint" data-i18n="trips.currencyHint">Totals are shown in this currency.</p>
+        <p class="hint" data-i18n="trips.currencyHint">The trip’s totals and budget use this currency. Expenses in other currencies are converted at your saved exchange rates.</p>
         <p class="hint" id="trip-rate-warning" hidden>
           <span id="trip-rate-warning-text">⚠️ No exchange rate on file yet.</span>
           <span class="add-inline" id="trip-rate-warning-link" data-i18n="budgetModal.setOne">Set one</span>
@@ -4495,10 +4507,6 @@
           <p class="hint" id="trip-debtcur-hint"></p>
         </div>
 
-        <label for="trip-budget" data-i18n="trips.budget">Budget (optional)</label>
-        <input type="text" inputmode="decimal" id="trip-budget" placeholder="0.00">
-        <p class="hint" data-i18n="trips.budgetHint">Only a guide for this trip or event.</p>
-
 <div id="trip-alert-fields">
         <label for="trip-alerts" data-i18n="budgetModal.alertAt">Alert at (%)</label>
         <input type="text" id="trip-alerts" placeholder="75, 100">
@@ -4514,6 +4522,7 @@
           </div>
           <div class="tags-list" id="trip-inbudgets-chips" data-err-group="1" hidden></div>
           <p class="hint" id="trip-inbudgets-hint"></p>
+        </div>
         </div>
 
         <p class="hint error-text" id="trip-form-error" role="alert"></p>
@@ -5241,6 +5250,7 @@
       <button type="button" class="cancel-edit-btn" id="cat-cancel-btn" data-i18n="common.cancel">Cancel</button>
       <div id="cat-manage" hidden>
         <p class="hint" data-i18n="categories.hideHint">Hide keeps past records intact but removes the category from every list you pick from. Delete removes it for good; if entries use it, you choose where they move.</p>
+        <button type="button" class="cancel-edit-btn" id="cat-merge-btn" data-i18n="categories.mergeOpen">Merge into another category…</button>
         <button type="button" class="cancel-edit-btn" id="cat-hide-btn" data-i18n="categories.hide">Hide</button>
         <button type="button" class="delete-entry-btn" id="cat-delete-btn" data-i18n="categories.delete">Delete</button>
         <div id="cat-reassign" hidden>
@@ -5335,6 +5345,12 @@
       <div class="currency-modal-header">
         <span id="rate-modal-title" data-i18n="rateModal.title">Exchange rate</span>
         <button type="button" id="rate-modal-close" class="currency-modal-close">✕</button>
+      </div>
+      <div id="rate-pick" hidden>
+        <label for="rate-pick-currency" data-i18n="rates.addCurrency">Currency</label>
+        <select id="rate-pick-currency"></select>
+        <label for="rate-pick-month" data-i18n="rates.addMonth">Month</label>
+        <input type="month" id="rate-pick-month">
       </div>
       <p class="hint" id="rate-modal-subtitle"></p>
 
