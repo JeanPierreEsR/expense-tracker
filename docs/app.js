@@ -27573,6 +27573,8 @@ function openCatModal_(cat) {
   const manageable = !!cat && cat.key !== "other";
   document.getElementById("cat-manage").hidden = !manageable;
   if (manageable) document.getElementById("cat-hide-btn").textContent = tr(catHidden_(cat) ? "categories.show" : "categories.hide");
+  // Merging needs another category of the same kind to move to.
+  document.getElementById("cat-merge-btn").hidden = !manageable || !meta.categories.some((c) => c.type === cat.type && c.id !== cat.id);
   updateCatPreview_();
   const backdrop = document.getElementById("cat-modal-backdrop");
   bringModalToFront_(backdrop);
@@ -27666,6 +27668,8 @@ document.getElementById("cat-hide-btn").addEventListener("click", async () => {
 
 // Where a deleted category's records can move: any other category of the same type.
 function showCatReassign_(cat, hintKey, n) {
+  const merging = hintKey === "categories.mergeHint" || hintKey === "categories.mergeHintNone";
+  document.getElementById("cat-reassign-btn").textContent = tr(merging ? "categories.merge" : "categories.moveAndDelete");
   const sel = document.getElementById("cat-reassign-select");
   sel.innerHTML = "";
   sortedCategories_(meta.categories.filter((c) => c.type === cat.type && c.id !== cat.id)).forEach((c) => {
@@ -27676,7 +27680,19 @@ function showCatReassign_(cat, hintKey, n) {
   });
   document.getElementById("cat-reassign-hint").textContent = tr(hintKey, { n, name: cat.name });
   document.getElementById("cat-reassign").hidden = false;
+  if (merging) { try { document.getElementById("cat-reassign").scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* old browsers */ } }
 }
+
+// "Merge into another category…": the same step Delete opens when entries use the category, with "Merge" on its button.
+// The server's rule is the same as Delete's (deleteCategory with reassign_to), so nothing new is needed there.
+document.getElementById("cat-merge-btn").addEventListener("click", () => {
+  if (!catModalState || !catModalState.id) return;
+  document.getElementById("cat-form-error").textContent = "";
+  const cat = meta.categories.find((c) => c.id === catModalState.id);
+  if (!cat) return;
+  const n = categoryCounts_[cat.id] || 0;
+  showCatReassign_(cat, n > 0 ? "categories.mergeHint" : "categories.mergeHintNone", n);
+});
 
 document.getElementById("cat-delete-btn").addEventListener("click", async () => {
   if (!catModalState || !catModalState.id) return;
