@@ -56,10 +56,10 @@ test("Telegram: partly applied keeps what was applied, names the failed words an
 });
 
 test("Telegram: an unknown friend gets the short answer and an Add button; the tap adds once and applies the reply", () => {
-  for (const lang of ["en", "es"]) {
+  for (const [lang, words] of [["en", "split equal Zoe"], ["es", "repartir igual Zoe"], ["en", "split Zoe"], ["es", "repartir Zoe"]]) {   // a name alone is an equal split
     const { rt, pending, reply, tap, friends, entry } = tgSetup(lang);
     const before = friends().length;
-    const out = reply(lang === "es" ? "repartir igual Zoe" : "split equal Zoe");
+    const out = reply(words);
     assert.equal(out[0].text, lang === "es" ? 'No conozco a "Zoe". Revisa el nombre o agrégalo.' : 'I don\'t know "Zoe". Check the name, or add it.');
     const btn = buttonOf(out[0]);
     assert.equal(btn.text, lang === "es" ? "Agregar a Zoe" : "Add Zoe");

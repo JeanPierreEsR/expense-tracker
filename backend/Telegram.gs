@@ -2070,7 +2070,8 @@ function parseSplitCommand_(entry, text) {
   var assigned = 0;
   for (var j = 0; j < parts.length; j++) {
     var m = parseSplitPart_(parts[j]);
-    if (!m) { if (parts.length === 1 && !/\d/.test(parts[j])) friendOrNote_(parts[j]); return null; }   // "split Zoe": a name alone, no amount
+    // "split Zoe": one name alone, no amount, is an equal split, like tapping a name in the app.
+    if (!m) return parts.length === 1 && !/\d/.test(parts[j]) ? parseSplitCommand_(entry, 'equal ' + parts[j]) : null;
     var friend2 = friendOrNote_(m.name);
     if (!friend2) return null;
     var amt = splitPartAmount_(m, entry);
