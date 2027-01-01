@@ -26476,7 +26476,25 @@ document.getElementById("pm-delete-btn").addEventListener("click", async () => {
   errorEl.textContent = "";
   const pm = meta.paymentMethods.find((p) => p.id === pmModalState.id);
   const one = pmRemoveOne_();
-  if (!pm || (!practiceNoConfirm_(isPracticeAccountName_(pm.nickname)) && !await askConfirmApp_(tr(one ? "accounts.confirmRemove" : "accounts.confirmDelete", { name: pm.nickname }), tr("confirmBtn.remove")))) return;
+  if (!pm) return;
+  if (!practiceNoConfirm_(isPracticeAccountName_(pm.nickname))) {
+    // The question says what will really happen: the server's own count of what uses the account (getPaymentMethodUse), with a
+    // "Loading…" while it is read; if that fails, or the backend is older, today's question.
+    let use = null;
+    if (one && meta.capabilities.pmUse) {
+      const loading = tr("common.loading");
+      showToast_(loading, true);
+      try { use = await callApi("getPaymentMethodUse", { id: pm.id }); } catch (err) { use = null; }
+      hideToast_(loading);
+      if (!pmModalState || pmModalState.id !== pm.id) return;   // the window was closed meanwhile
+    }
+    let text = tr(one ? "accounts.confirmRemove" : "accounts.confirmDelete", { name: pm.nickname }), label = tr("confirmBtn.remove");
+    if (use && !use.rail && typeof use.used === "number") {   // (one linked to Yape / Plin keeps its refusal: the old question, then the server says no)
+      if (use.used > 0) { text = tr(use.entries > 0 ? "accounts.askHideEntries" : "accounts.askHideHistory", { name: pm.nickname }); label = tr("confirmBtn.hide"); }
+      else { text = tr("accounts.askDeleteUnused", { name: pm.nickname }); label = tr("confirmBtn.delete"); }
+    }
+    if (!await askConfirmApp_(text, label)) return;
+  }
   // Saving standard: back to the list at once; the account's row says "Deleting…" until the server is done.
   markDeleting_("pm:" + pm.id);
   closePmModal_();
