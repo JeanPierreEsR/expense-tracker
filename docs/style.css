@@ -4727,6 +4727,24 @@ body.company-demo::before {
   content: ""; position: fixed; left: 0; right: 0; top: env(safe-area-inset-top, 0px); height: 3px; background: var(--warn); z-index: var(--z-demo-line); pointer-events: none;
 }
 body.company-demo #more-signout-btn { display: none; }
+/* The review copies (company-demo/review.js): the line is a real bar that opens the to-do menu; everything else starts under it. */
+body.review-copy::before { content: none; }
+body.review-copy { --review-bar: calc(36px + env(safe-area-inset-top, 0px)); }
+#review-bar { position: fixed; left: 0; right: 0; top: 0; height: var(--review-bar); padding: env(safe-area-inset-top, 0px) 12px 0; border: 0; width: 100%; background: var(--warn-border); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; z-index: var(--z-demo-line); cursor: pointer; }
+#review-panel { position: fixed; left: 0; right: 0; top: var(--review-bar); bottom: 0; z-index: var(--z-demo-line); background: var(--white); padding: 12px 16px calc(24px + env(safe-area-inset-bottom, 0px)); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+#review-panel p { margin: 6px 0; }
+#review-panel textarea { width: 100%; font: inherit; font-size: 1rem; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-sm); }
+.review-note { padding: 10px 12px; background: var(--warn-bg); border-radius: var(--r-sm); font-weight: 600; }
+.review-tasks { list-style: none; margin: 12px 0; padding: 0; }
+.review-tasks li { padding: 10px 0; border-top: 1px solid var(--border); }
+.review-tasks li.done > p { color: var(--muted); }
+.review-row { display: flex; flex-wrap: wrap; gap: 4px 16px; align-items: center; }
+#review-panel .review-here, .review-row .add-inline, .review-row .add-inline + .add-inline { margin: 0; padding: 0; min-height: 44px; }
+.review-said { display: flex; justify-content: space-between; align-items: center; gap: 12px; border-top: 1px solid var(--border); }
+.review-said > div { min-width: 0; overflow-wrap: anywhere; }
+.review-said .add-inline { margin: 0; padding-right: 0; min-height: 44px; flex: none; }
+body.review-copy .welcome-overlay, body.review-copy .currency-modal-backdrop { top: var(--review-bar); }
+body.review-copy .currency-modal.expanded, body.review-copy .currency-modal.currency-screen { height: 100%; max-height: 100%; padding-top: 16px; }
 .more-demo-card { border: 1px solid var(--warn-border); background: var(--warn-bg-soft); }
 .more-demo-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
 .more-demo-actions .add-inline, .more-demo-actions button.primary + button { margin: 0; }

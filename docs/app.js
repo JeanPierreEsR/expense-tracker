@@ -19786,6 +19786,7 @@ function refreshExtrasRow_() {
   const owner = perfIsOwnerCopy_();
   document.getElementById("more-perf-btn").hidden = !owner;
   refreshPerfShareRow_();
+  document.getElementById("more-review-btn").hidden = !owner || companyDemoOn_();   // the owner's manual revision of the app (2027-01-01)
   document.getElementById("more-preview-welcome-btn").hidden = !owner;   // friends see the real welcome flow; only the owner previews it
   // Bank emails: everyone (since 2026-11-03 it also holds "Not captured automatically", useful even when e-mail reading is off).
   document.getElementById("more-bank-mail-btn").hidden = false;
@@ -19936,7 +19937,8 @@ function updateBarClosed_() {
 }
 // Stacks the fixed bars at the top (all are position:fixed): the new-screens bar, the server-update bar, the failed-save bar.
 function stackTopBanners_() {
-  let top = 0;
+  const reviewBar = document.getElementById("review-bar");   // only on a review copy (company-demo/review.js): always the first one
+  let top = reviewBar ? reviewBar.getBoundingClientRect().height : 0;
   ["update-banner", "backend-update-banner", "save-failed-banner", "save-waiting-banner", "pull-update-hint"].forEach((id) => {
     const el = document.getElementById(id);
     if (!el || el.hidden) return;
@@ -29280,8 +29282,12 @@ const COMPANY_DEMO_API_ = "demo:company";
 function companyDemoOn_() { try { return localStorage.getItem("etCompanyDemo") === "on"; } catch (e) { return false; } }
 // Two test copies, each with its own data (owner, 2026-12-23): "construction" and "dental". Construction keeps the names it always had,
 // so a test copy already on a phone goes on as it was.
-function companyDemoKind_() { try { return localStorage.getItem("etCompanyDemoKind") === "dental" ? "dental" : "construction"; } catch (e) { return "construction"; } }
-const companyDemoName_ = (base, kind) => ((kind || companyDemoKind_()) === "dental" ? base + "-dental" : base);
+// And two review copies (owner, 2027-01-01): a PERSON's copy for the owner's manual revision of the app, with its own to-do menu
+// (docs/company-demo/review.js). Opened from More → Review the app as a new person.
+const COMPANY_DEMO_KINDS_ = ["construction", "dental", "review-new", "review-setup"];
+function companyDemoKind_() { try { const k = localStorage.getItem("etCompanyDemoKind"); return COMPANY_DEMO_KINDS_.includes(k) ? k : "construction"; } catch (e) { return "construction"; } }
+const reviewCopyOn_ = () => companyDemoOn_() && /^review-/.test(companyDemoKind_());
+const companyDemoName_ = (base, kind) => { const k = kind || companyDemoKind_(); return k === "construction" ? base : base + "-" + k; };
 const companyDemoSearchDb_ = () => companyDemoName_("expense-tracker-company-demo");
 function companyDemoSwapDb_() {
   return new Promise((resolve, reject) => {
@@ -29307,15 +29313,19 @@ async function companyDemoSwap_(key, value) {
 const companyDemoDump_ = () => { const o = {}; for (let i = 0; i < localStorage.length; i++) { const k = localStorage.key(i); o[k] = localStorage.getItem(k); } return o; };
 function companyDemoLoad_(o) { localStorage.clear(); Object.keys(o || {}).forEach((k) => localStorage.setItem(k, o[k])); }
 // What a new test copy starts with on the phone: signed in to the engine, the live screens, Spanish (the language picker still works).
-const companyDemoStart_ = (kind) => ({ etCompanyDemo: "on", etCompanyDemoKind: kind, apiUrl: COMPANY_DEMO_API_, accessCode: "company-test-copy", etChannel: "live", lang: "es" });
+const companyDemoStart_ = (kind) => Object.assign({ etCompanyDemo: "on", etCompanyDemoKind: kind, apiUrl: COMPANY_DEMO_API_, accessCode: "company-test-copy", etChannel: "live", lang: "es" },
+  // "Just set up": what the welcome leaves on the phone once it is answered (the sharing question with "No, thanks").
+  kind === "review-setup" ? { etOnboarded: "1", recentCurrencies: JSON.stringify(["PEN", "USD", "EUR"]), perfShare: JSON.stringify({ on: false, asked: true, owner: false, scope: PerfShare.SCOPE }) } : {});
 const companyDemoReload_ = () => location.replace(location.pathname + "?cb=" + Date.now());
 
 async function companyDemoEnter_() {
   if (pendingSaveCount_()) { await showAppMessage_(tr("demo.waitSaves")); return; }
   const pick = await askConfirmApp_(tr("demo.pick"), tr("demo.pickConstruction"), { plain: true, choices: [{ label: tr("demo.pickDental"), value: "dental" }] });
   if (!pick) return;
-  const kind = pick === "dental" ? "dental" : "construction";
-  const msg = document.getElementById("business-demo-msg");
+  if (!await companyDemoOpen_(pick === "dental" ? "dental" : "construction")) document.getElementById("business-demo-msg").textContent = tr("demo.cannotOpen");
+}
+// Keeps the real copy's settings aside, puts the test copy's in their place and reloads the app into it. false = nothing was changed.
+async function companyDemoOpen_(kind) {
   try {
     const real = companyDemoDump_();
     await companyDemoSwap_("real", real);
@@ -29325,8 +29335,9 @@ async function companyDemoEnter_() {
     companyDemoLoad_(demo || companyDemoStart_(kind));
     localStorage.setItem("etCompanyDemo", "on");
     localStorage.setItem("etCompanyDemoKind", kind);
-  } catch (e) { msg.textContent = tr("demo.cannotOpen"); return; }
+  } catch (e) { return false; }
   companyDemoReload_();
+  return true;
 }
 async function companyDemoExit_() {
   const real = await companyDemoSwap_("real").catch(() => null);
@@ -29340,9 +29351,12 @@ async function companyDemoExit_() {
 async function companyDemoReset_() {
   const start = await askConfirmApp_(tr("demo.resetAsk"), tr("demo.resetData"), { plain: true, choices: [{ label: tr("demo.resetEmpty"), value: "empty" }] });
   if (!start) return;
+  await companyDemoResetTo_(start === true ? "data" : "empty");
+}
+async function companyDemoResetTo_(start) {
   const kind = companyDemoKind_();
   showToast_(tr("demo.resetting"), true);
-  try { await companyDemoAsk_("reset", { kind, start: start === true ? "data" : "empty" }); }
+  try { await companyDemoAsk_("reset", { kind, start, sourcesUrl: companyDemoSources_() }); }
   catch (e) { await showAppMessage_(tr("demo.bootFailed", { error: e.message })); return; }
   const keepLang = localStorage.getItem("lang");
   companyDemoLoad_(Object.assign(companyDemoStart_(kind), keepLang ? { lang: keepLang } : {}));
@@ -29350,13 +29364,15 @@ async function companyDemoReset_() {
   companyDemoReload_();
 }
 
+const appFilesVersion_ = () => (/[?&]v=([^&]+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src || "") || [])[1] || "";
+// The test server serves its own backend files (tests/harness/server.js); the real site takes them from GitHub.
+const companyDemoSources_ = () => (/\.github\.io$/.test(location.hostname) ? "" : "/company-demo-sources.json");
 // The worker: started on the first request, one message per request, answered in order.
 let companyDemoWorker_ = null, companyDemoSeq_ = 0, companyDemoBoot_ = null;
 const companyDemoWaiting_ = new Map();
 function companyDemoAsk_(type, extra) {
   if (!companyDemoWorker_) {
-    const v = (/[?&]v=([^&]+)/.exec((document.querySelector('script[src*="app.js"]') || {}).src || "") || [])[1] || "";
-    companyDemoWorker_ = new Worker("company-demo/worker.js?v=" + v);
+    companyDemoWorker_ = new Worker("company-demo/worker.js?v=" + appFilesVersion_());
     companyDemoWorker_.onmessage = (ev) => {
       const w = companyDemoWaiting_.get(ev.data.id);
       if (!w) return;
@@ -29373,14 +29389,17 @@ function companyDemoAsk_(type, extra) {
 // Stands in for fetch(apiUrl, …) in callApiOnce_: the same request text, the engine's reply.
 async function companyDemoFetch_(url, opts) {
   if (!companyDemoBoot_) {
-    // The test server serves its own backend files (tests/harness/server.js); the real site takes them from GitHub.
-    companyDemoBoot_ = companyDemoAsk_("boot", { kind: companyDemoKind_(), sourcesUrl: /\.github\.io$/.test(location.hostname) ? "" : "/company-demo-sources.json" });
+    companyDemoBoot_ = companyDemoAsk_("boot", { kind: companyDemoKind_(), sourcesUrl: companyDemoSources_() });
     companyDemoBoot_.catch(() => { companyDemoBoot_ = null; });
   }
   let text;
   try {
     await companyDemoBoot_;
-    text = (await companyDemoAsk_("call", { body: opts.body, action: opts.action })).text;
+    const t0 = Date.now();
+    const out = await companyDemoAsk_("call", { body: opts.body, action: opts.action });
+    text = out.text;
+    // A review copy answers as late as the real server does on a phone (the same sum as SLOW=1 on the test server), unless switched off.
+    if (reviewCopyOn_() && localStorage.getItem("etReviewFast") !== "1") await sleep(Math.max(0, 2300 + 100 * out.reads + out.cells / 100 - (Date.now() - t0)));
   } catch (e) {
     text = JSON.stringify({ ok: false, error: tr("demo.bootFailed", { error: e.message }) });
   }
@@ -29394,7 +29413,18 @@ async function companyDemoFetch_(url, opts) {
   document.getElementById("business-demo-open").addEventListener("click", companyDemoEnter_);
   document.getElementById("more-demo-exit").addEventListener("click", companyDemoExit_);
   document.getElementById("more-demo-reset").addEventListener("click", companyDemoReset_);
+  document.getElementById("more-review-btn").addEventListener("click", reviewCopyEnter_);
+  if (reviewCopyOn_()) {   // its bar and to-do menu; the card in More stays as the way out if this file cannot load
+    const s = document.createElement("script");
+    s.src = "company-demo/review.js?v=" + appFilesVersion_();
+    document.head.appendChild(s);
+  }
 })();
+async function reviewCopyEnter_() {
+  if (pendingSaveCount_()) { await showAppMessage_(tr("demo.waitSaves")); return; }
+  const pick = await askConfirmApp_(tr("reviewCopy.pick"), tr("reviewCopy.new"), { plain: true, choices: [{ label: tr("reviewCopy.setup"), value: "setup" }] });
+  if (pick && !await companyDemoOpen_(pick === "setup" ? "review-setup" : "review-new")) await showAppMessage_(tr("demo.cannotOpen"));
+}
 
 async function refreshBusinessList_() {
   const errorEl = document.getElementById("business-error");

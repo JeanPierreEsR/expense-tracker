@@ -154,7 +154,8 @@
     "UrlFetchApp", "ScriptApp", "MailApp", "GmailApp", "Gmail", "DriveApp", "Logger"];
 
   // sources = { fakeGoogle: <fake-google.js text>, files: [{ name, source }] } (the .gs files, any order); snapshot = what snapshot() gave.
-  function create(sources, snapshot) {
+  // personal = a brand-new PERSON's copy (the review copies, 2027-01-01) instead of a company's.
+  function create(sources, snapshot, personal) {
     const fake = loadFakeGoogle_(sources.fakeGoogle);
     const svc = fake.buildServices({ verbose: false });
     const gs = sources.files.slice().sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0)).map((f) => f.source + "\n;\n").join("");
@@ -166,9 +167,10 @@
       // A brand-new COMPANY copy, built the way the installer builds one (FEATURES set while seeding: the short starter lists), with the
       // company mark (CompanyCopy.gs) — the same as the test server's COMPANY_COPY=1.
       svc.props.set("FEATURES", "gmail,keepawake");
-      svc.props.set("COMPANY_COPY", "yes");
+      if (!personal) svc.props.set("COMPANY_COPY", "yes");
       enter("setupSpreadsheet(); seedStarterData();");
-      enter("setSetting_('company_copy', 'yes')");
+      if (personal) svc.ss.getSheetByName("Friends").rows.length = 1;   // the starter seeding's sample friends, which an installed copy never has
+      else enter("setSetting_('company_copy', 'yes')");
     }
     svc.props.set("ACCESS_CODE", ACCESS_CODE);
 
@@ -184,6 +186,8 @@
       },
       run: (code) => enter(code),
       snapshot: () => snapshot_(svc),
+      // What the requests have read so far (sheet reads, cells): how long the real server would have taken is worked out from it.
+      work: () => ({ reads: (fake.stats || {}).reads || 0, cells: (fake.stats || {}).cellsRead || 0 }),
       rows: (name) => enter("getAllRows(" + JSON.stringify(name) + ")")
     };
     return engine;

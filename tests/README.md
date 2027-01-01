@@ -61,6 +61,11 @@ Playwright as the screen-fit check; `SHOTS=<folder>` saves screenshots; `ONLY=fi
 Projections and Loans with no internet). Run it before any change to `docs/sw.js`; `ship.sh` runs only the
 quick `tests/backend/offline-copy.test.js`.
 
+## Review copies (2027-01-01)
+
+More → "Review the app as a new person" on the owner's copy opens the review copies inside the browser, on the backend files of this folder
+(`/company-demo-sources.json`). `tests/backend/review-copy-browser.test.js` walks them; the menu and its to-dos are in `docs/company-demo/review.js`.
+
 ## Journeys: months of use in an afternoon (2026-11-17)
 
 A made-up person starts from zero on their own test copy and lives through 6-12 months while the app's clock moves forward, so the
