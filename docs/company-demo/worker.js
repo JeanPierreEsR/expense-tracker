@@ -2,15 +2,21 @@
 // (engine-core.js), answers the app's requests one at a time, and keeps the test copy's Sheet in this phone's IndexedDB between two
 // openings. The backend code comes from GitHub (the newest commit on main, the same files the installer uses) and is kept on the
 // phone, so later openings are fast and work offline. It never calls Google: the "Google" in here is the in-memory fake.
-/* global importScripts, DemoEngineCore, DemoSeed, DemoSeedDental */
+// Since 2027-01-01 it also runs the two review copies (a PERSON's copy, not a company's; docs/company-demo/review.js).
+/* global importScripts, DemoEngineCore, DemoSeed, DemoSeedDental, DemoSeedReview */
 const V = self.location.search;   // the app's version (?v=…), so a new deploy never runs with an old engine kept by the browser
-importScripts("engine-core.js" + V, "seed.js" + V, "seed-dental.js" + V);
+importScripts("engine-core.js" + V, "seed.js" + V, "seed-dental.js" + V, "seed-review.js" + V);
 
 const REPO = "JeanPierreEsR/expense-tracker";
 const DB_NAME = "company-test-copy", STORE = "kv";
 let engine = null;
-let kind = "construction";   // which test copy: "construction" or "dental" (owner, 2026-12-23), each with its own Sheet on the phone
-const snapKey_ = () => (kind === "dental" ? "snapshot-dental" : "snapshot");
+// Which test copy, each with its own Sheet on the phone: "construction", "dental" (owner, 2026-12-23), "review-new" (a person who has
+// never opened the app) or "review-setup" (the welcome done, no entries yet).
+const KINDS = ["construction", "dental", "review-new", "review-setup"];
+let kind = "construction";
+const kind_ = (k) => (KINDS.includes(k) ? k : "construction");
+const personal_ = () => /^review-/.test(kind);
+const snapKey_ = () => (kind === "construction" ? "snapshot" : "snapshot-" + kind);
 let sourcesUrl = "";   // the test server gives its own local files instead of GitHub's (see tests/harness/server.js)
 
 function db_() {
@@ -80,8 +86,9 @@ function persist_() {
 // A new test copy: "empty" = a brand-new company copy (its welcome by sector runs); "data" = the made-up company of seed.js (or the practice of seed-dental.js).
 async function fresh_(start) {
   const src = await sources_();
-  engine = DemoEngineCore.create(src);
-  if (start === "data") (kind === "dental" ? DemoSeedDental : DemoSeed).seed(engine);
+  engine = DemoEngineCore.create(src, null, personal_());
+  if (kind === "review-setup") DemoSeedReview.seed(engine);
+  else if (start === "data" && !personal_()) (kind === "dental" ? DemoSeedDental : DemoSeed).seed(engine);
   await persist_();
   return src.sha || "";
 }
@@ -89,7 +96,7 @@ async function fresh_(start) {
 const handlers = {
   async boot(m) {
     sourcesUrl = m.sourcesUrl || "";
-    kind = m.kind === "dental" ? "dental" : "construction";
+    kind = kind_(m.kind);
     const t0 = Date.now();
     const snap = await get_(snapKey_());
     if (snap) {
@@ -102,13 +109,16 @@ const handlers = {
   },
   async call(m) {
     if (!engine) throw new Error("not started");
+    const before = engine.work();
     const text = engine.post(m.body);
+    const after = engine.work();
     if (!/^(get|list)/.test(String(m.action || ""))) persist_();
-    return { text };
+    return { text, reads: after.reads - before.reads, cells: after.cells - before.cells };
   },
   async reset(m) {
     await saving;
-    kind = m.kind === "dental" ? "dental" : "construction";
+    if (m.sourcesUrl !== undefined) sourcesUrl = m.sourcesUrl;
+    kind = kind_(m.kind);
     await put_(snapKey_(), undefined);
     const sha = await fresh_(m.start || "data");
     return { fresh: true, sha };
