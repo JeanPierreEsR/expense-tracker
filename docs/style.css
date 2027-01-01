@@ -2137,6 +2137,10 @@ body.income-revealed .sens-mask { display: none; }
 .paste-manual summary { cursor: pointer; color: var(--muted); }
 .perf-share-more { margin: 0 0 12px; }
 .welcome-skip-top { margin: 4px 0 12px; }
+/* "Start using the app": a quiet link under Back / Next, left-aligned like "Skip this step". */
+.welcome-start-now { display: block; margin: 6px 0 0; text-align: left; }
+.welcome-start-now[hidden] { display: none; }
+#welcome-platforms[data-company] .welcome-start-now { display: none; }
 .perf-share-more summary { cursor: pointer; color: var(--accent); font-size: 0.875rem; }
 .paste-manual textarea { width: 100%; box-sizing: border-box; margin: 8px 0; font: inherit; padding: 10px; border: 1px solid var(--border); border-radius: var(--r-md); }
 

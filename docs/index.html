@@ -2415,6 +2415,7 @@
           <button type="button" id="drilldown-period-next" class="period-nav-btn" hidden data-i18n-aria-label="period.next" aria-label="Next period">›</button>
         </div>
         <div class="drilldown-header-actions">
+          <button type="button" class="icon-btn" id="drilldown-edit-btn" hidden data-i18n-aria-label="drill.modifyBudget" aria-label="Modify budget"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>
           <div class="drilldown-menu-wrap">
             <button type="button" id="drilldown-menu-btn" class="drilldown-menu-btn" data-i18n-aria-label="drill.budgetOptions" aria-label="Budget options" hidden>⋯</button>
             <div id="drilldown-menu" class="drilldown-menu" hidden>
@@ -3802,6 +3803,7 @@
           <button type="button" id="wc-back-btn" data-i18n="tour.back">Back</button>
           <button type="button" class="primary" id="wc-next-btn" data-i18n="welcome.next">Next</button>
         </div>
+        <button type="button" class="add-inline welcome-start-now" hidden id="wc-start-btn" data-i18n="welcome.startNow">Start using the app</button>
       </div>
 
       <div id="welcome-fits" hidden>
@@ -3824,6 +3826,7 @@
           <button type="button" class="primary" id="wf-next-btn" data-i18n="welcome.next">Next</button>
         </div>
         <button type="button" class="add-inline" id="wf-skip-btn" data-i18n="wp.skip">Skip this step</button>
+        <button type="button" class="add-inline welcome-start-now" id="wf-start-btn" data-i18n="welcome.startNow">Start using the app</button>
       </div>
 
       <div id="welcome-accounts" hidden>
@@ -3853,6 +3856,7 @@
             <button type="button" id="wa-back-btn" data-i18n="tour.back">Back</button>
             <button type="button" class="primary" id="wa-next-btn" data-i18n="welcome.next">Next</button>
           </div>
+          <button type="button" class="add-inline welcome-start-now" id="wa-start-btn" data-i18n="welcome.startNow">Start using the app</button>
         </div>
         <div id="wa-bank" hidden>
           <button type="button" class="icon-btn" id="wa-bank-back" data-i18n-aria-label="wa.banksBack" aria-label="Back to banks"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
@@ -3904,6 +3908,7 @@
           <button type="button" id="wp-back-btn" data-i18n="tour.back">Back</button>
           <button type="button" class="primary" id="wp-next-btn" data-i18n="welcome.next">Next</button>
         </div>
+        <button type="button" class="add-inline welcome-start-now" id="wp-start-btn" data-i18n="welcome.startNow">Start using the app</button>
       </div>
 
       <div id="welcome-saving" class="welcome-saving" role="status" hidden>
@@ -4468,6 +4473,17 @@
         <p class="hint" data-i18n="trips.datesHint">Tap the first day, then the last. A single day needs only the first.</p>
         <p class="stmt-note warn" id="trip-oneday-note" hidden></p>
 
+        <label for="trip-budget" data-i18n="trips.budget">Budget (optional)</label>
+        <input type="text" inputmode="decimal" id="trip-budget" placeholder="0.00">
+        <p class="hint" data-i18n="trips.budgetHint">Only a guide for this trip or event.</p>
+        <p class="hint" id="trip-budget-cur"></p>
+
+        <!-- The trip's less-used choices fold behind one row (owner, 2026-12-31); it says what differs from the usual. -->
+        <button type="button" class="more-details-toggle" id="trip-more-toggle" aria-expanded="false" aria-controls="trip-more-body">
+          <span class="more-details-title" data-i18n="entry.moreDetails">More details</span>
+          <span class="more-details-sum" id="trip-more-sum" hidden></span>
+        </button>
+        <div id="trip-more-body" hidden>
         <label id="trip-currency-label" data-i18n="trips.currency">Currency of this trip</label>
         <input type="hidden" id="trip-currency" value="PEN">
         <div class="currency-chips" id="trip-currency-chips" role="group" aria-labelledby="trip-currency-label"></div>
@@ -4491,10 +4507,6 @@
           <p class="hint" id="trip-debtcur-hint"></p>
         </div>
 
-        <label for="trip-budget" data-i18n="trips.budget">Budget (optional)</label>
-        <input type="text" inputmode="decimal" id="trip-budget" placeholder="0.00">
-        <p class="hint" data-i18n="trips.budgetHint">Only a guide for this trip or event.</p>
-
 <div id="trip-alert-fields">
         <label for="trip-alerts" data-i18n="budgetModal.alertAt">Alert at (%)</label>
         <input type="text" id="trip-alerts" placeholder="75, 100">
@@ -4510,6 +4522,7 @@
           </div>
           <div class="tags-list" id="trip-inbudgets-chips" data-err-group="1" hidden></div>
           <p class="hint" id="trip-inbudgets-hint"></p>
+        </div>
         </div>
 
         <p class="hint error-text" id="trip-form-error" role="alert"></p>
