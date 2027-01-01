@@ -1128,7 +1128,7 @@
           </span>
         </div>
         <h2 class="screen-title" style="margin-top:0;" data-i18n="recurring.title">Programmed income/expenses</h2>
-        <p class="hint" data-i18n="recurring.intro">Known amounts you want accounted for ahead of time — Budgets and Projections use these to tell known, certain amounts apart from the rest.</p>
+        <p class="hint" data-i18n="recurring.intro">Payments and income you already know about. Budgets and Projections count them ahead of time. The app never pays them for you.</p>
 
         <div class="list-search entry-search-row" id="recurring-search-box" hidden>
           <div class="entry-search-box">
@@ -2092,7 +2092,7 @@
           <button type="button" class="be-tab active" id="stmt-mode-bank" role="tab" aria-selected="true" data-mode="bank" data-i18n="md.bank">Bank statements</button>
           <button type="button" class="be-tab" id="stmt-mode-import" role="tab" aria-selected="false" data-mode="import" data-i18n="md.importTab">From another app</button>
         </div>
-        <p class="hint stmt-import-only" data-i18n="imp.hint">Bring in what you recorded in another app: export it as a CSV or Excel file with a category on every line, then pick the file here. You check the columns once and the app remembers them for the next file from the same app. The file is read on this device, nothing is saved until you confirm, and one Undo reverses the whole import.</p>
+        <p class="hint stmt-import-only" data-i18n="imp.hint">Export a CSV or Excel file from your other app, with a category on every line, and pick it here. Nothing is saved until you confirm, and you can undo it all.</p>
         <div class="stmt-stepper" id="stmt-stepper" role="list"></div>
       </div>
 
@@ -3281,8 +3281,8 @@
           <button type="button" class="add-inline" id="balance-stmt-tip-btn" data-i18n="balance.stmtTipBtn">Read a statement ›</button>
         </div>
         <button type="button" class="add-inline" id="inproc-open-btn" data-i18n="inproc.open">Add up payments in process…</button>
-        <h3 class="balance-section-title" data-i18n="balance.starting">Starting balances</h3>
-        <p class="hint" id="balance-starting-hint" data-i18n="balance.startingHint">One per currency the account holds. Type what the account holds at that moment: for today, that is right now, at this time of day. Only entries after that moment change the balance; earlier ones are ignored.</p>
+        <div class="info-row"><h3 class="balance-section-title has-info" data-i18n="balance.starting">Starting balances</h3><button type="button" class="info-btn" data-info="startBal" data-i18n-aria-label="info.startBal.name" aria-label="About Starting balances" aria-expanded="false"></button></div>
+        <p class="hint" id="balance-starting-hint" data-i18n="balance.startingHint">Type what your bank shows right now, in each currency (0 if none). Entries after today will change it.</p>
         <div id="balance-rows"></div>
         <button type="button" class="add-inline" id="balance-add-row-btn" data-i18n="balance.addCurrency">+ Add another currency</button>
 
@@ -4465,13 +4465,13 @@
 
         <label data-i18n="trips.dates">Dates</label>
         <div><input type="date" id="trip-start"><input type="date" id="trip-end"></div>
-        <p class="hint" data-i18n="trips.datesHint">Tap the first day, then the last. A single day needs only the first.</p>
+        <p class="hint" data-i18n="trips.datesHint">Tap the first day, then the last. For a single day, tap only the first.</p>
         <p class="stmt-note warn" id="trip-oneday-note" hidden></p>
 
         <label id="trip-currency-label" data-i18n="trips.currency">Currency of this trip</label>
         <input type="hidden" id="trip-currency" value="PEN">
         <div class="currency-chips" id="trip-currency-chips" role="group" aria-labelledby="trip-currency-label"></div>
-        <p class="hint" data-i18n="trips.currencyHint">Totals are shown in this currency.</p>
+        <p class="hint" data-i18n="trips.currencyHint">The trip’s totals and budget use this currency. Expenses in other currencies are converted at your saved exchange rates.</p>
         <p class="hint" id="trip-rate-warning" hidden>
           <span id="trip-rate-warning-text">⚠️ No exchange rate on file yet.</span>
           <span class="add-inline" id="trip-rate-warning-link" data-i18n="budgetModal.setOne">Set one</span>

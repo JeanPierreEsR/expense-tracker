@@ -97,8 +97,8 @@ test("the 'update your app' pop-up stays to the point", () => {
 });
 
 test("programmed items: the app says it does not make the payments, and one word is used for them", () => {
-  assert.match(get("recurring.intro").en, /does not make these payments/);
-  assert.match(get("recurring.intro").es, /no hace estos pagos/);
+  assert.match(get("recurring.intro").en, /The app never pays them for you/);
+  assert.match(get("recurring.intro").es, /La app nunca los paga por ti/);
   for (const k of ["recurring.empty", "recurring.hidePast", "recurring.showPast", "recurring.noCurrent", "recModal.add", "programmed.hint"]) assert.ok(!/recurring|recurrente/i.test(get(k).en + get(k).es), k);
 });
 
