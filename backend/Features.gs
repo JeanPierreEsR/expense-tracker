@@ -198,6 +198,7 @@ function getCapabilities_() {
     accountSplitAdd: true,   // previewAccountSplit / splitAccount take add_currencies: an account whose entries are in currencies it does not list can be separated (they are added first)
     accountSplit: true,   // previewAccountSplit / splitAccount: one currency of a bank account leaves for a new account with its number and history; Restore via restoreAccountMove (AccountNumbers.gs)
     stmtAcctLink: true,   // newAccounts[].matches + createStatementAccounts({accounts:[{id,…}]}): a statement for unknown digits asks "Is this your …?" about the person's accounts with no digits; an older backend sends no matches, so the app only offers a new account
+    pmUse: true,   // getPaymentMethodUse: the account's Delete question says whether it will be deleted or hidden; an older backend keeps the old question
     pmBulkRemove: true,   // removePaymentMethods (several accounts at once, More → Accounts → Edit); an older backend lacks it, so the app hides the Edit button
     annualCleanup: true,   // listAnnualCleanup / applyAnnualCleanup / undoAnnualCleanup / finishAnnualCleanup: the owner's one-time move out of the old "Annual budget" category (AnnualCleanup.gs); the card shows only where this exists AND listAnnualCleanup says available
     annualHints: true,   // getAnnualHints: each category's usual month and this year's count of annual expenses, for the Annual expenses bubbles (2026-11-14); an older backend lacks it, so those two bubbles never show

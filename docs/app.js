@@ -5023,45 +5023,76 @@ function renderRateMeaning_() {
 
 // existingRate (optional) pre-fills the input for editing an already-set
 // rate — omitted, the field just starts blank (a brand-new rate).
-function openRateModal(currency, month, required, existingRate) {
+function openRateModal(currency, month, required, existingRate, opts) {
   return new Promise((resolve) => {
-    // Asked the way it is spoken: the stronger currency as 1 (owner, 2026-11-07); the person can still switch it.
-    // Once rates go through the dollar, `existingRate` is "1 USD = x <currency>" and the window asks "USD 1 = <currency> ?".
-    const usd = ratesUsdOn_();
-    rateModalState = { currency, month, usd, inverted: usd ? strongerThanUsd_(currency, existingRate) : weakerThanMain_(currency, existingRate), resolve, existingRate: existingRate != null ? existingRate : null };
-    // The previous month's rate (for the "that looks far off" check) is fetched while the person types,
-    // so Save has nothing to wait for before it can close.
-    const [yy, mm] = month.split("-").map(Number);
-    const prevMonth = mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, "0")}`;
-    const opening = rateModalState;
-    opening.prevRate = callApi("getLatestRateOnOrBefore", { currency, month: prevMonth }).then((r) => {
-      // A new rate follows the way the earlier one reads, unless the person already switched it or typed.
-      const prev = usd ? r.per_usd : r.rate;
-      if (prev != null && existingRate == null && rateModalState === opening && !opening.switched && !document.getElementById("rate-value-input").value) {
-        opening.inverted = usd ? strongerThanUsd_(currency, prev) : weakerThanMain_(currency, prev);
-        renderRateModalLabels_();
-      }
-      opening.prevKnown = true;
-      if (prev == null) opening.firstEver = true;
-      if (rateModalState === opening) renderRateMeaning_();
-      return prev;
-    }).catch(() => { opening.prevKnown = true; if (rateModalState === opening) renderRateMeaning_(); return null; });
-    document.getElementById("rate-modal-title").textContent = tr("rateModal.titleWithCurrency", { currency });
-    const monthWords = I18n.fmtMonthYear(new Date(yy, mm - 1, 1), true);
-    opening.monthWords = monthWords;
-    document.getElementById("rate-modal-subtitle").textContent = existingRate != null
-      ? tr("rateModal.editing", { currency, month: monthWords })
-      : tr("rateModal.none", { currency, month: monthWords });
+    // { pick: true } (More → Currencies, +): the window also asks the currency and the month, and starts again when either changes.
+    const pick = !!(opts && opts.pick);
+    rateModalStart_(currency, month, existingRate, resolve, pick, false);
+    document.getElementById("rate-pick").hidden = !pick;
     document.getElementById("rate-cancel-btn").hidden = !!required;
     document.getElementById("rate-form-error").textContent = "";
-    renderRateModalLabels_();
     const backdrop = document.getElementById("rate-modal-backdrop");
     bringModalToFront_(backdrop);
     backdrop.hidden = false;
-    document.getElementById("rate-value-input").focus();
+    if (!pick) document.getElementById("rate-value-input").focus();
     popTipVisit_("rateWindow"); watchAgainstMainTip_();
   });
 }
+
+// Sets the window up for one currency and month (first open, or the person changed them in the pick rows); the opener's promise
+// carries over. keepTyped: the number already typed stays when nothing on file replaces it (a month changed, same currency).
+function rateModalStart_(currency, month, existingRate, resolve, pick, keepTyped) {
+  // Asked the way it is spoken: the stronger currency as 1 (owner, 2026-11-07); the person can still switch it.
+  // Once rates go through the dollar, `existingRate` is "1 USD = x <currency>" and the window asks "USD 1 = <currency> ?".
+  const usd = ratesUsdOn_();
+  const typed = document.getElementById("rate-value-input").value;
+  rateModalState = { currency, month, usd, pick, inverted: usd ? strongerThanUsd_(currency, existingRate) : weakerThanMain_(currency, existingRate), resolve, existingRate: existingRate != null ? existingRate : null };
+  // The previous month's rate (for the "that looks far off" check) is fetched while the person types,
+  // so Save has nothing to wait for before it can close.
+  const [yy, mm] = month.split("-").map(Number);
+  const prevMonth = mm === 1 ? `${yy - 1}-12` : `${yy}-${String(mm - 1).padStart(2, "0")}`;
+  const opening = rateModalState;
+  opening.prevRate = callApi("getLatestRateOnOrBefore", { currency, month: prevMonth }).then((r) => {
+    // A new rate follows the way the earlier one reads, unless the person already switched it or typed.
+    const prev = usd ? r.per_usd : r.rate;
+    if (prev != null && existingRate == null && rateModalState === opening && !opening.switched && !document.getElementById("rate-value-input").value) {
+      opening.inverted = usd ? strongerThanUsd_(currency, prev) : weakerThanMain_(currency, prev);
+      renderRateModalLabels_();
+    }
+    opening.prevKnown = true;
+    if (prev == null) opening.firstEver = true;
+    if (rateModalState === opening) renderRateMeaning_();
+    return prev;
+  }).catch(() => { opening.prevKnown = true; if (rateModalState === opening) renderRateMeaning_(); return null; });
+  document.getElementById("rate-modal-title").textContent = tr("rateModal.titleWithCurrency", { currency });
+  const monthWords = I18n.fmtMonthYear(new Date(yy, mm - 1, 1), true);
+  opening.monthWords = monthWords;
+  document.getElementById("rate-modal-subtitle").textContent = existingRate != null
+    ? tr("rateModal.editing", { currency, month: monthWords })
+    : tr("rateModal.none", { currency, month: monthWords });
+  renderRateModalLabels_();
+  if (keepTyped && existingRate == null && typed) {
+    document.getElementById("rate-value-input").value = typed;
+    renderRateMeaning_();
+  }
+}
+
+// The pick rows of the add window: the currency and month chosen now, and what is already on file for them (a month that has a
+// rate opens with it, so it is edited, never doubled).
+function ratePickChanged_(currencyChanged) {
+  const st = rateModalState;
+  if (!st || !st.pick) return;
+  const cur = String(document.getElementById("rate-pick-currency").value || "").toUpperCase();
+  const month = document.getElementById("rate-pick-month").value;
+  if (!/^[A-Z]{3}$/.test(cur) || !/^\d{4}-\d{2}$/.test(month)) return;   // an empty month is asked about at Save
+  const known = ratesCache_.find((r) => r.currency === cur && r.month === month);
+  const usd = ratesUsdOn_();
+  const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
+  rateModalStart_(cur, month, existing, st.resolve, true, !currencyChanged);
+  document.getElementById("rate-form-error").textContent = cur === homeCur() ? tr("rates.addMain", { cur }) : "";
+}
+document.getElementById("rate-pick-currency").addEventListener("change", () => ratePickChanged_(true));
+document.getElementById("rate-pick-month").addEventListener("change", () => ratePickChanged_(false));
 
 function closeRateModal_(result) {
   document.getElementById("rate-modal-backdrop").hidden = true;
@@ -5115,6 +5146,10 @@ document.getElementById("rate-save-btn").addEventListener("click", async () => {
   const errorEl = document.getElementById("rate-form-error");
   errorEl.textContent = "";
 
+  if (rateModalState.pick) {
+    if (rateModalState.currency === homeCur()) { errorEl.textContent = tr("rates.addMain", { cur: rateModalState.currency }); return; }
+    if (!/^\d{4}-\d{2}$/.test(document.getElementById("rate-pick-month").value)) { errorEl.textContent = tr("rates.addNoMonth"); return; }
+  }
   const raw = parseFloat(document.getElementById("rate-value-input").value);
   if (!raw || raw <= 0) {
     errorEl.textContent = tr("rateModal.validNumber");
@@ -25568,39 +25603,25 @@ const ratesAll_ = new Set();     // currencies showing all their months, not onl
 // Redraws from what the phone already holds (opening a currency's history needs no server call).
 function refreshExchangeRatesFromCache_() { return refreshExchangeRates(ratesCache_); }
 
-// ---- Add an exchange rate (More → Currencies, +; owner 2026-11-07): currency and month, then the usual rate window ----
-function openRatesAdd_() {
-  const sel = document.getElementById("rates-add-currency");
+// ---- Add an exchange rate (More → Currencies, +): ONE window, the rate window with the currency and month on top ----
+async function openRatesAdd_() {
+  const sel = document.getElementById("rate-pick-currency");
   const used = [...new Set(ratesCache_.map((r) => r.currency))];
   const choices = [...new Set(["USD", ...used])].filter((c) => c !== homeCur());
+  if (!choices.length) choices.push((CURRENCIES.find((c) => c.code !== homeCur()) || { code: "USD" }).code);   // (main currency is the dollar and no rate on file yet)
   sel.innerHTML = choices.map((c) => `<option value="${c}">${findCurrency(c).flag} ${c}</option>`).join("");
-  sel.value = choices[0] || "";
+  sel.value = choices[0];
   currencyPickOn_(sel);
   const now = new Date();   // this month on the phone's own calendar
-  document.getElementById("rates-add-month").value = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  document.getElementById("rates-add-error").textContent = "";
-  const backdrop = document.getElementById("rates-add-modal-backdrop");
-  bringModalToFront_(backdrop);
-  backdrop.hidden = false;
-}
-function ratesAddClose_() { document.getElementById("rates-add-modal-backdrop").hidden = true; }
-document.getElementById("rates-add-btn").addEventListener("click", openRatesAdd_);
-document.getElementById("rates-add-modal-close").addEventListener("click", ratesAddClose_);
-document.getElementById("rates-add-next").addEventListener("click", async () => {
-  const cur = String(document.getElementById("rates-add-currency").value || "").toUpperCase();
-  const month = document.getElementById("rates-add-month").value;
-  const err = document.getElementById("rates-add-error");
-  if (!/^[A-Z]{3}$/.test(cur)) return;
-  if (cur === homeCur()) { err.textContent = tr("rates.addMain", { cur }); return; }
-  if (!/^\d{4}-\d{2}$/.test(month)) { err.textContent = tr("rates.addNoMonth"); return; }
-  ratesAddClose_();
-  // A month already on file opens with its rate, so it is edited, never doubled.
-  const known = ratesCache_.find((r) => r.currency === cur && r.month === month);
+  const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
+  document.getElementById("rate-pick-month").value = month;
+  const known = ratesCache_.find((r) => r.currency === choices[0] && r.month === month);
   const usd = ratesUsdOn_();
   const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
-  const newRate = await openRateModal(cur, month, /* required */ false, existing);
-  if (newRate != null) { ratesOpen_.add(cur); refreshExchangeRates(); }
-});
+  const newRate = await openRateModal(choices[0], month, /* required */ false, existing, { pick: true });
+  if (newRate != null) { ratesOpen_.add(document.getElementById("rate-pick-currency").value); refreshExchangeRates(); }
+}
+document.getElementById("rates-add-btn").addEventListener("click", openRatesAdd_);
 
 async function refreshExchangeRates(cached) {
   const list = document.getElementById("exchange-rates-list");
@@ -26504,7 +26525,25 @@ document.getElementById("pm-delete-btn").addEventListener("click", async () => {
   errorEl.textContent = "";
   const pm = meta.paymentMethods.find((p) => p.id === pmModalState.id);
   const one = pmRemoveOne_();
-  if (!pm || (!practiceNoConfirm_(isPracticeAccountName_(pm.nickname)) && !await askConfirmApp_(tr(one ? "accounts.confirmRemove" : "accounts.confirmDelete", { name: pm.nickname }), tr("confirmBtn.remove")))) return;
+  if (!pm) return;
+  if (!practiceNoConfirm_(isPracticeAccountName_(pm.nickname))) {
+    // The question says what will really happen: the server's own count of what uses the account (getPaymentMethodUse), with a
+    // "Loading…" while it is read; if that fails, or the backend is older, today's question.
+    let use = null;
+    if (one && meta.capabilities.pmUse) {
+      const loading = tr("common.loading");
+      showToast_(loading, true);
+      try { use = await callApi("getPaymentMethodUse", { id: pm.id }); } catch (err) { use = null; }
+      hideToast_(loading);
+      if (!pmModalState || pmModalState.id !== pm.id) return;   // the window was closed meanwhile
+    }
+    let text = tr(one ? "accounts.confirmRemove" : "accounts.confirmDelete", { name: pm.nickname }), label = tr("confirmBtn.remove");
+    if (use && !use.rail && typeof use.used === "number") {   // (one linked to Yape / Plin keeps its refusal: the old question, then the server says no)
+      if (use.used > 0) { text = tr(use.entries > 0 ? "accounts.askHideEntries" : "accounts.askHideHistory", { name: pm.nickname }); label = tr("confirmBtn.hide"); }
+      else { text = tr("accounts.askDeleteUnused", { name: pm.nickname }); label = tr("confirmBtn.delete"); }
+    }
+    if (!await askConfirmApp_(text, label)) return;
+  }
   // Saving standard: back to the list at once; the account's row says "Deleting…" until the server is done.
   markDeleting_("pm:" + pm.id);
   closePmModal_();
@@ -27601,6 +27640,8 @@ function openCatModal_(cat) {
   const manageable = !!cat && cat.key !== "other";
   document.getElementById("cat-manage").hidden = !manageable;
   if (manageable) document.getElementById("cat-hide-btn").textContent = tr(catHidden_(cat) ? "categories.show" : "categories.hide");
+  // Merging needs another category of the same kind to move to.
+  document.getElementById("cat-merge-btn").hidden = !manageable || !meta.categories.some((c) => c.type === cat.type && c.id !== cat.id);
   updateCatPreview_();
   const backdrop = document.getElementById("cat-modal-backdrop");
   bringModalToFront_(backdrop);
@@ -27694,6 +27735,8 @@ document.getElementById("cat-hide-btn").addEventListener("click", async () => {
 
 // Where a deleted category's records can move: any other category of the same type.
 function showCatReassign_(cat, hintKey, n) {
+  const merging = hintKey === "categories.mergeHint" || hintKey === "categories.mergeHintNone";
+  document.getElementById("cat-reassign-btn").textContent = tr(merging ? "categories.merge" : "categories.moveAndDelete");
   const sel = document.getElementById("cat-reassign-select");
   sel.innerHTML = "";
   sortedCategories_(meta.categories.filter((c) => c.type === cat.type && c.id !== cat.id)).forEach((c) => {
@@ -27704,7 +27747,19 @@ function showCatReassign_(cat, hintKey, n) {
   });
   document.getElementById("cat-reassign-hint").textContent = tr(hintKey, { n, name: cat.name });
   document.getElementById("cat-reassign").hidden = false;
+  if (merging) { try { document.getElementById("cat-reassign").scrollIntoView({ block: "nearest", behavior: "smooth" }); } catch (e) { /* old browsers */ } }
 }
+
+// "Merge into another category…": the same step Delete opens when entries use the category, with "Merge" on its button.
+// The server's rule is the same as Delete's (deleteCategory with reassign_to), so nothing new is needed there.
+document.getElementById("cat-merge-btn").addEventListener("click", () => {
+  if (!catModalState || !catModalState.id) return;
+  document.getElementById("cat-form-error").textContent = "";
+  const cat = meta.categories.find((c) => c.id === catModalState.id);
+  if (!cat) return;
+  const n = categoryCounts_[cat.id] || 0;
+  showCatReassign_(cat, n > 0 ? "categories.mergeHint" : "categories.mergeHintNone", n);
+});
 
 document.getElementById("cat-delete-btn").addEventListener("click", async () => {
   if (!catModalState || !catModalState.id) return;
@@ -46676,6 +46731,7 @@ async function openBalanceModal(pmId) {
   document.getElementById("balance-form-error").textContent = "";
   document.getElementById("balance-check-input").value = "";
   document.getElementById("balance-check-result").textContent = "";
+  document.getElementById("balance-check-use").hidden = true;
 
   const pickerWrap = document.getElementById("balance-account-picker-wrap");
   const picker = document.getElementById("balance-account-picker");
@@ -47093,6 +47149,9 @@ document.getElementById("balance-check-currency").addEventListener("change", () 
 document.getElementById("balance-check-input").addEventListener("input", (e) => {
   const result = document.getElementById("balance-check-result");
   const text = e.target.value.trim().replace(/,/g, "").replace(/[−–]/g, "-");
+  const useBtn = document.getElementById("balance-check-use");
+  useBtn.hidden = true;
+  balanceCheckPick_ = null;
   if (!text || !balanceModalData) { result.textContent = ""; return; }
   const actual = parseFloat(text);
   if (isNaN(actual)) { result.textContent = ""; return; }
@@ -47106,7 +47165,25 @@ document.getElementById("balance-check-input").addEventListener("input", (e) => 
     result.textContent = diff > 0
       ? tr("balance.more", { cur: main.currency, amount: moneyFmt(diff) })
       : tr("balance.less", { cur: main.currency, amount: moneyFmt(-diff) });
+    balanceCheckPick_ = { currency: main.currency, amount: actual };
+    useBtn.hidden = false;
   }
+});
+// "Use this number": the typed number goes into that currency's starting-balance box, dated today, as if typed there by hand.
+// Same sign rule as the box: a negative number ticks "Negative" (a card's owed amount). Nothing is saved until Save.
+let balanceCheckPick_ = null;
+document.getElementById("balance-check-use").addEventListener("click", () => {
+  const pick = balanceCheckPick_;
+  if (!pick) return;
+  const i0 = balanceFormRows.findIndex((r) => r.currency === pick.currency);
+  const fill = { amount: String(Math.round(Math.abs(pick.amount) * 100) / 100), negative: pick.amount < 0, date: todayLocalISO() };
+  if (i0 >= 0) Object.assign(balanceFormRows[i0], fill);
+  else balanceFormRows.push(Object.assign({ currency: pick.currency }, fill));
+  renderBalanceRows_();
+  const i = i0 >= 0 ? i0 : balanceFormRows.length - 1;
+  const row = document.querySelectorAll("#balance-rows .balance-form-row")[i];
+  if (row) { try { row.scrollIntoView({ block: "center", behavior: "smooth" }); } catch (e) { /* old browsers */ } }
+  document.getElementById("balance-check-use").hidden = true;
 });
 
 document.getElementById("balance-save-btn").addEventListener("click", async () => {

@@ -2367,21 +2367,6 @@
     </div>
   </div>
 
-  <div id="rates-add-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
-    <div class="currency-modal">
-      <div class="currency-modal-header">
-        <span data-i18n="rates.addTitle">Add an exchange rate</span>
-        <button type="button" id="rates-add-modal-close" class="currency-modal-close">✕</button>
-      </div>
-      <label for="rates-add-currency" data-i18n="rates.addCurrency">Currency</label>
-      <select id="rates-add-currency"></select>
-      <label for="rates-add-month" data-i18n="rates.addMonth">Month</label>
-      <input type="month" id="rates-add-month">
-      <p class="hint error-text" role="alert" id="rates-add-error"></p>
-      <button type="button" class="primary" id="rates-add-next" data-i18n="rates.addNext">Next: type the rate</button>
-    </div>
-  </div>
-
   <div id="rates-usd-modal-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
     <div class="currency-modal">
       <div class="currency-modal-header">
@@ -3285,6 +3270,7 @@
           <select id="balance-check-currency" hidden></select>
           <input type="text" id="balance-check-input" data-i18n-placeholder="balance.checkPlaceholder" placeholder="What the real app/statement shows (− if negative)">
           <p class="hint" id="balance-check-result"></p>
+          <button type="button" class="add-inline" id="balance-check-use" hidden data-i18n="balance.useNumber">Use this number</button>
         </div>
 
         <div id="balance-stmt-tip" class="balance-stmt-tip" hidden>
@@ -5260,6 +5246,7 @@
       <button type="button" class="cancel-edit-btn" id="cat-cancel-btn" data-i18n="common.cancel">Cancel</button>
       <div id="cat-manage" hidden>
         <p class="hint" data-i18n="categories.hideHint">Hide keeps past records intact but removes the category from every list you pick from. Delete removes it for good; if entries use it, you choose where they move.</p>
+        <button type="button" class="cancel-edit-btn" id="cat-merge-btn" data-i18n="categories.mergeOpen">Merge into another category…</button>
         <button type="button" class="cancel-edit-btn" id="cat-hide-btn" data-i18n="categories.hide">Hide</button>
         <button type="button" class="delete-entry-btn" id="cat-delete-btn" data-i18n="categories.delete">Delete</button>
         <div id="cat-reassign" hidden>
@@ -5354,6 +5341,12 @@
       <div class="currency-modal-header">
         <span id="rate-modal-title" data-i18n="rateModal.title">Exchange rate</span>
         <button type="button" id="rate-modal-close" class="currency-modal-close">✕</button>
+      </div>
+      <div id="rate-pick" hidden>
+        <label for="rate-pick-currency" data-i18n="rates.addCurrency">Currency</label>
+        <select id="rate-pick-currency"></select>
+        <label for="rate-pick-month" data-i18n="rates.addMonth">Month</label>
+        <input type="month" id="rate-pick-month">
       </div>
       <p class="hint" id="rate-modal-subtitle"></p>
 

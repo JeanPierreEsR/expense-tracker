@@ -145,14 +145,13 @@ async function currencies(s, p, T, TT, more, note) {
     await s.type("#rate-value-input", "3.77", "Rate window: type the rate again");
     await T("#rate-save-btn", "Rate window: Save");
   }
-  // Add a rate (+): currency + month, then the rate window
+  // Add a rate (+): currency, month and the rate in one window
   await T("#rates-add-btn", "Currencies: add a rate (+)");
-  await T("#rates-add-modal-close", "Add rate: close with the cross");
+  await T("#rate-modal-close", "Add rate: close with the cross");
   await T("#rates-add-btn", "Currencies: add a rate (+) again");
-  const opts = await p.locator("#rates-add-currency option").count();
-  if (opts > 1) await s.pick("#rates-add-currency", { index: 1 }, "Add rate: pick another currency");
-  await s.step("Add rate: pick a month", (pg) => pg.locator("#rates-add-month").fill("2026-09"));
-  await T("#rates-add-next", "Add rate: Next");
+  const opts = await p.locator("#rate-pick-currency option").count();
+  if (opts > 1) await s.pick("#rate-pick-currency", { index: 1 }, "Add rate: pick another currency");
+  await s.step("Add rate: pick a month", (pg) => pg.locator("#rate-pick-month").fill("2026-09"));
   await T("#rate-via-main-btn", "Add rate: 'I know it against USD' toggle");
   await s.type("#rate-value-input", "900", "Add rate: type the rate");
   await T("#rate-save-btn", "Add rate: Save the rate");

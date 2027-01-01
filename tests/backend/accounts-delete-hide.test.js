@@ -64,3 +64,20 @@ test("hide and show: the row and past entries stay, only the flag changes", () =
   assert.ok(!row.hidden, "shown again");
   assert.match(JSON.stringify(post(rt, "setPaymentMethodHidden", { id: "nope", hidden: true })), /not found/);
 });
+
+test("getPaymentMethodUse tells what Delete would do: entries, other history, nothing, or a Yape/Plin link", () => {
+  const { rt } = freshApp({ entries: 50 });
+  const mk = (n) => post(rt, "savePaymentMethod", { nickname: n, type: "debit" }).data;
+  const unused = mk("Use probe unused"), withEntry = mk("Use probe entry"), withLoan = mk("Use probe loan"), rail = mk("Use probe rail");
+  addEntry(rt, "e-use-1", { payment_method_id: withEntry.id });
+  rt.run(`appendRowObject('Loans', { id: 'l-use-1', payment_method_id: ${JSON.stringify(withLoan.id)} });`);
+  const use = (id) => post(rt, "getPaymentMethodUse", { id }).data;
+  assert.deepEqual([use(unused.id).used, use(unused.id).rail], [0, false]);
+  assert.deepEqual([use(withEntry.id).entries, use(withEntry.id).other], [1, 0]);
+  assert.deepEqual([use(withLoan.id).entries, use(withLoan.id).other], [0, 1]);
+  // the same rule as Delete: what it counts is what removePaymentMethod acts on
+  assert.equal(post(rt, "removePaymentMethod", { id: withLoan.id }).data.hidden, "yes");
+  assert.equal(post(rt, "removePaymentMethod", { id: unused.id }).data.deleted, true);
+  rt.run(`setSetting_('plin_pen', ${JSON.stringify(rail.id)});`);
+  assert.equal(use(rail.id).rail, true);
+});

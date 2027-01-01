@@ -574,6 +574,7 @@ function routeActionSwitch_(action, payload) {
     case 'applyAccountCurrencySuggestions': return applyAccountCurrencySuggestions(payload);
     case 'addAccountCurrency': return addAccountCurrency(payload);
     case 'listExchangeOtherPending': return listExchangeOtherPending(payload);
+    case 'getPaymentMethodUse': return withRowsMemo_(function () { return getPaymentMethodUse(payload); });   // each sheet read once (speed rules)
     case 'removePaymentMethod': return removePaymentMethod(payload);
     case 'removePaymentMethods': return removePaymentMethods(payload);
     case 'previewAccountMove': return withRowsMemo_(function () { return previewAccountMove(payload); });   // each sheet read once (speed rules)
@@ -3130,17 +3131,32 @@ function accountCurrencyKind_(payload, type, before) {
 // How many records point at an account. Entries (either end), loans, settlements and the
 // statement bookkeeping sheets all hold its id; a sheet that doesn't exist yet counts as 0.
 function paymentMethodUsage_(id) {
+  var parts = paymentMethodUsageParts_(id);
+  return parts.entries + parts.other;
+}
+
+// The same count split in two: entries, and everything else (loans, repayments, statements). Delete and the phone's question
+// both use it, so the question says what the server will really do.
+function paymentMethodUsageParts_(id) {
   var ss = SpreadsheetApp.getActiveSpreadsheet();
-  var n = 0;
+  var parts = { entries: 0, other: 0 };
   [['Entries', ['payment_method_id', 'to_payment_method_id']], ['Loans', ['payment_method_id']],
    ['Settlements', ['payment_method_id']], ['Statement Uploads', ['payment_method_id']],
    ['Statement Gaps', ['payment_method_id']]].forEach(function (spec) {
     if (!ss.getSheetByName(spec[0])) return;
     getAllRows(spec[0]).forEach(function (r) {
-      if (spec[1].some(function (f) { return String(r[f] || '') === id; })) n++;
+      if (spec[1].some(function (f) { return String(r[f] || '') === id; })) parts[spec[0] === 'Entries' ? 'entries' : 'other']++;
     });
   });
-  return n;
+  return parts;
+}
+
+// What Delete would do with an account, for the question the phone asks first (looking only): how many entries and other records
+// use it, and whether Yape / Plin points at it (Delete refuses those).
+function getPaymentMethodUse(payload) {
+  var id = String((payload && payload.id) || '');
+  var parts = paymentMethodUsageParts_(id);
+  return { id: id, entries: parts.entries, other: parts.other, used: parts.entries + parts.other, rail: accountHasRailLink_(id, getSettingsMap()) };
 }
 
 // Delete an account, only when nothing uses it (an unused one holds no history, so nothing
