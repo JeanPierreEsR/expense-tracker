@@ -3230,6 +3230,15 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .app-undo-toast.is-dragging { transition: none; }
 .app-undo-toast.is-leaving { transition: transform 0.2s ease-in, opacity 0.2s ease-in; }
 .app-undo-btn { background: none; border: 0; color: var(--accent-border); font: inherit; font-weight: 600; padding: 4px 2px; cursor: pointer; white-space: nowrap; }
+/* Dividing a category (category-divide.js) */
+.divide-part small { display: block; margin: 0; }
+.divide-add { display: flex; gap: 8px; align-items: center; }
+.divide-add input { flex: 1; min-width: 0; margin: 0; }
+.divide-add .add-inline { margin: 0; }
+#divide-body .divide-select { width: 100%; margin: 0; }
+#divide-body h3 { margin: 20px 0 8px; }
+.tidy-samples li.divide-line { flex-wrap: wrap; padding: 8px 0; }
+.divide-line .divide-select { flex-basis: 100%; }
 .tidy-group { padding: 12px 0; border-top: 1px solid var(--border); }
 .tidy-group:first-child { border-top: 0; }
 .tidy-group-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }

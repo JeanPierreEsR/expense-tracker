@@ -41,6 +41,8 @@
     // internet is the phone's own work: any server that keeps saves in the queue will do. It and Uber have no button to show.
     { id: "offline", rank: 5, added: "2026-12-29", needs: "clientMoneyId", ok: true },
     { id: "uber", rank: 6, added: "2026-12-29", needs: "uberRides", ok: true },
-    { id: "paid-other", rank: 7, added: "2026-12-29", go: "repay-in", needs: "repayOtherCurrency", ok: true }
+    { id: "paid-other", rank: 7, added: "2026-12-29", go: "repay-in", needs: "repayOtherCurrency", ok: true },
+    // Dividing a category into separate ones (2027-01-01): DRAFT, the owner has not approved the words or the picture yet.
+    { id: "divide-category", rank: 5, added: "2027-01-01", needs: "categoryDivide", ok: false }
   ];
 })(typeof window !== "undefined" ? window : globalThis);

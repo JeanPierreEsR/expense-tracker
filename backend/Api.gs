@@ -230,6 +230,7 @@ var ONCE_ACTIONS_ = {
   // next to the first (the lock below makes it wait, then get the first one's answer).
   applyStatementDecisions: 1, undoStatementBatch: 1,
   applyTidyGroups: 1,   // a resend must not run a second copy next to the first
+  divideCategory: 1,   // makes categories (CategoryDivide.gs)
   applyAnnualCleanup: 1, finishAnnualCleanup: 1,   // the owner's Annual cleanup (the phone already protected them)
   assignEntryAccounts: 1,   // the same for filling accounts (NoAccount.gs)
   // Everything else that CREATES something (owner, 2026-11-14: a trip saved while the phone was locked was made three times: the
@@ -757,6 +758,9 @@ function routeActionSwitch_(action, payload) {
     case 'previewCategoryDelete': return previewCategoryDelete(payload);
     case 'deleteCategories': return deleteCategories(payload);
     case 'getCategoryCounts': return getCategoryCounts();
+    case 'getCategoryDivision': return getCategoryDivision(payload);   // CategoryDivide.gs
+    case 'divideCategory': return divideCategory(payload);
+    case 'undoDivideCategory': return undoDivideCategory(payload);
     case 'getTagCounts': return getTagCounts();
     case 'renameTag': return renameTag(payload);
     case 'deleteTag': return deleteTag(payload);
