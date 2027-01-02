@@ -2745,7 +2745,7 @@ body.income-revealed .sens-mask { display: none; }
 
 /* Entries-tab search bar */
 /* Only the box is pinned, on the page's own grey: no white card band over the list (design review batch 5). */
-.entry-search-card { padding: 6px 0; position: sticky; top: 0; z-index: 5; background: var(--bg); box-shadow: none; border-radius: 0; }
+.entry-search-card { padding: 6px 0; position: sticky; top: var(--top-bars, 0px); z-index: 5; background: var(--bg); box-shadow: none; border-radius: 0; }
 .entry-search-row { display: flex; align-items: center; gap: 8px; }
 .entry-search-box { position: relative; flex: 1 1 auto; min-width: 0; }
 /* Filter buttons under the box (owner, 2026-11-15): one row that scrolls sideways; a button in use is blue, says what is picked and has its ✕. */
@@ -2783,7 +2783,7 @@ body.income-revealed .sens-mask { display: none; }
 .entry-search-card .hint { margin: 6px 2px 0; }
 /* The search box on a list screen (owner, 2026-12-15): the same box as Home's, inside the screen's card (on Loans, on the page). */
 /* Pinned to the top while the list scrolls under it, like Home's (owner, 2026-12-15): on the card's colour inside a card, on the page's grey on Loans. */
-.list-search { position: sticky; top: 0; z-index: 5; background: var(--card); margin: 4px 0 0; padding: 6px 0; }
+.list-search { position: sticky; top: var(--top-bars, 0px); z-index: 5; background: var(--card); margin: 4px 0 0; padding: 6px 0; }
 #screen-loans > .list-search { background: var(--bg); margin: 0 0 6px; }
 #screen-loans > #loans-search-none { margin: 0 4px 12px; }
 .search-miss { display: none !important; }   /* left out by a list's search (Loans: cards whose own code sets `hidden`) */
@@ -3210,7 +3210,7 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 }
 .app-toast[hidden] { display: none; }
 /* New entries to review, while on another screen: a white card that drops in from the top, unlike the dark messages at the bottom. */
-.review-note-card { position: fixed; z-index: var(--z-toast); top: calc(var(--review-bar, env(safe-area-inset-top, 0px)) + 10px); left: 12px; right: 12px; max-width: 456px; margin: 0 auto; box-sizing: border-box;
+.review-note-card { position: fixed; z-index: var(--z-toast); top: calc(max(var(--review-bar, env(safe-area-inset-top, 0px)), var(--top-bars, 0px)) + 10px); left: 12px; right: 12px; max-width: 456px; margin: 0 auto; box-sizing: border-box;
   display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 12px; border: 0; border-radius: var(--r-xl); background: var(--white); color: var(--text); font: inherit; text-align: left; cursor: pointer;
   box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); transform: translateY(var(--drag-y, 0px)); transition: transform 0.2s ease-in; animation: review-note-in 0.3s ease-out; touch-action: none; user-select: none; -webkit-user-select: none; }
 .review-note-card[hidden] { display: none; }
@@ -3586,11 +3586,13 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .overview-stale > .card.ov-period::after, #pace-card.ov-loading::after, #balances-card.ov-loading::after { content: attr(data-loading); display: inline; color: var(--muted); font-size: 1rem; }
 @keyframes ov-appear { from { opacity: 0; } to { opacity: 1; } }
 
-/* Overview: the period picker stays at the top while the screen scrolls. */
+/* Overview: the period picker stays at the top while the screen scrolls, under the bars at the top and never behind them
+   (--top-bars; the amber bar covered half of Home's search box, 2027-01-02). */
 #screen-overview > #period-selector-card,
-#screen-projections > #period-selector-card { position: sticky; top: 0; z-index: 5; }
+#screen-projections > #period-selector-card { position: sticky; top: var(--top-bars, 0px); z-index: 5; }
 /* Cards opened from Home (scrollIntoView) must stop below the pinned picker, not under it. */
-#screen-overview > .card { scroll-margin-top: 150px; }
+#screen-overview > .card { scroll-margin-top: calc(150px + var(--top-bars, 0px)); }
+#review-queue-card { scroll-margin-top: calc(68px + var(--top-bars, 0px)); }   /* below Home's pinned search box */
 
 /* Statements by month: accounts × months, scrolls sideways, account names stay put. */
 .stmt-matrix-summary { font-weight: 600; font-size: 1rem; cursor: pointer; }
@@ -4466,7 +4468,7 @@ body:has(> .spot-root) .info-btn { visibility: hidden; }   /* nothing extra to t
 /* Programmed this month: its summary always on its own line under the title, from the left (owner, 2026-11-17). */
 .fold-head > .expected-head-sum.fold-end { flex-basis: 100%; margin-left: 0; padding-left: 0; }
 .expected-head-old { margin: 2px 0 0; font-size: 0.875rem; color: var(--muted); }
-.expected-group-old { margin: 0 0 8px; }
+.expected-group-old { margin: 0 0 12px; }
 /* A checkbox row with an ⓘ after its words. */
 .info-row { display: flex; align-items: center; }
 .info-row > .checkbox-row { flex: 0 1 auto; }
@@ -4843,7 +4845,7 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 
 .fold-card, .tidy-group, .noacct-month, .rates-group, .expected-recurring-group, .stmt-group, .be-kind, .budgets-later, .bill-item, .business-company, .business-cur-card, .xp-row {
   margin: 0 0 12px; background: var(--surface); border-radius: var(--r-md); }
-.fold-card, .noacct-month, .rates-group, .expected-recurring-group, .stmt-group, .be-kind, .budgets-later, .business-company { padding: 0 12px; }
+.fold-card, .noacct-month, .rates-group, .expected-recurring-group, .stmt-group, .be-kind, .budgets-later, .business-company { padding: 0 12px; display: flow-root; }   /* flow-root: the last line's space stays inside the card (it sat on the edge, owner 2027-01-02) */
 .tidy-group:not(.divide-group), .noacct-month { padding: 10px 12px; }
 .budgets-later, .friends-hidden-box, .accounts-group-title ~ .fold-card { margin-top: 18px; }
 /* its head: the whole top of the card is the tap */

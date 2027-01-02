@@ -20176,6 +20176,11 @@ function stackTopBanners_() {
   document.documentElement.style.setProperty("--top-bars", top + "px");
 }
 window.addEventListener("resize", () => stackTopBanners_());
+// A bar's height changes after it is measured (its emoji becomes a line icon, its words wrap): measured again, so nothing shows in a gap under it.
+if (window.ResizeObserver) {
+  const barsWatch = new ResizeObserver(() => stackTopBanners_());
+  document.querySelectorAll(".update-banner, .pull-update-hint").forEach((el) => barsWatch.observe(el));
+}
 function renderBackendUpdateBanner_() {
   const banner = document.getElementById("backend-update-banner");
   const show = backendBehind_ && !updateBarClosed_();
