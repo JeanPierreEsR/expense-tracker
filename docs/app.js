@@ -909,7 +909,8 @@ document.getElementById("friend-search").addEventListener("input", (e) => render
 // answers, the name shows at once where it was asked for, marked "Adding…" (owner, 2026-12-15: a friend added in Split by items showed
 // nothing, not even that it was loading). where: { chips: the quick-chips box's id, redraw() } or { select, back (its value if it
 // fails) }. send() makes it on the server and keeps it in meta; resolves with what it returned, or null when it failed (a short
-// message says why). A form's Save waits for these first (addsDone_), so nothing is saved without it or with a stand-in.
+// message says why). A form's Save waits for these first (addsDone_), so nothing is saved without it; with no connection
+// the Save goes on with its stand-in (standInFill_ puts the real id in when it is sent).
 const ADDING_ = "__adding__";
 const addsInFlight_ = [];
 // Adds that lost the connection (finding 3, testers 2.110: offline, "Adding…" stayed, then vanished and the name was lost): they wait,
@@ -1479,7 +1480,6 @@ function deviceName_() {
 // waiting stays on this phone, as it does for a lost connection, and goes out by itself once the person signs in again to the SAME copy.
 // Another copy signing in on this phone never sees them, not even as a "Not saved" row (Carlos, testers 2.94.2): they are set aside under
 // their own copy's address (PARKED_SAVES_KEY_) and come back, to be sent, when that copy signs in again (owner, 2026-12-18), kept 90 days.
-// A button's save (kept only while the app stays open) that is gone by then is named in one note.
 const KEPT_SAVES_KEY_ = "keptSavesCopy";
 function signedIn_() { return !!(getSessionToken() || getAccessCode()); }
 const PARKED_SAVES_KEY_ = "parkedSaves";
