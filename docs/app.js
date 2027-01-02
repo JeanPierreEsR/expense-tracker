@@ -2366,8 +2366,8 @@ document.getElementById("paste-manual-btn").addEventListener("click", () => {
 document.getElementById("setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const code = document.getElementById("setup-code-input").value.trim();
-  if (!code) return;
   const errorEl = document.getElementById("setup-error");
+  if (!code) { errorEl.textContent = tr("signin.needCode"); return; }   // (said by the app: the phone's own bubble speaks the phone's language)
   errorEl.textContent = tr("signin.signingIn");
   try {
     const res = await callApi("login", { code, deviceName: deviceName_() });
@@ -5055,11 +5055,12 @@ function openRateModal(currency, month, required, existingRate, opts) {
 
 // Sets the window up for one currency and month (first open, or the person changed them in the pick rows); the opener's promise
 // carries over. keepTyped: the number already typed stays when nothing on file replaces it (a month changed, same currency).
+// keepTyped: another month was picked; a rate the person typed stays, one the app had filled in goes (owner, 2027-01-02).
 function rateModalStart_(currency, month, existingRate, resolve, pick, keepTyped) {
   // Asked the way it is spoken: the stronger currency as 1 (owner, 2026-11-07); the person can still switch it.
   // Once rates go through the dollar, `existingRate` is "1 USD = x <currency>" and the window asks "USD 1 = <currency> ?".
   const usd = ratesUsdOn_();
-  const typed = document.getElementById("rate-value-input").value;
+  const typed = rateModalState && rateModalState.typedByHand ? document.getElementById("rate-value-input").value : "";
   rateModalState = { currency, month, usd, pick, inverted: usd ? strongerThanUsd_(currency, existingRate) : weakerThanMain_(currency, existingRate), resolve, existingRate: existingRate != null ? existingRate : null };
   // The previous month's rate (for the "that looks far off" check) is fetched while the person types,
   // so Save has nothing to wait for before it can close.
@@ -5087,9 +5088,11 @@ function rateModalStart_(currency, month, existingRate, resolve, pick, keepTyped
   renderRateModalLabels_();
   if (keepTyped && existingRate == null && typed) {
     document.getElementById("rate-value-input").value = typed;
+    opening.typedByHand = true;
     renderRateMeaning_();
   }
 }
+document.getElementById("rate-value-input").addEventListener("input", () => { if (rateModalState) rateModalState.typedByHand = true; });
 
 // The pick rows of the add window: the currency and month chosen now, and what is already on file for them (a month that has a
 // rate opens with it, so it is edited, never doubled).
@@ -20519,7 +20522,7 @@ document.getElementById("update-open-btn").addEventListener("click", () => {
 document.getElementById("update-copy-btn").addEventListener("click", async () => {
   noteUpdateOpened_();
   try { await navigator.clipboard.writeText(updatePageUrl_()); document.getElementById("update-copied").hidden = false; }
-  catch (e) { window.prompt(tr("update.copyManual"), updatePageUrl_()); }
+  catch (e) { showAppMessage_(tr("update.copyManual") + "\n\n" + updatePageUrl_()); }
 });
 
 // ---- More → Feedback & privacy: how the person's data is treated, in plain words, and the one place to change the sharing choice ----
@@ -20601,7 +20604,7 @@ eraseEl_("erase-finish-btn").addEventListener("click", () => {
 });
 eraseEl_("erase-copy-btn").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(removePageUrl_()); eraseEl_("erase-copied").hidden = false; }
-  catch (e) { window.prompt(tr("update.copyManual"), removePageUrl_()); }
+  catch (e) { showAppMessage_(tr("update.copyManual") + "\n\n" + removePageUrl_()); }
 });
 eraseEl_("erase-later-btn").addEventListener("click", () => {
   eraseEl_("erase-modal-backdrop").hidden = true;
@@ -41633,7 +41636,7 @@ const appConfirmOpen_ = new Set();
 function showFieldError_(el, text, under) {
   if (!el) return;
   el.classList.add("field-invalid");
-  const anchor = under || el;
+  const anchor = under || el.closest(".date-dress") || el;
   let msg = anchor.nextElementSibling;
   if (!msg || !msg.classList.contains("field-error-msg")) {
     msg = document.createElement("p");
@@ -48841,6 +48844,7 @@ function ensureRangeDom_() {
   }));
   dom.removeEnd.addEventListener("click", () => { if (rangeSession_) { rangeSession_.state.end = ""; renderRange_(); } });
   dom.clear.addEventListener("click", () => { if (rangeSession_) { rangeSession_.state = { start: "", end: "" }; renderRange_(); } });
+  dom.clear.addEventListener("click", () => { if (rangeSession_ && rangeSession_.cfg.single) pickSingleDate_(""); });
   dom.done.addEventListener("click", () => {
     const s = rangeSession_;
     if (!s) return;
@@ -48854,6 +48858,16 @@ function ensureRangeDom_() {
   });
   rangeDom_ = dom;
   return dom;
+}
+
+// One date (every "Date" / "Due date" box): a tap on the day is the answer, there is no Done.
+function pickSingleDate_(iso) {
+  const input = rangeSession_.startEl;
+  rangeDom_.backdrop.hidden = true;
+  rangeSession_ = null;
+  input.value = iso;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 function renderRange_() {
@@ -48872,15 +48886,19 @@ function renderRange_() {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = d;
-    b.disabled = !!s.cfg.endOnly && !!start && iso < start;   // an end cannot come before the start
+    b.disabled = (!!s.cfg.endOnly && !!start && iso < start)   // an end cannot come before the start
+      || (!!s.cfg.min && iso < s.cfg.min) || (!!s.cfg.max && iso > s.cfg.max);
+    b.setAttribute("aria-label", rangeFmt_(iso));
     b.className = "range-day"
       + (iso === start && !s.cfg.endOnly ? " is-start" : "") + (iso === end ? " is-end" : "")
       + (start && end && iso > start && iso < end ? " in-range" : "")
       + (iso === today ? " is-today" : "");
-    b.addEventListener("click", () => { s.state = s.cfg.endOnly ? { start: s.state.start, end: iso } : rangeTap_(s.state, iso); renderRange_(); });
+    b.addEventListener("click", () => { if (s.cfg.single) { pickSingleDate_(iso); return; } s.state = s.cfg.endOnly ? { start: s.state.start, end: iso } : rangeTap_(s.state, iso); renderRange_(); });
     dom.grid.appendChild(b);
   }
   const cfg = s.cfg;
+  dom.summary.hidden = dom.done.hidden = !!cfg.single;
+  dom.clear.textContent = tr(cfg.single ? "range.clearOne" : "range.clear");
   dom.summary.textContent = cfg.endOnly
     ? (end ? tr("range.until", { end: rangeFmt_(end) }) : tr("recDel.endPrompt"))
     : !start
@@ -48904,7 +48922,7 @@ function openDateRangePicker_(cfg, startEl, endEl) {
   dom.hint.textContent = cfg.hint || "";
   dom.hint.hidden = !cfg.hint;
   bringModalToFront_(dom.backdrop);
-  guidedLift_(dom.backdrop);   // (opened during a real tutorial: above its dimmed screen)
+  if (Spotlight.isRunning()) dom.backdrop.style.zIndex = 100001;   // (opened during any tutorial: above its dimmed screen)
   dom.backdrop.hidden = false;
   renderRange_();
 }
@@ -48941,31 +48959,56 @@ attachDateRange_({ startId: "export-start", endId: "export-end", titleKey: "peri
 attachDateRange_({ startId: "trip-start", endId: "trip-end", titleKey: "trips.dates", startRequired: true, noEnd: "single" });
 attachDateRange_({ startId: "recurring-start-date", endId: "recurring-end-date", titleKey: "recModal.dates", startRequired: true, noEnd: "open" });
 
-// ---- Date boxes in the person's own date style (owner, 2026-12-18; Tomás, testers 2.105.0) ----
-// A phone draws a date box in ITS region's style ("18/12/2026") while the app writes dates in the order chosen in My profile
-// ("Dec 18, 2026"). Every date box keeps working as before (tapping it opens the phone's own calendar), but its text is made
-// invisible and the same date is written over it in the app's style. The box is wrapped in a .date-dress span; `.value` set from
-// code redraws the text too. Boxes already hidden with a value of their own (the "from … to" pairs, attachDateRange_) are left alone.
+// ---- Date boxes: the app's own words and calendar (owner, 2026-12-18 and 2027-01-02) ----
+// A phone draws a date box in ITS region's style and opens ITS calendar, in the phone's language. So every date box is wrapped in a
+// .date-dress span with a button over it: the button shows the date in the app's style and opens the app's calendar (the one of the
+// "from … to" pairs, one tap = done). The real <input type="date"> stays underneath as the stored value every handler reads; it never
+// takes a tap or the focus (that is what opens the phone's calendar). `.value` set from code redraws the text too. The "from … to"
+// pairs (attachDateRange_, they have a `.value` of their own) are left alone.
 const nativeInputValue_ = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
 function dressDateInput_(input) {
-  if (input.dataset.dressed || input.hidden || Object.getOwnPropertyDescriptor(input, "value") || !input.parentNode) return;
+  if (input.dataset.dressed || Object.getOwnPropertyDescriptor(input, "value") || !input.parentNode) return;
   input.dataset.dressed = "1";
   const wrap = document.createElement("span");
   wrap.className = "date-dress";
-  const text = document.createElement("span");
-  text.className = "date-dress-text";
-  text.setAttribute("aria-hidden", "true");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "date-dress-text";
+  btn.setAttribute("aria-haspopup", "dialog");
   input.replaceWith(wrap);
-  wrap.append(input, text);
+  wrap.append(input, btn);
   input.classList.add("date-dressed");
-  const paint = () => { text.textContent = listDate_(nativeInputValue_.get.call(input)); };
+  input.tabIndex = -1;
+  input.setAttribute("aria-hidden", "true");
+  const paint = () => {
+    const value = nativeInputValue_.get.call(input), text = listDate_(value);
+    btn.textContent = text;
+    const label = input.getAttribute("aria-label") || (input.labels && input.labels[0] ? input.labels[0].textContent.trim() : "") || tr("field.date");
+    btn.setAttribute("aria-label", value ? `${label}: ${text}` : label);
+  };
   input.paintDate_ = paint;
   Object.defineProperty(input, "value", { configurable: true, get() { return nativeInputValue_.get.call(this); },
     set(v) { nativeInputValue_.set.call(this, v); paint(); } });
   input.addEventListener("input", paint);
   input.addEventListener("change", paint);
+  input.focus = (o) => btn.focus(o);
+  input.addEventListener("focus", () => btn.focus({ preventScroll: true }));
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (input.disabled || input.readOnly) return;
+    openDateRangePicker_({ single: true, titleKey: "range.chooseOne", startRequired: input.required, min: input.min, max: input.max,
+      anchor: input.value || (input.max && input.max < todayLocalISO() ? input.max : "") }, input, document.createElement("input"));
+  });
   paint();
 }
+// A tap on a date box's label must not reach the real box (the phone's calendar would open): it goes to the button.
+document.addEventListener("click", (e) => {
+  const label = e.target.closest && e.target.closest("label");
+  const box = label && label.control;
+  if (!box || !box.classList.contains("date-dressed") || e.target.closest("button")) return;
+  e.preventDefault();
+  box.focus({ preventScroll: true });
+});
 function repaintDateInputs_() {
   document.querySelectorAll("input.date-dressed").forEach((i) => { if (i.paintDate_) i.paintDate_(); });   // (never a fake "change": the app reacts to those)
 }

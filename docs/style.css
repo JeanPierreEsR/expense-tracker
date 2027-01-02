@@ -689,11 +689,11 @@ input[type="date"] {
 /* A date box in the app's own date style (owner, 2026-12-18): the phone's text is invisible and the app's is written over it. */
 .date-dress { position: relative; display: block; max-width: 100%; min-width: 0; }
 .date-dress:has(> input[hidden]) { display: none; }
-input.date-dressed { color: transparent; -webkit-text-fill-color: transparent; }
+input.date-dressed { pointer-events: none; color: transparent; -webkit-text-fill-color: transparent; }
 input.date-dressed::-webkit-date-and-time-value { color: transparent; -webkit-text-fill-color: transparent; }
 input.date-dressed::-webkit-datetime-edit { color: transparent; -webkit-text-fill-color: transparent; }
-.date-dress-text { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 13px; font-size: 1rem; color: var(--text);
-  pointer-events: none; white-space: nowrap; overflow: hidden; }
+.date-dress-text { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 13px; font: inherit; font-size: 1rem; color: var(--text);
+  width: 100%; min-height: 0; margin: 0; background: none; border: none; border-radius: var(--r-md); text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; }
 .date-dress:has(> input:disabled) .date-dress-text { color: var(--muted); }
 
 .row {
@@ -4138,7 +4138,7 @@ input[type="radio"] { -webkit-appearance: radio; appearance: auto; width: 20px; 
 .pop-tip[data-side="above"] .pop-tip-arrow { bottom: -7px; }
 
 #repay-choice-text { white-space: pre-line; }   /* a second paragraph: what was forgiven goes too */
-.app-confirm-text { white-space: pre-line; font-size: 1rem; line-height: 1.4; margin: 0 0 14px; }
+.app-confirm-text { white-space: pre-line; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; font-size: 1rem; line-height: 1.4; margin: 0 0 14px; }
 #app-confirm-checks { margin: 0 0 12px; }
 #app-confirm-checks .settle-choose-row { font-size: 1rem; color: var(--text); }   /* the trips to tick in one question (testers 2.105.0) */
 /* A long question (a list of entries) scrolls by itself; its buttons stay on screen (Tomás, 2026-11-18: below the fold at 375px). */

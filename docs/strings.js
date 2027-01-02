@@ -2643,6 +2643,7 @@
 
     // ---- one calendar for a start and an end date ----
     "range.choose": { en: "Choose dates", es: "Elige las fechas" },
+    "range.chooseOne": { en: "Choose a date", es: "Elige una fecha" },
     "range.fromOpen": { en: "From {start} · no end date", es: "Desde el {start} · sin fecha de fin" },
     "range.until": { en: "Until {end}", es: "Hasta el {end}" },
     "range.span": { en: "{start} – {end}", es: "{start} – {end}" },
@@ -2651,6 +2652,7 @@
     "range.promptEndSingle": { en: "Now tap the last day, or tap Done for a single day.", es: "Ahora toca el último día, o presiona Listo si es un solo día." },
     "range.removeEnd": { en: "Remove end date", es: "Quitar fecha de fin" },
     "range.clear": { en: "Clear dates", es: "Borrar fechas" },
+    "range.clearOne": { en: "Clear date", es: "Borrar fecha" },
     "range.done": { en: "Done", es: "Listo" },
     "range.wd1": { en: "M", es: "L" },
     "range.wd2": { en: "T", es: "M" },
@@ -6010,6 +6012,7 @@
     "link.noBackend": { en: "This app is not connected yet.", es: "Esta app aún no está conectada." },
     "signin.intro": { en: "Enter the access code to connect this app to your Google Sheet.", es: "Ingresa el código de acceso para conectar esta app con tu Google Sheet." },
     "signin.placeholder": { en: "Access code", es: "Código de acceso" },
+    "signin.needCode": { en: "Type your access code first.", es: "Primero escribe tu código de acceso." },
     "signin.connect": { en: "Connect", es: "Conectar" },
     "signin.loading": { en: "Connecting… this can take up to 20 seconds if the app hasn't been used in a while.", es: "Conectando… puede tardar hasta 20 segundos si no has usado la app en los últimos minutos." },
     "signin.signingIn": { en: "Signing in…", es: "Iniciando sesión…" },

@@ -1878,7 +1878,7 @@ async function retryInstall() {
     log('The Google setting is on — setup continued by itself.', 'ok');
     await goToFirstApproval();
   } catch (e) {
-    if (e.apiOff) $('apiWait').textContent = T.switchNotYet.replace('{t}', new Date().toLocaleTimeString());
+    if (e.apiOff) $('apiWait').textContent = T.switchNotYet.replace('{t}', new Date().toLocaleTimeString(LANG));
     else { log(e.message, 'bad'); $('apiWait').textContent = e.message; }
   } finally { apiRetrying = false; render(); }
 }
