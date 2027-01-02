@@ -61,6 +61,13 @@ function newApplePayKey_() {
 }
 
 // More → Apple Pay capture. The key is this copy's own (a signed-in phone may see it again any time, to copy the link once more).
+// For the "Automatic entries" list (start-up data): is the link made, and when did a payment last arrive? Never the key itself.
+function applePayState_() {
+  if (!applePayOffered_()) return null;
+  var props = PropertiesService.getScriptProperties();
+  return { made: !!applePayKey_(), lastAt: String(props.getProperty('APPLE_PAY_LAST_AT') || ''), count: Number(props.getProperty('APPLE_PAY_COUNT') || 0) };
+}
+
 function getApplePaySetup() {
   if (!applePayOffered_()) throw codedError_('feature_off', tr_('applepay.off'));
   var props = PropertiesService.getScriptProperties();

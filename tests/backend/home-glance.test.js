@@ -167,3 +167,13 @@ test("month-by-month history for some categories only (the Spending pace screen'
   assert.equal(onlyA.cum[onlyA.cum.length - 1], 40);
   assert.equal(rt.api("getMeta", {}).capabilities.paceCategories, true);
 });
+
+// Owner's review, 2027-01-01: a new person saw a month of zeros; Home hides the month's result until something confirmed exists.
+test("hasEntries: false while nothing is confirmed (a waiting entry does not count), true from the first confirmed entry of any date", () => {
+  const rt = setup();
+  assert.equal(rt.api("getHomeGlance", {}).hasEntries, false);
+  entry(rt, { status: "pending" });
+  assert.equal(rt.api("getHomeGlance", {}).hasEntries, false);
+  entry(rt, { type: "transfer", category_id: "", date: monthsAgo(9) + "-10" });
+  assert.equal(rt.api("getHomeGlance", {}).hasEntries, true);
+});

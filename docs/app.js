@@ -13731,7 +13731,7 @@ const PLACE_NAMES_ = { entries: "nav.home", overview: "nav.overview", budgets: "
   trips: "more.trips", "trip-detail": "more.trips", recurring: "more.programmed", accounts: "more.accounts", categories: "more.categories", friends: "more.friends",
   business: "more.business", "business-detail": "more.business", "business-igv": "more.business", "business-statement": "more.business", "business-people": "more.business",
   "exchange-rates": "more.currencies", perf: "more.perf", "my-data": "more.myData", statements: "more.myData", export: "more.myData", tidy: "more.myData",
-  "deleted-entries": "more.myData", "bank-emails": "more.bankEmails", "my-profile": "more.myProfile", "feedback-privacy": "more.feedbackPrivacy" };
+  "deleted-entries": "more.myData", "bank-emails": "more.bankEmails", "auto-entries": "more.autoEntries", "apple-pay": "ap.title", "my-profile": "more.myProfile", "feedback-privacy": "more.feedbackPrivacy" };
 function placeName_(place) {
   const key = PLACE_NAMES_[place && place.screen];
   return key ? tr(key) : "";
@@ -14328,8 +14328,10 @@ function renderHomeGlance_() {
   if (!homeGlance_) { box.hidden = true; return; }
   const g = homeGlance_;
   const cards = (g.trips || []).map(homeTripCard_);   // a trip happening now comes first
-  cards.push(homeMainCard_(g));
-  const pace = homePaceCard_(g);
+  // Nothing recorded yet: no month of zeros (owner, 2027-01-01). Once there is a confirmed entry it always shows, even on the 1st.
+  const empty = g.hasEntries === false && !(g.months || []).some((m) => m.net || m.income || m.expense);
+  if (!empty) cards.push(homeMainCard_(g));
+  const pace = empty ? null : homePaceCard_(g);
   if (pace) cards.push(pace);
   const budget = homeBudgetCard_(g);
   if (budget) cards.push(budget);
@@ -14341,7 +14343,7 @@ function renderHomeGlance_() {
   dots.hidden = cards.length < 2;
   dots.innerHTML = cards.map(() => "<span></span>").join("");
   syncHomeDots_();
-  box.hidden = false;
+  box.hidden = !cards.length;
   renderHomeSuggest_();
 }
 
@@ -14755,7 +14757,7 @@ function refreshCurrentPeriodScreen() {
 // scroll position. Restoring just un-hides the screen, with no refresh, so
 // anything half-done on it (a statement being reviewed, an unsent export
 // choice) is still there.
-const MORE_SUBSCREENS = ["change-log", "feedback-privacy", "recurring", "accounts", "categories", "friends", "trips", "trip-detail", "business", "business-detail", "business-igv", "business-statement", "business-people", "exchange-rates", "perf", "export", "statements", "bank-emails", "tidy", "my-data", "my-profile", "deleted-entries"];
+const MORE_SUBSCREENS = ["change-log", "feedback-privacy", "recurring", "accounts", "categories", "friends", "trips", "trip-detail", "business", "business-detail", "business-igv", "business-statement", "business-people", "exchange-rates", "perf", "export", "statements", "bank-emails", "auto-entries", "apple-pay", "tidy", "my-data", "my-profile", "deleted-entries"];
 // ---- The tab bar: the person chooses its tabs (owner, 2026-11-15; More → My profile → My tabs, specs/home-tab.md § My tabs) ----
 // Home is always there (its place can change); More is always there and always last; up to 6 tabs in all. A main screen taken out of the bar
 // is a row at the top of More; Trips, Programmed items and My data, put in the bar, leave More and their screens lose the Back to More.
@@ -19192,6 +19194,7 @@ function renderMailHealth_() {
     const btn = document.getElementById(btnId);
     if (btn) btn.hidden = !reading;
   });
+  if (!document.getElementById("screen-auto-entries").hidden) drawAutoEntries_();
 }
 // After a check: does mail from each listed address (and Outlook) get here now? Its line used to stay old until the app was reopened
 // (Valeria, testers 2.119.2).
@@ -20216,10 +20219,10 @@ function showWhatsNew_(list) {
 // closes it). A note's `go` names one of these; `ready()` false hides "Show me" (e.g. no purchase to refund yet), and so does a
 // note whose server capability (`needs`) is missing.
 const WHATS_NEW_GO_ = {
-  // More → Bank emails & Apple Pay → the Apple Pay tab: its first step ("Make my link", or "Add the shortcut" once the link exists).
+  // More → Automatic entries → Apple Pay: its first step ("Make my link", or "Add the shortcut" once the link exists).
   applepay: {
     screen: true,
-    open: () => { showScreen("more"); showBankEmailsScreen().then(() => setBeView_("ap")); },
+    open: () => { showApplePayScreen(); },
     target: () => {
       const make = document.getElementById("apple-pay-make-btn"), add = document.getElementById("apple-pay-add-btn");
       return make && !make.hidden && make.getClientRects().length ? make : add;
@@ -20233,7 +20236,7 @@ const WHATS_NEW_GO_ = {
     open: () => {
       mailRoute_.be = "outlook";
       showScreen("more");
-      showBankEmailsScreen().then(() => { setBeView_("bank"); document.getElementById("be-route").closest("details").open = true; });
+      showBankEmailsScreen().then(() => setBeView_("addr"));
     },
     target: "#be-outlook-go",
     below: true   // above it sit the sentences that say what Microsoft will ask
@@ -22912,10 +22915,34 @@ function startWaReal_() {
     onFinish: async (how) => { if (!started) spendRealChance_("wabot"); if (how === "lost") setTimeout(() => showAppMessage_(tr("spot.g.lost")), 0); } });
 }
 
-// ---- Apple Pay capture: the "Apple Pay" tab of More → Bank emails (owner's plan, 2026-11-15; backend/ApplePay.gs) ----
+// ---- Apple Pay capture: More → Automatic entries → Apple Pay (owner's plan, 2026-11-15; its own screen since 2027-01-01; backend/ApplePay.gs) ----
 // The iPhone's Shortcuts app sends each Apple Pay payment to this copy's address with the person's own key in the link (?k=…); the
 // payment waits in Needs review. The tab makes / copies / replaces that link and shows the steps to add the automation.
 let applePaySetup_ = null;
+function showApplePayScreen() { showMoreSub_("apple-pay"); loadApplePay_(); }
+document.getElementById("ap-back-btn").addEventListener("click", () => leaveAutoScreen_());
+
+// ---- More → Automatic entries: what records entries by itself, one row each (owner, 2027-01-01) ----
+// An older backend with no Apple Pay has only bank e-mails: then the More row is "Bank emails" and opens it directly.
+function applePayOn_() { return !!((meta && meta.capabilities) || {}).applePay; }
+function showAutoEntries_() {
+  if (!applePayOn_()) { showBankEmailsScreen(); return; }
+  drawAutoEntries_();
+  showMoreSub_("auto-entries");
+}
+function leaveAutoScreen_() { if (applePayOn_()) showAutoEntries_(); else showScreen("more"); }
+function drawAutoEntries_() {
+  const health = ((meta && meta.emailInfo) || {}).health, reading = !!((meta && meta.capabilities) || {}).bankEmails && !!health;
+  const mail = document.getElementById("auto-mail-sub"), problem = reading && !!health.problem && !bankAlertsQuiet_();
+  mail.textContent = problem ? mailHealthProblemText_(health) : reading && health.lastOk ? tr("mailHealth.lastOk", { ago: mailAgo_(health, health.lastOk) }) : tr(reading ? "auto.mailSub" : "be.card.missingLine");
+  mail.classList.toggle("problem", problem);
+  const st = meta && meta.applePayState;
+  document.getElementById("auto-ap-sub").textContent = !st ? tr("auto.apSub")
+    : st.lastAt ? tr("ap.last", { when: I18n.fmtDateTime(new Date(st.lastAt)), n: Number(st.count || 0) }) : tr(st.made ? "auto.apLink" : "auto.apOff");
+}
+document.getElementById("auto-back-btn").addEventListener("click", () => showScreen("more"));
+document.getElementById("auto-mail-btn").addEventListener("click", () => showBankEmailsScreen());
+document.getElementById("auto-ap-btn").addEventListener("click", showApplePayScreen);
 // The ready-made shortcut friends add from iCloud (owner, 2026-11-21). It holds no key: a setup question asks for the person's own link
 // when it is added. On the owner's iPhone "Add Shortcut" then does nothing, but "Skip Setup" adds it AND keeps the pasted link, so the
 // step names both.
@@ -22947,6 +22974,7 @@ function drawApplePay_() {
   shown.hidden = !link;
   drawApplePayQuick_();
   const st = applePaySetup_ || {};
+  if (meta && applePaySetup_) meta.applePayState = { made: has, lastAt: st.lastAt || "", count: Number(st.count || 0) };   // the list shows the same
   document.getElementById("apple-pay-status").textContent = st.lastAt
     ? tr("ap.last", { when: I18n.fmtDateTime(new Date(st.lastAt)), n: Number(st.count || 0) })
     : tr("ap.none");
@@ -23352,7 +23380,7 @@ function closeBankMailModal_() {
   if (done) done();
 }
 
-bmEl_("more-bank-mail-btn").addEventListener("click", () => showBankEmailsScreen());
+bmEl_("more-bank-mail-btn").addEventListener("click", showAutoEntries_);
 bmEl_("bm-teach-btn").addEventListener("click", () => openBankSampleModal_());
 bmEl_("bank-mail-close").addEventListener("click", closeBankMailModal_);
 bmEl_("bm-done-btn").addEventListener("click", closeBankMailModal_);
@@ -24830,11 +24858,11 @@ document.getElementById("more-my-data-btn").addEventListener("click", showMyData
 document.getElementById("my-data-back-btn").addEventListener("click", () => showScreen("more"));
 
 // ---- More → Bank emails: a full screen since 2026-11-03; it also holds what used to be "Not captured automatically" ----
-// (backend/BankCoverage.gs + backend/ManualGaps.gs; specs/review-telegram-email.md § Bank emails screen). One question, two views:
-//  - By bank: for each bank the person uses, which KINDS of transaction its emails cover. "✓ arrived in your mailbox" only after one really
+// (backend/BankCoverage.gs + backend/ManualGaps.gs; specs/review-telegram-email.md § Bank emails screen). Cards since 2027-01-01:
+//  - Your banks: for each bank the person uses, which KINDS of transaction its emails cover. "✓ arrived in your mailbox" only after one really
 //    arrived in THIS person's copy; "○ can arrive" when the app can read it but none has yet (the bank's alert may be off); "✗ no email" only
 //    for what the owner confirmed. Yape and Plin are wallets: drawn inside the bank account they are linked to, never as a bank of their own.
-//  - By transaction: what the person added by hand in the last 90 days, in three groups by how necessary that was (must / check / optional),
+//  - What did not arrive by itself ("tx"): what the person added by hand in the last 90 days, in three groups by how necessary that was (must / check / optional),
 //    each kind opening to its newest entries; then the bank emails the app couldn't read.
 const beEl_ = (id) => document.getElementById(id);
 let be_ = { view: "bank", data: null };
@@ -24848,6 +24876,8 @@ async function showBankEmailsScreen() {
   beEl_("be-loading").hidden = false;
   beEl_("be-loading").textContent = tr("common.loading");
   beEl_("be-body").hidden = true;
+  be_.view = "bank";   // always opens on its cards
+  setBeTitle_();
   try {
     const data = await callApi("getManualGaps", {});
     be_.data = data;
@@ -24864,7 +24894,7 @@ async function showBankEmailsScreen() {
 }
 
 document.getElementById("be-unread-link").addEventListener("click", () => {
-  document.getElementById("be-tab-tx").click();
+  setBeView_("tx");
   document.getElementById("be-unread").scrollIntoView({ block: "start" });
 });
 
@@ -24873,21 +24903,17 @@ function renderBankEmails_() {
   const reading = !!(meta && meta.capabilities && meta.capabilities.bankEmails);
   beEl_("be-body").querySelectorAll(".bm-reading").forEach((el) => { el.hidden = !reading; });
   beEl_("be-address").textContent = info.address || tr("bankMail.noAddress");
-  beEl_("be-teach").hidden = perfIsOwnerCopy_();   // the owner writes the e-mail rules himself
-  beEl_("be-forward").hidden = !(meta && meta.capabilities && meta.capabilities.forwardedEmails);
+  beEl_("be-teach-btn").hidden = perfIsOwnerCopy_();   // the owner writes the e-mail rules himself
   renderMailRoute_("be");
-  const applePay = !!(meta && meta.capabilities && meta.capabilities.applePay);
-  beEl_("be-tabs").hidden = !reading && !applePay;
-  beEl_("be-tab-bank").hidden = !reading;   // no e-mail reading: only "By transaction" (and Apple Pay where offered)
   renderMailHealth_();
   renderBeBanks_();
   renderBeTx_(be_.data || {});
-  setBeView_((be_.view === "bank" && !reading) || (be_.view === "ap" && !applePay) ? "tx" : be_.view);
+  setBeView_(reading ? "bank" : "tx");   // no e-mail reading: only what the person adds
 }
 
 // "Where do your bank emails arrive?" (owner, 2026-12-22): the person picks where, sees only that mailbox's steps, and each address they
 // list says whether bank e-mails from it get here (emailInfo.forwardSeen, backend ForwardedEmail.gs). Drawn twice from the same code:
-// `be` = the fold on More → Bank emails, `bm` = the pop-up Getting started opens. Listing an address also stops its forwards from being
+// `be` = "They arrive at another address" on the Bank emails screen, `bm` = the pop-up Getting started opens. Listing an address also stops its forwards from being
 // marked "Forwarded by" in Needs review. An older backend has no list: the steps alone.
 const MAIL_ROUTES_ = [
   { id: "this" },
@@ -24903,13 +24929,20 @@ function mailRouteCaps_() { return (meta && meta.capabilities) || {}; }
 
 function renderMailRoute_(p) {
   const box = document.getElementById(p + "-route");
-  box.innerHTML = `<h3 id="${p}-route-q">${escapeHtml(tr("mailRoute.q"))}</h3>
-    <div class="currency-chips" role="group" aria-labelledby="${p}-route-q">${MAIL_ROUTES_.map((r) =>
-      `<button type="button" class="currency-chip" data-route="${r.id}">${escapeHtml(tr("mailRoute." + r.id))}</button>`).join("")}</div>
-    <div id="${p}-route-panel"></div>
+  // On the Bank emails screen the question is the screen's title, and e-mails that already went elsewhere are the last choice.
+  const routes = p === "be" && mailRouteCaps_().forwardedEmails ? MAIL_ROUTES_.concat([{ id: "already" }]) : MAIL_ROUTES_;
+  box.innerHTML = `${p === "be" ? "" : `<h3>${escapeHtml(tr("mailRoute.q"))}</h3>`}
+    <div class="mail-route-list" role="group" aria-label="${escapeHtml(tr("mailRoute.q"))}">${routes.map((r) =>
+      `<button type="button" class="more-list-item mail-route-row" data-route="${r.id}" aria-expanded="false" aria-controls="${p}-route-panel"><span>${escapeHtml(tr(r.id === "already" ? "bankMail.fwdTitle" : "mailRoute." + r.id))}</span><span class="more-list-chevron" aria-hidden="true">›</span></button>`).join("")}
+      <div id="${p}-route-panel" class="mail-route-panel" hidden></div></div>
     <div id="${p}-fwd-mine" hidden><h3>${escapeHtml(tr("bankMail.fwdMineTitle"))}</h3><div id="${p}-fwd-list"></div></div>`;
   box.querySelectorAll("[data-route]").forEach((btn) => btn.addEventListener("click", () => {
-    if (mailRoute_[p] === btn.dataset.route) return;   // tapped again: what is typed below stays
+    if (mailRoute_[p] === btn.dataset.route) {   // tapped again: it folds, and opens with what was typed still there
+      const panel = document.getElementById(p + "-route-panel");
+      panel.hidden = !panel.hidden;
+      btn.setAttribute("aria-expanded", String(!panel.hidden));
+      return;
+    }
     mailRoute_[p] = btn.dataset.route;
     drawMailRoutePanel_(p);
   }));
@@ -24918,14 +24951,16 @@ function renderMailRoute_(p) {
 }
 
 function drawMailRoutePanel_(p) {
-  const picked = MAIL_ROUTES_.find((r) => r.id === mailRoute_[p]);
+  const picked = mailRoute_[p] === "already" ? { id: "already" } : MAIL_ROUTES_.find((r) => r.id === mailRoute_[p]);
+  const panel = document.getElementById(p + "-route-panel");
+  panel.hidden = !picked;
   document.querySelectorAll(`#${p}-route [data-route]`).forEach((btn) => {
     const on = btn.dataset.route === mailRoute_[p];
-    btn.classList.toggle("active", on);
-    btn.setAttribute("aria-pressed", String(on));
+    btn.setAttribute("aria-expanded", String(on));
+    if (on) btn.after(panel);
   });
-  const panel = document.getElementById(p + "-route-panel");
   if (!picked) { panel.innerHTML = ""; return; }
+  if (picked.id === "already") { panel.innerHTML = ["bankMail.fwdLead", "bankMail.fwdMany"].map((k) => `<p class="hint">${escapeHtml(tr(k))}</p>`).join(""); return; }
   if (!picked.steps) { panel.innerHTML = `<p class="hint">${escapeHtml(tr("mailRoute.thisText"))}</p>`; return; }
   const address = ((meta && meta.emailInfo) || {}).address || "";
   const canList = !!mailRouteCaps_().forwardedEmails;
@@ -25155,17 +25190,21 @@ function saveMailRouteList_(addresses, changed) {
   }, draw, { what: nsWhat_("mailAddress", changed), at: "bank-emails" });
 }
 
+// The cards ("bank"), "They arrive at another address" ("addr") and "What did not arrive by itself" ("tx"). The last two open over the
+// cards; Back returns to them where they were left.
 function setBeView_(view) {
+  const from = be_.view;
+  if (from === "bank" && view !== "bank") be_.top = window.scrollY;
   be_.view = view;
-  beEl_("be-view-bank").hidden = view !== "bank";
-  beEl_("be-view-tx").hidden = view !== "tx";
-  beEl_("be-view-ap").hidden = view !== "ap";
-  beEl_("be-body").dataset.view = view;   // the bank-email fold at the bottom is not about Apple Pay (owner, 2026-11-22)
-  if (view === "ap") loadApplePay_();
-  [["bank", "be-tab-bank"], ["tx", "be-tab-tx"], ["ap", "be-tab-ap"]].forEach(([v, id]) => {
-    beEl_(id).classList.toggle("active", v === view);
-    beEl_(id).setAttribute("aria-selected", v === view ? "true" : "false");
-  });
+  ["bank", "addr", "tx"].forEach((v) => { beEl_("be-view-" + v).hidden = v !== view; });
+  setBeTitle_();
+  if (from !== view) window.scrollTo(0, view === "bank" ? be_.top || 0 : 0);
+}
+function setBeTitle_() {
+  const key = { addr: "mailRoute.q", tx: "be.card.missing" }[be_.view] || "bankMail.title";
+  beEl_("be-title").setAttribute("data-i18n", key);
+  beEl_("be-title").textContent = tr(key);
+  beEl_("be-info").hidden = be_.view !== "bank";
 }
 
 // The bank a wallet's linked account belongs to ("BCP" for Yape), or "" when no account is linked.
@@ -25265,10 +25304,9 @@ function renderBeBanks_() {
     }
     box.appendChild(row);
   });
-  beEl_("be-foot").hidden = !cov;
 }
 
-// ---- By transaction ----
+// ---- What did not arrive by itself ("tx") ----
 const BE_NEEDS_ = ["must", "check", "optional"];
 
 // ---- "Why didn't an email come?" (owner, 2026-11-05) ----
@@ -25415,7 +25453,7 @@ function renderBeTx_(data) {
   const unread = bankAlertsQuiet_() ? [] : (data.unread || []);
   const unreadLink = beEl_("be-unread-link"), unreadN = unread.reduce((sum, u) => sum + (Number(u.count) || 1), 0);
   unreadLink.hidden = !unreadN;
-  if (unreadN) unreadLink.textContent = tr("be.unreadLink", { n: unreadN });
+  if (unreadN) beEl_("be-unread-link-text").textContent = tr("be.unreadLink", { n: unreadN });
   const hiddenRows = bankAlertsQuiet_() ? [] : (data.unreadHidden || []);
   const canHide = !!(meta && meta.capabilities && meta.capabilities.unreadHide);
   beEl_("be-empty").hidden = kinds.length > 0 || unread.length > 0;
@@ -25505,12 +25543,13 @@ function beHideUnread_(id, hidden) {
     } catch (e) { /* the list stays as drawn; the next visit reads it again */ }
   }, { what: nsWhat_("unreadRow", row.subject || row.sender), at: "bank-emails" });
 }
-beEl_("be-tabs").addEventListener("click", (ev) => {
-  const btn = ev.target.closest(".be-tab");
-  if (btn) setBeView_(btn.dataset.view);
-});
+beEl_("be-addr-btn").addEventListener("click", () => setBeView_("addr"));
+beEl_("be-tx-btn").addEventListener("click", () => setBeView_("tx"));
 beEl_("be-teach-btn").addEventListener("click", () => openBankSampleModal_());
-beEl_("be-back-btn").addEventListener("click", () => showScreen("more"));
+beEl_("be-back-btn").addEventListener("click", () => {
+  const reading = !!(meta && meta.capabilities && meta.capabilities.bankEmails);
+  if (be_.view !== "bank" && reading) setBeView_("bank"); else leaveAutoScreen_();
+});
 
 // ---- Performance log screen (More tab) ----
 
@@ -29210,15 +29249,10 @@ function applyBusinessVisibility_(opts) {
   // More → Friends: only when this backend can edit friends (an older one lacks it). Checked here so it also follows every fresh load of the settings.
   document.getElementById("more-friends-btn").hidden = !((meta && meta.capabilities) || {}).friendsEdit;
   document.getElementById("more-deleted-btn").hidden = !((meta && meta.capabilities) || {}).entriesRestore;
-  // Apple Pay capture lives in Bank emails (owner, 2026-11-15): where it is offered (owner's copy first) the row and the screen are named for both.
-  const applePay = !!((meta && meta.capabilities) || {}).applePay;
-  [["more-bank-mail-label", "more.bankEmails"], ["be-title", "bankMail.title"]].forEach(([id, key]) => {
-    const el = document.getElementById(id);
-    el.setAttribute("data-i18n", applePay ? key + "Ap" : key);
-    el.textContent = tr(applePay ? key + "Ap" : key);
-  });
-  document.getElementById("be-tab-ap").hidden = !applePay;
-  document.querySelector("#screen-bank-emails .info-btn, .info-btn[data-info^=\"bankViews\"]").dataset.info = applePay ? "bankViewsAp" : "bankViews";   // its card names the Apple Pay view too
+  // The More row: "Automatic entries", or "Bank emails" where there is no Apple Pay (an older backend): then it opens that screen.
+  const autoLabel = document.getElementById("more-bank-mail-label"), autoKey = ((meta && meta.capabilities) || {}).applePay ? "more.autoEntries" : "more.bankEmails";
+  autoLabel.setAttribute("data-i18n", autoKey);
+  autoLabel.textContent = tr(autoKey);
   // A company copy (Business 2, piece 3): the "bank loan" is a loan from a LENDER to the company, so its words say so.
   [["add-bank-loan-btn", "bank.addButton"], ["bank-lender-label", "bank.lender"]].forEach(([id, key]) => {
     const el = document.getElementById(id);

@@ -1,4 +1,4 @@
-// More → Bank emails is one full screen (two views) that absorbed "Not captured automatically" (owner's design, 2026-11-03).
+// More → Automatic entries → Bank emails is one full screen (a card per question since 2027-01-01) that absorbed "Not captured automatically" (owner's design, 2026-11-03).
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
@@ -24,7 +24,8 @@ test("tab memory: the screen is a More sub-screen and the old name is not", () =
 
 // Since 2026-11-04 the short pop-up no longer opens by itself after the welcome: it is a "Getting started" step on Home.
 test("the More row opens the screen; the short pop-up is a Getting started step", () => {
-  assert.match(app, /more-bank-mail-btn"\)\.addEventListener\("click", \(\) => showBankEmailsScreen\(\)\)/);
+  assert.match(app, /more-bank-mail-btn"\)\.addEventListener\("click", showAutoEntries_\)/);
+  assert.match(app, /auto-mail-btn"\)\.addEventListener\("click", \(\) => showBankEmailsScreen\(\)\)/);
   assert.match(app, /tr\("firstSteps\.bankMail"\)[\s\S]{0,200}openBankMailModal_\(/);
   assert.ok(!/openBankMailModal_\(\{ welcome: true/.test(app), "not opened by itself at the end of the welcome");
   assert.match(app, /function openBankMailModal_\(/);
@@ -48,7 +49,7 @@ test("every text the screen can show exists in both languages", () => {
   ["purchase", "bill", "transfer_out", "plin_out", "yape_out", "yape_in", "card_payment", "insurance", "receipt", "other", "money_in"].forEach((k) => keys.push("bankKind." + k));
   ["must", "check", "optional"].forEach((n) => keys.push("be.need." + n, "be.need." + n + ".sub"));
   ["yape_in", "yape_out", "plin_out", "other_manual"].forEach((k) => keys.push("be.kind." + k));
-  keys.push("be.tab.bank", "be.tab.tx", "be.foot", "be.state.seen", "be.state.can", "be.state.none", "be.wallet.yape", "be.wallet.plin", "be.wallet.yapeAlone",
+  keys.push("more.autoEntries", "auto.lead", "auto.mailSub", "auto.apSub", "auto.apOff", "auto.apLink", "be.card.mail", "be.card.mailRow", "be.card.banks", "be.card.banksLine", "be.card.missing", "be.card.missingLine", "be.card.missingRow", "be.state.seen", "be.state.can", "be.state.none", "be.wallet.yape", "be.wallet.plin", "be.wallet.yapeAlone",
     "be.tx.hint", "be.tx.newest", "be.tx.fromStatement", "be.kind.must.yape_out", "be.tip.must.yape_out", "be.tip.yape");
   const STRINGS = require(path.join(__dirname, "..", "..", "docs", "strings.js"));
   const filled = (v) => (v && typeof v === "object" ? !!(v.one && v.other) : !!v);   // plain text, or a { one, other } pair
@@ -70,4 +71,13 @@ test("kinds the backend can send all have a name", () => {
   const src = fs.readFileSync(path.join(__dirname, "../../backend/BankCoverage.gs"), "utf8");
   const order = src.match(/BANK_KIND_ORDER_ = \[([^\]]*)\]/)[1].match(/'([a-z_]+)'/g).map((s) => s.replace(/'/g, ""));
   order.forEach((k) => assert.ok(strings.includes('"bankKind.' + k + '"'), "bankKind." + k));
+});
+
+// Owner's review, 2027-01-01: "Automatic entries" lists Bank emails and Apple Pay, each on its own screen.
+test("Automatic entries: both screens are More sub-screens, and Apple Pay left the Bank emails screen", () => {
+  const list = app.match(/const MORE_SUBSCREENS = \[([^\]]*)\]/)[1];
+  ["auto-entries", "apple-pay"].forEach((n) => { assert.ok(list.includes(`"${n}"`), n); assert.ok(html.includes(`id="screen-${n}" class="screen"`), n); });
+  const mail = html.slice(html.indexOf('id="screen-bank-emails"'), html.indexOf('id="screen-export"'));
+  assert.ok(!mail.includes("apple-pay-"));
+  assert.ok(!mail.includes('class="be-tabs"'), "no tabs");
 });

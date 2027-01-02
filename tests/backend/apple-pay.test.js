@@ -290,3 +290,12 @@ test("a payment kept for later goes in when the next payment arrives", () => {
   assert.match(res.message, /PEN 9\.00 at Corner Cafe/);
   assert.deepEqual(shortcutRows(rt).map((e) => e.description).sort(), ["Corner Bakery", "Corner Cafe"]);
 });
+
+test("the start-up data says whether the link is made and when a payment last came, never the key", () => {
+  const { rt } = freshApp({ entries: 20 });
+  assert.deepEqual({ ...rt.api("getMeta").applePayState }, { made: false, lastAt: "", count: 0 });
+  const key = rt.api("makeApplePayKey", {}).key;
+  const st = rt.api("getMeta").applePayState;
+  assert.equal(st.made, true);
+  assert.ok(!JSON.stringify(rt.api("getMeta")).includes(key));
+});

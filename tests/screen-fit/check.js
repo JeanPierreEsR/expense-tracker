@@ -21,6 +21,7 @@ const HEIGHT = 667;
 const MORE_ROWS = ["more-recurring-btn", "more-trips-btn", "more-accounts-btn", "more-bank-mail-btn", "more-categories-btn",
   "more-exchange-rates-btn", "more-friends-btn", "more-my-data-btn", "more-my-profile-btn", "more-perf-btn", "more-feedback-privacy-btn", "more-changelog-btn"];
 const MY_DATA_ROWS = ["data-statements-btn", "data-import-btn", "data-tidy-btn", "more-deleted-btn", "data-export-btn"];
+const AUTO_ROWS = ["auto-mail-btn", "auto-ap-btn"];   // More → Automatic entries
 const TABS = ["entries", "overview", "budgets", "projections", "loans", "more"];
 
 const freePort = () => new Promise((ok) => { const s = net.createServer(); s.listen(0, () => { const p = s.address().port; s.close(() => ok(p)); }); });
@@ -176,6 +177,21 @@ function audit() {
         const label = await openRow(id);
         if (!label) continue;
         await look("More → " + label);
+        if (id === "more-bank-mail-btn") {
+          for (const sub of AUTO_ROWS) {
+            await page.evaluate(() => showAutoEntries_());
+            await sleep(200);
+            const l2 = await openRow(sub);
+            if (l2) await look("More → " + label + " → " + l2);
+          }
+          // The two parts of Bank emails that open over its cards, with a mailbox's steps showing.
+          await page.evaluate(() => showBankEmailsScreen().then(() => { setBeView_("addr"); const b = document.querySelector('#be-route [data-route="gmail"]'); if (b) b.click(); }));
+          await sleep(400);
+          await look("Bank emails: another address");
+          await page.evaluate(() => setBeView_("tx"));
+          await sleep(200);
+          await look("Bank emails: what did not arrive");
+        }
         if (id === "more-my-data-btn") {
           for (const sub of MY_DATA_ROWS) {
             await page.evaluate(() => showScreen("my-data"));

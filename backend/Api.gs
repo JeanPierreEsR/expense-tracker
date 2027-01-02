@@ -1397,6 +1397,7 @@ function getMeta() {
     bankCatalog: perfTime_('meta bankCatalog', function () { return getBankCatalog_(); }),
     // Which Google account's inbox bank e-mails are read from, and the banks whose e-mails have a rule (EmailParser.gs): More → Bank emails.
     emailInfo: perfTime_('meta emailInfo', function () { return getEmailInfo_(); }),
+    applePayState: perfTime_('meta applePayState', function () { return applePayState_(); }),   // More → Automatic entries
     // "Is this you?" (OwnerNames.gs): the name the Home card asks about, '' when there is none.
     ownNameAsk: perfTime_('meta ownNameAsk', function () { return ownerNameAsk_(); }),
     // The day this copy started being used: "from before the app" dates start on the day before (Loans.gs).
