@@ -986,6 +986,8 @@
     "period.prevMonthAria": { en: "Previous month", es: "Mes anterior" },
     "period.nextMonthAria": { en: "Next month", es: "Mes siguiente" },
     "period.pickWeek": { en: "Choose week", es: "Elegir semana" },
+    "period.prevYears": { en: "Earlier years", es: "Años anteriores" },
+    "period.nextYears": { en: "Later years", es: "Años siguientes" },
     "period.prevYear": { en: "Previous year", es: "Año anterior" },
     "period.nextYear": { en: "Next year", es: "Año siguiente" },
     "period.tapToChoose": { en: "Tap to choose", es: "Toca para elegir" },

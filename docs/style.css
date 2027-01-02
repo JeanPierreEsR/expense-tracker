@@ -369,6 +369,8 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
   margin-bottom: 14px;
   font-weight: 600;
 }
+#period-picker-year { min-height: 44px; min-width: 96px; padding: 0 16px; font: inherit; font-size: 1rem; font-weight: 600; color: var(--text); background: var(--white); border: 1px solid var(--border); border-radius: var(--r-pill); cursor: pointer; }
+#period-picker-year:disabled { border-color: transparent; opacity: 1; cursor: default; }
 .period-picker-grid {
   display: grid;
   grid-template-columns: repeat(3, 1fr);

@@ -15045,12 +15045,15 @@ document.getElementById("period-next").addEventListener("click", () => movePerio
 // Past and future periods are allowed. The same sheet picks when a new budget starts (openPeriodGrid_ with a chip).
 let periodPickerYear = null;   // the year shown in the month grid
 let periodPickerMonth = null;  // the month shown in the week calendar (a Date on its 1st)
+let periodPickerView = "";     // "years" = the grid of years the year's button opens; "months" = the week calendar's month button (owner, 2027-01-02)
+let periodPickerYears = null;  // the first of the 12 years shown
 let periodGrid_ = null;        // { kind: "month" | "year" | "week", selected: Date, onPick(Date), chip?: { label, selected, onPick() } }
 
 function periodPickerAvailable_() { return periodType === "month" || periodType === "year" || periodType === "week"; }
 
 function openPeriodGrid_(opts) {
   periodGrid_ = opts;
+  periodPickerView = "";
   periodPickerYear = opts.selected.getFullYear();
   periodPickerMonth = new Date(opts.selected.getFullYear(), opts.selected.getMonth(), 1);
   if (opts.kind === "week") {   // a week is shown in the month holding its Thursday
@@ -15078,7 +15081,8 @@ function renderPeriodPicker_() {
   const grid = document.getElementById("period-picker-grid");
   const now = new Date();
   grid.innerHTML = "";
-  grid.classList.toggle("week-cal", g.kind === "week");
+  const week = g.kind === "week" && !periodPickerView;
+  grid.classList.toggle("week-cal", week);
   const chipEl = document.getElementById("period-picker-chip");
   chipEl.hidden = !g.chip;
   if (g.chip) { chipEl.textContent = g.chip.label; chipEl.classList.toggle("selected", !!g.chip.selected); }
@@ -15099,10 +15103,25 @@ function renderPeriodPicker_() {
     for (let y = first; y <= last; y++) addCell(String(y), !!sel && y === selectedYear, y === now.getFullYear(), () => g.onPick(new Date(y, 0, 1)));
     return;
   }
+  const years = periodPickerView === "years", yearBtn = document.getElementById("period-picker-year");
   document.getElementById("period-picker-year-row").hidden = false;
-  document.getElementById("period-picker-prev").setAttribute("aria-label", tr(g.kind === "week" ? "period.prevMonthAria" : "period.prevYear"));
-  document.getElementById("period-picker-next").setAttribute("aria-label", tr(g.kind === "week" ? "period.nextMonthAria" : "period.nextYear"));
-  if (g.kind === "week") {
+  document.getElementById("period-picker-prev").setAttribute("aria-label", tr(years ? "period.prevYears" : week ? "period.prevMonthAria" : "period.prevYear"));
+  document.getElementById("period-picker-next").setAttribute("aria-label", tr(years ? "period.nextYears" : week ? "period.nextMonthAria" : "period.nextYear"));
+  yearBtn.disabled = years;
+  if (years) {
+    document.getElementById("period-picker-title").textContent = tr("period.pickYear");
+    yearBtn.textContent = `${periodPickerYears} – ${periodPickerYears + 11}`;
+    for (let y = periodPickerYears; y < periodPickerYears + 12; y++) {
+      addCell(String(y), y === periodPickerYear, y === now.getFullYear(), () => {
+        periodPickerYear = y;
+        periodPickerView = g.kind === "week" ? "months" : "";
+        renderPeriodPicker_();
+        shieldTaps_();   // (a double tap's second tap would pick the month now under the finger)
+      });
+    }
+    return;
+  }
+  if (week) {
     document.getElementById("period-picker-title").textContent = tr("period.pickWeek");
     document.getElementById("period-picker-year").textContent = I18n.fmtMonthYear(periodPickerMonth);
     const es = I18n.getLang() === "es";
@@ -15136,7 +15155,13 @@ function renderPeriodPicker_() {
       I18n.monthShort(m, true),
       !!sel && periodPickerYear === sel.getFullYear() && m === sel.getMonth(),
       periodPickerYear === now.getFullYear() && m === now.getMonth(),
-      () => g.onPick(new Date(periodPickerYear, m, 1))
+      () => {
+        if (g.kind !== "week") { g.onPick(new Date(periodPickerYear, m, 1)); return; }
+        periodPickerMonth = new Date(periodPickerYear, m, 1);   // back to that month's weeks
+        periodPickerView = "";
+        renderPeriodPicker_();
+        shieldTaps_();
+      }
     );
   }
 }
@@ -15162,10 +15187,17 @@ document.getElementById("period-picker-backdrop").addEventListener("click", (e) 
   if (e.target.id === "period-picker-backdrop") closePeriodPicker_();
 });
 const stepPeriodPicker_ = (n) => {
-  if (periodGrid_ && periodGrid_.kind === "week") periodPickerMonth = new Date(periodPickerMonth.getFullYear(), periodPickerMonth.getMonth() + n, 1);
+  if (periodPickerView === "years") periodPickerYears += n * 12;
+  else if (periodGrid_ && periodGrid_.kind === "week" && !periodPickerView) periodPickerMonth = new Date(periodPickerMonth.getFullYear(), periodPickerMonth.getMonth() + n, 1);
   else periodPickerYear += n;
   renderPeriodPicker_();
 };
+// The year opens 12 years around it; in the week calendar the month opens the months first.
+document.getElementById("period-picker-year").addEventListener("click", () => {
+  if (periodGrid_ && periodGrid_.kind === "week" && !periodPickerView) { periodPickerYear = periodPickerMonth.getFullYear(); periodPickerView = "months"; }
+  else { periodPickerYears = periodPickerYear - 7; periodPickerView = "years"; }
+  renderPeriodPicker_();
+});
 document.getElementById("period-picker-prev").addEventListener("click", () => stepPeriodPicker_(-1));
 document.getElementById("period-picker-next").addEventListener("click", () => stepPeriodPicker_(1));
 document.getElementById("period-picker-chip").addEventListener("click", () => { if (periodGrid_ && periodGrid_.chip) periodGrid_.chip.onPick(); });
