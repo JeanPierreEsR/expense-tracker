@@ -120,7 +120,7 @@ test("the screens: a Home card with ✓ / ✗, the name line in the welcome, and
   assert.match(html, /id="own-name-card" hidden[\s\S]*id="own-name-yes"[\s\S]*id="own-name-no"/);
   assert.match(html, /id="wa-name-block" hidden[\s\S]*id="wa-name"/);
   assert.match(app, /meta\.capabilities\.ownName \? String\(meta\.ownNameAsk/, "an older backend never shows the card");
-  assert.match(app, /sendKept_\("answerOwnName", \{ name, yes \}\)/);
+  assert.match(app, /sendKept_\("answerOwnName", \{ name, yes \}/);
   assert.match(app, /ownerNames: welcome_\.ownName && caps\.ownName \? \{ names: \[welcome_\.ownName\] \}/, "a name typed in the welcome is confirmed at once");
   assert.match(app, /if \(parts\.ownerNames\) await callApi\("saveOwnerNames"[\s\S]*setBusinessFeatures[\s\S]*saveOnboarding/, "saved before the welcome is marked answered");
   // In one call (Speed Batch 4): the server runs the parts in the same order.

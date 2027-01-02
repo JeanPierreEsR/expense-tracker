@@ -1034,7 +1034,7 @@ function applyStandIns_() {
     if (x.real && show) again = true;
     if (x.real && !show && !x.swapped) {
       // Saves and drafts still on the phone name the real one from now on.
-      [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY, ENTRY_DRAFT_KEY].forEach((k) => {
+      [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY, ENTRY_DRAFT_KEY, FORM_DRAFTS_KEY_].forEach((k) => {
         try { const v = localStorage.getItem(k); if (v && v.includes(x.tmp)) localStorage.setItem(k, v.split(x.tmp).join(x.real)); } catch (e) { /* storage blocked */ }
       });
       x.swapped = true;
@@ -1537,6 +1537,7 @@ function clearLocalSignIn_(opts) {
   localStorage.removeItem("sessionToken");
   localStorage.removeItem("accessCode");
   localStorage.removeItem(ENTRY_DRAFT_KEY);
+  localStorage.removeItem(FORM_DRAFTS_KEY_);
   clearKeptFigures_();   // the person's own numbers
   clearSearchCache_();
   if (!keep) clearWaitingSaves_();
@@ -8789,6 +8790,9 @@ function entryFormIsNewEntry_() {
 function captureEntryDraft_() {
   if (!entryFormIsNewEntry_()) return undefined;
   if (typeof repaymentActive_ === "function" && repaymentActive_()) return undefined;
+  return entryDraftState_();
+}
+function entryDraftState_() {
   const amount = document.getElementById("amount").value.trim();
   const description = document.getElementById("description").value.trim();
   // The transfer's automatic "from Cash" is not something typed: on its own it is no draft.
@@ -14098,18 +14102,267 @@ function nsWhat_(kind, name) {
 // The forms that can come back after the app was closed: what each was opened with (so a refused save reopens the same one).
 // The opening functions are wrapped here, once, so nothing else has to remember to tell.
 const FORM_OPENERS_ = { "budget-modal-backdrop": "openBudgetModal", "pm-modal-backdrop": "openPmModal_", "tag-modal-backdrop": "openTagModal_", "cat-modal-backdrop": "openCatModal_",
-  "trip-modal-backdrop": "openTripModal_", "person-modal-backdrop": "openPersonModal_", "recurring-modal-backdrop": "openRecurringModal" };
+  "trip-modal-backdrop": "openTripModal_", "person-modal-backdrop": "openPersonModal_", "recurring-modal-backdrop": "openRecurringModal",
+  "loan-modal-backdrop": "openLoanModal", "settlement-modal-backdrop": "openRepaymentModal" };
 const formOpenedWith_ = {};
 Object.keys(FORM_OPENERS_).forEach((form) => {
   const name = FORM_OPENERS_[form], real = window[name];
   window[name] = function (...args) {
     formOpenedWith_[form] = args;
-    return real.apply(this, args);
+    const out = real.apply(this, args);
+    formDraftOpened_(form, args, out);
+    return out;
   };
 });
 function keptItemOf_(o) {
   try { return o.form && formOpenedWith_[o.form] ? JSON.parse(JSON.stringify(formOpenedWith_[o.form])) : null; } catch (e) { return null; }
 }
+
+// ---- Half-typed forms (owner, 2027-01-02) ----
+// What is typed in these forms is written on the phone as it is typed, like a new entry's draft. Only an app closed with the form still
+// open leaves it there: a Save, the ✕ or a tap outside drops it. Opening the same form again (the same item, or a new one) within a day
+// puts it back, with a line that says so and "Start over". key(args) says which item it is (null = not kept); pick() / put(x): what the
+// form holds besides its boxes; done(): what has to be drawn again after the boxes are filled.
+const FORM_DRAFTS_KEY_ = "formDrafts";
+const FORM_DRAFTS_ = {
+  "recurring-modal-backdrop": {
+    key: ([re]) => (re ? re.id : "new"),
+    pick: () => ({ cat: selectedRecurringCategoryId, catType: recurringCatType_, payor: recurringPayorId_, freq: recurringFrequency, tags: [...recurringTagIds_], auto: recurringAnnualAuto_,
+      friends: [...recurringSplitFriendIds], mode: recurringSplitMode, pct: Object.assign({}, recurringSplitPercents), custom: Object.assign({}, recurringCustomSplitAmounts), split: document.getElementById("recurring-split-toggle").checked }),
+    put: (x) => {
+      selectedRecurringCategoryId = meta.categories.some((c) => c.id === x.cat) ? x.cat : null;
+      recurringCatType_ = x.catType || "expense";
+      recurringPayorId_ = x.payor || "";
+      populateRecurringCategoryChips();
+      recurringTagIds_ = new Set((x.tags || []).filter((id) => meta.tags.some((t) => t.id === id)));
+      recurringAnnualAuto_ = !!x.auto;
+      setRecurringFrequency_(x.freq || "monthly");
+      populateRecurringTags_();
+      resetRecurringSplitState();
+      toggleRecurringSplitFieldVisibility();
+      const known = (x.friends || []).filter((id) => meta.friends.some((f) => f.id === id));
+      if (!x.split || !known.length) return;
+      recurringSplitFriendIds = new Set(known);
+      recurringSplitMode = x.mode || "equal";
+      recurringSplitPercents = Object.assign({}, x.pct);
+      recurringCustomSplitAmounts = Object.assign({}, x.custom);
+      document.querySelectorAll("#recurring-split-mode-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.mode === recurringSplitMode));
+      document.getElementById("recurring-split-toggle").checked = true;
+      document.getElementById("recurring-split-detail").hidden = false;
+    },
+    done: () => { renderCurrencyChips("recurring"); renderRecurringSplitFriendChips(); renderRecurringSplitRows(); renderRecurringSplitSummary(); syncRecurringVariableUi_(); }
+  },
+  "trip-modal-backdrop": {
+    key: ([trip]) => (trip ? trip.id : "new"),
+    pick: () => ({ kind: tripKind_, mode: tripInBudgetsMode_(), budgets: [...tripInBudgetIds_], debtSome: tripDebtSome_(), debts: tripDebtPicked_.slice(), more: tripMoreOpen_ }),
+    put: (x) => {
+      tripKind_ = x.kind === "event" ? "event" : "trip";
+      document.querySelectorAll("#trip-kind-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.kind === tripKind_));
+      tripInBudgetIds_ = new Set(x.budgets || []);
+      document.querySelectorAll('input[name="trip-inbudgets"]').forEach((r) => { r.checked = r.value === x.mode; });
+      tripDebtPicked_ = (x.debts || []).slice();
+      document.querySelectorAll('input[name="trip-debtcur"]').forEach((r) => { r.checked = r.value === (x.debtSome ? "some" : "own"); });
+    },
+    done: (x) => { renderCurrencyChips("trip"); renderTripInBudgets_(); syncTripDebtCurrency_(); setTripMoreOpen_(!!x.more); syncTripOneDay_(); }
+  },
+  "budget-modal-backdrop": {
+    key: ([budget]) => (budget ? budget.id : "new"),
+    pick: () => ({ cats: [...selectedBudgetCategoryIds], period: budgetPeriodType, annual: budgetAnnualKind_, start: document.getElementById("budget-start").dataset.value || "" }),
+    put: (x) => {
+      selectedBudgetCategoryIds = new Set((x.cats || []).filter((id) => meta.categories.some((c) => c.id === id)));
+      budgetPeriodType = x.period || "monthly";
+      document.querySelectorAll("#budget-period-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.period === budgetPeriodType));
+      updateBudgetForwardHint_();
+      fillBudgetStart_();
+      if (x.start && !document.getElementById("budget-start-wrap").hidden) setBudgetStart_(x.start);
+      setBudgetAnnualKind_(!!x.annual);
+      populateBudgetCategoryChips();
+    },
+    done: () => renderCurrencyChips("budget")
+  },
+  "loan-modal-backdrop": {
+    key: ([loan, , opts]) => (loanModalForRepay_ || (opts && opts.forRepay) ? null : loan ? loan.id : "new"),
+    pick: () => ({ direction: loanDirection }),
+    put: (x) => setLoanDirection_(x.direction),
+    done: () => renderCurrencyChips("loan")
+  },
+  "settlement-modal-backdrop": {
+    key: ([friendId, , , projectId]) => `${friendId}|${projectId || ""}`,
+    pick: () => {
+      if (editingSettlementId || pendingOverpay || settlementPaidCur_) return null;   // fixing a recorded one, or its extra: not a new repayment
+      const panel = document.getElementById("settlement-choose-panel");
+      return { cur: repaymentCurrency, loans: panel.hidden ? null : [...document.querySelectorAll("#settlement-choose-list input[data-loan]:checked")].map((i) => i.dataset.loan) };
+    },
+    put: async (x) => {
+      if (!(x.cur in repaymentNetByCurrency)) return false;   // nothing is owed in it any more
+      if (x.cur !== repaymentCurrency) await switchRepaymentCurrency_(x.cur);
+      if (x.loans && !document.getElementById("settlement-choose").hidden) {
+        if (document.getElementById("settlement-choose-panel").hidden) chooseOpenOrClose_(CHOOSE_SHEET_);
+        document.querySelectorAll("#settlement-choose-list input[data-loan]").forEach((i) => { i.checked = x.loans.includes(i.dataset.loan); });
+        chooseFollowTicks_(CHOOSE_SHEET_);
+      }
+    },
+    done: () => { CHOOSE_SHEET_.typed = true; renderSettlementChooseSummary_(); updateSettlementOverpayNote_(); updateRepaySaveLabel_(); }
+  },
+  "cat-modal-backdrop": {
+    key: ([cat]) => (cat ? cat.id : "new"),
+    pick: () => (catModalState ? { type: catModalState.type, color: catModalState.color } : null),
+    put: (x) => {
+      Object.assign(catModalState, { type: x.type, color: x.color });
+      document.querySelectorAll("#cat-type-tabs .type-tab").forEach((t) => t.classList.toggle("active", t.dataset.type === x.type));
+    },
+    done: () => { syncCatEarning_(); updateCatPreview_(); }
+  },
+  "person-modal-backdrop": { key: ([person, friends]) => `${person ? person.id : "new"}${friends ? "|f" : ""}` }
+};
+const formDraftNow_ = {};   // form -> { key, base, args, touched, ready } while it is open
+function getFormDrafts_() { try { return JSON.parse(localStorage.getItem(FORM_DRAFTS_KEY_) || "{}"); } catch (e) { return {}; } }
+function setFormDraft_(key, draft) {
+  const all = getFormDrafts_();
+  Object.keys(all).forEach((k) => { if (!(Date.now() - all[k].at < ENTRY_DRAFT_MAX_AGE_MS)) delete all[k]; });
+  if (draft) all[key] = draft; else if (!(key in all)) return; else delete all[key];
+  try { if (Object.keys(all).length) localStorage.setItem(FORM_DRAFTS_KEY_, JSON.stringify(all)); else localStorage.removeItem(FORM_DRAFTS_KEY_); } catch (e) { /* storage full or blocked: a convenience */ }
+}
+function formDraftState_(form) {
+  const extra = FORM_DRAFTS_[form].pick ? FORM_DRAFTS_[form].pick() : {};
+  return extra && { snap: formSnapshot_(form), extra };
+}
+function formDraftLine_(box, before, onStartOver) {   // the line at the top of the form; null onStartOver = take it away
+  const old = box.querySelector(":scope > .form-draft-line");
+  if (old) old.remove();
+  if (!onStartOver) return;
+  const line = document.createElement("div");
+  line.className = "draft-banner form-draft-line";
+  line.setAttribute("role", "status");
+  line.innerHTML = `<span>${escapeHtml(tr("form.draftKept"))}</span><button type="button" class="add-inline">${escapeHtml(tr("entry.startOver"))}</button>`;
+  line.querySelector("button").addEventListener("click", onStartOver);
+  box.insertBefore(line, before);
+}
+function formDraftLineOf_(form, onStartOver) {
+  const sheet = document.getElementById(form).querySelector(".currency-modal");
+  formDraftLine_(sheet, sheet.querySelector(".currency-modal-header").nextSibling, onStartOver);
+}
+async function formDraftOpened_(form, args, opened) {
+  const def = FORM_DRAFTS_[form];
+  if (!def) return;
+  const now = formDraftNow_[form] = { args, touched: false, ready: false };
+  formDraftLineOf_(form, null);
+  let key = null;
+  try { key = def.key(args); } catch (e) { /* not kept */ }
+  if (key === null || Spotlight.isRunning()) return;
+  try { await opened; } catch (e) { return; }
+  await sleep(60);   // (some of its boxes are filled a moment after it opens)
+  const el = document.getElementById(form);
+  const mine = () => formDraftNow_[form] === now && !el.hidden;
+  if (!mine() || Spotlight.isRunning()) return;
+  now.key = `${form}|${key}`;
+  const state = formDraftState_(form);
+  if (!state) return;
+  now.base = JSON.stringify(state);
+  const kept = getFormDrafts_()[now.key];
+  const fits = kept && Date.now() - kept.at < ENTRY_DRAFT_MAX_AGE_MS && kept.copy === saveCopy_() &&
+    (!kept.item || kept.base === now.base);   // an existing item changed since (elsewhere): what was typed over the old one is let go
+  if (fits && !now.touched) {
+    try {
+      const ok = def.put ? await def.put(kept.state.extra) : true;
+      if (!mine()) return;
+      if (ok !== false) {
+        formRestore_(kept.state.snap);
+        formRestore_(kept.state.snap);   // (again: filling one box can set another, such as a date its due date)
+        if (def.done) def.done(kept.state.extra);
+        formDraftLineOf_(form, () => { setFormDraft_(now.key, null); window[FORM_OPENERS_[form]](...args); });
+      } else setFormDraft_(now.key, null);
+    } catch (e) { setFormDraft_(now.key, null); }
+  } else if (kept) setFormDraft_(now.key, null);
+  now.ready = true;
+}
+function saveFormDraft_(form) {
+  const now = formDraftNow_[form];
+  if (!now || !now.ready || !now.touched || document.getElementById(form).hidden || Spotlight.isRunning()) return;
+  const state = formDraftState_(form);
+  const item = !!now.args[0] && form !== "settlement-modal-backdrop";
+  setFormDraft_(now.key, state && JSON.stringify(state) !== now.base ? { at: Date.now(), copy: saveCopy_(), item, base: now.base, state } : null);
+}
+let formDraftTimer_ = null;
+function flushFormDrafts_() { clearTimeout(formDraftTimer_); Object.keys(formDraftNow_).forEach(saveFormDraft_); saveEditDraft_(); }
+Object.keys(FORM_DRAFTS_).forEach((form) => {
+  const el = document.getElementById(form);
+  ["input", "change", "click"].forEach((type) => el.addEventListener(type, () => {
+    if (formDraftNow_[form]) formDraftNow_[form].touched = true;
+    clearTimeout(formDraftTimer_);
+    formDraftTimer_ = setTimeout(flushFormDrafts_, 400);
+  }));
+  // Closed by a Save, the ✕ or a tap outside: nothing to bring back. (An app that is closed never gets here.)
+  new MutationObserver(() => {
+    if (!el.hidden || !formDraftNow_[form]) return;
+    const now = formDraftNow_[form];
+    delete formDraftNow_[form];
+    formDraftLineOf_(form, null);
+    if (now.key) setFormDraft_(now.key, null);
+  }).observe(el, { attributes: true, attributeFilter: ["hidden"] });
+});
+["visibilitychange", "pagehide"].forEach((ev) => (ev === "pagehide" ? window : document).addEventListener(ev, () => { if (ev === "pagehide" || document.hidden) flushFormDrafts_(); }));
+
+// The same for an entry being edited. Only plain ones: a loan's, a repayment's or an exchange's own entry, a refund, a purchase split by
+// category or one charged in another currency opens with questions of its own.
+let editDraft_ = null;   // { key, base, entry, ready, touched }
+function editDraftState_() {
+  if (repaymentActive_() || partsActive_() || billState) return null;
+  const d = entryDraftState_();
+  if (d) { delete d.savedAt; d.date = document.getElementById("date").value; d.direction = investmentDirection; d.fromAccount = document.getElementById("payment_method").value; }
+  return d;
+}
+{
+  const open = startEditEntry, close = exitEditMode;
+  startEditEntry = async function (entry) {
+    dropEditDraft_();
+    const out = await open(entry);
+    const plain = entry && entry.id && entry.status === "confirmed" && !confirmingPendingId && !entry.link && !entry.purchase_id && !entry.refund_of && !entry.paid_currency && !entry._queueStatus;
+    if (!plain || editingEntryId !== entry.id || Spotlight.isRunning()) return out;
+    const now = editDraft_ = { key: "entry|" + entry.id, entry, touched: false, ready: false };
+    await sleep(60);
+    if (editDraft_ !== now || editingEntryId !== entry.id || document.getElementById("entry-card").classList.contains("entry-loading")) return out;
+    const state = editDraftState_();
+    if (!state) return out;
+    now.base = JSON.stringify(state);
+    const kept = getFormDrafts_()[now.key];
+    if (kept && !now.touched && kept.copy === saveCopy_() && kept.base === now.base && Date.now() - kept.at < ENTRY_DRAFT_MAX_AGE_MS) {
+      const x = kept.state, toggle = document.getElementById("split-toggle");
+      const dueKnown = splitDueKnown_;
+      applyEntryDraft_(Object.assign({ savedAt: 0 }, x));
+      if (!x.split && toggle.checked) { toggle.checked = false; toggle.dispatchEvent(new Event("change", { bubbles: true })); }
+      splitDueKnown_ = dueKnown;
+      if (x.type === "investment") setInvestmentDirection(x.direction);
+      if (x.fromAccount) setAccountPick_("payment_method", x.fromAccount); else document.getElementById("payment_method").value = "";
+      document.getElementById("date").value = x.date;
+      document.getElementById("date").dispatchEvent(new Event("change", { bubbles: true }));
+      editTouched_ = entry.id;   // the person did change it
+      const strip = document.getElementById("edit-mode-banner");   // (the form opens scrolled to this strip)
+      formDraftLine_(strip.parentNode, strip.nextSibling, () => { dropEditDraft_(); startEditEntry(entry); });
+    } else if (kept) setFormDraft_(now.key, null);
+    now.ready = true;
+    return out;
+  };
+  exitEditMode = function () { dropEditDraft_(); return close(); };
+}
+function dropEditDraft_() {
+  formDraftLine_(document.getElementById("edit-mode-banner").parentNode, null, null);
+  if (!editDraft_) return;
+  setFormDraft_(editDraft_.key, null);
+  editDraft_ = null;
+}
+function saveEditDraft_() {
+  const now = editDraft_;
+  if (!now || !now.ready || !now.touched || editingEntryId !== now.entry.id || Spotlight.isRunning()) return;
+  const state = editDraftState_();
+  setFormDraft_(now.key, state && JSON.stringify(state) !== now.base ? { at: Date.now(), copy: saveCopy_(), item: true, base: now.base, state } : null);
+}
+["input", "change", "click"].forEach((type) => document.getElementById("entry-card").addEventListener(type, () => {
+  if (!editDraft_) return;
+  editDraft_.touched = true;
+  clearTimeout(formDraftTimer_);
+  formDraftTimer_ = setTimeout(flushFormDrafts_, 400);
+}));
 
 // ---- Every button's save is kept on the phone (owner, 2027-01-02) ----
 // "Everything should be saved so it can be uploaded when the connection is restored or the app is reopened." Entries, money saves and

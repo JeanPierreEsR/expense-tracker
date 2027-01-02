@@ -132,6 +132,7 @@
     "review.retryToast": { en: "Couldn't save it yet — it will keep trying.", es: "Aún no se pudo guardar; seguirá intentando." },
     "entry.deleting": { en: "🗑️ Deleting…", es: "🗑️ Eliminando…" },
     "entry.saveFailedRetry": { en: "⚠️ Couldn't save — tap to retry", es: "⚠️ No se pudo guardar: toca para reintentar" },
+    "form.draftKept": { en: "↩️ This is what you were typing when the app closed.", es: "↩️ Es lo que estabas escribiendo cuando se cerró la app." },
     "entry.draftRestored": { en: "↩️ This is the entry you hadn't saved yet.", es: "↩️ Es el movimiento que no llegaste a guardar." },
     "entry.startOver": { en: "Start over", es: "Empezar de nuevo" },
     "entry.moreDetails": { en: "More details", es: "Más detalles" },
