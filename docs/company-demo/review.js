@@ -24,9 +24,10 @@
     "review.comment": { en: "Your comment", es: "Tu comentario" },
     "review.commentAt": { en: "Screen: {where}", es: "Pantalla: {where}" },
     "review.save": { en: "Save comment", es: "Guardar comentario" },
-    "review.comments": { en: "My comments ({n})", es: "Mis comentarios ({n})" },
+    "review.edit": { en: "Edit", es: "Editar" },
+    "review.otherPoint": { en: "Comments from \"{point}\"", es: "Comentarios de \"{point}\"" },
     "review.delete": { en: "Delete", es: "Eliminar" },
-    "review.copy": { en: "Copy my comments", es: "Copiar mis comentarios" },
+    "review.copy": { en: "Copy my comments ({n})", es: "Copiar mis comentarios ({n})" },
     "review.copied": { en: "Copied. Paste them in the chat with Claude.", es: "Copiados. Pégalos en el chat con Claude." },
     "review.copyByHand": { en: "Select the text and copy it.", es: "Selecciona el texto y cópialo." },
     "review.notSaved": { en: "This could not be saved on this phone. Copy your comments before you leave.", es: "No se pudo guardar en este celular. Copia tus comentarios antes de salir." },
@@ -77,7 +78,8 @@
   const kind = companyDemoKind_();
   const tasks = TASKS[kind] || [];
   let state = { ticks: {}, comments: [], fast: false };
-  let where = "", writing = null, draft = "", note = "", byHand = "";
+  let where = "", writing = null, note = "", byHand = "";
+  const drafts = {};   // what is typed and not saved yet, per box (a to-do, "here", or a comment being edited)
 
   let saving = Promise.resolve();
   function save() {
@@ -178,21 +180,41 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const button = (cls, text, fn) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", fn); return b; };
 
-  function writeBox(task) {
+  // One box to write in: for a to-do, for the screen ("here"), or for a comment already made (c), which keeps the screen it was about.
+  function writeBox(key, c) {
     const box = el("div", "review-write");
-    box.appendChild(el("p", "hint", tr("review.commentAt", { where })));
-    const ta = el("textarea"); ta.rows = 3; ta.value = draft; ta.id = "review-comment";
+    box.appendChild(el("p", "hint", tr("review.commentAt", { where: c ? c.where : where })));
+    const ta = el("textarea"); ta.rows = 3; ta.id = "review-comment";
+    ta.value = drafts[key] !== undefined ? drafts[key] : c ? c.text : "";
     ta.setAttribute("aria-label", tr("review.comment")); ta.placeholder = tr("review.comment");
-    ta.addEventListener("input", () => { draft = ta.value; });
+    ta.addEventListener("input", () => { drafts[key] = ta.value; });
     box.appendChild(ta);
     box.appendChild(button("primary", tr("review.save"), () => {
-      if (!draft.trim()) { ta.focus(); return; }
-      state.comments.push({ kind, task: task || "", where, text: draft.trim() });
-      draft = ""; writing = null; save(); draw();
+      const text = ta.value.trim();
+      if (!text) { ta.focus(); return; }
+      if (c) c.text = text; else state.comments.push({ id: newId(), kind, task: key === "here" ? "" : key, where, text });
+      delete drafts[key]; writing = null; save(); draw();
     }));
     return box;
   }
+  const newId = () => "c" + Date.now() + Math.floor(Math.random() * 1000);
   const write = (key) => { writing = writing === key ? null : key; draw(); const ta = document.getElementById("review-comment"); if (ta) ta.focus(); };
+  // The comments already made, in the place they were made (owner, 2027-01-01: they were only at the bottom of the menu).
+  function said(box, list) {
+    list.forEach((c) => {
+      if (writing === c.id) { box.appendChild(writeBox(c.id, c)); return; }
+      const r = el("div", "review-said");
+      const txt = el("div", "");
+      txt.appendChild(el("p", "", c.text));
+      txt.appendChild(el("p", "hint", c.where));
+      r.appendChild(txt);
+      const row = el("div", "review-row");
+      row.appendChild(button("add-inline", tr("review.edit"), () => write(c.id)));
+      row.appendChild(button("add-inline", tr("review.delete"), () => { state.comments = state.comments.filter((x) => x !== c); save(); draw(); }));
+      r.appendChild(row);
+      box.appendChild(r);
+    });
+  }
 
   function draw() {
     bar.textContent = tr("review.bar", { n: tasks.filter((t) => (state.ticks[t.id] || {}).done).length, total: tasks.length }) + (panel.hidden ? " ▾" : " ▴");
@@ -211,7 +233,10 @@
     panel.appendChild(el("p", "hint", tr("review.who." + kind)));
     if (canFill()) panel.appendChild(button("primary", tr("review.fill"), fill));
     panel.appendChild(button("add-inline review-here", tr("review.here"), () => write("here")));
-    if (writing === "here") panel.appendChild(writeBox(""));
+    if (writing === "here") panel.appendChild(writeBox("here"));
+    // About a screen, not a to-do: the ones about the screen on show first.
+    const loose = state.comments.filter((c) => c.kind === kind && !c.task);
+    said(panel, loose.filter((c) => c.where === where).concat(loose.filter((c) => c.where !== where)));
     const list = el("ol", "review-tasks");
     tasks.forEach((t) => {
       const s = state.ticks[t.id] || {};
@@ -225,23 +250,18 @@
       row.appendChild(d);
       row.appendChild(button("add-inline", tr("review.off"), () => write(t.id)));
       li.appendChild(row);
+      said(li, state.comments.filter((c) => c.kind === kind && c.task === t.id));
       if (writing === t.id) li.appendChild(writeBox(t.id));
       list.appendChild(li);
     });
     panel.appendChild(list);
-    if (state.comments.length) {
-      panel.appendChild(el("h3", "", tr("review.comments", { n: state.comments.length })));
-      state.comments.forEach((c, i) => {
-        const r = el("div", "review-said");
-        const txt = el("div", "");
-        txt.appendChild(el("p", "", c.text));
-        txt.appendChild(el("p", "hint", tr("review.p." + c.kind) + " · " + c.where));
-        r.appendChild(txt);
-        r.appendChild(button("add-inline", tr("review.delete"), () => { state.comments.splice(i, 1); save(); draw(); }));
-        panel.appendChild(r);
-      });
-    }
-    panel.appendChild(button("primary", tr("review.copy"), copyAll));
+    Object.keys(TASKS).filter((k) => k !== kind).forEach((k) => {
+      const theirs = state.comments.filter((c) => c.kind === k);
+      if (!theirs.length) return;
+      panel.appendChild(el("h3", "", tr("review.otherPoint", { point: tr("review.p." + k) })));
+      said(panel, theirs);
+    });
+    panel.appendChild(button("primary", tr("review.copy", { n: state.comments.length }), copyAll));
     const speed = el("label", "checkbox-row");
     const box = el("input"); box.type = "checkbox"; box.checked = !state.fast;
     box.addEventListener("change", () => { state.fast = !box.checked; applySpeed(); save(); });
@@ -267,7 +287,9 @@
   document.getElementById("more-demo-card").hidden = true;   // its Exit and Start over are in the menu
   draw();
   stackTopBanners_();
-  companyDemoSwap_("review").then((kept) => { if (kept) state = Object.assign(state, kept); applySpeed(); draw(); }).catch(() => { /* starts with no ticks */ });
+  companyDemoSwap_("review").then((kept) => { if (kept) state = Object.assign(state, kept);
+    state.comments.forEach((c) => { if (!c.id) c.id = newId(); });   // made before comments could be edited (2.123.0)
+    applySpeed(); draw(); }).catch(() => { /* starts with no ticks */ });
   // The language can change without a reload (the welcome's first step).
   new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 })();

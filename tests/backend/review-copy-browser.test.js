@@ -87,6 +87,23 @@ test("the to-do menu: both starting points, comments that stay, and the real cop
     await (await menuButton("review.save")).click();
     assert.match(await page.textContent(".review-said"), /El botón no se ve.*paso 3/);
 
+    // It shows under its own to-do when the menu is opened again, and can be changed there without making a second one.
+    await page.click("#review-bar");
+    await openMenu();
+    const third = page.locator(".review-tasks li").nth(2);
+    assert.match(await third.textContent(), /El botón no se ve/);
+    await third.locator(".review-said button").first().click();
+    assert.equal(await page.inputValue("#review-comment"), "El botón no se ve");
+    await page.fill("#review-comment", "El botón no se ve bien");
+    await (await menuButton("review.save")).click();
+    assert.equal(await page.locator(".review-said").count(), 1);
+    assert.match(await third.textContent(), /El botón no se ve bien/);
+    // A half-written comment stays in its own box, not in another to-do's.
+    await third.locator(".review-row button").nth(2).click();
+    await page.fill("#review-comment", "a medias");
+    await page.locator(".review-tasks li").nth(1).locator("button").nth(2).click();
+    assert.equal(await page.inputValue("#review-comment"), "");
+
     // The other starting point: no welcome, and the comment is still there.
     await Promise.all([page.waitForNavigation(), (await menuButton("review.switch", { point: "Recién configurada" })).click()]);
     await metaReady();
