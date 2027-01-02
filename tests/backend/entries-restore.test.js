@@ -106,7 +106,7 @@ test("the screens: a Recently deleted row in the My data hub, an Undo on the toa
   for (const id of ["more-deleted-btn", "screen-deleted-entries", "deleted-back-btn", "deleted-list"]) assert.match(html, new RegExp(`id="${id}"`), id);
   assert.match(app, /"deleted-entries"/, "registered as a More sub-screen (tab memory)");
   assert.match(app, /restoreDeletedBatch_\(\{ batch_id: result\.batch_id \}\)/, "the Undo on the toast");
-  assert.match(app, /callApi\("restoreDeletedEntries", payload\)/);
+  assert.match(app, /sendKept_\("restoreDeletedEntries", payload/);
   assert.match(app, /callApi\("forgetDeletedEntries"/);
   for (const key of ["md.deleted", "md.deletedSub", "deleted.title", "deleted.hint", "deleted.empty", "deleted.restoreAll", "deleted.restoreOne", "deleted.forget", "deleted.confirmForget", "deleted.restoring", "deleted.restored",
     "deleted.lostDebt", "deleted.batchTitle", "entriesBulk.doneUndo", "entriesBulk.undoHint"]) {

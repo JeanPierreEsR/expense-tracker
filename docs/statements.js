@@ -577,7 +577,7 @@
       payload.note = note;
     }
     btn.disabled = true;
-    try { await callApi("resolveStatementGap", payload); }
+    try { await sendKept_("resolveStatementGap", payload, { at: "statements" }); }
     catch (err) { showAppMessage_(tr("gaps.failed", { error: err.message })); }
     coverage = null;
     refreshStatementGaps();
@@ -984,7 +984,7 @@
       addSeeStatementButton(body, file, result);
       if (result.kind && result.ok) {
         // A statement that came from Gmail and was read: its sender is a bank this app now knows (the 15-minute check finds its next ones).
-        if (file.inboxId) callApi("rememberStatementSender", { id: file.inboxId }).catch(() => {});
+        if (file.inboxId) sendKept_("rememberStatementSender", { id: file.inboxId }, { quiet: true }).catch(() => {});
         // A re-read of the same card replaces its earlier reading.
         // The same statement picked twice (same account, dates and number of lines) also counts once, whatever the files are called.
         const slot = body.dataset.slot;
@@ -2123,7 +2123,7 @@
     const forget = root.querySelector(".tm-forget");
     if (forget) forget.addEventListener("click", async () => {
       forget.disabled = true;
-      try { await callApi("deleteStatementFormat", { signature: sig }); } catch (e) { /* it stays remembered; nothing else breaks */ }
+      try { await sendKept_("deleteStatementFormat", { signature: sig }, { quiet: true }); } catch (e) { /* it stays remembered; nothing else breaks */ }
       await renderTableMapping(body, rows, file);
     });
     root.querySelector(".tm-use").addEventListener("click", async () => {
@@ -2169,9 +2169,9 @@
       const oneId = byAccount.size === 1 ? [...byAccount.keys()][0] : "";
       const label = typed || state.label || (pmById(oneId) ? pmById(oneId).nickname : isNew(oneId) && results[0].result.newAccount ? results[0].result.newAccount.name : "") || "";
       const accountsToSave = multi() ? { ...state.map } : { "*": state.accountId };
-      callApi("saveStatementFormat", { signature: sig, label, accounts: accountsToSave, categories: { ...state.catSaved, ...plainChoices(state.catChoice), ...renameFlags(), ...destFlags() },
+      sendKept_("saveStatementFormat", { signature: sig, label, accounts: accountsToSave, categories: { ...state.catSaved, ...plainChoices(state.catChoice), ...renameFlags(), ...destFlags() },
         mapping: { date: m.date, description: m.description, amount: m.amount, out: m.out, in: m.in, currency: m.currency, account: m.account, category: m.category, type: m.type,
-          note: m.note, dateOrder: m.dateOrder, decimal: m.decimal, sign: m.sign, currencyFixed: m.currencyFixed, dollarCurrency: m.dollarCurrency || "", source: m.source || "" } }).catch(() => {});
+          note: m.note, dateOrder: m.dateOrder, decimal: m.decimal, sign: m.sign, currencyFixed: m.currencyFixed, dollarCurrency: m.dollarCurrency || "", source: m.source || "" } }, { quiet: true }).catch(() => {});
       if (StatementTable.PRACTICE_FILE_NAMES.includes(file.name)) practiceINote_("used");   // the practice file's layout was just remembered: its cleanup forgets it
       // A re-read of the same card replaces its earlier reading.
       const slot = body.dataset.slot;
@@ -3951,7 +3951,7 @@
     const mv = e.target.closest(".stmt-move-row");
     if (mv) {   // a spreadsheet upload filed on the wrong side: move it to the other list (the entries it made are not touched)
       mv.disabled = true;
-      try { await callApi("setBatchOrigin", { batchId: mv.dataset.batch, origin: screenMode === "import" ? "statement" : "import" }); } catch (err) { showAppMessage_(err.message || String(err)); }
+      try { await sendKept_("setBatchOrigin", { batchId: mv.dataset.batch, origin: screenMode === "import" ? "statement" : "import" }); } catch (err) { showAppMessage_(err.message || String(err)); }
       refreshStatementBatches();
       refreshStatementCoverage();
       return;
@@ -4207,7 +4207,7 @@
       // Right after OK: the row's buttons give way to a "Removing…" line (the server call takes a moment; a second tap must not be possible).
       const buttons = dis.closest(".stmt-choices");
       if (buttons) buttons.innerHTML = loadingHtml(tr("stmt.removing"));
-      try { await callApi("dismissStatement", { id: dis.dataset.id }); } catch (err) { showAppMessage_(tr("stmt.dismissFailed", { error: err.message })); }
+      try { await sendKept_("dismissStatement", { id: dis.dataset.id }, { at: "statements" }); } catch (err) { showAppMessage_(tr("stmt.dismissFailed", { error: err.message })); }
       refreshStatementInbox(); refreshStatementCoverage();
     }
   });
