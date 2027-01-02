@@ -210,6 +210,7 @@
     "banner.waitingSaves": { en: { one: "⏳ {n} save waiting for the connection", other: "⏳ {n} saves waiting for the connection" }, es: { one: "⏳ {n} guardado esperando la conexión", other: "⏳ {n} guardados esperando la conexión" } },
     "banner.waitingKeepOpen": { en: { one: "⏳ {n} save waiting for the connection — keep the app open", other: "⏳ {n} saves waiting for the connection — keep the app open" }, es: { one: "⏳ {n} guardado esperando la conexión: mantén la app abierta", other: "⏳ {n} guardados esperando la conexión: mantén la app abierta" } },
     "banner.saveFailedAria": { en: { one: "{n} save couldn't finish, show it", other: "{n} saves couldn't finish, show them" }, es: { one: "{n} guardado no se pudo completar, mostrarlo", other: "{n} guardados no se pudieron completar, mostrarlos" } },
+    "notSaved.maybeSaved": { en: "The app was closed before the answer arrived, so it may already be saved. Check before you try again.", es: "La app se cerró antes de que llegara la respuesta, así que quizá ya se guardó. Revísalo antes de intentarlo de nuevo." },
     "notSaved.otherCopy": { en: "It was made while signed in to another copy of the app, so it wasn't sent here.", es: "Se hizo con la sesión iniciada en otra copia de la app, así que no se envió aquí." },
     "money.rowFailed": { en: "⚠️ Couldn't save — {what} — tap to fix", es: "⚠️ No se pudo guardar — {what} — toca para corregir" },
     "money.failedDiscard": { en: "Throw away “{what}”? It will NOT be saved.", es: "¿Descartar “{what}”? NO se guardará." },

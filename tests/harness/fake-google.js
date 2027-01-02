@@ -416,7 +416,8 @@ function buildServices(state) {
     setProperties(o, wipe) { if (wipe) m.clear(); Object.keys(o).forEach((k) => m.set(k, String(o[k]))); },
     deleteProperty(k) { m.delete(k); },
     deleteAllProperties() { m.clear(); },
-    getProperties: () => Object.fromEntries(m)
+    getProperties: () => Object.fromEntries(m),
+    getKeys: () => [...m.keys()]
   });
 
   const gmail = buildGmail();

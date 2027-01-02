@@ -1380,7 +1380,7 @@ function deviceName_() {
 const KEPT_SAVES_KEY_ = "keptSavesCopy";
 function signedIn_() { return !!(getSessionToken() || getAccessCode()); }
 const PARKED_SAVES_KEY_ = "parkedSaves";
-const PARKED_KEYS_ = () => [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY];
+const PARKED_KEYS_ = () => [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY, SCREEN_QUEUE_KEY_];
 const PARKED_DAYS_ = 90;
 function keptSavesCheck_() {   // called before anything is sent: true = go on
   const here = getApiUrl();
@@ -1403,6 +1403,7 @@ function keptSavesCheck_() {   // called before anything is sent: true = go on
   if (parked[here]) {
     PARKED_KEYS_().forEach((k) => { const list = parked[here].lists[k]; if (list && list.length) localStorage.setItem(k, JSON.stringify(list.concat(read(k)))); });
     delete parked[here];
+    keptReload_ = true;   // (the buttons' saves among them: retryWaitingSaves_ picks them up)
     changed = true;
   }
   Object.keys(parked).forEach((c) => { if (Date.now() - (parked[c].at || 0) > PARKED_DAYS_ * 86400000) { delete parked[c]; changed = true; } });
@@ -1417,7 +1418,7 @@ function showLostSavesNote_() {
   try { kept = JSON.parse(localStorage.getItem(KEPT_SAVES_KEY_) || "null"); } catch (e) { return; }
   if (!kept || !signedIn_() || kept.copy !== getApiUrl()) return;   // another copy's names are never shown here
   try { localStorage.removeItem(KEPT_SAVES_KEY_); } catch (e) { /* only the note */ }
-  const still = new Set(screenJobsWaiting_.map(screenJobWhat_));
+  const still = new Set(screenJobsWaiting_.map(screenJobWhat_).concat(getKeptScreen_().map((k) => screenJobWhat_(k))));   // (kept on the phone)
   const names = (kept.names || []).filter((n) => !still.has(n));
   if (!names.length) { retryWaitingSaves_(); return; }
   showAppMessage_(tr("signin.lostSaves", { n: names.length, list: names.map((n) => "• " + n).join("\n") }));
@@ -1442,13 +1443,14 @@ function clearLocalSignIn_(opts) {
 // "Not saved" row (Carlos, testers 2.94.2: they stayed, with amounts and friends' names, and went to the next copy signed in,
 // even to a NEW Sheet after Delete everything). The sign-out question says so first (it offers to wait and send them).
 function clearWaitingSaves_() {
-  [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY, OTHER_COPY_KEY_].forEach((k) => {
+  [EDIT_QUEUE_KEY, MONEY_QUEUE_KEY, REVIEW_ACTIONS_KEY, REVIEW_NOT_SAVED_KEY, OTHER_COPY_KEY_, SCREEN_QUEUE_KEY_].forEach((k) => {
     try { localStorage.removeItem(k); } catch (e) { /* private mode: nothing kept anyway */ }
   });
   try {
     screenJobsWaiting_.length = 0;
     addsWaitingNet_.slice().forEach((job) => job.drop());
     screenNotSaved_ = [];
+    keptLive_.clear();
     reviewWaitingNet_ = false;
     balanceEstimates_.clear();
     balanceSaving_.clear();
@@ -1612,6 +1614,12 @@ const READY_ACTIONS_ = new Set(["getStartupBundle", "getHomeGlance", "listPendin
 let pullFreshNow_ = false;
 async function callApi(action, payload, attempt = 1, startedAt = performance.now()) {
   if (pullFreshNow_ && READY_ACTIONS_.has(action) && !(payload && payload.fresh)) payload = { ...(payload || {}), fresh: true };
+  // A button's save: written on the phone before it is sent, so closing the app loses nothing (§ Every button's save is kept).
+  if (attempt === 1 && saveRetryCtx_ && saveRetryCtx_.calls && !API_READ_RE_.test(action) && !API_NEUTRAL_.has(action)) {
+    const ctx = saveRetryCtx_, i = ctx.seq++;
+    keepCall_(ctx, i, action, payload);
+    return sendKeptCall_(ctx, i);
+  }
   if (attempt === 1 && saveRetryCtx_ && ONCE_ACTIONS.has(action) && !(payload && payload._requestId)) {
     const ctx = saveRetryCtx_, i = ctx.seq++;
     if (!ctx.ids[i]) ctx.ids[i] = newRequestId_();
@@ -11048,8 +11056,10 @@ function waitingSaves_() {
   const edits = getQueuedEdits_().filter((e) => e.status === "saving" && (e.waitingNet || off)).length;
   const money = getMoneyQueue_().filter((q) => q.status === "saving" && (q.waitingNet || off)).length;
   const review = reviewWaitingNet_ || off ? getQueuedReviewActions_().length : 0;
-  const screen = screenJobsWaiting_.length + addsWaitingNet_.length;   // (a friend, tag… added from a form: kept only while the app is open)
-  return { n: edits + money + review + screen, entriesOnly: !money && !screen, keepOpen: screen > 0 };
+  const screen = screenJobsWaiting_.length + addsWaitingNet_.length + keptNotLoaded_("saving").length;
+  // "Keep the app open" only for a save the phone could not write down (its storage is full, or a practice is running).
+  const keepOpen = screenJobsWaiting_.some((j) => !(j.retry && j.retry.stored)) || addsWaitingNet_.some((j) => !j.stored);
+  return { n: edits + money + review + screen, entriesOnly: !money && !screen, keepOpen };
 }
 function renderSaveWaitingBanner_() {
   const bar = document.getElementById("save-waiting-banner");
@@ -11067,6 +11077,7 @@ function renderSaveWaitingBanner_() {
 function retryWaitingSaves_() {
   if (!(meta && meta.categories) || !signedIn_() || !keptSavesCheck_()) return;
   dropOtherCopySaves_();
+  if (keptReload_) loadKeptScreenSaves_();
   const edits = getQueuedEdits_().filter((e) => e.waitingNet);
   const money = getMoneyQueue_().some((q) => q.status === "saving");
   // A Needs review Confirm / Discard that could not be sent goes too (Diego, 2026-11-23: after a long time offline it waited for the
@@ -11103,6 +11114,8 @@ document.addEventListener("visibilitychange", () => {
 function flushAllQueuedEdits_() {
   if (!signedIn_() || !keptSavesCheck_()) return;
   dropOtherCopySaves_();
+  // First what an entry may depend on (a category, a trip, an account…), in the order it was made; then the entries.
+  if (loadKeptScreenSaves_()) retryWaitingSaves_();
   getQueuedEdits_().forEach((e) => flushEntryEdit_(e.id));
 }
 
@@ -11186,11 +11199,11 @@ function setMoneyQueue_(items) {
 }
 
 function pendingSaveCount_() {
-  return getQueuedEdits_().length + getMoneyQueue_().length + getQueuedReviewActions_().length + screenJobsWaiting_.length + addsWaitingNet_.length + screenJobsInLine_;
+  return getQueuedEdits_().length + getMoneyQueue_().length + getQueuedReviewActions_().length + screenJobsWaiting_.length + addsWaitingNet_.length + screenJobsInLine_ + keptNotLoaded_("saving").length;
 }
 // What signing out would throw away: the saves on their way or waiting, and the "Not saved" rows not already counted above (S15).
 function unsentSaveCount_() {
-  return pendingSaveCount_() + getReviewNotSaved_().length + screenNotSaved_.length + getOtherCopyNotSaved_().length;
+  return pendingSaveCount_() + getReviewNotSaved_().length + screenNotSaved_.length + getOtherCopyNotSaved_().length + keptNotLoaded_("failed").length;
 }
 
 // ctx: what the refresh afterwards needs ({ friendId, friendName, convert }); label: what the failed item is called.
@@ -11517,6 +11530,11 @@ function dropOtherCopySaves_(strict) {
   if (review.some(foreign)) {
     review.filter(foreign).forEach((a) => rows.push({ key: "o:" + a.id, kind: a.action, what: a.what || null }));
     setQueuedReviewActions_(review.filter((a) => !foreign(a)));
+  }
+  const kept = getKeptScreen_();
+  if (kept.some(foreign)) {
+    kept.filter(foreign).forEach((k) => rows.push({ key: "o:" + k.id, kind: "money", what: screenJobWhat_(k) }));
+    setKeptScreen_(kept.filter((k) => !foreign(k)));
   }
   const noted = getReviewNotSaved_();
   if (noted.some((n) => foreign(n.action))) {
@@ -13929,7 +13947,11 @@ function saveBehindScreen_(work, after, opts) {
   showToast_(shownText, true);
   const job = { work, after, opts: o, shownText, place: currentPlace_(), snap: formSnapshot_(o.form),
     what: typeof o.what === "function" ? safeWhat_(o.what) : o.what || "",
-    retry: { ids: [], seq: 0 } };   // the request ids of this save, kept for every later try (see saveRetryCtx_): a repeat never saves twice
+    // The requests of this save, each with its id, kept for every later try (see saveRetryCtx_): a repeat never saves twice.
+    retry: { seq: 0, calls: [], keep: !practiceRunning_ } };
+  job.item = keptItemOf_(o);
+  job.retry.job = job;
+  if (screenJobsWaiting_.length && !noConnection_()) retryWaitingSaves_();   // the older ones still waiting go first
   runScreenJob_(job);
 }
 function safeWhat_(fn) { try { return fn() || ""; } catch (e) { return ""; } }
@@ -13938,38 +13960,211 @@ function nsWhat_(kind, name) {
   return name ? tr("notSaved.thing", { kind: tr("notSaved.kind." + kind), name }) : tr("notSaved.kind." + kind);
 }
 
+// The forms that can come back after the app was closed: what each was opened with (so a refused save reopens the same one).
+// The opening functions are wrapped here, once, so nothing else has to remember to tell.
+const FORM_OPENERS_ = { "budget-modal-backdrop": "openBudgetModal", "pm-modal-backdrop": "openPmModal_", "tag-modal-backdrop": "openTagModal_", "cat-modal-backdrop": "openCatModal_",
+  "trip-modal-backdrop": "openTripModal_", "person-modal-backdrop": "openPersonModal_" };
+const formOpenedWith_ = {};
+Object.keys(FORM_OPENERS_).forEach((form) => {
+  const name = FORM_OPENERS_[form], real = window[name];
+  window[name] = function (...args) {
+    formOpenedWith_[form] = args;
+    return real.apply(this, args);
+  };
+});
+function keptItemOf_(o) {
+  try { return o.form && formOpenedWith_[o.form] ? JSON.parse(JSON.stringify(formOpenedWith_[o.form])) : null; } catch (e) { return null; }
+}
+
+// ---- Every button's save is kept on the phone (owner, 2027-01-02) ----
+// "Everything should be saved so it can be uploaded when the connection is restored or the app is reopened." Entries, money saves and
+// Needs review had their own lists on the phone; the buttons' saves lived in memory, so closing the app lost them without a word.
+// Now each request a save makes is written down BEFORE it is sent (SCREEN_QUEUE_KEY_), and crossed out when it lands. The next time
+// the app opens, what is left is sent again in order, with the same request id: a server with the capability `keptSaves` remembers
+// every id for 30 days, so a save whose answer was lost is never made twice. One that was refused stays as a "Not saved" row.
+// Only the calls a save starts right away are kept; a save of several steps, each needing the one before, uses keptSteps_.
+const SCREEN_QUEUE_KEY_ = "screenSaveQueue";
+// Never sent later by themselves: they only make sense with the person there.
+const NOT_KEPT_ACTIONS_ = new Set(["outlookDisconnect", "takeBackPermissions", "exportData", "eraseEverything"]);
+const OLD_SERVER_REMEMBERS_MS_ = 5.5 * 3600 * 1000;   // (Google's cache forgets a request after 6 hours)
+const keptLive_ = new Set();   // the kept saves this open app is already looking after
+let keptReload_ = false;       // some came back from another copy's sign-in: load them
+let keptReplays_ = 0;
+
+function getKeptScreen_() {
+  try { return JSON.parse(localStorage.getItem(SCREEN_QUEUE_KEY_) || "[]"); } catch (err) { return []; }
+}
+function setKeptScreen_(list) {
+  try { localStorage.setItem(SCREEN_QUEUE_KEY_, JSON.stringify(list)); return true; } catch (err) { return false; }
+}
+function keptNotLoaded_(status) {
+  const here = saveCopy_();
+  return getKeptScreen_().filter((k) => k.status === status && !keptLive_.has(k.id) && (!k.copy || k.copy === here));
+}
+function keptWrite_(job) {
+  const ctx = job.retry;
+  if (!ctx || !ctx.keep || ctx.over || !ctx.calls.length || ctx.calls.some((c) => NOT_KEPT_ACTIONS_.has(c.action))) return;
+  if (!ctx.rec) ctx.rec = newRequestId_();
+  keptLive_.add(ctx.rec);
+  const rec = { id: ctx.rec, copy: job.copy || (job.copy = saveCopy_()), at: job.at || (job.at = Date.now()), status: ctx.status || "saving", error: ctx.error || "",
+    what: job.what, place: job.place, shownText: job.shownText, form: job.opts.form || "", item: job.item || null, snap: job.snap, screen: job.opts.at || "", release: job.opts.release || null,
+    calls: ctx.calls.map((c) => {
+      const p = Object.assign({}, c.payload);
+      delete p._then;   // (the lists it would bring back: the screen that asked is gone by then)
+      return { action: c.action, payload: p, id: c.id, sentAt: c.sentAt || 0, done: !!c.done, res: c.done && c.res && c.res.id ? { id: c.res.id } : null };
+    }) };
+  const list = getKeptScreen_();
+  const i = list.findIndex((k) => k.id === rec.id);
+  if (i >= 0) list[i] = rec; else list.push(rec);
+  ctx.stored = setKeptScreen_(list);
+}
+function keptForget_(job) {
+  const ctx = job && job.retry;
+  if (!ctx) return;
+  ctx.over = true;
+  if (!ctx.rec) return;
+  const list = getKeptScreen_();
+  if (list.some((k) => k.id === ctx.rec)) setKeptScreen_(list.filter((k) => k.id !== ctx.rec));
+}
+function keptFailed_(job, error) {
+  job.retry.status = "failed";
+  job.retry.error = error;
+  keptWrite_(job);
+}
+
+function keepCall_(ctx, i, action, payload) {
+  if (ctx.calls[i] && ctx.calls[i].action === action) return;   // a later try: the SAME request again
+  ctx.calls[i] = { action, payload: payload || {}, id: (payload && payload._requestId) || newRequestId_() };
+  if (ctx.job) keptWrite_(ctx.job);
+}
+// "$0.id" in a later step = the id the first step answered.
+function keptFill_(value, calls) {
+  if (typeof value === "string") {
+    const m = /^\$(\d+)\.id$/.exec(value);
+    return m ? ((calls[+m[1]] || {}).res || {}).id || "" : value;
+  }
+  if (Array.isArray(value)) return value.map((v) => keptFill_(v, calls));
+  if (value && typeof value === "object") { const out = {}; Object.keys(value).forEach((k) => { out[k] = k === "_then" ? value[k] : keptFill_(value[k], calls); }); return out; }
+  return value;
+}
+async function sendKeptCall_(ctx, i) {
+  const call = ctx.calls[i];
+  if (ctx.turn) await ctx.turn;
+  if (call.done) return call.res;
+  const payload = keptFill_(call.payload, ctx.calls);
+  const remembers = !!(meta && meta.capabilities && meta.capabilities.keptSaves);
+  if (remembers || ONCE_ACTIONS.has(call.action)) payload._requestId = call.id;
+  if (remembers) payload._kept = call.sentAt ? "again" : "first";
+  if (!call.sentAt && !noConnection_()) { call.sentAt = Date.now(); if (ctx.job) keptWrite_(ctx.job); }   // from here on it may have been received
+  const res = await callApi(call.action, payload);
+  call.done = true;
+  call.res = res;
+  if (res && res.repeated === true) ctx.repeated = true;
+  if (ctx.job && ctx.calls.length > 1) keptWrite_(ctx.job);
+  return res;
+}
+// A save of several steps, sent one after the other: [[action, payload], …]; a later payload may say "$0.id". All of them are written
+// down at the tap. Called directly as (part of) a save's work; answers the list of answers.
+function keptSteps_(steps) {
+  const ctx = saveRetryCtx_ && saveRetryCtx_.calls ? saveRetryCtx_ : { calls: [], seq: 0 };
+  const from = ctx.seq;
+  steps.forEach(([a, p]) => { keepCall_(ctx, ctx.seq++, a, p); });
+  return (async () => {
+    const out = [];
+    for (let i = 0; i < steps.length; i++) out.push(await sendKeptCall_(ctx, from + i));
+    return out;
+  })();
+}
+
+// What was left from before the app was closed: its saves join the line (retryWaitingSaves_ sends them), its refused ones the list.
+// true = something is waiting to be sent.
+function loadKeptScreenSaves_() {
+  keptReload_ = false;
+  const here = saveCopy_();
+  const remembers = !!(meta && meta.capabilities && meta.capabilities.keptSaves);
+  let some = false;
+  getKeptScreen_().forEach((k) => {
+    if (keptLive_.has(k.id) || (k.copy && k.copy !== here)) return;
+    const ctx = { seq: 0, calls: k.calls || [], keep: true, rec: k.id, status: k.status, error: k.error, stored: true };
+    const job = { what: k.what, place: k.place, shownText: k.shownText || tr("common.savingToast"), snap: k.snap, item: k.item, copy: k.copy, at: k.at, retry: ctx, replay: true,
+      opts: { form: k.form || "", at: k.screen || "", release: k.release || undefined }, after: keptRefresh_,
+      work: async () => { for (let i = 0; i < ctx.calls.length; i++) await sendKeptCall_(ctx, i); } };
+    ctx.job = job;
+    keptLive_.add(k.id);
+    // An older server forgets a request after 6 hours: one that may have arrived back then is not sent again without asking.
+    if (k.status !== "failed" && !remembers && ctx.calls.some((c) => !c.done && c.sentAt && ONCE_ACTIONS.has(c.action) && Date.now() - c.sentAt > OLD_SERVER_REMEMBERS_MS_)) {
+      keptFailed_(job, tr("notSaved.maybeSaved"));
+      addScreenNotSaved_(job, ctx.error);
+      return;
+    }
+    if (k.status === "failed") {
+      screenNotSaved_.push({ key: "s:" + k.id, job, error: k.error });
+      return;
+    }
+    (k.release || []).forEach((key) => deletingKeys_.add(key));   // its rows are still on the list: they say they are going
+    screenJobsWaiting_.push(job);
+    some = true;
+  });
+  paintDeleting_();
+  renderSaveFailedBanner_();
+  return some;
+}
+// After the saves of a past session landed: one refresh of everything they may have changed, when the last of them is done.
+async function keptRefresh_() {
+  if (screenJobsWaiting_.some((j) => j.replay) || --keptReplays_ > 0) return;
+  keptReplays_ = 0;
+  await loadMeta().catch(() => {});
+  refreshAccountPickers_();
+  refreshFriendChips_();
+  const on = (id) => { const el = document.getElementById("screen-" + id); return !!el && !el.hidden; };
+  await allRefreshed_(refreshEntryList(), refreshReviewQueue(), refreshHomeGlance_(true), refreshExpectedRecurring(),
+    on("overview") && refreshOverview(), on("overview") && refreshBalances({ updating: true }), on("budgets") && refreshBudgets(), on("loans") && refreshLoans(),
+    on("recurring") && refreshRecurringExpenses(), on("trips") && refreshTripsList_(), on("trip-detail") && refreshTripDetail_(), on("friends") && refreshFriendsList_(),
+    on("exchange-rates") && refreshExchangeRates(), on("business") && refreshBusinessList_(), on("business-detail") && refreshBusinessDetail_());
+  if (on("accounts")) renderAccountsList_();
+  if (on("categories")) renderCategoriesList_();
+}
+
 const screenJobsWaiting_ = [];   // saves waiting for the connection (sent again by retryWaitingSaves_)
 let screenNotSaved_ = [];        // saves that did not go through: rows of the "Not saved" list (this session only)
 let screenJobsInLine_ = 0;       // saves started and not yet answered (signing out warns about them)
 
 async function runScreenJob_(job) {
   let ok = true, error = null;
+  if (job.replay) keptReplays_++;
   screenJobsInLine_++;
   try {
-    await saveTurn_(async () => {
-      job.retry.seq = 0;
-      saveRetryCtx_ = job.retry;
-      let started;
-      try { started = job.work(); } finally { saveRetryCtx_ = null; }   // (only the calls the work starts right away share the ids)
-      await started;
-    });
+    // The work starts at the tap, so what it sends is written on the phone at once; the sending itself waits for this save's turn.
+    const ctx = job.retry;
+    let go;
+    ctx.turn = new Promise((done) => { go = done; });
+    ctx.seq = 0;
+    let started;
+    saveRetryCtx_ = job.retry;
+    try { started = Promise.resolve(job.work()); } finally { saveRetryCtx_ = null; }   // (only the calls the work starts right away are kept; several steps: keptSteps_)
+    started.catch(() => {});   // (looked at inside the turn, below)
+    await saveTurn_(async () => { go(); await started; });
   } catch (err) {
-    ok = false;
-    error = err;
+    // The server had already saved it and answers only its id: the code that reads the full answer may stumble on that. It IS saved.
+    const landed = job.retry.repeated && err instanceof TypeError;
+    ok = landed;
+    error = landed ? null : err;
   } finally {
     screenJobsInLine_--;
   }
   // No connection is not a failure: it waits and is sent again by itself when the connection is back (same request ids).
   if (!ok && saveMayWait_(error)) {
     hideToast_(job.shownText);
+    if (job.replay) keptReplays_--;
     screenJobsWaiting_.push(job);
-    // Kept only while the app is open (unlike entries and money saves, kept on the phone): the amber bar says so ("keep the app open").
     noteSaveWaiting_();
     return;
   }
   const o = job.opts;
+  if (ok) keptForget_(job); else keptFailed_(job, (error && error.message) || String(error));
   // A form reopened from its "Not saved" row and saved again: that row is done with (a failed one is replaced by the new row).
   if (o.form && screenNotSaved_.some((n) => n.reopened && n.job.opts.form === o.form)) {
+    screenNotSaved_.filter((n) => n.reopened && n.job !== job && n.job.opts.form === o.form).forEach((n) => keptForget_(n.job));
     screenNotSaved_ = screenNotSaved_.filter((n) => !(n.reopened && n.job.opts.form === o.form));
     renderSaveFailedBanner_();
   }
@@ -14002,6 +14197,7 @@ function addScreenNotSaved_(job, error) {
   noteNotSaved_();
 }
 function dropScreenNotSaved_(key) {
+  screenNotSaved_.filter((n) => n.key === key).forEach((n) => keptForget_(n.job));
   screenNotSaved_ = screenNotSaved_.filter((n) => n.key !== key);
   renderSaveFailedBanner_();
 }
@@ -14014,6 +14210,8 @@ function screenJobWhat_(job) {
 function showScreenNotSaved_(n) {
   closeNotSaved_();
   const job = n.job;
+  const opener = job.replay && FORM_OPENERS_[job.opts.form];   // (from before the app was closed: its form is opened again the same way)
+  if (opener && job.item) job.opts.reopen = () => window[opener](...job.item);
   if (job.opts.reopen) {
     n.reopened = true;   // saving that form again replaces this row (runScreenJob_), as a reopened money save does
     goToPlace_(job.opts.at ? { screen: job.opts.at } : job.place);   // at: the screen its form belongs to, when the place it was made on is passing
@@ -14024,7 +14222,10 @@ function showScreenNotSaved_(n) {
   goToPlace_(job.place);
 }
 function retryScreenNotSaved_(n) {
-  dropScreenNotSaved_(n.key);
+  screenNotSaved_ = screenNotSaved_.filter((x) => x !== n);
+  renderSaveFailedBanner_();
+  n.job.retry.status = "saving";
+  keptWrite_(n.job);
   showToast_(n.job.shownText, true);
   runScreenJob_(n.job);
 }
