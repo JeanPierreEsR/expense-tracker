@@ -10,8 +10,15 @@
     "review.title": { en: "What to review", es: "Qué revisar" },
     "review.p.review-new": { en: "Brand new", es: "Alguien nuevo" },
     "review.p.review-setup": { en: "Just set up", es: "Recién configurada" },
+    "review.p.review-week": { en: "First week", es: "Primera semana" },
     "review.who.review-new": { en: "You are Ana. You work full-time, have a dog, and have never opened this app.", es: "Eres Ana. Trabajas a tiempo completo, tienes un perro y nunca abriste esta app." },
     "review.who.review-setup": { en: "You are Ana. You finished the welcome a minute ago. You have two BCP accounts, and you pay with Yape.", es: "Eres Ana. Terminaste la bienvenida hace un minuto. Tienes dos cuentas BCP y pagas con Yape." },
+    "review.who.review-week": { en: "You are Ana. You have used the app for a week and recorded most things by hand. Since yesterday, it also reads your bank's emails.", es: "Eres Ana. Usas la app hace una semana y casi todo lo registraste a mano. Desde ayer, también lee los correos de tu banco." },
+    "review.mail": { en: "A bank email arrives", es: "Llega un correo del banco" },
+    "review.mailIn": { en: "It arrived, and the app has read it. Close this menu and look at Home.", es: "Ya llegó y la app lo leyó. Cierra este menú y mira Inicio." },
+    "review.mailNot": { en: "The email could not be brought in. Try again.", es: "No se pudo traer el correo. Inténtalo de nuevo." },
+    "review.nextDay": { en: "Go to the next day", es: "Pasar al día siguiente" },
+    "review.day": { en: "In this copy, today is {date}.", es: "En esta copia, hoy es {date}." },
     "review.go": { en: "Take me there", es: "Llévame ahí" },
     "review.cantFind": { en: "I can't find it", es: "No lo encuentro" },
     "review.done": { en: "Done", es: "Hecho" },
@@ -50,6 +57,15 @@
     "review.a5": { en: "The last question is about sharing. Is it clear what is shared and with whom?", es: "La última pregunta es sobre compartir. ¿Queda claro qué se comparte y con quién?" },
     "review.a6": { en: "Take the tour. Which cards would you drop?", es: "Haz el recorrido. ¿Qué tarjetas quitarías?" },
     "review.a7": { en: "Tap Start again and skip everything you can. Does Home still make sense?", es: "Toca Empezar de nuevo y salta todo lo que puedas. ¿Inicio se sigue entendiendo?" },
+    "review.c1": { en: "You have used the app for a week. Look at Home. Is it clear what is waiting for you?", es: "Ya usaste la app una semana. Mira Inicio. ¿Queda claro qué tienes pendiente?" },
+    "review.c2": { en: "Your bank's emails brought some purchases. Find them and accept the supermarket and the pharmacy.", es: "Los correos del banco trajeron algunas compras. Encuéntralas y acepta la del supermercado y la de la farmacia." },
+    "review.c3": { en: "The S/ 45 purchase was your dog's food. Put it in the right category and accept it.", es: "La compra de S/ 45 era la comida de tu perro. Ponla en la categoría correcta y acéptala." },
+    "review.c4": { en: "You paid Carlos S/ 18 with Yape for a taxi. Accept it so that you will understand it in a month.", es: "Le pagaste a Carlos S/ 18 con Yape por un taxi. Acéptalo de modo que lo entiendas dentro de un mes." },
+    "review.c5": { en: "You had already recorded yesterday's lunch, S/ 28, and the bank's email brought it again. Leave only one.", es: "Ya habías registrado el almuerzo de ayer, S/ 28, y el correo del banco lo trajo otra vez. Deja solo uno." },
+    "review.c6": { en: "How much was the electricity bill this week? Find it without scrolling through the whole list.", es: "¿Cuánto fue el recibo de luz de esta semana? Encuéntralo sin recorrer toda la lista." },
+    "review.c7": { en: "Find out what you spent the most on since you started.", es: "Averigua en qué gastaste más desde que empezaste." },
+    "review.c8": { en: "Tap \"A bank email arrives\" at the bottom of this menu. Is it clear that something new came in?", es: "Toca \"Llega un correo del banco\" al final de este menú. ¿Queda claro que llegó algo nuevo?" },
+    "review.c9": { en: "Tap \"Go to the next day\" and use the app as you like, two or three times. Are the tips that appear useful, or too many?", es: "Toca \"Pasar al día siguiente\" y usa la app como quieras, dos o tres veces. ¿Los consejos que aparecen ayudan, o son demasiados?" },
     "review.b1": { en: "Look at Home for a minute. Is it clear what to do first?", es: "Mira Inicio un minuto. ¿Queda claro qué hacer primero?" },
     "review.b2": { en: "You paid S/ 25 for lunch from your BCP account in soles. Record it.", es: "Pagaste S/ 25 por el almuerzo desde tu cuenta BCP en soles. Regístralo." },
     "review.b3": { en: "You got it wrong: lunch was S/ 28. Fix it.", es: "Te equivocaste: el almuerzo costó S/ 28. Corrígelo." },
@@ -77,6 +93,13 @@
       { id: "b6", find: true, go: () => showScreen("overview") },
       { id: "b7", find: true, go: () => { showScreen("more"); showBankEmailsScreen(); } },
       { id: "b8", find: true, go: () => { showScreen("more"); document.getElementById("language-select").scrollIntoView({ block: "center" }); } }
+    ],
+    "review-week": [
+      { id: "c1", go: () => showScreen("entries") },
+      ...["c2", "c3", "c4", "c5"].map((id) => ({ id, find: true, go: () => { showScreen("entries"); document.getElementById("review-queue-card").scrollIntoView({ block: "start" }); } })),
+      { id: "c6", find: true, go: () => { showScreen("entries"); document.getElementById("entry-search").scrollIntoView({ block: "center" }); } },
+      { id: "c7", find: true, go: () => showScreen("overview") },
+      { id: "c8" }, { id: "c9" }
     ]
   };
   const kind = companyDemoKind_();
@@ -152,6 +175,25 @@
     const mine = companyDemoDump_();
     await companyDemoSwap_(companyDemoName_("demo"), mine);
     companyDemoLoad_(await companyDemoSwap_(companyDemoName_("demo", other)) || companyDemoStart_(other));
+    companyDemoReload_();
+  }
+
+  // ---- Time and the bank, on request ----
+  // The e-mail is read by the copy's server as its 15-minute check does; the screen behind then shows it as on coming back to the app.
+  let mailBusy = false;
+  async function mailArrives() {
+    if (mailBusy) return;
+    mailBusy = true; draw();
+    try {
+      await companyDemoAsk_("mail");
+      if (!Spotlight.isRunning()) await refreshReviewQueue();
+      note = tr("review.mailIn");
+    } catch (e) { note = tr("review.mailNot"); }
+    mailBusy = false; draw(); panel.scrollTop = 0;
+  }
+  async function nextDay() {
+    await saving;
+    localStorage.setItem("etReviewDays", String((Number(localStorage.getItem("etReviewDays")) || 0) + 1));
     companyDemoReload_();
   }
 
@@ -269,6 +311,13 @@
       said(panel, theirs);
     });
     panel.appendChild(button("primary", tr("review.copy", { n: state.comments.length }), copyAll));
+    if (!welcomeOpen()) {
+      const time = el("div", "review-row");
+      const b = button("add-inline", tr("review.mail"), mailArrives); b.disabled = mailBusy;
+      time.append(b, button("add-inline", tr("review.nextDay"), () => leave(nextDay)));
+      panel.appendChild(time);
+      panel.appendChild(el("p", "hint", tr("review.day", { date: listDate_(todayLocalISO()) })));
+    }
     const speed = el("label", "checkbox-row");
     const box = el("input"); box.type = "checkbox"; box.checked = !state.fast;
     box.addEventListener("change", () => { state.fast = !box.checked; applySpeed(); save(); });

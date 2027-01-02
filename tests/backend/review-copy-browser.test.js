@@ -11,7 +11,8 @@ const { spawn } = require("node:child_process");
 
 const ROOT = path.join(__dirname, "..", "..");
 const core = require(path.join(ROOT, "docs", "company-demo", "engine-core.js"));
-const { seed } = require(path.join(ROOT, "docs", "company-demo", "seed-review.js"));
+const { seed, week, nextMail } = require(path.join(ROOT, "docs", "company-demo", "seed-review.js"));
+const { shift } = require(path.join(ROOT, "docs", "company-demo", "clock.js"));
 const sources = () => ({
   fakeGoogle: fs.readFileSync(path.join(ROOT, "tests", "harness", "fake-google.js"), "utf8"),
   files: fs.readdirSync(path.join(ROOT, "backend")).filter((f) => f.endsWith(".gs")).map((f) => ({ name: f, source: fs.readFileSync(path.join(ROOT, "backend", f), "utf8") }))
@@ -43,7 +44,36 @@ test("just set up: the welcome is answered, two BCP accounts with Yape, no entri
   assert.equal(e.rows("Entries").length, 0);
 });
 
-test("the to-do menu: both starting points, comments that stay, and the real copy back on Exit", { skip: !chromium && "Playwright not installed", timeout: 240000 }, async () => {
+test("first week: entries on each of eight days, five bank e-mails waiting, one of them a copy of a hand-made entry; the clock is put back", () => {
+  const realDate = Date;
+  const e = week(() => core.create(sources(), null, true), shift);
+  assert.equal(Date, realDate, "the real clock is back");
+  const all = e.rows("Entries"), waiting = all.filter((x) => x.status === "pending"), mine = all.filter((x) => x.status === "confirmed");
+  assert.equal(waiting.length, 5);
+  assert.ok(waiting.every((x) => x.source === "email"));
+  assert.equal(mine.length, 24);
+  assert.ok(mine.every((x) => x.source !== "email"), "no e-mail confirmed yet: Needs review's tutorial is still to come");
+  assert.equal(new Set(mine.map((x) => String(x.created_at).slice(0, 10))).size, 8, "recorded day by day");
+  const first = e.api("getMeta", {}).firstUseDate;
+  assert.ok(mine.every((x) => String(x.date).slice(0, 10) >= first), "nothing before the day she started");
+  const copy = waiting.find((x) => Number(x.amount) === 28);
+  assert.ok(mine.some((x) => Number(x.amount) === 28 && x.type === "expense" && String(x.date).slice(0, 10) === String(copy.date).slice(0, 10)));
+});
+
+test("first week: each bank e-mail brought in becomes one waiting entry, also after the copy is opened again and on a moved clock", () => {
+  let e = week(() => core.create(sources(), null, true), shift);
+  const waiting = () => e.rows("Entries").filter((x) => x.status === "pending").length;
+  for (let i = 1; i <= 5; i++) { assert.equal(nextMail(e), 1); assert.equal(waiting(), 5 + i); }
+  e = core.create(sources(), e.snapshot());   // opened again: an empty mailbox, the same Sheet
+  try {
+    shift(1);
+    assert.equal(nextMail(e), 1);
+    assert.equal(waiting(), 11);
+    assert.ok(new Date() instanceof Date);
+  } finally { shift(0); }
+});
+
+test("the to-do menu: the starting points, comments that stay, and the real copy back on Exit", { skip: !chromium && "Playwright not installed", timeout: 240000 }, async () => {
   const port = await freePort();
   const server = spawn(process.execPath, [path.join(ROOT, "tests", "harness", "server.js")], { env: { ...process.env, PORT: String(port), SLOW: "" }, stdio: "ignore" });
   const base = `http://localhost:${port}`;
@@ -113,6 +143,24 @@ test("the to-do menu: both starting points, comments that stay, and the real cop
     await openMenu();
     assert.match(await page.textContent(".review-said"), /El botón no se ve/);
     assert.equal(await page.evaluate(() => document.querySelectorAll(".review-tasks li").length), 8);
+
+    // First week: five waiting; a bank e-mail brings one more; the next day is the next day on the phone and on its server.
+    await Promise.all([page.waitForNavigation(), (await menuButton("review.switch", { point: "Primera semana" })).click()]);
+    await metaReady();
+    await page.waitForSelector("#review-bar");
+    const waiting = (n) => page.waitForFunction((k) => document.getElementById("review-toggle").textContent.includes("(" + k + ")"), n, { timeout: 60000 });
+    await waiting(5);
+    await openMenu();
+    await (await menuButton("review.mail")).click();
+    await waiting(6);
+    const day = () => page.evaluate(() => todayLocalISO());
+    const today = await day();
+    await Promise.all([page.waitForNavigation(), (await menuButton("review.nextDay")).click()]);
+    await metaReady();
+    assert.equal(Date.parse(await day()) - Date.parse(today), 86400000);
+    await waiting(6);
+    await page.waitForSelector("#review-bar");
+    await openMenu();
     await page.waitForTimeout(1500);
     assert.deepEqual(calls.filter((u) => /\/api\b|script\.google|googleapis|workers\.dev/.test(u)), [], "no request left the phone for a server");
 

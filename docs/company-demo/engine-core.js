@@ -185,6 +185,9 @@
         return res.data;
       },
       run: (code) => enter(code),
+      // A made-up e-mail in this copy's own in-memory mailbox ({ from, subject, body, sentAt }); the app's own check reads it.
+      // Its id is random: the mailbox starts empty at each opening, while the ids already read are remembered in the Sheet.
+      mail: (m) => { svc.gmail.addEmail(m).messages[0]._id = "mail-" + randomUuid_(); },
       snapshot: () => snapshot_(svc),
       // What the requests have read so far (sheet reads, cells): how long the real server would have taken is worked out from it.
       work: () => ({ reads: (fake.stats || {}).reads || 0, cells: (fake.stats || {}).cellsRead || 0 }),

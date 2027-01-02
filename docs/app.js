@@ -22,6 +22,19 @@ function setApiUrl(url) {
   }
 })();
 
+// A review copy's "Go to the next day" (docs/company-demo/review.js): this phone's clock inside that copy only, moved as its server's is
+// (docs/company-demo/clock.js). Before anything reads a date; gone with the copy's settings on Exit.
+(function reviewClock_() {
+  const add = (companyDemoOn_() && /^review-/.test(localStorage.getItem("etCompanyDemoKind") || "") && Number(localStorage.getItem("etReviewDays")) || 0) * 86400000;
+  if (!add) return;
+  const Real = Date;
+  const Shifted = function (...a) { return new.target ? (a.length ? new Real(...a) : new Real(Real.now() + add)) : new Real(Real.now() + add).toString(); };
+  Object.setPrototypeOf(Shifted, Real);
+  Shifted.prototype = Real.prototype;
+  Shifted.now = () => Real.now() + add;
+  window.Date = Shifted;
+})();
+
 // The company test copy (§ Company test copy) never reaches Google or the owner's relay: every such request is refused on the phone.
 (function companyDemoNetGuard_() {
   if (!companyDemoOn_() || !window.fetch) return;
@@ -29483,9 +29496,9 @@ const COMPANY_DEMO_API_ = "demo:company";
 function companyDemoOn_() { try { return localStorage.getItem("etCompanyDemo") === "on"; } catch (e) { return false; } }
 // Two test copies, each with its own data (owner, 2026-12-23): "construction" and "dental". Construction keeps the names it always had,
 // so a test copy already on a phone goes on as it was.
-// And two review copies (owner, 2027-01-01): a PERSON's copy for the owner's manual revision of the app, with its own to-do menu
+// And the review copies (owner, 2027-01-01): a PERSON's copy for the owner's manual revision of the app, with its own to-do menu
 // (docs/company-demo/review.js). Opened from More → Review the app as a new person.
-const COMPANY_DEMO_KINDS_ = ["construction", "dental", "review-new", "review-setup"];
+const COMPANY_DEMO_KINDS_ = ["construction", "dental", "review-new", "review-setup", "review-week"];
 function companyDemoKind_() { try { const k = localStorage.getItem("etCompanyDemoKind"); return COMPANY_DEMO_KINDS_.includes(k) ? k : "construction"; } catch (e) { return "construction"; } }
 const reviewCopyOn_ = () => companyDemoOn_() && /^review-/.test(companyDemoKind_());
 const companyDemoName_ = (base, kind) => { const k = kind || companyDemoKind_(); return k === "construction" ? base : base + "-" + k; };
@@ -29516,7 +29529,15 @@ function companyDemoLoad_(o) { localStorage.clear(); Object.keys(o || {}).forEac
 // What a new test copy starts with on the phone: signed in to the engine, the live screens, Spanish (the language picker still works).
 const companyDemoStart_ = (kind) => Object.assign({ etCompanyDemo: "on", etCompanyDemoKind: kind, apiUrl: COMPANY_DEMO_API_, accessCode: "company-test-copy", etChannel: "live", lang: "es" },
   // "Just set up": what the welcome leaves on the phone once it is answered (the sharing question with "No, thanks").
-  kind === "review-setup" ? { etOnboarded: "1", recentCurrencies: JSON.stringify(["PEN", "USD", "EUR"]), perfShare: JSON.stringify({ on: false, asked: true, owner: false, scope: PerfShare.SCOPE }) } : {});
+  kind === "review-setup" || kind === "review-week" ? { etOnboarded: "1", recentCurrencies: JSON.stringify(["PEN", "USD", "EUR"]), perfShare: JSON.stringify({ on: false, asked: true, owner: false, scope: PerfShare.SCOPE }) } : {},
+  // "First week": what a week of use leaves on the phone (the "+" form explained, a save on each day), so the tips behave as they would.
+  kind === "review-week" ? reviewWeekStart_() : {});
+function reviewWeekStart_() {
+  const days = [7, 6, 5, 4, 3, 2, 1].map((n) => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; });
+  const j = JSON.stringify;
+  return { popFirstUse: j(days[0]), popActiveDays: j(days), popEntrySaves: "24", whatsNewSeen: j((window.WHATS_NEW || []).map((n) => n.id)),
+    tutorialFields: j(["amount", "currency", "category", "date", "account", "description", "payer"]), tipsSeen: j(["guided-entry"]) };
+}
 const companyDemoReload_ = () => location.replace(location.pathname + "?cb=" + Date.now());
 
 async function companyDemoEnter_() {
@@ -29590,7 +29611,7 @@ function companyDemoAsk_(type, extra) {
 // Stands in for fetch(apiUrl, …) in callApiOnce_: the same request text, the engine's reply.
 async function companyDemoFetch_(url, opts) {
   if (!companyDemoBoot_) {
-    companyDemoBoot_ = companyDemoAsk_("boot", { kind: companyDemoKind_(), sourcesUrl: companyDemoSources_() });
+    companyDemoBoot_ = companyDemoAsk_("boot", { kind: companyDemoKind_(), days: Number(localStorage.getItem("etReviewDays")) || 0, sourcesUrl: companyDemoSources_() });
     companyDemoBoot_.catch(() => { companyDemoBoot_ = null; });
   }
   let text;
@@ -29623,8 +29644,8 @@ async function companyDemoFetch_(url, opts) {
 })();
 async function reviewCopyEnter_() {
   if (pendingSaveCount_()) { await showAppMessage_(tr("demo.waitSaves")); return; }
-  const pick = await askConfirmApp_(tr("reviewCopy.pick"), tr("reviewCopy.new"), { plain: true, choices: [{ label: tr("reviewCopy.setup"), value: "setup" }] });
-  if (pick && !await companyDemoOpen_(pick === "setup" ? "review-setup" : "review-new")) await showAppMessage_(tr("demo.cannotOpen"));
+  const pick = await askConfirmApp_(tr("reviewCopy.pick"), tr("reviewCopy.new"), { plain: true, choices: [{ label: tr("reviewCopy.setup"), value: "setup" }, { label: tr("reviewCopy.week"), value: "week" }] });
+  if (pick && !await companyDemoOpen_(pick === true ? "review-new" : "review-" + pick)) await showAppMessage_(tr("demo.cannotOpen"));
 }
 
 async function refreshBusinessList_() {
