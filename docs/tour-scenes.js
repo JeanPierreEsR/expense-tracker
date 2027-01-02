@@ -81,7 +81,7 @@
   const APP_W = 390;   // the app's design width; the picture is drawn at this size and shrunk to the card
   const svg_ = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   // The round header buttons' icons, as index.html draws them.
-  const BTN_ICON = { plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="M15 18l-6-6 6-6"/>', pencil: '<path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>' };
+  const BTN_ICON = { plus: '<path d="M12 5v14M5 12h14"/>', back: '<path d="M15 18l-6-6 6-6"/>', next: '<path d="M9 18l6-6-6-6"/>', pencil: '<path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/>' };
   function iconBtn(parent, name, cls) { const b = h("span", "icon-btn" + (cls ? " " + cls : ""), null, parent); b.innerHTML = svg_(BTN_ICON[name]); return b; }
   // A line icon in front of a link or a title (the app's own set).
   function ico(ctx, name, parent) { const s = h("span", "ico link-ico", null, null); s.innerHTML = ctx.icon ? ctx.icon(name) : ""; if (parent) parent.insertBefore(s, parent.firstChild); return s; }
@@ -701,7 +701,8 @@
       // the period: ‹ month › and Week / Month / Year / All time / Custom
       const per = h("div", "card", null, p.scroll);
       const sel = h("div", "period-selector", null, per);
-      h("span", "period-nav-btn", "‹", sel); h("div", "tappable ts-period-label", ctx.period || "", sel); h("span", "period-nav-btn", "›", sel);
+      const arrow = (d) => { h("span", "period-nav-btn", null, sel).innerHTML = svg_(BTN_ICON[d]); };
+      arrow("back"); h("div", "tappable ts-period-label", ctx.period || "", sel); arrow("next");
       const pc = h("div", "period-type-chips", null, per);
       ["week", "month", "year", "alltime", "custom"].forEach((k) => h("span", "period-type-chip" + (k === "month" ? " active" : ""), tr("period." + k), pc));
       // the totals and the Result

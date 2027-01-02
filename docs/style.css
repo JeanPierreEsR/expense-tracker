@@ -336,10 +336,15 @@ button.type-tab { font: inherit; font-size: 0.75rem; color: var(--text); width: 
   border-radius: 50%;
   border: 1px solid var(--border);
   background: white;
-  font-size: 1.125rem;
-  color: var(--text);
+  color: var(--accent);   /* the same drawn arrow, size and colour as the Back, pencil and + buttons (owner, 2027-01-02) */
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  padding: 0;
   cursor: pointer;
 }
+.period-nav-btn[hidden] { display: none; }
 
 #period-label { min-width: 140px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; text-align: center; }
 
@@ -1238,7 +1243,6 @@ button.primary.danger {
   width: 44px;
   height: 44px;
   min-width: 44px;
-  font-size: 0.875rem;
   flex-shrink: 0;
 }
 
@@ -3065,7 +3069,8 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .range-field.empty { color: var(--muted); }
 .range-modal { max-height: 92vh; max-height: 92dvh; overflow-y: auto; }
 .range-nav { display: flex; align-items: center; justify-content: space-between; gap: 2px; margin: 4px 0 8px; font-weight: 600; }
-.range-nav button { background: none; border: none; font-size: 1.25rem; padding: 6px 10px; min-width: 44px; min-height: 44px; color: var(--accent); cursor: pointer; }
+.range-nav button { background: none; border: none; font-size: 1.25rem; padding: 6px 10px; min-width: 44px; min-height: 44px; color: var(--accent); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.range-nav #range-month { font: inherit; font-size: 0.875rem; font-weight: 600; color: var(--text); border: 1px solid var(--border); border-radius: var(--r-pill); flex: 1 1 auto; min-width: 0; padding: 6px 4px; white-space: nowrap; }
 .range-weekdays, .range-grid { display: grid; grid-template-columns: repeat(7, 1fr); text-align: center; }
 .range-weekdays span { font-size: 0.75rem; color: var(--muted); padding: 4px 0; }
 .range-day { height: 44px; border: none; background: none; font: inherit; color: var(--text, inherit); cursor: pointer; border-radius: 0; }
