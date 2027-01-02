@@ -5097,7 +5097,7 @@ function ratePickChanged_(currencyChanged) {
   if (!st || !st.pick) return;
   const cur = String(document.getElementById("rate-pick-currency").value || "").toUpperCase();
   const month = document.getElementById("rate-pick-month").value;
-  if (!/^[A-Z]{3}$/.test(cur) || !/^\d{4}-\d{2}$/.test(month)) return;   // an empty month is asked about at Save
+  if (!/^[A-Z]{3}$/.test(cur)) return;
   const known = ratesCache_.find((r) => r.currency === cur && r.month === month);
   const usd = ratesUsdOn_();
   const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
@@ -5105,7 +5105,21 @@ function ratePickChanged_(currencyChanged) {
   document.getElementById("rate-form-error").textContent = cur === homeCur() ? tr("rates.addMain", { cur }) : "";
 }
 document.getElementById("rate-pick-currency").addEventListener("change", () => ratePickChanged_(true));
-document.getElementById("rate-pick-month").addEventListener("change", () => ratePickChanged_(false));
+// The month is the app's own grid, never the phone's month box: that one speaks the phone's language (owner, 2027-01-02).
+function setRatePickMonth_(month) {
+  const btn = document.getElementById("rate-pick-month");
+  const [y, m] = month.split("-").map(Number);
+  btn.value = month;
+  btn.textContent = I18n.fmtMonthYear(new Date(y, m - 1, 1));
+}
+document.getElementById("rate-pick-month").addEventListener("click", () => {
+  const [y, m] = document.getElementById("rate-pick-month").value.split("-").map(Number);
+  openPeriodGrid_({ kind: "month", selected: new Date(y, m - 1, 1), onPick: (d) => {
+    closePeriodPicker_();
+    setRatePickMonth_(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`);
+    ratePickChanged_(false);
+  } });
+});
 
 function closeRateModal_(result) {
   document.getElementById("rate-modal-backdrop").hidden = true;
@@ -5161,7 +5175,6 @@ document.getElementById("rate-save-btn").addEventListener("click", async () => {
 
   if (rateModalState.pick) {
     if (rateModalState.currency === homeCur()) { errorEl.textContent = tr("rates.addMain", { cur: rateModalState.currency }); return; }
-    if (!/^\d{4}-\d{2}$/.test(document.getElementById("rate-pick-month").value)) { errorEl.textContent = tr("rates.addNoMonth"); return; }
   }
   const raw = parseFloat(document.getElementById("rate-value-input").value);
   if (!raw || raw <= 0) {
@@ -25670,7 +25683,7 @@ async function openRatesAdd_() {
   currencyPickOn_(sel);
   const now = new Date();   // this month on the phone's own calendar
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  document.getElementById("rate-pick-month").value = month;
+  setRatePickMonth_(month);
   const known = ratesCache_.find((r) => r.currency === choices[0] && r.month === month);
   const usd = ratesUsdOn_();
   const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
@@ -26204,6 +26217,7 @@ function openPmModal_(pm) {
     const hideBtn = document.getElementById("pm-hide-btn");
     hideBtn.hidden = one && !pmHidden_(pm);
     hideBtn.textContent = tr(pmHidden_(pm) ? "accounts.show" : "accounts.hide");
+    document.getElementById("pm-delete-btn").textContent = tr(one && !pmHidden_(pm) ? "accounts.deleteOrHide" : "accounts.delete");   // the question then says which of the two
     document.getElementById("pm-manage-hint").textContent = tr(one ? "accounts.deleteHint" : "accounts.hideHint");
     document.getElementById("pm-move-box").hidden = !accountMoveOn_() || !moveTargets_(pm.id).length || pm.type === "investment";
     document.getElementById("pm-split-box").hidden = !splitCurrencies_(pm).length;
@@ -26594,7 +26608,8 @@ document.getElementById("pm-delete-btn").addEventListener("click", async () => {
       if (!pmModalState || pmModalState.id !== pm.id) return;   // the window was closed meanwhile
     }
     let text = tr(one ? "accounts.confirmRemove" : "accounts.confirmDelete", { name: pm.nickname }), label = tr("confirmBtn.remove");
-    if (use && !use.rail && typeof use.used === "number") {   // (one linked to Yape / Plin keeps its refusal: the old question, then the server says no)
+    if (use && use.rail) { showAppMessage_(tr("accounts.railLinked", { name: pm.nickname })); return; }   // the server would refuse: said now, not after a question
+    if (use && typeof use.used === "number") {
       if (use.used > 0) { text = tr(use.entries > 0 ? "accounts.askHideEntries" : "accounts.askHideHistory", { name: pm.nickname }); label = tr("confirmBtn.hide"); }
       else { text = tr("accounts.askDeleteUnused", { name: pm.nickname }); label = tr("confirmBtn.delete"); }
     }
@@ -41373,6 +41388,10 @@ function renderForgiveAny_(forgivable, friendId, friendName) {
       e.innerHTML = `<span>${escapeHtml(tr(iOwe ? "forgiveAll.rowIOwe" : "forgiveAll.rowTheyOwe", { name: friendName }))}<span class="hint md-sub">${escapeHtml(tr("forgiveAll.count", { n: every.length }))}</span></span><span class="loan-detail-row-amount ${dir === "they_owe_me" ? "owed-to-me" : "i-owe"}">${forgiveAllTotals_(every).map(([cur, total]) => `<span>${sign}${escapeHtml(cur)} ${moneyFmt(total)}</span>`).join("")}</span>`;
       e.addEventListener("click", () => { document.getElementById("forgive-pick-backdrop").hidden = true; openForgiveAllModal_(every, dir, friend); });
       pick.appendChild(e);
+      const or = document.createElement("p");
+      or.className = "forgive-pick-or";
+      or.textContent = tr("forgiveAll.orOne");
+      pick.appendChild(or);
     }
     forgivable.forEach((l) => {
       const b = document.createElement("button");

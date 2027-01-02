@@ -4060,7 +4060,7 @@ label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; 
 .rates-change.rates-jump { color: var(--warn-text); font-weight: 600; }
 .rates-older-btn { margin-top: 6px; }
 #rate-pick label { display: block; margin-top: 10px; font-weight: 600; }
-#rate-pick select, #rate-pick input[type="month"] { width: 100%; margin-top: 4px; }
+#rate-pick select, #rate-pick .select-like { width: 100%; margin-top: 4px; }
 
 /* Sheets sit above the iPhone keyboard (keepSheetsAboveKeyboard_ in app.js sets --kb-gap / --vv-h while it is open). */
 /* The bar iPhone puts above the keyboard is see-through, and the tab bar showed through it (owner's screenshot, 2026-11-09). A sheet now
@@ -4294,6 +4294,10 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .loan-forgive-any .loan-forgive-hint { margin: 6px 0 0; text-align: center; }
 #loan-forgive-any-btn { color: var(--text); }
 .loan-forgive-pick .loan-forgive-choice .loan-detail-row-amount { display: flex; flex-direction: column; align-items: flex-end; }
+/* "Everything…" is another kind of choice than the debts under it (owner, 2027-01-02): its own blue box, then a small heading. */
+.loan-forgive-pick .loan-forgive-all { background: var(--accent-bg); border: 1px solid var(--accent); border-radius: var(--r-md); padding: 14px 12px; margin: 8px 0 18px; font-weight: 600; }
+.loan-forgive-pick .loan-forgive-all .hint { font-weight: 400; }
+.forgive-pick-or { margin: 0 0 8px; font-size: 0.875rem; font-weight: 600; }
 .loan-forgive-pick .loan-forgive-choice > span:first-child { display: flex; flex-direction: column; min-width: 0; }
 
 /* "+" → Repayment: what is owed, under the person (design review batch 3). */
