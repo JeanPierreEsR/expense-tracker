@@ -2366,8 +2366,8 @@ document.getElementById("paste-manual-btn").addEventListener("click", () => {
 document.getElementById("setup-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   const code = document.getElementById("setup-code-input").value.trim();
-  if (!code) return;
   const errorEl = document.getElementById("setup-error");
+  if (!code) { errorEl.textContent = tr("signin.needCode"); return; }   // (said by the app: the phone's own bubble speaks the phone's language)
   errorEl.textContent = tr("signin.signingIn");
   try {
     const res = await callApi("login", { code, deviceName: deviceName_() });
@@ -5055,11 +5055,12 @@ function openRateModal(currency, month, required, existingRate, opts) {
 
 // Sets the window up for one currency and month (first open, or the person changed them in the pick rows); the opener's promise
 // carries over. keepTyped: the number already typed stays when nothing on file replaces it (a month changed, same currency).
+// keepTyped: another month was picked; a rate the person typed stays, one the app had filled in goes (owner, 2027-01-02).
 function rateModalStart_(currency, month, existingRate, resolve, pick, keepTyped) {
   // Asked the way it is spoken: the stronger currency as 1 (owner, 2026-11-07); the person can still switch it.
   // Once rates go through the dollar, `existingRate` is "1 USD = x <currency>" and the window asks "USD 1 = <currency> ?".
   const usd = ratesUsdOn_();
-  const typed = document.getElementById("rate-value-input").value;
+  const typed = rateModalState && rateModalState.typedByHand ? document.getElementById("rate-value-input").value : "";
   rateModalState = { currency, month, usd, pick, inverted: usd ? strongerThanUsd_(currency, existingRate) : weakerThanMain_(currency, existingRate), resolve, existingRate: existingRate != null ? existingRate : null };
   // The previous month's rate (for the "that looks far off" check) is fetched while the person types,
   // so Save has nothing to wait for before it can close.
@@ -5087,9 +5088,11 @@ function rateModalStart_(currency, month, existingRate, resolve, pick, keepTyped
   renderRateModalLabels_();
   if (keepTyped && existingRate == null && typed) {
     document.getElementById("rate-value-input").value = typed;
+    opening.typedByHand = true;
     renderRateMeaning_();
   }
 }
+document.getElementById("rate-value-input").addEventListener("input", () => { if (rateModalState) rateModalState.typedByHand = true; });
 
 // The pick rows of the add window: the currency and month chosen now, and what is already on file for them (a month that has a
 // rate opens with it, so it is edited, never doubled).
@@ -5098,7 +5101,7 @@ function ratePickChanged_(currencyChanged) {
   if (!st || !st.pick) return;
   const cur = String(document.getElementById("rate-pick-currency").value || "").toUpperCase();
   const month = document.getElementById("rate-pick-month").value;
-  if (!/^[A-Z]{3}$/.test(cur) || !/^\d{4}-\d{2}$/.test(month)) return;   // an empty month is asked about at Save
+  if (!/^[A-Z]{3}$/.test(cur)) return;
   const known = ratesCache_.find((r) => r.currency === cur && r.month === month);
   const usd = ratesUsdOn_();
   const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
@@ -5106,7 +5109,21 @@ function ratePickChanged_(currencyChanged) {
   document.getElementById("rate-form-error").textContent = cur === homeCur() ? tr("rates.addMain", { cur }) : "";
 }
 document.getElementById("rate-pick-currency").addEventListener("change", () => ratePickChanged_(true));
-document.getElementById("rate-pick-month").addEventListener("change", () => ratePickChanged_(false));
+// The month is the app's own grid, never the phone's month box: that one speaks the phone's language (owner, 2027-01-02).
+function setRatePickMonth_(month) {
+  const btn = document.getElementById("rate-pick-month");
+  const [y, m] = month.split("-").map(Number);
+  btn.value = month;
+  btn.textContent = I18n.fmtMonthYear(new Date(y, m - 1, 1));
+}
+document.getElementById("rate-pick-month").addEventListener("click", () => {
+  const [y, m] = document.getElementById("rate-pick-month").value.split("-").map(Number);
+  openPeriodGrid_({ kind: "month", selected: new Date(y, m - 1, 1), onPick: (d) => {
+    closePeriodPicker_();
+    setRatePickMonth_(`${d.getFullYear()}-${pad2(d.getMonth() + 1)}`);
+    ratePickChanged_(false);
+  } });
+});
 
 function closeRateModal_(result) {
   document.getElementById("rate-modal-backdrop").hidden = true;
@@ -5162,7 +5179,6 @@ document.getElementById("rate-save-btn").addEventListener("click", async () => {
 
   if (rateModalState.pick) {
     if (rateModalState.currency === homeCur()) { errorEl.textContent = tr("rates.addMain", { cur: rateModalState.currency }); return; }
-    if (!/^\d{4}-\d{2}$/.test(document.getElementById("rate-pick-month").value)) { errorEl.textContent = tr("rates.addNoMonth"); return; }
   }
   const raw = parseFloat(document.getElementById("rate-value-input").value);
   if (!raw || raw <= 0) {
@@ -17264,7 +17280,7 @@ let currentDrilldown = null;
 
 // Which budget (if any) the currently-open drill-down was opened from —
 // null when it was opened from an Overview breakdown instead. Drives
-// whether the ⋮ menu (modify/delete this budget) is shown at all.
+// whether the pencil (edit this budget) is shown at all.
 let drilldownBudget = null;
 let drilldownProjection = null;
 let drilldownProjectionDetail = null;
@@ -17308,6 +17324,7 @@ function companysOnly_() { return personalApartOn_() ? { noPersonal: true } : {}
 async function openBreakdownDrilldown(kind, item) {
   currentDrilldown = { refetch: () => openBreakdownDrilldown(kind, item) };
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   document.getElementById("drilldown-period-prev").hidden = true;
@@ -17502,6 +17519,7 @@ function openSummaryFlows_(filter) {
   if (!flowsAvailable_() || !lastOverviewData) return;
   currentDrilldown = flowsDrill_;
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   ["drilldown-period-prev", "drilldown-period-next", "drilldown-menu-btn", "drilldown-menu", "drilldown-categories", "drilldown-chart", "drilldown-projection-row",
@@ -17537,15 +17555,16 @@ function markSummaryTappable_() {
 // breakdown — budgets are always expense categories, and the date range is
 // the budget's own *effective* period (see computeBudgetProgressWithContext_
 // server-side: a yearly budget stays yearly even while browsing by month).
-// The ⋮ menu (modify/delete) only makes sense here, not from Overview.
+// The pencil only makes sense here, not from Overview.
 async function openBudgetDrilldown(budget) {
   currentDrilldown = { refetch: () => openBudgetDrilldown(budget) };
   drilldownBudget = budget;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   document.getElementById("drilldown-period-prev").hidden = true;
   document.getElementById("drilldown-period-next").hidden = true;
-  document.getElementById("drilldown-menu-btn").hidden = false;
+  document.getElementById("drilldown-menu-btn").hidden = true;
   document.getElementById("drilldown-menu").hidden = true;
   document.getElementById("drilldown-projection-row").hidden = true;
   ["drilldown-projection-actual-row", "drilldown-projection-annual-note", "drilldown-projection-total-row"].forEach((id) => { document.getElementById(id).hidden = true; });
@@ -17619,6 +17638,7 @@ async function openBudgetDrilldown(budget) {
       const annualPayload = Object.assign({}, payload, { onlyAnnual: true });
       delete annualPayload.excludeAnnual;
       drilldownBudget = null;
+      syncDrilldownEdit_();
       document.getElementById("drilldown-menu-btn").hidden = true;
       document.getElementById("drilldown-chart").hidden = true;
       annualNoteEl.hidden = true;
@@ -17944,8 +17964,8 @@ function closeDrilldown() {
   document.getElementById("drilldown-menu").hidden = true;
   collapseDrilldownExpand_();
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownTag_ = null;
-  document.getElementById("drilldown-menu-btn").setAttribute("aria-label", tr("drill.budgetOptions"));
   drilldownProjection = null;
   drilldownProjectionDetail = null;
 }
@@ -18161,20 +18181,14 @@ function shieldTaps_() { tapShieldUntil_ = Date.now() + TAP_SHIELD_MS_; }
   document.addEventListener("touchcancel", end, { passive: true });
 })();
 
-// ---- Budget drill-down's ⋮ menu (modify / delete this budget) ----
+// ---- The drill-down's header: a budget has one pencil, which opens its edit window (End / Delete are inside it; owner, 2027-01-02:
+// no pencil AND ⋯). A tag's list has the ⋯ menu (rename / delete the tag). ----
+function syncDrilldownEdit_() { document.getElementById("drilldown-edit-btn").hidden = !drilldownBudget; }
+document.getElementById("drilldown-edit-btn").addEventListener("click", () => { if (drilldownBudget) openBudgetModal(drilldownBudget); });
 
 document.getElementById("drilldown-menu-btn").addEventListener("click", (e) => {
   e.stopPropagation();
   const menu = document.getElementById("drilldown-menu");
-  // "End budget" where the backend knows budget history (forward only); an ended budget has nothing to end.
-  const del = document.getElementById("drilldown-menu-delete");
-  const hist = budgetHistoryOn_();
-  // A line icon, never an emoji, in a menu (owner, 2026-11-14): a stop sign to end, a trash can to delete.
-  const tag = !drilldownBudget && drilldownTag_;
-  document.querySelector("#drilldown-menu-edit [data-i18n]").textContent = tr(tag ? "tagsScreen.rename" : "drill.modifyBudget");
-  document.getElementById("drilldown-menu-delete-label").textContent = tr(tag ? "tagsScreen.delete" : hist ? "drill.endBudget" : "drill.deleteBudget");
-  document.getElementById("drilldown-menu-delete-ico").innerHTML = lineIcon_(!tag && hist ? "stop" : "trash");
-  del.hidden = !tag && !!(hist && drilldownBudget && drilldownBudget.ended);
   menu.hidden = !menu.hidden;
 });
 document.addEventListener("click", (e) => {
@@ -18183,28 +18197,13 @@ document.addEventListener("click", (e) => {
     menu.hidden = true;
   }
 });
-
 document.getElementById("drilldown-menu-edit").addEventListener("click", () => {
   document.getElementById("drilldown-menu").hidden = true;
-  if (drilldownBudget) openBudgetModal(drilldownBudget);
-  else if (drilldownTag_) openTagModal_(drilldownTag_);
+  if (drilldownTag_) openTagModal_(drilldownTag_);
 });
-
-// A pencil beside ⋯ does what the menu's "Modify budget" row does (owner, 2026-12-31); only where that row is offered: a budget's window.
-(function watchDrilldownEditBtn_() {
-  const btn = document.getElementById("drilldown-edit-btn");
-  const menuBtn = document.getElementById("drilldown-menu-btn");
-  const sync = () => { btn.hidden = !(drilldownBudget && !menuBtn.hidden); };
-  const opts = { attributes: true, attributeFilter: ["hidden"] };
-  new MutationObserver(sync).observe(menuBtn, opts);
-  new MutationObserver(sync).observe(document.getElementById("drilldown-modal-backdrop"), opts);
-  btn.addEventListener("click", () => { if (!btn.hidden) document.getElementById("drilldown-menu-edit").click(); });
-})();
-
 document.getElementById("drilldown-menu-delete").addEventListener("click", () => {
   document.getElementById("drilldown-menu").hidden = true;
-  if (drilldownBudget) removeBudget_(drilldownBudget, false, drilldownBudget.name);
-  else if (drilldownTag_) askDeleteTag_(drilldownTag_);
+  if (drilldownTag_) askDeleteTag_(drilldownTag_);
 });
 
 // ---- Budgets ----
@@ -18482,7 +18481,7 @@ function openBudgetModal(budget) {
 }
 
 // Cancelling (✕, backdrop tap) just closes the edit form — if it was
-// opened from a budget's drill-down (its ⋮ menu), that drill-down is still
+// opened from a budget's drill-down (its pencil), that drill-down is still
 // there underneath, same as cancelling an entry edit returns to its
 // drill-down. Saving or deleting, below, close both together instead.
 function closeBudgetModal() {
@@ -18621,7 +18620,7 @@ function removeBudgetFromForm_(full) {
     : (budgetsLoaded_ || []).concat(budgetsLater_ || []).find((x) => x.id === editingBudgetId) || budgetEditingObj_ || { id: editingBudgetId, period_type: budgetPeriodType };
   return removeBudget_(b, full, document.getElementById("budget-name").value);
 }
-// The budget window's two buttons and the drill-down's ⋮ menu. name: the budget's own name as typed (the practice's is deleted outright).
+// The budget window's two buttons. name: the budget's own name as typed (the practice's is deleted outright).
 // What ending this budget really does: stops from its current period on, or (it never counted in an earlier period) deletes it.
 function budgetEndQuestion_(b, what) {
   if (b.start_later) return tr("budget.confirmEndNotStarted", { what, when: budgetPeriodName_(b.period_type, b.start_later, true) });
@@ -18916,7 +18915,7 @@ function drawBudgets_() {
       ${progLine}
       ${annualNote}${tripNotes}
     `;
-    // Editing/deleting now lives behind the drill-down's ⋮ menu (see
+    // Editing/deleting now lives behind the drill-down's pencil (see
     // openBudgetDrilldown) rather than a second tap target on the row.
     row.addEventListener("click", () => {
       if (!budgetsEditing_) { openBudgetDrilldown(b); return; }   // Edit mode: a tap ticks instead of opening
@@ -20523,7 +20522,7 @@ document.getElementById("update-open-btn").addEventListener("click", () => {
 document.getElementById("update-copy-btn").addEventListener("click", async () => {
   noteUpdateOpened_();
   try { await navigator.clipboard.writeText(updatePageUrl_()); document.getElementById("update-copied").hidden = false; }
-  catch (e) { window.prompt(tr("update.copyManual"), updatePageUrl_()); }
+  catch (e) { showAppMessage_(tr("update.copyManual") + "\n\n" + updatePageUrl_()); }
 });
 
 // ---- More → Feedback & privacy: how the person's data is treated, in plain words, and the one place to change the sharing choice ----
@@ -20605,7 +20604,7 @@ eraseEl_("erase-finish-btn").addEventListener("click", () => {
 });
 eraseEl_("erase-copy-btn").addEventListener("click", async () => {
   try { await navigator.clipboard.writeText(removePageUrl_()); eraseEl_("erase-copied").hidden = false; }
-  catch (e) { window.prompt(tr("update.copyManual"), removePageUrl_()); }
+  catch (e) { showAppMessage_(tr("update.copyManual") + "\n\n" + removePageUrl_()); }
 });
 eraseEl_("erase-later-btn").addEventListener("click", () => {
   eraseEl_("erase-modal-backdrop").hidden = true;
@@ -25690,7 +25689,7 @@ async function openRatesAdd_() {
   currencyPickOn_(sel);
   const now = new Date();   // this month on the phone's own calendar
   const month = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}`;
-  document.getElementById("rate-pick-month").value = month;
+  setRatePickMonth_(month);
   const known = ratesCache_.find((r) => r.currency === choices[0] && r.month === month);
   const usd = ratesUsdOn_();
   const existing = known ? (usd && known.per_usd > 0 ? known.per_usd : known.rate) : undefined;
@@ -26224,6 +26223,7 @@ function openPmModal_(pm) {
     const hideBtn = document.getElementById("pm-hide-btn");
     hideBtn.hidden = one && !pmHidden_(pm);
     hideBtn.textContent = tr(pmHidden_(pm) ? "accounts.show" : "accounts.hide");
+    document.getElementById("pm-delete-btn").textContent = tr(one && !pmHidden_(pm) ? "accounts.deleteOrHide" : "accounts.delete");   // the question then says which of the two
     document.getElementById("pm-manage-hint").textContent = tr(one ? "accounts.deleteHint" : "accounts.hideHint");
     document.getElementById("pm-move-box").hidden = !accountMoveOn_() || !moveTargets_(pm.id).length || pm.type === "investment";
     document.getElementById("pm-split-box").hidden = !splitCurrencies_(pm).length;
@@ -26614,7 +26614,8 @@ document.getElementById("pm-delete-btn").addEventListener("click", async () => {
       if (!pmModalState || pmModalState.id !== pm.id) return;   // the window was closed meanwhile
     }
     let text = tr(one ? "accounts.confirmRemove" : "accounts.confirmDelete", { name: pm.nickname }), label = tr("confirmBtn.remove");
-    if (use && !use.rail && typeof use.used === "number") {   // (one linked to Yape / Plin keeps its refusal: the old question, then the server says no)
+    if (use && use.rail) { showAppMessage_(tr("accounts.railLinked", { name: pm.nickname })); return; }   // the server would refuse: said now, not after a question
+    if (use && typeof use.used === "number") {
       if (use.used > 0) { text = tr(use.entries > 0 ? "accounts.askHideEntries" : "accounts.askHideHistory", { name: pm.nickname }); label = tr("confirmBtn.hide"); }
       else { text = tr("accounts.askDeleteUnused", { name: pm.nickname }); label = tr("confirmBtn.delete"); }
     }
@@ -27227,12 +27228,12 @@ function openTagDrilldown_(t) {
   currentDrilldown = { refetch: () => { const fresh = ((meta && meta.tags) || []).find((x) => x.id === t.id); if (fresh) openTagDrilldown_(fresh); else closeDrilldown(); } };
   drilldownTag_ = t;
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   ["drilldown-period-prev", "drilldown-period-next", "drilldown-menu", "drilldown-categories", "drilldown-chart", "drilldown-projection-row",
     "drilldown-projection-actual-row", "drilldown-projection-annual-note", "drilldown-projection-total-row"].forEach((id) => { document.getElementById(id).hidden = true; });
   document.getElementById("drilldown-menu-btn").hidden = !(tagsManageOn_() && t.id !== "system-annual");
-  document.getElementById("drilldown-menu-btn").setAttribute("aria-label", tr("tagsScreen.options"));
   openDrilldownWithPayload_({ tagId: t.id }, t.name, tr("tagsScreen.allDates"));
 }
 function closeTagModal_() { document.getElementById("tag-modal-backdrop").hidden = true; tagModalTag_ = null; }
@@ -28329,6 +28330,7 @@ function openTripDrill_(kind, key, label) {
   tripDrill_ = { kind, key, drill };
   currentDrilldown = drill;
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   ["drilldown-period-prev", "drilldown-period-next", "drilldown-menu-btn", "drilldown-menu", "drilldown-categories", "drilldown-chart", "drilldown-projection-row",
@@ -35388,6 +35390,7 @@ function projectionBoundsForDisplay_() {
 async function openCategoryProjectionDrilldown_(categoryProjection) {
   currentDrilldown = { refetch: () => openCategoryProjectionDrilldown_(categoryProjection) };
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = categoryProjection;
   drilldownProjectionDetail = null;
   // Lets the owner browse to a different month/year without closing the
@@ -41398,6 +41401,10 @@ function renderForgiveAny_(forgivable, friendId, friendName) {
       e.innerHTML = `<span>${escapeHtml(tr(iOwe ? "forgiveAll.rowIOwe" : "forgiveAll.rowTheyOwe", { name: friendName }))}<span class="hint md-sub">${escapeHtml(tr("forgiveAll.count", { n: every.length }))}</span></span><span class="loan-detail-row-amount ${dir === "they_owe_me" ? "owed-to-me" : "i-owe"}">${forgiveAllTotals_(every).map(([cur, total]) => `<span>${sign}${escapeHtml(cur)} ${moneyFmt(total)}</span>`).join("")}</span>`;
       e.addEventListener("click", () => { document.getElementById("forgive-pick-backdrop").hidden = true; openForgiveAllModal_(every, dir, friend); });
       pick.appendChild(e);
+      const or = document.createElement("p");
+      or.className = "forgive-pick-or";
+      or.textContent = tr("forgiveAll.orOne");
+      pick.appendChild(or);
     }
     forgivable.forEach((l) => {
       const b = document.createElement("button");
@@ -41629,7 +41636,7 @@ const appConfirmOpen_ = new Set();
 function showFieldError_(el, text, under) {
   if (!el) return;
   el.classList.add("field-invalid");
-  const anchor = under || el;
+  const anchor = under || el.closest(".date-dress") || el;
   let msg = anchor.nextElementSibling;
   if (!msg || !msg.classList.contains("field-error-msg")) {
     msg = document.createElement("p");
@@ -48837,6 +48844,7 @@ function ensureRangeDom_() {
   }));
   dom.removeEnd.addEventListener("click", () => { if (rangeSession_) { rangeSession_.state.end = ""; renderRange_(); } });
   dom.clear.addEventListener("click", () => { if (rangeSession_) { rangeSession_.state = { start: "", end: "" }; renderRange_(); } });
+  dom.clear.addEventListener("click", () => { if (rangeSession_ && rangeSession_.cfg.single) pickSingleDate_(""); });
   dom.done.addEventListener("click", () => {
     const s = rangeSession_;
     if (!s) return;
@@ -48850,6 +48858,16 @@ function ensureRangeDom_() {
   });
   rangeDom_ = dom;
   return dom;
+}
+
+// One date (every "Date" / "Due date" box): a tap on the day is the answer, there is no Done.
+function pickSingleDate_(iso) {
+  const input = rangeSession_.startEl;
+  rangeDom_.backdrop.hidden = true;
+  rangeSession_ = null;
+  input.value = iso;
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
 function renderRange_() {
@@ -48868,15 +48886,19 @@ function renderRange_() {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = d;
-    b.disabled = !!s.cfg.endOnly && !!start && iso < start;   // an end cannot come before the start
+    b.disabled = (!!s.cfg.endOnly && !!start && iso < start)   // an end cannot come before the start
+      || (!!s.cfg.min && iso < s.cfg.min) || (!!s.cfg.max && iso > s.cfg.max);
+    b.setAttribute("aria-label", rangeFmt_(iso));
     b.className = "range-day"
       + (iso === start && !s.cfg.endOnly ? " is-start" : "") + (iso === end ? " is-end" : "")
       + (start && end && iso > start && iso < end ? " in-range" : "")
       + (iso === today ? " is-today" : "");
-    b.addEventListener("click", () => { s.state = s.cfg.endOnly ? { start: s.state.start, end: iso } : rangeTap_(s.state, iso); renderRange_(); });
+    b.addEventListener("click", () => { if (s.cfg.single) { pickSingleDate_(iso); return; } s.state = s.cfg.endOnly ? { start: s.state.start, end: iso } : rangeTap_(s.state, iso); renderRange_(); });
     dom.grid.appendChild(b);
   }
   const cfg = s.cfg;
+  dom.summary.hidden = dom.done.hidden = !!cfg.single;
+  dom.clear.textContent = tr(cfg.single ? "range.clearOne" : "range.clear");
   dom.summary.textContent = cfg.endOnly
     ? (end ? tr("range.until", { end: rangeFmt_(end) }) : tr("recDel.endPrompt"))
     : !start
@@ -48900,7 +48922,7 @@ function openDateRangePicker_(cfg, startEl, endEl) {
   dom.hint.textContent = cfg.hint || "";
   dom.hint.hidden = !cfg.hint;
   bringModalToFront_(dom.backdrop);
-  guidedLift_(dom.backdrop);   // (opened during a real tutorial: above its dimmed screen)
+  if (Spotlight.isRunning()) dom.backdrop.style.zIndex = 100001;   // (opened during any tutorial: above its dimmed screen)
   dom.backdrop.hidden = false;
   renderRange_();
 }
@@ -48937,31 +48959,56 @@ attachDateRange_({ startId: "export-start", endId: "export-end", titleKey: "peri
 attachDateRange_({ startId: "trip-start", endId: "trip-end", titleKey: "trips.dates", startRequired: true, noEnd: "single" });
 attachDateRange_({ startId: "recurring-start-date", endId: "recurring-end-date", titleKey: "recModal.dates", startRequired: true, noEnd: "open" });
 
-// ---- Date boxes in the person's own date style (owner, 2026-12-18; Tomás, testers 2.105.0) ----
-// A phone draws a date box in ITS region's style ("18/12/2026") while the app writes dates in the order chosen in My profile
-// ("Dec 18, 2026"). Every date box keeps working as before (tapping it opens the phone's own calendar), but its text is made
-// invisible and the same date is written over it in the app's style. The box is wrapped in a .date-dress span; `.value` set from
-// code redraws the text too. Boxes already hidden with a value of their own (the "from … to" pairs, attachDateRange_) are left alone.
+// ---- Date boxes: the app's own words and calendar (owner, 2026-12-18 and 2027-01-02) ----
+// A phone draws a date box in ITS region's style and opens ITS calendar, in the phone's language. So every date box is wrapped in a
+// .date-dress span with a button over it: the button shows the date in the app's style and opens the app's calendar (the one of the
+// "from … to" pairs, one tap = done). The real <input type="date"> stays underneath as the stored value every handler reads; it never
+// takes a tap or the focus (that is what opens the phone's calendar). `.value` set from code redraws the text too. The "from … to"
+// pairs (attachDateRange_, they have a `.value` of their own) are left alone.
 const nativeInputValue_ = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value");
 function dressDateInput_(input) {
-  if (input.dataset.dressed || input.hidden || Object.getOwnPropertyDescriptor(input, "value") || !input.parentNode) return;
+  if (input.dataset.dressed || Object.getOwnPropertyDescriptor(input, "value") || !input.parentNode) return;
   input.dataset.dressed = "1";
   const wrap = document.createElement("span");
   wrap.className = "date-dress";
-  const text = document.createElement("span");
-  text.className = "date-dress-text";
-  text.setAttribute("aria-hidden", "true");
+  const btn = document.createElement("button");
+  btn.type = "button";
+  btn.className = "date-dress-text";
+  btn.setAttribute("aria-haspopup", "dialog");
   input.replaceWith(wrap);
-  wrap.append(input, text);
+  wrap.append(input, btn);
   input.classList.add("date-dressed");
-  const paint = () => { text.textContent = listDate_(nativeInputValue_.get.call(input)); };
+  input.tabIndex = -1;
+  input.setAttribute("aria-hidden", "true");
+  const paint = () => {
+    const value = nativeInputValue_.get.call(input), text = listDate_(value);
+    btn.textContent = text;
+    const label = input.getAttribute("aria-label") || (input.labels && input.labels[0] ? input.labels[0].textContent.trim() : "") || tr("field.date");
+    btn.setAttribute("aria-label", value ? `${label}: ${text}` : label);
+  };
   input.paintDate_ = paint;
   Object.defineProperty(input, "value", { configurable: true, get() { return nativeInputValue_.get.call(this); },
     set(v) { nativeInputValue_.set.call(this, v); paint(); } });
   input.addEventListener("input", paint);
   input.addEventListener("change", paint);
+  input.focus = (o) => btn.focus(o);
+  input.addEventListener("focus", () => btn.focus({ preventScroll: true }));
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    if (input.disabled || input.readOnly) return;
+    openDateRangePicker_({ single: true, titleKey: "range.chooseOne", startRequired: input.required, min: input.min, max: input.max,
+      anchor: input.value || (input.max && input.max < todayLocalISO() ? input.max : "") }, input, document.createElement("input"));
+  });
   paint();
 }
+// A tap on a date box's label must not reach the real box (the phone's calendar would open): it goes to the button.
+document.addEventListener("click", (e) => {
+  const label = e.target.closest && e.target.closest("label");
+  const box = label && label.control;
+  if (!box || !box.classList.contains("date-dressed") || e.target.closest("button")) return;
+  e.preventDefault();
+  box.focus({ preventScroll: true });
+});
 function repaintDateInputs_() {
   document.querySelectorAll("input.date-dressed").forEach((i) => { if (i.paintDate_) i.paintDate_(); });   // (never a fake "change": the app reacts to those)
 }

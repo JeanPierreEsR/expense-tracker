@@ -689,11 +689,11 @@ input[type="date"] {
 /* A date box in the app's own date style (owner, 2026-12-18): the phone's text is invisible and the app's is written over it. */
 .date-dress { position: relative; display: block; max-width: 100%; min-width: 0; }
 .date-dress:has(> input[hidden]) { display: none; }
-input.date-dressed { color: transparent; -webkit-text-fill-color: transparent; }
+input.date-dressed { pointer-events: none; color: transparent; -webkit-text-fill-color: transparent; }
 input.date-dressed::-webkit-date-and-time-value { color: transparent; -webkit-text-fill-color: transparent; }
 input.date-dressed::-webkit-datetime-edit { color: transparent; -webkit-text-fill-color: transparent; }
-.date-dress-text { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 13px; font-size: 1rem; color: var(--text);
-  pointer-events: none; white-space: nowrap; overflow: hidden; }
+.date-dress-text { position: absolute; inset: 0; display: flex; align-items: center; padding: 0 13px; font: inherit; font-size: 1rem; color: var(--text);
+  width: 100%; min-height: 0; margin: 0; background: none; border: none; border-radius: var(--r-md); text-align: left; cursor: pointer; white-space: nowrap; overflow: hidden; }
 .date-dress:has(> input:disabled) .date-dress-text { color: var(--muted); }
 
 .row {
@@ -2538,6 +2538,8 @@ body.income-revealed .sens-mask { display: none; }
   font-size: 1rem;
 }
 
+#balance-check-use { margin: 8px 0 14px; }
+
 .balance-form-row {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
@@ -4067,7 +4069,7 @@ label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; 
 .rates-change.rates-jump { color: var(--warn-text); font-weight: 600; }
 .rates-older-btn { margin-top: 6px; }
 #rate-pick label { display: block; margin-top: 10px; font-weight: 600; }
-#rate-pick select, #rate-pick input[type="month"] { width: 100%; margin-top: 4px; }
+#rate-pick select, #rate-pick .select-like { width: 100%; margin-top: 4px; }
 
 /* Sheets sit above the iPhone keyboard (keepSheetsAboveKeyboard_ in app.js sets --kb-gap / --vv-h while it is open). */
 /* The bar iPhone puts above the keyboard is see-through, and the tab bar showed through it (owner's screenshot, 2026-11-09). A sheet now
@@ -4136,7 +4138,7 @@ input[type="radio"] { -webkit-appearance: radio; appearance: auto; width: 20px; 
 .pop-tip[data-side="above"] .pop-tip-arrow { bottom: -7px; }
 
 #repay-choice-text { white-space: pre-line; }   /* a second paragraph: what was forgiven goes too */
-.app-confirm-text { white-space: pre-line; font-size: 1rem; line-height: 1.4; margin: 0 0 14px; }
+.app-confirm-text { white-space: pre-line; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; font-size: 1rem; line-height: 1.4; margin: 0 0 14px; }
 #app-confirm-checks { margin: 0 0 12px; }
 #app-confirm-checks .settle-choose-row { font-size: 1rem; color: var(--text); }   /* the trips to tick in one question (testers 2.105.0) */
 /* A long question (a list of entries) scrolls by itself; its buttons stay on screen (Tomás, 2026-11-18: below the fold at 375px). */
@@ -4301,6 +4303,10 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .loan-forgive-any .loan-forgive-hint { margin: 6px 0 0; text-align: center; }
 #loan-forgive-any-btn { color: var(--text); }
 .loan-forgive-pick .loan-forgive-choice .loan-detail-row-amount { display: flex; flex-direction: column; align-items: flex-end; }
+/* "Everything…" is another kind of choice than the debts under it (owner, 2027-01-02): its own blue box, then a small heading. */
+.loan-forgive-pick .loan-forgive-all { background: var(--accent-bg); border: 1px solid var(--accent); border-radius: var(--r-md); padding: 14px 12px; margin: 8px 0 18px; font-weight: 600; }
+.loan-forgive-pick .loan-forgive-all .hint { font-weight: 400; }
+.forgive-pick-or { margin: 0 0 8px; font-size: 0.875rem; font-weight: 600; }
 .loan-forgive-pick .loan-forgive-choice > span:first-child { display: flex; flex-direction: column; min-width: 0; }
 
 /* "+" → Repayment: what is owed, under the person (design review batch 3). */

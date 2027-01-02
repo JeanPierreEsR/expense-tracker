@@ -81,15 +81,13 @@ module.exports = async function budPart(s, h, copy) {
   await tab("budgets", "Tab: Budgets (back)");
   // ---- open a budget, its menu, edit ----
   await tap("#budgets-list .budget-row", "Budgets: open a budget");
-  await tap("#drilldown-menu-btn", "Budget detail: ⋯ menu");
-  await tap("#drilldown-menu-edit", "Budget detail: Modify budget");
+  await tap("#drilldown-edit-btn", "Budget detail: Modify budget");
   await tap("#budget-modal-close", "Budget form: close ✕");
   await tap("#drilldown-modal-close", "Budget detail: close ✕");
   for (const [i, pick] of [[0, "forward"], [1, "all"], [2, "back"], [3, "close"]]) {
     await clearSheets();
     await tap("#budgets-list .budget-row", `Budgets: open budget ${i + 1}`, { nth: i });
-    await tap("#drilldown-menu-btn", "Budget detail: ⋯ menu");
-    await tap("#drilldown-menu-edit", "Budget detail: Modify budget");
+    await tap("#drilldown-edit-btn", "Budget detail: Modify budget");
     if (!(await vis("#budget-amount"))) continue;
     if (i === 0) { await tap("#budget-start", "Budget form (edit): tap the start month"); await tap("#period-picker-grid .period-picker-cell", "Budget form (edit): pick a start month", { nth: 0 }); }
     await s.type("#budget-amount", String(2000 + i * 111), "Budget form: type the amount (edit)");
@@ -103,22 +101,19 @@ module.exports = async function budPart(s, h, copy) {
   await clearSheets();
   // ---- ending / deleting ----
   await tap("#budgets-list .budget-row", "Budgets: open a budget (to end it)");
-  await tap("#drilldown-menu-btn", "Budget detail: ⋯ menu (end)");
-  await tap("#drilldown-menu-delete", "Budget detail: End budget");
+  await tap("#drilldown-edit-btn", "Budget detail: Modify budget (end)");
+  await tap("#budget-delete-btn", "Budget form: End this budget");
   await tap("#app-confirm-back", "Confirm: Cancel");
-  await tap("#drilldown-menu-btn", "Budget detail: ⋯ menu (end 2)");
-  await tap("#drilldown-menu-delete", "Budget detail: End budget (2)");
+  await tap("#budget-delete-btn", "Budget form: End this budget (2)");
   await tap("#app-confirm-ok", "Confirm: end the budget");
   await clearSheets();
   await tap("#budgets-list .budget-row", "Budgets: open a budget (form end)");
-  await tap("#drilldown-menu-btn", "Budget detail: ⋯ menu (form end)");
-  await tap("#drilldown-menu-edit", "Budget detail: Modify budget (form end)");
+  await tap("#drilldown-edit-btn", "Budget detail: Modify budget (form end)");
   await tap("#budget-delete-btn", "Budget form: End this budget");
   await tap("#app-confirm-ok", "Confirm: end (from form)");
   await clearSheets();
   await tap("#budgets-list .budget-row", "Budgets: open a budget (delete completely)");
-  await tap("#drilldown-menu-btn", "Budget detail: ⋯ menu (delete full)");
-  await tap("#drilldown-menu-edit", "Budget detail: Modify budget (delete full)");
+  await tap("#drilldown-edit-btn", "Budget detail: Modify budget (delete full)");
   await tap("#budget-delete-full-btn", "Budget form: Delete completely");
   await tap("#app-confirm-ok", "Confirm: delete completely");
   await clearSheets();

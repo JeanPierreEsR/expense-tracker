@@ -151,7 +151,7 @@ async function currencies(s, p, T, TT, more, note) {
   await T("#rates-add-btn", "Currencies: add a rate (+) again");
   const opts = await p.locator("#rate-pick-currency option").count();
   if (opts > 1) await s.pick("#rate-pick-currency", { index: 1 }, "Add rate: pick another currency");
-  await s.step("Add rate: pick a month", (pg) => pg.locator("#rate-pick-month").fill("2026-09"));
+  await s.step("Add rate: pick a month", async (pg) => { await pg.locator("#rate-pick-month").tap(); await pg.locator("#period-picker-grid .period-picker-cell").first().tap(); });
   await T("#rate-via-main-btn", "Add rate: 'I know it against USD' toggle");
   await s.type("#rate-value-input", "900", "Add rate: type the rate");
   await T("#rate-save-btn", "Add rate: Save the rate");
