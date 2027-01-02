@@ -7044,6 +7044,7 @@
     "reviewCopy.pick": { en: "Where do you want to start? It uses made-up data, only on this phone. Your real copy is kept aside until you exit.", es: "¿Desde dónde quieres empezar? Usa datos inventados, solo en este celular. Tu copia real queda guardada aparte hasta que salgas." },
     "reviewCopy.new": { en: "Brand new: has never opened the app", es: "Alguien nuevo: nunca abrió la app" },
     "reviewCopy.setup": { en: "Just set up: no entries yet", es: "Recién configurada: sin movimientos" },
+    "reviewCopy.week": { en: "First week: some entries, and bank emails waiting", es: "Primera semana: algunos movimientos y correos del banco por revisar" },
     "business.empty.dental": { en: "No practice yet. Add yours to see its income and costs.", es: "Aún no hay consultorios. Agrega el tuyo para ver sus ingresos y costos." },
     "business.setupFirst.dental": { en: "Set up my practice", es: "Crear mi consultorio" },
     "units.addButton.dental": { en: "Add treatments", es: "Agregar tratamientos" },

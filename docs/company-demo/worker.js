@@ -3,16 +3,16 @@
 // openings. The backend code comes from GitHub (the newest commit on main, the same files the installer uses) and is kept on the
 // phone, so later openings are fast and work offline. It never calls Google: the "Google" in here is the in-memory fake.
 // Since 2027-01-01 it also runs the two review copies (a PERSON's copy, not a company's; docs/company-demo/review.js).
-/* global importScripts, DemoEngineCore, DemoSeed, DemoSeedDental, DemoSeedReview */
+/* global importScripts, DemoEngineCore, DemoSeed, DemoSeedDental, DemoSeedReview, DemoClock */
 const V = self.location.search;   // the app's version (?v=…), so a new deploy never runs with an old engine kept by the browser
-importScripts("engine-core.js" + V, "seed.js" + V, "seed-dental.js" + V, "seed-review.js" + V);
+importScripts("clock.js" + V, "engine-core.js" + V, "seed.js" + V, "seed-dental.js" + V, "seed-review.js" + V);
 
 const REPO = "JeanPierreEsR/expense-tracker";
 const DB_NAME = "company-test-copy", STORE = "kv";
 let engine = null;
 // Which test copy, each with its own Sheet on the phone: "construction", "dental" (owner, 2026-12-23), "review-new" (a person who has
-// never opened the app) or "review-setup" (the welcome done, no entries yet).
-const KINDS = ["construction", "dental", "review-new", "review-setup"];
+// never opened the app), "review-setup" (the welcome done, no entries yet) or "review-week" (a week of use, bank e-mails waiting).
+const KINDS = ["construction", "dental", "review-new", "review-setup", "review-week"];
 let kind = "construction";
 const kind_ = (k) => (KINDS.includes(k) ? k : "construction");
 const personal_ = () => /^review-/.test(kind);
@@ -86,7 +86,8 @@ function persist_() {
 // A new test copy: "empty" = a brand-new company copy (its welcome by sector runs); "data" = the made-up company of seed.js (or the practice of seed-dental.js).
 async function fresh_(start) {
   const src = await sources_();
-  engine = DemoEngineCore.create(src, null, personal_());
+  if (kind === "review-week") engine = DemoSeedReview.week(() => DemoEngineCore.create(src, null, true), DemoClock.shift);
+  else engine = DemoEngineCore.create(src, null, personal_());
   if (kind === "review-setup") DemoSeedReview.seed(engine);
   else if (start === "data" && !personal_()) (kind === "dental" ? DemoSeedDental : DemoSeed).seed(engine);
   await persist_();
@@ -97,6 +98,7 @@ const handlers = {
   async boot(m) {
     sourcesUrl = m.sourcesUrl || "";
     kind = kind_(m.kind);
+    DemoClock.shift(personal_() ? m.days : 0);   // "Go to the next day" (review.js)
     const t0 = Date.now();
     const snap = await get_(snapKey_());
     if (snap) {
@@ -119,9 +121,17 @@ const handlers = {
     await saving;
     if (m.sourcesUrl !== undefined) sourcesUrl = m.sourcesUrl;
     kind = kind_(m.kind);
+    DemoClock.shift(0);
     await put_(snapKey_(), undefined);
     const sha = await fresh_(m.start || "data");
     return { fresh: true, sha };
+  },
+  // A review copy's "A bank email arrives" (review.js): the next made-up e-mail, read by the backend's own check as the 15-minute one does.
+  async mail() {
+    if (!engine || !personal_()) throw new Error("not started");
+    const created = DemoSeedReview.nextMail(engine);
+    await persist_();
+    return { created };
   },
   // "Remove the test copy": its Sheet goes; the downloaded backend stays (it is only code, and saves the next download).
   async wipe() {
