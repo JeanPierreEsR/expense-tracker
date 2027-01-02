@@ -326,6 +326,9 @@ var BACKEND_STRINGS_ = {
   "err.catColor": { en: "Pick one of the colors.", es: "Elige uno de los colores." },
   "err.catExists": { en: "You already have a category called \"{name}\".", es: "Ya tienes una categoría llamada \"{name}\"." },
   "err.catReassignType": { en: "Move them to a category of the same type (expense or income).", es: "Muévelos a una categoría del mismo tipo (gasto o ingreso)." },
+  "err.dividePick": { en: "Pick at least one part.", es: "Elige al menos una parte." },
+  "err.divideMany": { en: "Pick {n} parts at most.", es: "El máximo de partes es {n}." },
+  "err.divideSame": { en: "Choose a name other than {name}.", es: "Elige un nombre distinto de {name}." },
   "err.catNotFound": { en: "Category not found.", es: "No se encontró la categoría." },
   "err.catProtected": { en: "This built-in category can't be edited, hidden or deleted.", es: "Esta categoría viene incluida en la app y no se puede editar, ocultar ni eliminar." },
   "err.catInUse": { en: { one: "This category can't be deleted: {n} entry uses it. Hide it instead — it disappears from the lists you choose from, but past entries keep its name.", other: "This category can't be deleted: {n} entries use it. Hide it instead — it disappears from the lists you choose from, but past entries keep its name." }, es: { one: "No se puede eliminar esta categoría: {n} movimiento la usa. Mejor ocúltala: desaparece de las listas pero los movimientos anteriores conservan su nombre.", other: "No se puede eliminar esta categoría: {n} movimientos la usan. Mejor ocúltala: desaparece de las listas pero los movimientos anteriores conservan su nombre." } },
@@ -1524,6 +1527,17 @@ var CATEGORY_TRANSLATIONS_ = {
   car: { en: 'Car', es: 'Auto' },
   travel: { en: 'Travel', es: 'Viajes' },
   restaurants: { en: 'Restaurants', es: 'Restaurantes' },
+  // The parts of a divided category (CategoryDivide.gs); Groceries, Restaurants, Flights, Lodging and Tours have their own lines.
+  delivery: { en: 'Delivery', es: 'Delivery' },
+  snacks: { en: 'Snacks', es: 'Snacks' },
+  taxi_apps: { en: 'Taxi & apps', es: 'Taxi y apps' },
+  public_transport: { en: 'Public transport', es: 'Transporte público' },
+  fuel: { en: 'Fuel', es: 'Combustible' },
+  parking_tolls: { en: 'Parking & tolls', es: 'Estacionamiento y peajes' },
+  rent: { en: 'Rent', es: 'Alquiler' },
+  utilities: { en: 'Utilities', es: 'Luz, agua y gas' },
+  internet_phone: { en: 'Internet & phone', es: 'Internet y teléfono' },
+  repairs: { en: 'Repairs', es: 'Reparaciones' },
   // Legacy: the old name of 'restaurants' (renamed 2026-10-14). A sheet that has
   // not run adminMigrateCategories yet still holds it; this keeps it translated.
   food_drink: { en: 'Food & Drink', es: 'Restaurantes' },

@@ -1484,6 +1484,7 @@ const ONCE_ACTIONS = new Set([
   "addCompany", "addProject", "addExpectedPayment",   // Business pack: a resend must not create a second one
   "exportData",
   "applyStatementDecisions", "undoStatementBatch",   // long statement writes: a resend must not run a second copy beside the first
+  "divideCategory",   // makes categories (category-divide.js)
   "applyTidyGroups",   // the bulk category fill of Tidy my history (see CategoryFollow.gs)
   "applyAnnualCleanup", "finishAnnualCleanup",   // the owner's move out of the old "Annual budget" category (AnnualCleanup.gs)
   // Everything else that creates something (owner, 2026-11-14: a trip saved while the phone was locked was made three times)
@@ -14401,6 +14402,8 @@ function homeSuggestion_() {
     list.push({ key: "repeat:" + r.key, text: tr("suggest.repeat", { name }), btn: tr("suggest.repeatBtn"), go: () => openRepeatSuggestion_(r) });
   }
   const g = homeGlance_ || {};
+  // A broad category with enough expenses, or the first trip: divide it (category-divide.js; owner, 2027-01-01).
+  list.push(...(divideSuggestion_(g) || []));
   // A3: no budget yet, a month of entries: last month's biggest category.
   if (g.budgetHint) {
     const cat = (meta.categories || []).find((c) => c.id === g.budgetHint.category_id);
@@ -27713,6 +27716,7 @@ function openCatModal_(cat) {
   const manageable = !!cat && cat.key !== "other";
   document.getElementById("cat-manage").hidden = !manageable;
   if (manageable) document.getElementById("cat-hide-btn").textContent = tr(catHidden_(cat) ? "categories.show" : "categories.hide");
+  document.getElementById("cat-divide-btn").hidden = !cat || cat.type !== "expense" || !divideOffered_();
   // Merging needs another category of the same kind to move to.
   document.getElementById("cat-merge-btn").hidden = !manageable || !meta.categories.some((c) => c.type === cat.type && c.id !== cat.id);
   updateCatPreview_();
@@ -27825,6 +27829,12 @@ function showCatReassign_(cat, hintKey, n) {
 
 // "Merge into another category…": the same step Delete opens when entries use the category, with "Merge" on its button.
 // The server's rule is the same as Delete's (deleteCategory with reassign_to), so nothing new is needed there.
+document.getElementById("cat-divide-btn").addEventListener("click", () => {
+  const cat = catModalState && catModalState.id ? meta.categories.find((c) => c.id === catModalState.id) : null;
+  if (!cat) return;
+  closeCatModal_();
+  openDivideCategory_(cat);
+});
 document.getElementById("cat-merge-btn").addEventListener("click", () => {
   if (!catModalState || !catModalState.id) return;
   document.getElementById("cat-form-error").textContent = "";

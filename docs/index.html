@@ -5256,6 +5256,7 @@
       <button type="button" class="cancel-edit-btn" id="cat-cancel-btn" data-i18n="common.cancel">Cancel</button>
       <div id="cat-manage" hidden>
         <p class="hint" data-i18n="categories.hideHint">Hide keeps past records intact but removes the category from every list you pick from. Delete removes it for good; if entries use it, you choose where they move.</p>
+        <button type="button" class="cancel-edit-btn" id="cat-divide-btn" data-i18n="divide.open">Divide into several categories…</button>
         <button type="button" class="cancel-edit-btn" id="cat-merge-btn" data-i18n="categories.mergeOpen">Merge into another category…</button>
         <button type="button" class="cancel-edit-btn" id="cat-hide-btn" data-i18n="categories.hide">Hide</button>
         <button type="button" class="delete-entry-btn" id="cat-delete-btn" data-i18n="categories.delete">Delete</button>
@@ -5264,6 +5265,23 @@
           <select id="cat-reassign-select"></select>
           <button type="button" class="delete-entry-btn" id="cat-reassign-btn" data-i18n="categories.moveAndDelete">Move and delete</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dividing a category into separate ones (category-divide.js). -->
+  <div id="divide-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
+    <div class="currency-modal" id="divide-sheet">
+      <div class="currency-modal-header">
+        <span id="divide-title"></span>
+        <button type="button" id="divide-close" class="currency-modal-close">✕</button>
+      </div>
+      <div id="divide-body"></div>
+      <p class="hint error-text" role="alert" id="divide-error"></p>
+      <div id="divide-actions" hidden>
+        <button type="button" class="primary" id="divide-next" data-i18n="divide.next">Next</button>
+        <button type="button" class="primary" id="divide-save-btn"></button>
+        <button type="button" class="cancel-edit-btn" id="divide-prev" data-i18n="divide.prev">Back to the parts</button>
       </div>
     </div>
   </div>
@@ -5523,6 +5541,7 @@
   <script src="whats-new.js?v=2027-01-02T04:42:29Z"></script>
   <script src="company-invite.js?v=2027-01-02T04:42:29Z"></script>
   <script src="app.js?v=2027-01-02T04:42:29Z"></script>
+  <script src="category-divide.js?v=2027-01-02T04:42:29Z"></script>
   <script src="statement-sample.js?v=2027-01-02T04:42:29Z"></script>
   <script src="statement-table.js?v=2027-01-02T04:42:29Z"></script>
   <script src="statement-parsers.js?v=2027-01-02T04:42:29Z"></script>

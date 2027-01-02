@@ -71,7 +71,8 @@
           type, date: dayOf(), amount, currency: where === "dollars" ? "USD" : "PEN", category_id: cat(type, key), description,
           payment_method_id: account[where || "soles"], paid_by: "me", status: "confirmed"
         }));
-        (MAILS[ago] || []).forEach((m, i) => engine.mail(Object.assign({ sentAt: Date.now() - (9 - i) * 60000 }, m)));
+        // A few minutes ago, but never on the day before (a copy opened just after midnight).
+        (MAILS[ago] || []).forEach((m, i) => engine.mail(Object.assign({ sentAt: Math.max(Date.now() - (9 - i) * 60000, Date.parse(dayOf() + "T00:00:00-05:00")) }, m)));
         if (MAILS[ago]) readMail(engine);
       }
       return engine;

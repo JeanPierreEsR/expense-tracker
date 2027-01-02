@@ -126,6 +126,7 @@ function buildGuessContext_() {
     categoriesById: rowsById_(categories),
     transferCatId: transferCat ? transferCat.id : '',
     history: history,
+    divided: dividedCategoryIds_(),   // CategoryDivide.gs
     pairHistory: pairHistory,
     recurring: getRecurringExpenseRows_(),
     recurringSplitSums: getRecurringExpenseSplitSums_()
@@ -287,6 +288,13 @@ function guessCategoryForEmail_(fields, dateStr, ctx) {
   if (fields.type === 'transfer') return { categoryId: ctx.transferCatId, reason: '' };
   if (fields.type !== 'expense') return { categoryId: '', reason: '' };
 
+  var merchant = normalizeMerchant_(fields.merchant);
+  // A pinned category the person has divided since (Transport into Taxi & apps…): what they filed this shop under decides first.
+  var pinned = fields.defaultCategory && ctx.expenseCatIdByName[fields.defaultCategory];
+  if (pinned && merchant && (ctx.divided || []).indexOf(String(pinned)) !== -1) {
+    var part = guessFromMerchantHistory_(merchant, ctx);
+    if (part) return part;
+  }
   // A rule can pin its own category (DiDi is always Transport) — that's
   // certain, not a guess, so it wins over history and shows no "auto" tag.
   if (fields.defaultCategory && ctx.expenseCatIdByName[fields.defaultCategory]) {
@@ -297,7 +305,6 @@ function guessCategoryForEmail_(fields, dateStr, ctx) {
     return { categoryId: ctx.expenseCatIdByName[fields.defaultCategoryAlt], reason: '' };
   }
 
-  var merchant = normalizeMerchant_(fields.merchant);
   var guess = (merchant && guessFromMerchantHistory_(merchant, ctx)) ||
     guessFromProgrammed_(fields, dateStr, ctx, 'payee');
   return guess || { categoryId: '', reason: '' };
