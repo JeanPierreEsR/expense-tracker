@@ -18790,6 +18790,12 @@ function preloadBudgetsNeighbour_() {
 // Draws the budget rows and the totals from what refreshBudgets last fetched (no server call): also used by Edit mode.
 // Budgets planned for a later period, under the list, as a closed group "Starts later (n)" (owner, 2026-11-08: they must never vanish;
 // a group, not a link-looking line). Open: one row each — name on the left, when it starts on the right — that opens the budget.
+// The head of a group that opens in place (specs/design-system.md § Groups): its words, and the one arrow on the right, which
+// follows aria-expanded by itself (.open-arrow in style.css).
+function foldHead_(btn, label, open) {
+  btn.setAttribute("aria-expanded", String(!!open));
+  btn.innerHTML = `<span>${escapeHtml(label)}</span><span class="open-arrow" aria-hidden="true"></span>`;
+}
 let budgetsLater_ = [];
 let budgetsLaterOpen_ = false;
 function drawBudgetsLater_() {
@@ -18801,7 +18807,7 @@ function drawBudgetsLater_() {
   head.type = "button";
   head.className = "budgets-later-head";
   head.setAttribute("aria-expanded", String(budgetsLaterOpen_));
-  head.innerHTML = `<span>${escapeHtml(tr("budgets.startsLaterTitle"))} <span class="budgets-later-count">${budgetsLater_.length}</span></span><span class="budgets-later-chev" aria-hidden="true">${budgetsLaterOpen_ ? "▾" : "▸"}</span>`;
+  head.innerHTML = `<span>${escapeHtml(tr("budgets.startsLaterTitle"))} <span class="budgets-later-count">${budgetsLater_.length}</span></span><span class="open-arrow" aria-hidden="true"></span>`;
   head.addEventListener("click", () => { budgetsLaterOpen_ = !budgetsLaterOpen_; drawBudgetsLater_(); });
   box.appendChild(head);
   if (!budgetsLaterOpen_) return;
@@ -19815,7 +19821,6 @@ async function loadDevices_() {
 function devicesOpenRow_(open) {
   document.getElementById("devices-body").hidden = !open;
   document.getElementById("devices-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-  document.getElementById("devices-chevron").textContent = open ? "⌄" : "›";
   if (open) drawDevices_(!devicesSessions_);
 }
 document.getElementById("devices-toggle").addEventListener("click", () => devicesOpenRow_(document.getElementById("devices-body").hidden));
@@ -22521,7 +22526,6 @@ function renderOwnerNames_(res) {
 function ownerNamesOpenRow_(open) {
   ownerNamesEl_("owner-names-body").hidden = !open;
   ownerNamesEl_("owner-names-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-  ownerNamesEl_("owner-names-chevron").textContent = open ? "⌄" : "›";
 }
 ownerNamesEl_("owner-names-toggle").addEventListener("click", () => ownerNamesOpenRow_(ownerNamesEl_("owner-names-body").hidden));
 // A name looks like a person's: 2–5 words of letters (the server checks the same rule; this only saves a round trip).
@@ -22624,7 +22628,6 @@ document.getElementById("more-my-profile-btn").addEventListener("click", showMyP
 function waOpenRow_(open) {
   document.getElementById("wa-body").hidden = !open;
   document.getElementById("wa-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-  document.getElementById("wa-chevron").textContent = open ? "⌄" : "›";
 }
 document.getElementById("wa-toggle").addEventListener("click", () => {
   const opening = document.getElementById("wa-body").hidden;
@@ -22795,7 +22798,6 @@ document.getElementById("wa-open-bot-btn").addEventListener("click", () => {
 function tgOpenRow_(open) {
   document.getElementById("tg-body").hidden = !open;
   document.getElementById("tg-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-  document.getElementById("tg-chevron").textContent = open ? "⌄" : "›";
 }
 document.getElementById("tg-toggle").addEventListener("click", () => {
   const opening = document.getElementById("tg-body").hidden;
@@ -23150,7 +23152,6 @@ function drawTabsCard_() {
 function tabsOpenRow_(open) {
   document.getElementById("tabs-body").hidden = !open;
   document.getElementById("tabs-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-  document.getElementById("tabs-chevron").textContent = open ? "⌄" : "›";
 }
 let tabsSaveTimer_ = null;
 function queueTabsSave_() {
@@ -23281,7 +23282,6 @@ document.getElementById("tabs-reset-btn").addEventListener("click", () => change
 function datesOpenRow_(open) {
   document.getElementById("dates-body").hidden = !open;
   document.getElementById("dates-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-  document.getElementById("dates-chevron").textContent = open ? "⌄" : "›";
 }
 document.getElementById("dates-toggle").addEventListener("click", () => datesOpenRow_(document.getElementById("dates-body").hidden));
 document.querySelectorAll("[data-profile-order]").forEach((b) => b.addEventListener("click", async () => {
@@ -24385,8 +24385,9 @@ function renderNoAccount_() {
     // opens its entries one by one. What is open stays open when the list is drawn again (after a Save).
     const open = noAcctOpen_.has(m);
     return `<div class="noacct-month${open ? " open" : ""}" data-month="${escapeHtml(m)}">
-      <button type="button" class="tidy-group-top noacct-month-head" aria-expanded="${open}"><span class="tidy-group-name">${escapeHtml(title)}</span><span class="hint">${escapeHtml(tr("noacct.count", { n: rows.length }))} <span class="noacct-chev" aria-hidden="true">›</span></span></button>
+      <div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(title)}</span><span class="hint">${escapeHtml(tr("noacct.count", { n: rows.length }))}</span></div>
       <div class="tidy-group-row"><select class="noacct-month-select" aria-label="${escapeHtml(tr("noacct.allMonth", { month: title }))}">${noAcctOptions_("", true).replace(escapeHtml(tr("noacct.pick")), escapeHtml(tr("noacct.allMonth", { month: title })))}</select></div>
+      <button type="button" class="add-inline noacct-lines" aria-expanded="${open}" aria-label="${escapeHtml(noAcctLinesWord_(open) + ": " + title)}">${escapeHtml(noAcctLinesWord_(open))}</button>
       <ul class="tidy-samples"${open ? "" : " hidden"}>${rows.map((e) => `<li class="noacct-row" data-id="${escapeHtml(e.id)}">
         <span>${escapeHtml(I18n.fmtDateMedium(new Date(e.date + "T00:00:00")))} · ${escapeHtml(e.description || tr("type." + e.type))}</span>
         ${tidyAmountHtml_(e)}
@@ -24399,6 +24400,7 @@ function renderNoAccount_() {
   updateNoAccountSave_();
 }
 
+function noAcctLinesWord_(open) { return tr(open ? "tidy.hideLines" : "tidy.showLines"); }
 function updateNoAccountSave_() {
   const btn = document.getElementById("noacct-save");
   const n = noAcctPicked_.size;
@@ -24407,12 +24409,14 @@ function updateNoAccountSave_() {
 }
 
 document.getElementById("noacct-list").addEventListener("click", (ev) => {
-  const head = ev.target.closest(".noacct-month-head");
-  if (!head) return;
-  const box = head.closest(".noacct-month"), m = box.dataset.month, open = !noAcctOpen_.has(m);
+  const link = ev.target.closest(".noacct-lines");
+  if (!link) return;
+  const box = link.closest(".noacct-month"), m = box.dataset.month, open = !noAcctOpen_.has(m);
   if (open) noAcctOpen_.add(m); else noAcctOpen_.delete(m);
   box.classList.toggle("open", open);
-  head.setAttribute("aria-expanded", String(open));
+  link.setAttribute("aria-expanded", String(open));
+  link.textContent = noAcctLinesWord_(open);
+  link.setAttribute("aria-label", noAcctLinesWord_(open) + ": " + box.querySelector(".tidy-group-name").textContent);
   box.querySelector(".tidy-samples").hidden = !open;
 });
 document.getElementById("noacct-list").addEventListener("change", (ev) => {
@@ -24856,7 +24860,7 @@ function startNoAcctReal_(startMonth) {
         month = b ? b.dataset.month : ""; return !!month; } },
     { target: part(".noacct-month-select"), text: () => tr("rt.noacct.allMonth"), button: realNext_, before: async () => rows() >= 2 },
     // The month is closed at first: the person opens it (folds are never opened for them, specs/design-system.md § Folds).
-    { target: part(".noacct-month-head"), text: () => tr("rt.noacct.open"), until: () => { const b = box(); return !!b && b.classList.contains("open"); },
+    { target: part(".noacct-lines"), text: () => tr("rt.noacct.open"), until: () => { const b = box(); return !!b && b.classList.contains("open"); },
       before: async () => { const b = box(); return !!b && !b.classList.contains("open"); } },
     { key: "pick", target: part(".tidy-samples"), text: (fix) => tr(fix ? "rt.noacct.pickFix" : rows() >= 2 ? "rt.noacct.pick" : "rt.noacct.pickOne"),
       visit: "#noacct-list select", button: realNext_, ok: picked, holdsUntil: "save" },
@@ -25008,7 +25012,7 @@ function renderMailRoute_(p) {
   const routes = p === "be" && mailRouteCaps_().forwardedEmails ? MAIL_ROUTES_.concat([{ id: "already" }]) : MAIL_ROUTES_;
   box.innerHTML = `${p === "be" ? "" : `<h3>${escapeHtml(tr("mailRoute.q"))}</h3>`}
     <div class="mail-route-list" role="group" aria-label="${escapeHtml(tr("mailRoute.q"))}">${routes.map((r) =>
-      `<button type="button" class="more-list-item mail-route-row" data-route="${r.id}" aria-expanded="false" aria-controls="${p}-route-panel"><span>${escapeHtml(tr(r.id === "already" ? "bankMail.fwdTitle" : "mailRoute." + r.id))}</span><span class="more-list-chevron" aria-hidden="true">›</span></button>`).join("")}
+      `<button type="button" class="more-list-item mail-route-row" data-route="${r.id}" aria-expanded="false" aria-controls="${p}-route-panel"><span>${escapeHtml(tr(r.id === "already" ? "bankMail.fwdTitle" : "mailRoute." + r.id))}</span><span class="open-arrow" aria-hidden="true"></span></button>`).join("")}
       <div id="${p}-route-panel" class="mail-route-panel" hidden></div></div>
     <div id="${p}-fwd-mine" hidden><h3>${escapeHtml(tr("bankMail.fwdMineTitle"))}</h3><div id="${p}-fwd-list"></div></div>`;
   box.querySelectorAll("[data-route]").forEach((btn) => btn.addEventListener("click", () => {
@@ -25810,7 +25814,7 @@ async function refreshExchangeRates(cached) {
         <div class="recurring-row-name">${findCurrency(code).flag} ${escapeHtml(code)}</div>
         <div class="recurring-row-sub">${escapeHtml(tr(items.length === 1 ? "rates.groupSubOne" : "rates.groupSub", { month: monthWords(latest.r.month), n: items.length }))}</div>
       </div>
-      <div class="recurring-row-amount"><span class="rates-num">${escapeHtml(s ? rateLine2_(s.one, s.other, s.rate) : "")}</span> <span class="rates-chevron" aria-hidden="true">${open ? "⌄" : "›"}</span></div>`;
+      <div class="recurring-row-amount"><span class="rates-num">${escapeHtml(s ? rateLine2_(s.one, s.other, s.rate) : "")}</span> <span class="open-arrow" aria-hidden="true"></span></div>`;
     head.addEventListener("click", () => {
       if (ratesOpen_.has(code)) ratesOpen_.delete(code); else ratesOpen_.add(code);
       refreshExchangeRatesFromCache_();
@@ -26092,16 +26096,18 @@ function renderAccountsList_() {
   if (hiddenRows.length) {
     const head = document.createElement("button");
     head.type = "button";
-    head.className = "accounts-group-title accounts-hidden-toggle";
+    head.className = "fold-head accounts-hidden-toggle";
+    const card = document.createElement("div");
+    card.className = "fold-card";
     const box = document.createElement("div");
     const found = !!listSearchQ_("accounts");   // a hidden account found by the search shows at once
     box.hidden = !accountsHiddenOpen_ && !accountsEditing_ && !found;
-    const paint = () => { const open = accountsHiddenOpen_ || accountsEditing_ || found; head.textContent = `${open ? "▾" : "▸"} ${tr("accounts.group.hidden")} (${hiddenRows.length})`; };
+    const paint = () => { const open = accountsHiddenOpen_ || accountsEditing_ || found; foldHead_(head, `${tr("accounts.group.hidden")} (${hiddenRows.length})`, open); };
     head.addEventListener("click", () => { if (accountsEditing_ || found) return; accountsHiddenOpen_ = !accountsHiddenOpen_; box.hidden = !accountsHiddenOpen_; paint(); });   // (every account stays reachable while Edit is on)
     paint();
     hiddenRows.forEach((pm) => addRow_(pm, box));
-    list.appendChild(head);
-    list.appendChild(box);
+    card.append(head, box);
+    list.appendChild(card);
   }
   syncAccountsEditBar_();
 }
@@ -27195,7 +27201,6 @@ wireListSearch_("categories", categoriesSearchRedraw_);
 function catFoldOpen_(part, open) {
   document.getElementById(`${part}-fold-body`).hidden = !open;
   document.getElementById(`${part}-fold-toggle`).setAttribute("aria-expanded", open ? "true" : "false");
-  document.getElementById(`${part}-fold-chevron`).textContent = open ? "⌄" : "›";
   if (typeof categoriesEditing_ !== "undefined" && categoriesEditing_) syncCategoriesEditBar_();   // "Select all" counts the parts that are open
 }
 ["cats", "tags"].forEach((part) => document.getElementById(`${part}-fold-toggle`).addEventListener("click", () =>
@@ -27978,7 +27983,6 @@ function fitsDraw_() {
 function fitsOpen_(open) {
   fitsEl_("fits-body").hidden = !open;
   fitsEl_("fits-toggle").setAttribute("aria-expanded", open ? "true" : "false");
-  fitsEl_("fits-chevron").textContent = open ? "⌄" : "›";
 }
 fitsEl_("fits-toggle").addEventListener("click", () => { const opening = fitsEl_("fits-body").hidden; fitsOpen_(opening); if (opening) watchTheseDaysTip_(); });
 document.getElementById("categories-suggest-btn").addEventListener("click", showMyProfileScreen);   // a one-line link on Categories
@@ -29753,16 +29757,19 @@ function renderBusinessList_(companies) {
     syncBusinessEditBar_();
   };
   companies.forEach((c) => {
+    const block = document.createElement("div");   // one grey card per company, its projects inside
+    block.className = "business-company";
+    box.appendChild(block);
     const head = document.createElement("div");
     head.className = "business-company-head" + (businessEditing_ ? " friends-check-row" : "");
     delKey_(head, "company:" + c.id);
     head.innerHTML = `
       ${businessEditing_ ? tickBox("c:" + c.id) : ""}
-      <h3 class="accounts-group-title" style="margin:0;">${escapeHtml(companyLabel_(c))}</h3>
+      <h3>${escapeHtml(companyLabel_(c))}</h3>
       <div class="business-mini">${escapeHtml(tr("business.projectCount", { n: c.projects.length }))}</div>`;
     head.querySelector("h3").addEventListener("click", () => { if (businessEditing_) return; showBusinessDetail_("company", c.id); });
     if (businessEditing_) head.addEventListener("click", () => toggleKey("c:" + c.id, head));   // Edit mode: a tap ticks instead of opening
-    box.appendChild(head);
+    block.appendChild(head);
 
     const summary = document.createElement("div");
     summary.className = "recurring-row";
@@ -29772,7 +29779,7 @@ function renderBusinessList_(companies) {
       </div>
       <div class="recurring-row-amount">${businessMarginLinesHtml_(c.currencies)}</div>`;
     summary.addEventListener("click", () => { if (businessEditing_) return; showBusinessDetail_("company", c.id); });
-    box.appendChild(summary);
+    block.appendChild(summary);
 
     const active = c.projects.filter((p) => p.status !== "closed");
     const closed = c.projects.filter((p) => p.status === "closed");
@@ -29790,22 +29797,22 @@ function renderBusinessList_(companies) {
       row.addEventListener("click", () => { if (businessEditing_) toggleKey("p:" + p.id, row); else showBusinessDetail_("project", p.id); });
       return row;
     };
-    active.forEach((p) => box.appendChild(projectRow(p)));
+    active.forEach((p) => block.appendChild(projectRow(p)));
     if (closed.length) {
       const toggle = document.createElement("button");
       toggle.type = "button";
-      toggle.className = "add-inline";
+      toggle.className = "fold-head";
       const wrap = document.createElement("div");
       wrap.hidden = !businessEditing_;   // (every project stays reachable while Edit is on)
       closed.forEach((p) => wrap.appendChild(projectRow(p)));
-      toggle.textContent = (wrap.hidden ? "▸ " : "▾ ") + tr("business.closedProjects", { n: closed.length });
+      foldHead_(toggle, tr("business.closedProjects", { n: closed.length }), !wrap.hidden);
       toggle.addEventListener("click", () => {
         if (businessEditing_) return;
         wrap.hidden = !wrap.hidden;
-        toggle.textContent = (wrap.hidden ? "▸ " : "▾ ") + tr("business.closedProjects", { n: closed.length });
+        foldHead_(toggle, tr("business.closedProjects", { n: closed.length }), !wrap.hidden);
       });
-      box.appendChild(toggle);
-      box.appendChild(wrap);
+      block.appendChild(toggle);
+      block.appendChild(wrap);
     }
     const add = document.createElement("button");
     add.type = "button";
@@ -29813,7 +29820,7 @@ function renderBusinessList_(companies) {
     add.textContent = tr("business.addProject");
     add.addEventListener("click", () => openProjectModal_(null, c.id, []));
     add.hidden = businessEditing_;
-    box.appendChild(add);
+    block.appendChild(add);
   });
   syncBusinessEditBar_();
 }
@@ -31615,7 +31622,7 @@ function renderFriendsList_() {
   const hiddenBox = document.getElementById("friends-hidden-box");
   hiddenBox.hidden = (friendsEditing_ && !hiddenEdit) || !hidden.length;
   const hiddenOpen = friendsShowHidden_ || hiddenEdit || (searching && hidden.length > 0);   // a hidden friend found by the search shows at once
-  document.getElementById("friends-hidden-toggle").textContent = (hiddenOpen ? "▾ " : "▸ ") + tr("friends.hiddenToggle", { n: hidden.length });
+  foldHead_(document.getElementById("friends-hidden-toggle"), tr("friends.hiddenToggle", { n: hidden.length }), hiddenOpen);
   document.getElementById("friends-hidden-hint").hidden = !hiddenOpen || hiddenEdit;
   const hiddenList = document.getElementById("friends-hidden-list");
   hiddenList.innerHTML = "";
@@ -34842,14 +34849,20 @@ async function refreshExpectedRecurring(prefetchedGroups) {
 
     const summary = document.createElement("div");
     summary.className = "expected-recurring-summary";
+    summary.setAttribute("role", "button");
+    summary.tabIndex = 0;
     summary.innerHTML = `
       <span class="expected-recurring-summary-label">${g.refund ? escapeHtml(tr("refund.groupCount", { n: g.items.length }) + (g.currency !== homeCur() ? " " + g.currency : "")) : tr(g.pending ? "expected.countPending" : "expected.count", { n: g.items.length, kind: tr(g.pending ? "summary.pendingIncome" : isIncome ? "summary.income" : g.type === "investment" ? "summary.investments" : "summary.expenses") + (g.currency !== homeCur() ? " " + g.currency : "") })}</span>
       <span class="expected-recurring-amount${isIncome ? " income" : ""}">${isIncome ? sensitiveHtml_(amountHtml) : amountHtml}</span>
     `;
     const groupKey = expectedGroupKey_(g);
     detail.hidden = !expectedOpenGroups_.has(groupKey);   // a group left open stays open when the list is drawn again
+    summary.insertAdjacentHTML("beforeend", '<span class="open-arrow" aria-hidden="true"></span>');
+    summary.setAttribute("aria-expanded", String(!detail.hidden));
+    summary.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); summary.click(); } });
     summary.addEventListener("click", () => {
       detail.hidden = !detail.hidden;
+      summary.setAttribute("aria-expanded", String(!detail.hidden));
       if (detail.hidden) expectedOpenGroups_.delete(groupKey); else expectedOpenGroups_.add(groupKey);
     });
 

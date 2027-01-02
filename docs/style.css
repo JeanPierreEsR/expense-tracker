@@ -1749,17 +1749,10 @@ body.sheet-open {
 
 /* ---- "Expected this month" (Entries tab) ---- */
 
-.expected-recurring-group {
-  border-bottom: 1px solid var(--border);
-}
-
-.expected-recurring-group:last-child { border-bottom: none; }
-
 .expected-recurring-summary {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 12px 0;
   cursor: pointer;
 }
 
@@ -1784,21 +1777,11 @@ body.sheet-open {
   color: var(--muted);
 }
 
-.expected-recurring-detail {
-  padding-bottom: 10px;
-}
+/* One programmed item inside its group's card: a thin line sets it off from the next (§ Groups). */
+.expected-recurring-entry { border-top: 1px solid var(--border); padding: 8px 0 12px; }
+.expected-recurring-entry:first-child { border-top: 0; }
+.expected-recurring-entry:last-child { padding-bottom: 0; }
 
-/* One bordered box per programmed item: the item's line and its two buttons
-   together, so a button is clearly that item's. */
-.expected-recurring-entry {
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--bg);
-  padding: 8px 10px 10px;
-  margin-bottom: 8px;
-}
-
-.expected-recurring-entry.overdue { border-color: var(--warn); }
 /* The item's box opens it for editing (owner, 2026-11-13); the ›, as on a person's loan rows, says it can be tapped. */
 .expected-recurring-editable { cursor: pointer; }
 .expected-recurring-editable .expected-recurring-item-label::after { content: " ›"; color: var(--muted); }
@@ -2036,8 +2019,6 @@ body.income-revealed .sens-mask { display: none; }
 .budget-today-mark { position: absolute; top: -4px; width: 2px; height: 16px; margin-left: -1px; background: var(--text, var(--text)); border-radius: var(--r-xs); }
 .budgets-status-line { font-weight: 600; margin: 0 0 10px; }
 #budgets-today-hint { margin: -4px 0 10px; }
-.budgets-group-head { font-size: 0.75rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.03em; color: var(--muted, var(--muted-2)); margin: 14px 0 4px; }
-.budgets-group-head:first-child { margin-top: 0; }
 .budgets-status-line .over { color: var(--expense); }
 .budgets-status-line .warn { color: var(--warn-text); }
 .budget-row-annual { margin-top: 2px; font-size: 0.75rem; }
@@ -2223,9 +2204,6 @@ body.income-revealed .sens-mask { display: none; }
 .recurring-row:last-child { border-bottom: none; }
 
 .recurring-row.inactive { opacity: 0.5; }
-.accounts-group-title { margin: 18px 0 4px; font-size: 0.875em; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, var(--muted-2)); }
-.accounts-group-title:first-child { margin-top: 6px; }
-.accounts-hidden-toggle { display: block; width: 100%; background: none; border: 0; padding: 0; text-align: left; font-family: inherit; cursor: pointer; }
 #recurring-past-toggle, #recurring-inc-past-toggle { margin-top: 10px; }
 #recurring-inc-past-section { margin-top: 8px; }
 .recurring-kind-title { margin: 22px 0 4px; font-size: 1.125em; }
@@ -2704,10 +2682,6 @@ body.income-revealed .sens-mask { display: none; }
 .stmt-line-desc { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow-wrap: anywhere; }
 .stmt-line-amt.in { color: var(--income); }
 
-.stmt-group { border-top: 1px solid var(--border); padding: 8px 0; }
-.stmt-group summary { cursor: pointer; font-weight: 600; font-size: 0.875rem; padding: 4px 0; }
-/* A person inside "Payments with people" sits one step in, so the names read as part of that group (owner, 2026-11-11). */
-.stmt-group[data-ppkey] { margin-left: 16px; }
 .stmt-sum-sub { list-style: circle; margin: 2px 0; padding-left: 18px; }
 .stmt-count {
   display: inline-block;
@@ -2723,8 +2697,6 @@ body.income-revealed .sens-mask { display: none; }
 .stmt-counters { font-size: 1rem; font-weight: 600; margin: 4px 0 8px; }
 /* Order B (2026-11-11): the two parts of the preview, and the "N to decide" badge on a group of choices. */
 .stmt-section-title { font-size: 1rem; margin: 16px 0 4px; }
-/* A folded group ends at its title's tap area, and the next section's heading follows closely (testers 2.75.0: ~80 px of blank under it). */
-.stmt-group:not([open]) { padding-bottom: 0; }
 .stmt-group:not([open]) + .stmt-section-title { margin-top: 8px; }
 .stmt-count.stmt-todo { background: var(--warn-bg); color: var(--warn-text); }
 .stmt-line2 { padding: 4px 0; border-bottom: 1px solid var(--border); }
@@ -2840,7 +2812,7 @@ body.income-revealed .sens-mask { display: none; }
 /* ---- Split a bill by items ---- */
 .bill-modal { max-height: 92vh; max-height: 92dvh; height: 92dvh; }
 .bill-scroll { overflow-y: auto; flex: 1 1 auto; min-height: 0; padding-bottom: 8px; }
-.bill-item { border-bottom: 1px solid var(--border); padding: 8px 0 10px; }
+.bill-item { padding: 10px 12px; }
 .bill-item-line { display: flex; gap: 8px; align-items: center; }
 .bill-item-line input { margin: 0; }
 .bill-item-name { flex: 1 1 auto; min-width: 0; }
@@ -3246,20 +3218,17 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .divide-add .add-inline { margin: 0; }
 #divide-body .divide-select { width: 100%; margin: 0; }
 #divide-body h3 { margin: 24px 0 10px; }
-/* One card per group: a grey head with its name and total, and everything that belongs to it inside the same border. */
-#divide-body .divide-group { padding: 0; margin: 0 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
-.divide-head { padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+/* One card per group (§ Groups): its name and total, then everything that belongs to it. */
+.divide-head { padding: 10px 12px 0; }
 .divide-head .hint { margin: 2px 0 0; }
-.divide-box { padding: 10px 12px; }
+.divide-box { padding: 8px 12px 10px; }
 .divide-to { display: flex; align-items: center; gap: 10px; }
 .divide-to .hint { margin: 0; flex: none; }
 #divide-body .divide-to .divide-select { flex: 1; width: auto; min-width: 0; }
 #divide-body .divide-group .divide-lines { margin: 8px 0 0; }
-#divide-body .divide-group .tidy-samples { margin-top: 4px; padding-left: 12px; border-left: 3px solid var(--border-strong); }   /* the group's own entries, one step in */
+#divide-body .divide-group .tidy-samples { margin-top: 4px; }
 .tidy-samples li.divide-line { flex-wrap: wrap; padding: 8px 0; }
 .divide-line .divide-select { flex-basis: 100%; }
-.tidy-group { padding: 12px 0; border-top: 1px solid var(--border); }
-.tidy-group:first-child { border-top: 0; }
 .tidy-group-top { display: flex; justify-content: space-between; gap: 12px; align-items: baseline; }
 .tidy-group-name { font-weight: 600; overflow-wrap: anywhere; }
 .tidy-group-total { white-space: nowrap; font-variant-numeric: tabular-nums; }
@@ -3275,13 +3244,10 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .tidy-samples li.tidy-person-row { flex-wrap: wrap; padding: 6px 0; }
 .tidy-samples li.tidy-person-row .tidy-open-entry { flex-basis: 100%; text-align: left; margin: 2px 0 0; padding-left: 0; }
 /* Entries with no account (Tidy my history): the entry and its amount on one line, its account picker full width below. */
-.noacct-month { padding: 10px 0; border-top: 1px solid var(--border); }
-.noacct-month:first-child { border-top: none; }
 .noacct-month-select, .noacct-select { width: 100%; }
 .noacct-month .tidy-group-row { display: block; margin: 6px 0 0; }
-/* Each entry sits in its own light box with its own picker, so it is clear which picker belongs to which entry (owner, 2026-11-12). */
-.tidy-samples li.noacct-row { flex-wrap: wrap; padding: 10px 12px; margin-top: 8px; color: var(--text);
-  background: var(--bg); border: 1px solid var(--border); border-radius: var(--r-md); }
+/* Each entry and its own picker, set off from the next by a thin line (§ Groups: no boxes inside a card). */
+.tidy-samples li.noacct-row { flex-wrap: wrap; padding: 10px 0; color: var(--text); border-top: 1px solid var(--border); }
 .tidy-samples li.noacct-row .noacct-select { margin-top: 8px; background: var(--card); }
 
 .home-glance { margin: 0 -16px 12px; }   /* full width, so the next card can peek in from the edge */
@@ -3377,8 +3343,7 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .home-trip-emoji { font-size: 2rem; }
 .home-trip-name { font-weight: 700; font-size: 1rem; }
 
-.day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin: 16px 0 2px; font-size: 0.875rem; font-weight: 600; color: var(--muted); }
-.day-head:first-child { margin-top: 2px; }
+.day-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
 .day-head .day-total { font-variant-numeric: tabular-nums; }
 
 /* Home "Getting started" card */
@@ -3445,7 +3410,6 @@ button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 .be-card-head ~ .be-row { border-top: 1px solid var(--border); }
 #be-banks:not(:empty) + .be-row { border-top: 0; }   /* the last bank already draws that line */
 .mail-route-row[aria-expanded="true"] { font-weight: 600; }
-.mail-route-row[aria-expanded="true"] .more-list-chevron { transform: rotate(90deg); }
 .mail-route-panel { padding: 0 0 12px; }
 .md-sub.problem { color: var(--warn-text); font-weight: 600; }
 /* The tabs of the Statements screen */
@@ -3463,11 +3427,7 @@ button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 .be-group { margin: 14px 0; }
 .be-group h3 { margin: 0 0 2px; }
 .be-group.be-optional h3 { color: var(--muted); }
-.be-kind { border-top: 1px solid var(--border); padding: 8px 0; }
-.be-kind > summary { list-style: none; cursor: pointer; position: relative; padding-right: 22px; }
-.be-kind > summary::-webkit-details-marker { display: none; }
-.be-kind > summary::after { content: "›"; position: absolute; right: 2px; top: 4px; color: var(--muted); font-size: 1.125rem; transition: transform .15s; }
-.be-kind[open] > summary::after { transform: rotate(90deg); }
+.be-kind > summary .hint { font-weight: 400; }
 .be-why { margin: 8px 0 4px; }
 .be-why-q { margin: 0 0 6px; font-weight: 600; font-size: 0.875rem; }
 .be-why-opts { display: flex; flex-wrap: wrap; gap: 6px; }
@@ -3489,10 +3449,7 @@ button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 .tour-more-text { margin-top: 14px; }
 
 /* More → My data: a small hub, rows in three short headed groups (Bring in / Then tidy / Take out) */
-.md-head { margin: 18px 0 2px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
-.md-head:first-of-type { margin-top: 8px; }
-/* More → My profile: three cards on one screen, the second and third set off by a line */
-#my-profile-fits-card, #my-profile-dates-card, #my-profile-tabs-card, #my-profile-wa-card, #my-profile-devices-card, .fp-card { margin-top: 26px; padding-top: 6px; border-top: 1px solid var(--border); }
+.fp-card { margin-top: 26px; }
 /* The one list row for hub screens (My data, My profile, How to use the app; design review batch 2): title 1rem bold,
    grey subtitle 0.8125rem, chevron on the right, at least 64px tall, text centred on the row. */
 .md-row { text-align: left; min-height: 64px; }
@@ -3637,7 +3594,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .igv-line { display: flex; justify-content: space-between; gap: 8px; padding: 2px 0; font-size: 0.875rem; }
 .igv-pos { color: var(--expense); font-weight: 700; }
 .igv-neg { color: var(--income); font-weight: 700; }
-.business-cur-card { background: var(--bg); border-radius: var(--r-md); padding: 10px 12px; margin: 8px 0; }
+.business-cur-card { padding: 10px 12px; }
 .business-cur-head { font-weight: 700; font-size: 0.875rem; color: var(--muted); margin-bottom: 4px; }
 .business-cur-row { display: flex; justify-content: space-between; padding: 2px 0; font-size: 1rem; }
 .business-cur-row.margin { border-top: 1px solid var(--border); margin-top: 4px; padding-top: 6px; font-weight: 700; }
@@ -3655,8 +3612,8 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .statement-opening-row { cursor: pointer; }
 .business-neg { color: var(--expense); }
 .business-pos { color: var(--income); }
-.business-company-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 18px 0 4px; }
-.business-company-head h3 { margin: 0; cursor: pointer; }
+.business-company-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.business-company-head h3 { margin: 0; font-size: 0.875rem; cursor: pointer; }
 .business-mini { font-size: 0.75rem; color: var(--muted); text-align: right; }
 .business-chips { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
 .business-chip { border: 1px solid var(--border); border-radius: var(--r-lg); padding: 3px 10px; font-size: 0.8125rem; background: transparent; color: var(--text); cursor: pointer; }
@@ -3668,8 +3625,6 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .entry-business { border-color: var(--investment-muted); color: var(--investment-muted); }
 
 /* Projections "By category": a small heading before each type (Income, Expenses, Investments). */
-.projection-type-heading { font-size: 0.8125rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); margin: 14px 0 4px; }
-.projection-type-heading:first-child { margin-top: 0; }
 
 /* Review queue: money coming in reads green, like everywhere else. */
 .review-item-amount.review-amt-in, .primary-amt.review-amt-in { color: var(--income); }
@@ -3677,8 +3632,8 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .loan-row-projects { display: block; font-size: 0.75rem; font-weight: 400; color: var(--muted); margin-top: 1px; }
 
 /* Business pack step 3A: expected payments on a project, the separate Home card, and "Choose which loans this pays". */
-.xp-row { border: 1px solid var(--border); border-radius: var(--r-md); background: var(--bg); padding: 4px 10px 8px; margin-bottom: 8px; }
-.xp-row.overdue { border-color: var(--warn); }
+.xp-row { padding: 4px 12px 10px; }
+.xp-row.overdue { border: 1px solid var(--warn); }   /* late: the one line that stays, a warning */
 .xp-row .xp-main { cursor: pointer; }
 .xp-closed summary { cursor: pointer; color: var(--muted); font-size: 0.875rem; padding: 6px 0; }
 .business-expected-card .business-expected-row { cursor: pointer; }
@@ -3827,8 +3782,7 @@ button.primary + button, button.primary + a.add-inline, .add-inline + .add-inlin
 .friends-editbar #entries-done-btn { min-width: 44px; text-align: center; }
 /* room under the last friend so the fixed bar never covers it */
 #screen-friends.friends-editing .card { padding-bottom: 90px; }
-.friends-hidden-box { margin-top: 14px; border-top: 1px solid var(--border); padding-top: 4px; }
-.friends-hidden-box > .add-inline { padding-left: 0; }
+.friends-hidden-box { margin-top: 14px; }
 .friends-hidden-row { cursor: default; }
 
 /* ---- Programmed items: the paused-items decision sheet ---- */
@@ -3948,11 +3902,9 @@ label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; 
 .disclosure-row {
   display: flex; align-items: center; justify-content: space-between; width: 100%;
   min-height: 44px; margin: 12px 0 4px; padding: 10px 12px;
-  background: var(--card-bg, var(--surface)); color: var(--text, var(--text)); border: 1px solid var(--border, var(--border)); border-radius: var(--r-md);
+  background: var(--card-bg, var(--surface)); color: var(--text, var(--text)); border: 0; border-radius: var(--r-md);
   font: inherit; font-weight: 600; text-align: left; cursor: pointer;
 }
-.disclosure-chevron { color: var(--muted, var(--muted-2)); font-size: 1.25rem; transition: transform .15s ease; }
-.disclosure-row[aria-expanded="true"] .disclosure-chevron { transform: rotate(90deg); }
 
 /* An entry whose details are still loading shows only "Loading…": nothing can be edited or saved yet. */
 #entry-card.entry-loading #entry-form,
@@ -4076,8 +4028,7 @@ label.mail-route-label, .mail-route-label { display: block; margin: 12px 0 4px; 
 .rates-card-header { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
 .rates-card-header h3 { margin: 0; }
 .rates-group-head { cursor: pointer; }
-.rates-chevron { color: var(--muted); margin-left: 6px; display: inline-block; width: 12px; text-align: center; }
-.rates-history { padding: 0 0 8px 12px; border-bottom: 1px solid var(--border); }
+.rates-history .rates-month-row:first-child { border-top: 0; }
 .rates-month-row { display: grid; grid-template-columns: 5.5em 1fr 4em; align-items: center; gap: 8px; padding: 8px 0; font-size: 1em; cursor: pointer; border-top: 1px solid var(--border); }
 .rates-month-rate { text-align: right; }
 .rates-num { font-variant-numeric: tabular-nums; white-space: nowrap; }   /* same-width digits: the decimals line up */
@@ -4121,15 +4072,14 @@ input[type="radio"] { -webkit-appearance: radio; appearance: auto; width: 20px; 
 .bank-opening-summary { font-weight: 600; color: var(--text); }
 
 /* Budgets that start in a later period, under the list: a closed group (owner, 2026-11-08). */
-.budgets-later { margin-top: 10px; border-top: 1px solid var(--border); }
+.budgets-later { margin-top: 14px; }
 .budgets-later[hidden] { display: none; }
 .budgets-later-head, .budgets-later-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; width: 100%;
   min-height: 44px; padding: 10px 0; border: none; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
 .budgets-later-head { font-weight: 600; }
-.budgets-later-count { display: inline-block; min-width: 22px; padding: 1px 7px; margin-left: 4px; border-radius: var(--r-pill); background: var(--surface);
+.budgets-later-count { display: inline-block; min-width: 22px; padding: 1px 7px; margin-left: 4px; border-radius: var(--r-pill); background: var(--border);
   color: var(--muted); font-size: 0.8125rem; font-weight: 600; text-align: center; }
-.budgets-later-chev { color: var(--muted); }
-.budgets-later-row { border-top: 1px solid var(--border); padding-left: 4px; }
+.budgets-later-row { border-top: 1px solid var(--border); }
 .budgets-later-name { min-width: 0; overflow-wrap: anywhere; }
 .budgets-later-when { color: var(--muted); font-size: 0.875rem; white-space: nowrap; }
 /* The Starts box when it is not the current period: outlined in blue, with a line saying what it means. */
@@ -4427,10 +4377,6 @@ body.fab-room #screen-entries .first-steps-head { padding-right: 50px; }
 .has-spinner > .stmt-spinner { display: inline-block; vertical-align: -0.2em; margin-right: 0.45em; }
 #screen-statements.stmt-opening > #stmt-head-card::after { padding-left: 1.6em; background: no-repeat left center / 1.1em 1.1em url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Ccircle cx='12' cy='12' r='9' fill='none' stroke='%23d1d1d6' stroke-width='3'/%3E%3Cpath d='M12 3a9 9 0 0 1 9 9' fill='none' stroke='%230071e3' stroke-width='3'%3E%3CanimateTransform attributeName='transform' type='rotate' from='0 12 12' to='360 12 12' dur='0.9s' repeatCount='indefinite'/%3E%3C/path%3E%3C/svg%3E"); }
 
-/* Entries with no account: each month starts closed (owner, 2026-11-14); its header is the tap to open it. */
-.noacct-month-head { width: 100%; min-height: 44px; padding: 0; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
-.noacct-chev { display: inline-block; margin-left: 4px; transition: transform 0.15s; }
-.noacct-month.open .noacct-chev { transform: rotate(90deg); }
 
 /* The owner's Annual clean-up card: each row says what is happening to it (owner, 2026-11-14). */
 .annualcu-status { margin: 6px 0 0; font-size: 0.875rem; color: var(--muted); }
@@ -4861,3 +4807,59 @@ button.whats-new-dot { background: none; border: 0; padding: 0; margin: 0; width
 .pm-also-x { min-width: 44px; min-height: 44px; border: 0; background: none; color: var(--muted); font-size: 1rem; cursor: pointer; }
 #change-category-btn, #recurring-change-category-btn { color: var(--accent-dark); }   /* small link: 4.5:1 (Paola) */
 .loan-next-inst-btn { font-weight: 600; }
+
+/* ---- Groups: one rule for the whole app (owner, 2027-01-02; private spec specs/design-system.md § Groups) ----
+   Can the person open the group, or do something to it as a whole? No: a TITLE over a list, small dark capitals with no fill.
+   Yes: a CARD, a soft grey under the whole group. No border round either, and no box inside a card: thin lines only.
+   A new group gets one of these classes, or its own class is added here. */
+.budgets-group-head, .accounts-group-title, .md-head, .projection-type-heading, .day-head, #recurring-body .breakdown-section h3 {
+  margin: 28px 0 4px; font-size: 0.8125rem; font-weight: 600; line-height: 1.3; text-transform: uppercase; letter-spacing: 0.04em; color: var(--text); }
+.day-head .day-total { font-size: 0.875rem; letter-spacing: 0; }
+.accounts-group-title:first-child { margin-top: 16px; }
+.budgets-group-head:first-child, .projection-type-heading:first-child, .day-head:first-child { margin-top: 2px; }
+.recurring-kind-title + .breakdown-section { margin-top: 12px; }
+#recurring-body .breakdown-section h3 { margin-top: 0; }
+.md-head + .more-list-item.md-row.md-row.md-row { border-top: 0; }   /* no line under a title (stronger than the rows' own line) */
+/* the last row of a group draws no line above the next title */
+:is(.entry, .budget-row, .recurring-row, .more-list-item):has(+ :is(.budgets-group-head, .accounts-group-title, .md-head, .projection-type-heading, .day-head)) { border-bottom: 0; }
+
+.fold-card, .tidy-group, .noacct-month, .rates-group, .expected-recurring-group, .stmt-group, .be-kind, .budgets-later, .bill-item, .business-company, .business-cur-card, .xp-row {
+  margin: 0 0 12px; background: var(--surface); border-radius: var(--r-md); }
+.fold-card, .noacct-month, .rates-group, .expected-recurring-group, .stmt-group, .be-kind, .budgets-later, .business-company { padding: 0 12px; }
+.tidy-group:not(.divide-group), .noacct-month { padding: 10px 12px; }
+.budgets-later, .friends-hidden-box, .accounts-group-title ~ .fold-card { margin-top: 18px; }
+/* its head: the whole top of the card is the tap */
+.fold-head, .fold-card > .more-list-item, .rates-group-head, .expected-recurring-summary, .budgets-later-head, .stmt-group > summary, .be-kind > summary {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px; box-sizing: border-box; width: calc(100% + 24px); min-height: 44px;
+  margin: 0 -12px; padding: 10px 12px; border: 0; background: none; font: inherit; color: var(--text); text-align: left; cursor: pointer; }
+.fold-head, .stmt-group > summary { font-size: 0.875rem; font-weight: 600; }
+.budgets-later-head { font-weight: 600; }
+.xp-row .xp-main { border-bottom: 0; }
+.stmt-group > summary, .be-kind > summary { list-style: none; justify-content: flex-start; flex-wrap: nowrap; }
+.stmt-group > summary::-webkit-details-marker, .be-kind > summary::-webkit-details-marker { display: none; }
+.fold-head.stmt-inbox-earlier-toggle { width: 100%; margin: 0; padding: 10px 0; }   /* inside the Inbox's own list */
+.be-kind > summary { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 10px; }   /* name, its grey line under it, the arrow beside both */
+.be-kind > summary::after { grid-column: 2; grid-row: 1 / span 2; }
+.be-kind > summary > * { grid-column: 1; }
+.stmt-group > summary > .stmt-count { flex: none; margin-left: 0; white-space: nowrap; }
+.business-company { padding-top: 12px; }
+.expected-recurring-amount { margin-left: auto; }
+.rates-group-head > .recurring-row-amount { margin-left: auto; }
+/* what it opens */
+.fold-card > :not(.more-list-item):not(.fold-head):last-child:not([hidden]), .stmt-group[open], .be-kind[open], .expected-recurring-detail, .rates-history, .business-company { padding-bottom: 12px; }
+.fold-card .recurring-row:last-child { border-bottom: 0; }
+/* a group inside a group is only set off by a line */
+:is(.fold-card, .stmt-group, .business-company) .accounts-group-title { margin: 16px 0 4px; }
+:is(.fold-card, .stmt-group, .business-company) :is(.fold-card, .stmt-group) { margin: 0 -12px; padding: 0 12px; border-radius: 0; background: none; }
+.stmt-group .stmt-group > summary { border-top: 1px solid var(--border); margin: 0; padding: 10px 0; width: 100%; }
+/* buttons and boxes to type in stay white on the grey */
+:is(.stmt-group, .be-kind, .fold-card, .tidy-group, .noacct-month, .bill-item, .rates-group, .business-company) :is(.stmt-choice:not(.on), .tag-chip:not(.selected), .be-why-opt:not(.on), .welcome-choice:not(.active)) { background: var(--card); }
+
+/* The one arrow (§ Groups): down = it opens here, up = it is open. Going to another screen keeps its ›. */
+.open-arrow, .stmt-group > summary::after, .be-kind > summary::after {
+  content: ""; display: inline-block; flex: none; box-sizing: border-box; width: 9px; height: 9px; margin: -4px 3px 0 10px;
+  border: solid var(--muted); border-width: 0 2px 2px 0; transform: rotate(45deg); transition: transform .15s; }
+.stmt-group > summary::after, .be-kind > summary::after { margin-left: auto; }
+[aria-expanded="true"] .open-arrow, .md-fold:has([aria-expanded="true"]) .open-arrow, .stmt-group[open] > summary::after, .be-kind[open] > summary::after {
+  transform: rotate(-135deg); margin-top: 5px; }
+.md-fold .open-arrow { pointer-events: none; }

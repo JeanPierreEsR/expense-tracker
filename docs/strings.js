@@ -4397,7 +4397,7 @@
     "rt.wa.sendOpen": { en: "Paste it in your WhatsApp chat with JP. When JP says it's ready, tap Open the bot and send the \"hola\": it will show you how it works.", es: "Pégalo en tu chat de WhatsApp con JP. Cuando te diga que está listo, toca Abrir el bot y envía el \"hola\": te mostrará cómo funciona." },
     "rt.wa.noCode": { en: "The bot is on, but its code is not ready yet. Close this screen and open it again in a minute.", es: "El bot está activado, pero su código aún no está listo. Cierra esta pantalla y vuelve a abrirla en un minuto." },
     "rt.noacct.intro": { en: "You will give the account or card to entries saved without one.", es: "Pondrás la cuenta o tarjeta a movimientos guardados sin una." },
-    "rt.noacct.open": { en: "Tap the month to see its entries one by one.", es: "Toca el mes para ver sus movimientos uno por uno." },
+    "rt.noacct.open": { en: "Tap “Show the entries” to see them one by one.", es: "Toca “Ver los movimientos” para verlos uno por uno." },
     "rt.noacct.month": { en: "Entries are grouped by month, newest first.", es: "Los movimientos están agrupados por mes, del más reciente al más antiguo." },
     "rt.noacct.allMonth": { en: "If they were all paid with the same account, pick it here and every entry of the month gets it.", es: "Si todos se pagaron con la misma cuenta, elígela aquí y cada movimiento del mes la recibe." },
     "rt.noacct.pick": { en: "Or pick the account of each entry here.", es: "O elige aquí la cuenta de cada movimiento." },

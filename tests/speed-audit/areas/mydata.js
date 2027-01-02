@@ -153,7 +153,7 @@ async function run(copyName) {
       await maybe("#tidy-apply-all-btn", "Tidy: Apply all");
       await confirm("Tidy: confirm Apply all");
       await sleep(1500);
-      await maybe(".noacct-month-head", "Tidy: open a month of Entries with no account");
+      await maybe(".noacct-lines", "Tidy: open a month of Entries with no account");
       if (await vis(".noacct-month-select")) await s.pick(V(".noacct-month-select"), { index: 1 }, "Tidy: pick one account for a whole month");
       if (await vis("#noacct-list select:not(.noacct-month-select)")) await s.pick(V("#noacct-list select:not(.noacct-month-select)"), { index: 1 }, "Tidy: pick an account for one entry");
       await maybe("#noacct-save:not([disabled])", "Tidy: Save accounts");
