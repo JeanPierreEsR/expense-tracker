@@ -19,7 +19,11 @@
     "review.asked": { en: "You asked where this is.", es: "Preguntaste dónde está." },
     "review.onlyWelcome": { en: "This happens during the welcome. Tap Start again to go back to it.", es: "Esto pasa durante la bienvenida. Toca Empezar de nuevo para volver a ella." },
     "review.closeFirst": { en: "Close the tutorial or window that is open first.", es: "Primero cierra el tutorial o la ventana que está abierta." },
-    "review.fill": { en: "Fill this in for me", es: "Llénalo por mí" },
+    "review.fill": { en: "Fill in step {n} for me", es: "Llena el paso {n} por mí" },
+    "review.fillOnly": { en: "Only this step of the welcome. What you already filled in stays.", es: "Solo este paso de la bienvenida. Lo que ya llenaste se queda." },
+    "review.fill2": { en: "Picks: full-time work, pets, going out and subscriptions.", es: "Marca: trabajo a tiempo completo, mascotas, salidas y suscripciones." },
+    "review.fill3": { en: "Adds three accounts: BCP in soles (1234, with Yape), BCP in dollars (4321) and an Interbank credit card (5678). Also the name Ana Torres Demo.", es: "Agrega tres cuentas: BCP en soles (1234, con Yape), BCP en dólares (4321) y una tarjeta de crédito Interbank (5678). También el nombre Ana Torres Demo." },
+    "review.fill4": { en: "Picks two platforms: Hapi and Fintual.", es: "Marca dos plataformas: Hapi y Fintual." },
     "review.here": { en: "Comment on this screen", es: "Comentar esta pantalla" },
     "review.comment": { en: "Your comment", es: "Tu comentario" },
     "review.commentAt": { en: "Screen: {where}", es: "Pantalla: {where}" },
@@ -42,7 +46,7 @@
     "review.a1": { en: "Look at the first screen. Is it clear what it asks and why?", es: "Mira la primera pantalla. ¿Se entiende qué pide y para qué?" },
     "review.a2": { en: "Tell the app about your life: you work full-time, have a dog, and go out on weekends.", es: "Cuéntale a la app cómo es tu vida: trabajas a tiempo completo, tienes un perro y sales los fines de semana." },
     "review.a3": { en: "Add one account by hand: BCP savings in soles, ending in 1234. You use it with Yape.", es: "Agrega una cuenta a mano: ahorros BCP en soles, termina en 1234. La usas con Yape." },
-    "review.a4": { en: "For the other accounts, open this menu and tap \"Fill this in for me\". Check the result, then finish the welcome.", es: "Para las demás cuentas, abre este menú y toca \"Llénalo por mí\". Revisa cómo quedó y termina la bienvenida." },
+    "review.a4": { en: "For the other accounts, open this menu on that step and tap \"Fill in step 3 for me\". Check the result, then finish the welcome.", es: "Para las demás cuentas, abre este menú en ese paso y toca \"Llena el paso 3 por mí\". Revisa cómo quedó y termina la bienvenida." },
     "review.a5": { en: "The last question is about sharing. Is it clear what is shared and with whom?", es: "La última pregunta es sobre compartir. ¿Queda claro qué se comparte y con quién?" },
     "review.a6": { en: "Take the tour. Which cards would you drop?", es: "Haz el recorrido. ¿Qué tarjetas quitarías?" },
     "review.a7": { en: "Tap Start again and skip everything you can. Does Home still make sense?", es: "Toca Empezar de nuevo y salta todo lo que puedas. ¿Inicio se sigue entendiendo?" },
@@ -104,7 +108,7 @@
     return [base, sheetTitle.trim().slice(0, 60), tutorial ? "“" + tutorial.textContent.trim().slice(0, 80) + "”" : ""].filter(Boolean).join(" › ");
   }
 
-  // ---- "Fill this in for me": the welcome's step on screen, with Ana's made-up answers. What was typed by hand stays. ----
+  // ---- "Fill in step n for me" (the button says what it adds: keep review.fill2-4 in step with this): the welcome's step on screen, with Ana's made-up answers. What was typed by hand stays. ----
   const canFill = () => welcomeOpen() && welcome_ && !welcome_.done && welcome_.step >= 2 && welcome_.step <= 4 &&
     document.getElementById("welcome-saving").hidden && document.getElementById("welcome-tour").hidden;
   function fill() {
@@ -231,7 +235,10 @@
     if (note) { const n = el("p", "review-note", note); n.setAttribute("role", "status"); panel.appendChild(n); }
     if (byHand) { const t = el("textarea"); t.rows = 6; t.readOnly = true; t.value = byHand; panel.appendChild(t); }
     panel.appendChild(el("p", "hint", tr("review.who." + kind)));
-    if (canFill()) panel.appendChild(button("primary", tr("review.fill"), fill));
+    if (canFill()) {
+      panel.appendChild(button("primary", tr("review.fill", { n: welcome_.step }), fill));
+      panel.appendChild(el("p", "hint", tr("review.fill" + welcome_.step) + " " + tr("review.fillOnly")));
+    }
     panel.appendChild(button("add-inline review-here", tr("review.here"), () => write("here")));
     if (writing === "here") panel.appendChild(writeBox("here"));
     // About a screen, not a to-do: the ones about the screen on show first.

@@ -76,7 +76,7 @@ test("the to-do menu: both starting points, comments that stay, and the real cop
     assert.ok(await page.evaluate(() => document.getElementById("welcome-overlay").getBoundingClientRect().top >= document.getElementById("review-bar").getBoundingClientRect().bottom));
     await page.evaluate(() => { showWelcomeStep_(3); });
     await openMenu();
-    await (await menuButton("review.fill")).click();
+    await (await menuButton("review.fill", { n: 3 })).click();
     assert.equal(await page.evaluate(() => welcome_.accounts.length), 3);
     assert.ok(await page.evaluate(() => !!welcome_.links.yape_pen));
     // A tick and a comment, which says where it was written.
