@@ -121,9 +121,8 @@ function buildMonthlySeries_(categoryIds, excludeRecurringIds) {
     splitSumByEntry[s.entry_id] = (splitSumByEntry[s.entry_id] || 0) + Number(s.amount);
   });
   var recurringSplitSums = getRecurringExpenseSplitSums_();
-  var recurringByCategory = {};
+  var recurringByCategory = {}, itemById = {};
   getRecurringExpenseRows_().forEach(function (r) {
-    if (!wanted[r.category_id]) return;
     // "What if these programmed items were deleted?" (previewProgrammedDelete): they explain no payment, so those fall into the series.
     if (excludeRecurringIds && excludeRecurringIds.indexOf(String(r.id)) !== -1) return;
     // A PAUSED item (Active off) projects nothing, but its past payments are still
@@ -131,7 +130,8 @@ function buildMonthlySeries_(categoryIds, excludeRecurringIds) {
     // (owner's rule, 2026-10-19). An ended item (end date) already keeps matching
     // up to its end date; this treats a paused one the same way.
     var asHistory = String(r.active) === 'false' ? Object.assign({}, r, { active: 'true' }) : r;
-    (recurringByCategory[r.category_id] = recurringByCategory[r.category_id] || []).push(asHistory);
+    itemById[r.id] = asHistory;
+    if (wanted[r.category_id]) (recurringByCategory[r.category_id] = recurringByCategory[r.category_id] || []).push(asHistory);
   });
   var ratesByCurrency = buildRatesByCurrency_();
   function toPen_(amount, currency, dateStr) {
@@ -157,6 +157,12 @@ function buildMonthlySeries_(categoryIds, excludeRecurringIds) {
         if (matched[e.id]) return;
         if (entryMatchesRecurringOccurrence_(e, r, occ, splitSumByEntry, recurringSplitSums)) matched[e.id] = true;
       });
+    });
+    // A payment linked to an item of ANOTHER category is that item's too: counted here as well, it would be expected twice.
+    typed.forEach(function (e) {
+      var r = e.recurring_expense_id && itemById[e.recurring_expense_id];
+      if (!r || matched[e.id] || r.category_id === id) return;
+      if (entryMatchesRecurringOccurrence_(e, r, recurringExpenseOccurrencesInRange_(r, shiftIsoDays_(e.date, -62), shiftIsoDays_(e.date, 62)), splitSumByEntry, recurringSplitSums)) matched[e.id] = true;
     });
     var totals = {}, annual = {};
     typed.forEach(function (e) {

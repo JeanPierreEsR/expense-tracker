@@ -11224,6 +11224,7 @@ function removeMoneyItem_(id) {
 
 // What has to refresh once a money save has landed (the screens show the server's truth, not a guess).
 async function afterMoneySaved_(item) {
+  if (moneyHooks_[item.action]) { await moneyHooks_[item.action].after(item); return; }
   const ctx = item.ctx || {};
   if (["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "updateSettlement", "recordRepayment"].includes(item.action)) {
     // The other screens' lists in ONE call (Speed Batch 4), asked for below as before.
@@ -11256,6 +11257,7 @@ async function afterMoneySaved_(item) {
 // screen (when it stays open) show, with the same payloads they ask with (the Loans list asks withUnreadable: it was missed until
 // Speed Batch 4, 2026-12-17, so the brought-back list was never used).
 function moneyThenReads_(item) {
+  if (moneyHooks_[item.action]) return [];
   const ctx = item.ctx || {};
   if (["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "updateSettlement", "recordRepayment"].includes(item.action)) {
     const detailOpen = ctx.friendId && !document.getElementById("loan-detail-modal-backdrop").hidden && loanDetailScope_.friendId === ctx.friendId;
@@ -11264,6 +11266,10 @@ function moneyThenReads_(item) {
   }
   return [["listEntries", { limit: entriesShown + 1 }]];   // (only the list on screen: more reads make the save land later)
 }
+
+// A save of another kind that uses this line registers what to do with it here, by action: { after: the refresh, landed(item, result): at
+// once when the server has it, done: the closing toast's text key, reopen(item): "Show me" of a refused one } (category-divide.js).
+const moneyHooks_ = {};
 
 let moneyFlushing_ = false;
 const moneyStillSaving_ = () => getMoneyQueue_().some((q) => q.status === "saving" && !q.waitingNet);
@@ -11288,6 +11294,8 @@ async function flushMoneyQueue_() {
         continue;
       }
       removeMoneyItem_(item.id);
+      const hook = moneyHooks_[item.action];
+      if (hook && hook.landed) hook.landed(item, result);
       if (guided_ && guided_.moneyId === item.id) guided_.moneyLanded = { overpaid: (result && result.overpaid) || 0 };
       if (item.action === "recordRepayment") {   // the closing toast names the extra: its amount, and its category when one was picked
         const pl = item.payload || {};
@@ -11311,7 +11319,7 @@ async function flushMoneyQueue_() {
       } else if (moneyStillSaving_()) {
         showToast_(tr("common.savingToast"), true);   // the next one is on its way: "Saved" waits for it
       } else {
-        showToast_(tr("common.savedToast"));
+        showToast_(tr((hook && hook.done) || "common.savedToast"));
       }
     }
     // Nothing more on its way (failed, or waiting for the connection: the amber bar / the red bar say so): "Saving…" goes.
@@ -11323,7 +11331,7 @@ async function flushMoneyQueue_() {
 
 // Tapping the banner when a money save failed: the reason, then "try again" or "throw it away" — nothing is dropped silently.
 // A loan, forgiving or exchange reopens in its own form with what was typed and the reason; the rest can only be tried again.
-const MONEY_REOPENABLE_ = ["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "recordCurrencyExchange"];
+const MONEY_REOPENABLE_ = ["addLoan", "updateLoan", "forgiveLoan", "forgiveLoans", "recordCurrencyExchange", "divideCategory"];
 // A forgiving saved before its form could be kept (no loan / debts in its item) only offers try again.
 const moneyNoForm_ = (item) => (item.action === "forgiveLoan" && !(item.ctx && item.ctx.loan)) || (item.action === "forgiveLoans" && !(item.ctx && item.ctx.all));
 let moneyReopen_ = null;   // { id, kind }: the failed item whose form is open now; the next save of that kind replaces it
@@ -11335,6 +11343,7 @@ function takeMoneyReopen_(kind) {
 }
 
 function reopenMoneyItem_(item) {
+  if (moneyHooks_[item.action]) { moneyHooks_[item.action].reopen(item); return; }
   const p = item.payload, ctx = item.ctx || {};
   const returnFriend = ctx.friendId ? { id: ctx.friendId, name: ctx.friendName } : null;
   const reason = item.lastError || "";
@@ -21102,7 +21111,11 @@ function renderWelcomeQuestions_() {
   const root = welcomeEl_("welcome-questions");
   I18n.applyStatic(root);
   welcomeEl_("welcome-preview-exit").textContent = tr("welcome.previewExit");
-  root.querySelectorAll("[data-welcome-lang]").forEach((b) => b.classList.toggle("active", b.dataset.welcomeLang === welcome_.lang));
+  root.querySelectorAll("[data-welcome-lang]").forEach((b) => {
+    const on = b.dataset.welcomeLang === welcome_.lang;
+    b.classList.toggle("active", on);
+    b.setAttribute("aria-pressed", String(on));   // (a screen reader hears which one is chosen)
+  });
   const box = welcomeEl_("welcome-currencies");
   box.innerHTML = "";
   renderWelcomeMain_();
@@ -21112,7 +21125,13 @@ function renderWelcomeQuestions_() {
     b.type = "button";
     b.className = "welcome-choice" + (isMain ? " active main" : welcome_.currencies.includes(code) ? " active" : "");
     b.textContent = `${isMain ? "★ " : ""}${findCurrency(code).flag} ${code}`;
-    b.addEventListener("click", () => welcomeTapCurrency_(code));
+    b.dataset.code = code;
+    b.setAttribute("aria-pressed", String(isMain || welcome_.currencies.includes(code)));
+    b.addEventListener("click", () => {
+      welcomeTapCurrency_(code);
+      const again = box.querySelector(`[data-code="${code}"]`);   // (the row was drawn again: the focus stays on the same currency)
+      if (again) again.focus({ preventScroll: true });
+    });
     box.appendChild(b);
   });
   const more = document.createElement("button");
@@ -21934,6 +21953,15 @@ waEl_("wp-back-btn").addEventListener("click", () => showWelcomeStep_(3));
 // The welcome counts every screen it shows (design review 2026-11-12: "Step 1 of 4", then an uncounted 5th, the sharing
 // question): 5 while that question is still to come, else 4.
 function welcomeSteps_() { return (perfShareState_().asked && !perfIsOwnerCopy_() ? 4 : 5) - (companyWelcome_() ? 1 : 0); }   // a company copy skips platforms
+// While the welcome or the tour covers the app, what is behind it cannot be reached, by a screen reader either (Paola, 2027-01-02). Not the
+// pop-up windows, the messages or the bars at the top: those show above it.
+{
+  const overlay = welcomeEl_("welcome-overlay");
+  const behind = () => document.querySelectorAll("body > header, #setup-screen, #loading-screen, #app, #bottom-nav, #fab-new-entry");
+  const sync = () => behind().forEach((el) => el.toggleAttribute("inert", !overlay.hidden));
+  new MutationObserver(sync).observe(overlay, { attributes: true, attributeFilter: ["hidden"] });
+  sync();
+}
 // The tour is offered, not started (owner, 2026-11-12): "Want a 1-minute tour?" Show me / Skip. Skipping ends the welcome the
 // way the tour's own end does (a reload when the answers changed the app).
 async function offerTour_(reloadAfter) {
@@ -27717,7 +27745,7 @@ function openCatModal_(cat) {
   const manageable = !!cat && cat.key !== "other";
   document.getElementById("cat-manage").hidden = !manageable;
   if (manageable) document.getElementById("cat-hide-btn").textContent = tr(catHidden_(cat) ? "categories.show" : "categories.hide");
-  document.getElementById("cat-divide-btn").hidden = !cat || cat.type !== "expense" || !divideOffered_();
+  document.getElementById("cat-divide-btn").hidden = document.getElementById("cat-divide-hint").hidden = !cat || cat.type !== "expense" || !divideOffered_();
   // Merging needs another category of the same kind to move to.
   document.getElementById("cat-merge-btn").hidden = !manageable || !meta.categories.some((c) => c.type === cat.type && c.id !== cat.id);
   updateCatPreview_();

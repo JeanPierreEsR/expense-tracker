@@ -269,9 +269,10 @@ function variablePaymentHistory_(r, categoryEntries, todayStr, splitSumByEntry, 
 // payments_used, and the plausible range amount_low..amount_high.
 function applyVariableRecurringEstimates_(rows) {
   var todayStr = formatCalendarDate_(new Date());
-  var entriesByCategory = {};
+  var entriesByCategory = {}, linked = {};
   getAllRows('Entries').forEach(function (e) {
     if (e.status !== 'confirmed') return;
+    noteLinked_(linked, e);
     (entriesByCategory[e.category_id] = entriesByCategory[e.category_id] || []).push(e);
   });
   var splitSumByEntry = {};
@@ -286,7 +287,7 @@ function applyVariableRecurringEstimates_(rows) {
     var savedFriendsShare = savedSplitSums[r.id] > 0.005 && r.base_amount > 0 ? Math.min(1, savedSplitSums[r.id] / r.base_amount) : 0;
     var ownFraction = savedFriendsShare > 0 && savedFriendsShare < 1 ? 1 - savedFriendsShare : null;
     r.own_fraction = ownFraction;
-    var found = variablePaymentHistory_(r, entriesByCategory[r.category_id] || [], todayStr, splitSumByEntry, ownFraction);
+    var found = variablePaymentHistory_(r, withLinked_(entriesByCategory[r.category_id], linked, r), todayStr, splitSumByEntry, ownFraction);
     r.payments_used = Math.min(3, found.history.length);
     r.amount_low = found.low;
     r.amount_high = found.high;
@@ -532,6 +533,17 @@ function ensureEntriesRecurringMonthColumn_() {
   var headers = getHeaders(sheet);
   if (headers.indexOf('recurring_month') === -1) sheet.getRange(1, headers.length + 1).setValue(headerAdded_('recurring_month'));
 }
+// What can pay a Programmed item: its own category's entries, and those linked to it from ANY other category ("Mark as paid…", or a
+// category divided so that the item and its payments went to different parts, 2027-01-02). noteLinked_ collects the second kind while a
+// list of entries is read; withLinked_ adds them to the category's list, each entry once.
+function noteLinked_(linked, e) {
+  if (e.status === 'confirmed' && e.recurring_expense_id) (linked[e.recurring_expense_id] = linked[e.recurring_expense_id] || []).push(e);
+}
+function withLinked_(categoryEntries, linked, r) {
+  var list = categoryEntries || [];
+  var more = (linked[r.id] || []).filter(function (e) { return e.category_id !== r.category_id; });
+  return more.length ? list.concat(more) : list;
+}
 // The month a payment linked to a Programmed item pays: the one stored with the link, else its own.
 function entryPlanMonth_(e) {
   var m = String((e && e.recurring_month) || '');
@@ -674,14 +686,15 @@ function paidOneTimeIds_(rows, splitSums) {
   if (!due.length) return paid;
   var wanted = {};
   due.forEach(function (r) { wanted[r.category_id] = true; });
-  var byCategory = {};
+  var byCategory = {}, linked = {};
   var entrySplitSums = {};
   getAllRows('Entry Splits').forEach(function (sp) { entrySplitSums[sp.entry_id] = (entrySplitSums[sp.entry_id] || 0) + Number(sp.amount); });
   getAllRows('Entries').forEach(function (e) {
+    noteLinked_(linked, e);
     if (e.status === 'confirmed' && wanted[e.category_id]) (byCategory[e.category_id] = byCategory[e.category_id] || []).push(e);
   });
   due.forEach(function (r) {
-    paid[r.id] = (byCategory[r.category_id] || []).some(function (e) {
+    paid[r.id] = withLinked_(byCategory[r.category_id], linked, r).some(function (e) {
       return entryMatchesRecurringOccurrence_(e, r, [String(r.date)], entrySplitSums, splitSums);
     });
   });
@@ -1239,9 +1252,10 @@ function convertPausedProgrammed_() {
   getAllRows('Entry Splits').forEach(function (sp) { entrySplitSums[sp.entry_id] = (entrySplitSums[sp.entry_id] || 0) + Number(sp.amount); });
   var wanted = {};
   paused.forEach(function (r) { wanted[r.category_id] = true; });
-  var byCategory = {};
+  var byCategory = {}, linked = {};
   getAllRows('Entries').forEach(function (e) {
     var cat = categories[e.category_id];
+    noteLinked_(linked, e);
     if (e.status === 'confirmed' && wanted[e.category_id] && cat && e.type === cat.type) (byCategory[e.category_id] = byCategory[e.category_id] || []).push(e);
   });
   var sheet = getSheet('Recurring Expenses');
@@ -1250,7 +1264,7 @@ function convertPausedProgrammed_() {
   paused.forEach(function (r) {
     var plan = normalizeRecurringFrequency_(r.frequency) === 'once' || (r.start_date && String(r.start_date) > today)
       ? null
-      : pausedConversionPlan_(r, byCategory[r.category_id] || [], today, entrySplitSums, recurringSplitSums);
+      : pausedConversionPlan_(r, withLinked_(byCategory[r.category_id], linked, r), today, entrySplitSums, recurringSplitSums);
     var rowIndex = plan ? findRowIndexById(sheet, headers, r.id) : -1;
     if (!plan || rowIndex === -1) { remaining.push(String(r.id)); return; }
     setCellByRow_(sheet, headers, rowIndex, 'active', 'true');
@@ -1375,9 +1389,10 @@ function stopRecurringAtLastPayment(payload) {
   var ids = ((payload && payload.ids) || []).map(String);
   var wanted = {};
   rows.forEach(function (r) { if (ids.indexOf(String(r.id)) !== -1) wanted[r.category_id] = true; });
-  var byCategory = {};
+  var byCategory = {}, linked = {};
   getAllRows('Entries').forEach(function (e) {
     var cat = categories[e.category_id];
+    noteLinked_(linked, e);
     if (e.status === 'confirmed' && wanted[e.category_id] && cat && e.type === cat.type) (byCategory[e.category_id] = byCategory[e.category_id] || []).push(e);
   });
   var sheet = getSheet('Recurring Expenses');
@@ -1390,7 +1405,7 @@ function stopRecurringAtLastPayment(payload) {
     if (!r) { skipped.push({ id: id, reason: 'missing' }); return; }
     if (normalizeRecurringFrequency_(r.frequency) === 'once') { skipped.push({ id: id, reason: 'once' }); return; }
     if (r.start_date && String(r.start_date) > today) { skipped.push({ id: id, reason: 'notStarted' }); return; }
-    var paid = paidOccurrenceDates_(r, byCategory[r.category_id] || [], today, entrySplitSums, recurringSplitSums);
+    var paid = paidOccurrenceDates_(r, withLinked_(byCategory[r.category_id], linked, r), today, entrySplitSums, recurringSplitSums);
     if (!paid.length) { skipped.push({ id: id, reason: 'neverPaid' }); return; }
     var last = paid[paid.length - 1];
     var rowIndex = findRowIndexById(sheet, headers, id);
@@ -1430,14 +1445,15 @@ function previewProgrammedDelete(payload) {
   var entrySplitSums = {};
   var wantedCats = {};
   rows.forEach(function (r) { wantedCats[r.category_id] = true; });
-  var entriesByCategory = {};
+  var entriesByCategory = {}, linked = {};
   getAllRows('Entry Splits').forEach(function (sp) { entrySplitSums[sp.entry_id] = (entrySplitSums[sp.entry_id] || 0) + Number(sp.amount); });
   getAllRows('Entries').forEach(function (e) {
     var cat = categories[e.category_id];
+    noteLinked_(linked, e);
     if (e.status === 'confirmed' && wantedCats[e.category_id] && cat && e.type === cat.type) (entriesByCategory[e.category_id] = entriesByCategory[e.category_id] || []).push(e);
   });
   var items = rows.map(function (r) {
-    var paid = normalizeRecurringFrequency_(r.frequency) === 'once' ? [] : paidOccurrenceDates_(r, entriesByCategory[r.category_id] || [], today, entrySplitSums, recurringSplitSums);
+    var paid = normalizeRecurringFrequency_(r.frequency) === 'once' ? [] : paidOccurrenceDates_(r, withLinked_(entriesByCategory[r.category_id], linked, r), today, entrySplitSums, recurringSplitSums);
     return { id: String(r.id), monthlyEffectPen: 0, lastPaid: paid.length ? paid[paid.length - 1] : '' };
   });
   var total = 0;

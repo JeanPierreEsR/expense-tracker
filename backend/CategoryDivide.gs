@@ -13,6 +13,9 @@
  * - Expenses are grouped by shop (`merchant`), else by description; those with neither come one by one. The window says which.
  * - From then on the usual guessing files new expenses by their history (CategoryGuess.gs: 2 entries, 80%), which now names the parts. A
  *   rule that pins a category (DiDi: Transport) steps aside for that history once the category was divided (`category_divided`).
+ * - A programmed item and its past payments may end in different parts (or one of them stay): those payments are then linked to the item,
+ *   or the app would stop seeing them as its payments and expect the bill again (testers 2027-01-02, #1).
+ * - Totals count the person's own share, and a refund subtracts.
  * - A budget on the category covers its parts too, in every period, and keeps the name it showed.
  */
 
@@ -91,10 +94,69 @@ function divideHint_(catKey, text) {
   return hit ? hit[0] : '';
 }
 
+// The confirmed entries of a category that pay one of its programmed items (`rows`, paused ones too: their past payments stay out of the
+// averages): [{ entry, item, month }], month = the one it pays ('yyyy-MM'). The same test every screen uses. An entry may pay several.
+function dividePayments_(rows, entries, entrySplits, itemSplits) {
+  if (!rows.length || !entries.length) return [];
+  var dates = entries.map(function (e) { return String(e.date).substring(0, 10); }).sort();
+  var from = shiftIsoDays_(dates[0], -62), to = shiftIsoDays_(dates[dates.length - 1], 62), out = [];
+  rows.forEach(function (r) {
+    var item = Object.assign({}, r, { active: 'true' });
+    var occ = recurringExpenseOccurrencesInRange_(item, from, to);
+    if (!occ.length) return;
+    entries.forEach(function (e) {
+      if (e.recurring_expense_id && e.recurring_expense_id !== r.id) return;
+      if (!entryMatchesRecurringOccurrence_(e, item, occ, entrySplits, itemSplits)) return;
+      var far = function (o) { return Math.abs(daysBetweenDates_(e.date, o)); };
+      var paid = occ.filter(function (o) { return entryMatchesRecurringOccurrence_(e, item, [o], entrySplits, itemSplits); }).sort(function (a, b) { return far(a) - far(b); })[0];
+      out.push({ entry: String(e.id), item: String(r.id), month: String(paid || e.date).substring(0, 7), linked: !!e.recurring_expense_id });
+    });
+  });
+  return out;
+}
+
+function splitSumsByEntry_() {
+  var sums = {};
+  getAllRows('Entry Splits').forEach(function (s) { sums[s.entry_id] = (sums[s.entry_id] || 0) + Number(s.amount); });
+  return sums;
+}
+
+// Links entries to programmed items (or unlinks them), in one pass: changes { entryId: { from: item id it must have now ('' = none), to,
+// month } }. Answers the ids written.
+function setEntryItemLinks_(changes) {
+  if (!Object.keys(changes).length) return [];
+  ensureEntriesRecurringLinkColumn_();
+  ensureEntriesRecurringMonthColumn_();
+  var stampCol = ensureEntriesUpdatedAtColumn_();
+  var sheet = getSheet('Entries'), headers = getHeaders(sheet), last = sheet.getLastRow();
+  if (last < 2) return [];
+  var column = function (c) { return sheet.getRange(2, c, last - 1, 1); };
+  var linkCol = headers.indexOf('recurring_expense_id') + 1, monthCol = headers.indexOf('recurring_month') + 1;
+  var ids = column(headers.indexOf('id') + 1).getValues(), dates = column(headers.indexOf('date') + 1).getValues();
+  var links = column(linkCol).getValues(), months = column(monthCol).getValues(), stamps = column(stampCol).getValues();
+  var stamp = nowStamp_(), done = [];
+  ids.forEach(function (row, i) {
+    var c = changes[String(row[0])];
+    if (!c || String(links[i][0] || '') !== String(c.from)) return;
+    var own = (dates[i][0] instanceof Date ? formatCalendarDate_(dates[i][0]) : String(dates[i][0])).substring(0, 7);
+    links[i][0] = c.to;
+    months[i][0] = c.to && c.month && c.month !== own ? c.month : '';   // only a month other than its own is kept (adminLinkEntryToRecurring)
+    stamps[i][0] = stamp;
+    done.push(String(row[0]));
+  });
+  if (!done.length) return [];
+  column(linkCol).setValues(links);
+  column(monthCol).setValues(months);
+  column(stampCol).setValues(stamps);
+  if (ROWS_MEMO_) delete ROWS_MEMO_['Entries'];
+  bumpVersion_('ENTRIES_VERSION');
+  return done;
+}
+
 /**
  * Answers { id, parts: [{ key, name, icon, existing: { id, hidden } | null, similar: { id, name, icon } | null }],
  *   groups: [{ key, by: 'shop' | 'description' | 'one', label, hint, total, entries: [{ id, date, description, amount, currency }] }],
- *   items: [{ id, name, amount, currency, hint }] (active programmed items), others: n (what would still point at it: entries waiting in
+ *   items: [{ id, name, amount, currency, hint, payments: [entry ids] }] (active programmed items), others: n (what would still point at it: entries waiting in
  *   Needs review, programmed items that ended), canHide, main }.
  */
 function getCategoryDivision(payload) {
@@ -117,38 +179,45 @@ function getCategoryDivision(payload) {
   });
 
   var rates = buildRatesByCurrency_(), main = homeCurrency_();
-  var groups = {}, order = [], others = 0;
+  var groups = {}, order = [], others = 0, mine = [], splits = splitSumsByEntry_();
   getAllRows('Entries').forEach(function (e) {
     if (String(e.category_id || '') !== id) return;
     if (e.status !== 'confirmed') { others++; return; }
+    mine.push(e);
     var shop = e.merchant ? normalizeMerchant_(e.merchant) : '';
     var key = shop.length >= 2 ? shop : followKey_(e);
     var by = shop.length >= 2 ? 'shop' : key ? 'description' : 'one';
     // The same place typed by hand and named by the bank is one group, and it is a shop.
     var k = key || 'one:' + e.id;
     var g = groups[k];
-    if (!g) { g = groups[k] = { key: k, by: by, labels: {}, total: 0, entries: [] }; order.push(g); }
+    if (!g) { g = groups[k] = { key: k, by: by, labels: {}, shops: {}, total: 0, entries: [] }; order.push(g); }
     if (by === 'shop') g.by = 'shop';
     var label = String(e.description || e.merchant || '');
     if (label) g.labels[label] = (g.labels[label] || 0) + 1;
+    if (by === 'shop') { var place = String(e.merchant).trim(); g.shops[place] = (g.shops[place] || 0) + 1; }
+    var own = ownShareOf_(e.amount, splits[e.id]);
     var rate = e.currency === main ? 1 : rateToMain_(rates, e.currency, String(e.date).substring(0, 7));
-    g.total += rate != null ? Math.abs(Number(e.amount) || 0) * rate : 0;
-    g.entries.push({ id: e.id, date: e.date, description: String(e.description || ''), amount: Number(e.amount), currency: e.currency });
+    g.total += rate != null ? own * rate : 0;
+    g.entries.push({ id: e.id, date: e.date, description: String(e.description || ''), amount: Math.round(own * 100) / 100, currency: e.currency });
   });
+  var most = function (names) { return Object.keys(names).sort(function (a, b) { return names[b] - names[a]; })[0] || ''; };
   order.forEach(function (g) {
-    g.label = Object.keys(g.labels).sort(function (a, b) { return g.labels[b] - g.labels[a]; })[0] || '';
+    g.label = (g.by === 'shop' && most(g.shops)) || most(g.labels);   // a shop's group is called by the shop, never by what one visit was for
     g.hint = divideHint_(catKey, g.key.indexOf('one:') === 0 ? '' : g.key) || divideHint_(catKey, Object.keys(g.labels).join(' '));
     g.total = Math.round(g.total * 100) / 100;
     g.entries.sort(compareEntriesRecency_);
     delete g.labels;
+    delete g.shops;
   });
   order.sort(function (a, b) { return b.entries.length - a.entries.length || b.total - a.total; });
 
-  var items = [];
-  getAllRows('Recurring Expenses').forEach(function (r) {
-    if (String(r.category_id || '') !== id) return;
+  var items = [], itemSplits = getRecurringExpenseSplitSums_(), paidBy = {};
+  var programmed = getRecurringExpenseRows_().filter(function (r) { return String(r.category_id || '') === id; });
+  dividePayments_(programmed, mine, splits, itemSplits).forEach(function (p) { (paidBy[p.item] = paidBy[p.item] || []).push(p.entry); });
+  programmed.forEach(function (r) {
     if (String(r.active).toLowerCase() === 'false') { others++; return; }
-    items.push({ id: r.id, name: String(r.description || ''), amount: Number(r.amount), currency: r.currency, hint: divideHint_(catKey, r.description) });
+    items.push({ id: r.id, name: String(r.description || ''), amount: Math.round(recurringOwnAmount_(r, itemSplits) * 100) / 100, currency: r.currency || main,
+      hint: divideHint_(catKey, r.description), payments: paidBy[String(r.id)] || [] });
   });
   return { id: id, parts: parts, groups: order, items: items, others: others, canHide: !categoryIsProtected_(cat) && !isTravelCategoryRow_(cat), main: main };
 }
@@ -206,7 +275,22 @@ function divideCategory(payload) {
   // 2. The budgets that count this category count its parts too, in every period; one with no name of its own keeps the one it showed.
   var budgets = widenBudgetsFor_(id, partIds, byId);
 
-  // 3. The expenses and the programmed items, only those still in the category.
+  // 3. A payment that will not be in the category of any item it pays is linked to one, whichever of the two moves. Before the moves: what
+  // pays an item is read while both are still here, and a save cut in half leaves a link too many, never a payment lost.
+  var payments = withRowsMemo_(function () {
+    var programmed = getRecurringExpenseRows_().filter(function (r) { return String(r.category_id || '') === id; });
+    return dividePayments_(programmed, programmed.length ? getAllRows('Entries').filter(function (e) { return e.status === 'confirmed' && String(e.category_id || '') === id; }) : [],
+      splitSumsByEntry_(), getRecurringExpenseSplitSums_());
+  });
+
+  var entryAt = {}, itemAt = {}, together = {}, links = {};
+  (payload.moves || []).forEach(function (m) { (m.ids || []).forEach(function (eid) { entryAt[String(eid)] = idOf[String(m.to)]; }); });
+  (payload.items || []).forEach(function (m) { itemAt[String(m.id)] = idOf[String(m.to)]; });
+  payments.forEach(function (p) { if (p.linked || (entryAt[p.entry] || id) === (itemAt[p.item] || id)) together[p.entry] = true; });
+  payments.forEach(function (p) { if (!together[p.entry] && !links[p.entry]) links[p.entry] = { from: '', to: p.item, month: p.month }; });
+  var linked = setEntryItemLinks_(links).map(function (eid) { return { id: eid, to: links[eid].to }; });
+
+  // 4. The expenses and the programmed items, only those still in the category.
   var changes = [];
   (payload.moves || []).forEach(function (m) {
     (m.ids || []).forEach(function (eid) { changes.push({ id: String(eid), categoryId: idOf[String(m.to)], expect: id }); });
@@ -214,19 +298,17 @@ function divideCategory(payload) {
   var done = {};
   bulkSetEntryCategories_(changes).forEach(function (eid) { done[eid] = true; });
   var moved = changes.filter(function (c) { return done[c.id]; }).map(function (c) { return { id: c.id, to: c.categoryId }; });
-  var toItem = {};
-  (payload.items || []).forEach(function (m) { toItem[String(m.id)] = idOf[String(m.to)]; });
   var items = [];
-  if (Object.keys(toItem).length) {
+  if (Object.keys(itemAt).length) {
     rewriteColumn_('Recurring Expenses', 'category_id', function (v, row) {
-      var to = toItem[String(row.id)];
+      var to = itemAt[String(row.id)];
       if (!to || String(v) !== id) return v;
       items.push({ id: String(row.id), to: to });
       return to;
     }, false);
   }
 
-  // 4. Nothing left in it: out of the lists, if the person said so (never one the app itself uses).
+  // 5. Nothing left in it: out of the lists, if the person said so (never one the app itself uses).
   if (ROWS_MEMO_) ['Categories', 'Entries', 'Recurring Expenses'].forEach(function (s) { delete ROWS_MEMO_[s]; });
   var hidden = false;
   if (payload.hide === true && String(cat.hidden || '') !== 'yes' && !categoryIsProtected_(cat) && !isTravelCategoryRow_(cat)) {
@@ -239,7 +321,7 @@ function divideCategory(payload) {
   if (ROWS_MEMO_) delete ROWS_MEMO_['Categories'];
   bumpStructureVersion_();
   return { moved: moved.length, parts: names, hidden: hidden,
-    undo: { id: id, entries: moved, items: items, created: rows.map(function (r) { return String(r.id); }), shown: show, budgets: budgets, hidden: hidden, mark: !already } };
+    undo: { id: id, entries: moved, items: items, links: linked, created: rows.map(function (r) { return String(r.id); }), shown: show, budgets: budgets, hidden: hidden, mark: !already } };
 }
 
 function setCategoryCell_(headers, id, col, value) {
@@ -289,6 +371,9 @@ function undoDivideCategory(undo) {
   var item = {};
   (undo.items || []).forEach(function (r) { item[String(r.id)] = String(r.to); });
   if (Object.keys(item).length) rewriteColumn_('Recurring Expenses', 'category_id', function (v, row) { return item[String(row.id)] === String(v) ? id : v; }, false);
+  var unlink = {};
+  (undo.links || []).forEach(function (l) { unlink[String(l.id)] = { from: String(l.to), to: '' }; });
+  setEntryItemLinks_(unlink);
   ['Budgets', 'Budget History'].forEach(function (sheet) {
     ['category_id', 'name'].forEach(function (col) {
       var want = {}, any = false;

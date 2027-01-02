@@ -3236,7 +3236,7 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .app-undo-toast { display: flex; align-items: center; gap: 12px; text-align: left; width: max-content; transform: translateX(-50%) translateY(var(--drag-y, 0px)); transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.25s ease; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
 .app-undo-toast.is-dragging { transition: none; }
 .app-undo-toast.is-leaving { transition: transform 0.2s ease-in, opacity 0.2s ease-in; }
-.app-undo-btn { background: none; border: 0; color: var(--accent-border); font: inherit; font-weight: 600; padding: 4px 2px; cursor: pointer; white-space: nowrap; }
+.app-undo-btn { background: none; border: 0; color: var(--accent-border); font: inherit; font-weight: 600; min-height: 44px; min-width: 44px; margin: -8px -8px -8px 0; padding: 0 8px; cursor: pointer; white-space: nowrap; }   /* a full 44px to tap, without a taller message */
 /* Dividing a category (category-divide.js) */
 .divide-part small { display: block; margin: 0; }
 .divide-add { display: flex; gap: 8px; align-items: center; }

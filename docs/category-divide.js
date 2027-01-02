@@ -1,7 +1,8 @@
 // Dividing a broad category into separate ones (owner's design, 2027-01-01; backend/CategoryDivide.gs). Two steps in one sheet: which
 // parts, then where each past expense goes (grouped by shop or description, each one changeable on its own). One save, with Undo.
 // Opened from a category's window in More → Categories, or from Home's suggestion (homeSuggestion_ in app.js, divideSuggestion_ below).
-/* global tr, meta, callApi, escapeHtml, I18n, saveBehindScreen_, showUndoToast_, nsWhat_, bringModalToFront_, loadMeta, allRefreshed_ */
+// The save waits in the phone's own line (queueMoneyAction_), so it survives closing the app (owner, 2027-01-02).
+/* global tr, meta, callApi, escapeHtml, I18n, queueMoneyAction_, moneyHooks_, newRequestId_, showUndoToast_, nsWhat_, bringModalToFront_, loadMeta, allRefreshed_ */
 (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -15,6 +16,7 @@
   let s = null;      // the window's state; null = closed
   let opening = 0;   // an answer that arrives after the window was closed or reopened is ignored
 
+  // kept: the window as it was left, for a save that failed ({ step, opts, group, one, item, hide, replaces: the failed save, reason }).
   async function open(cat, kept) {
     if (!cat) return;
     const mine = ++opening;
@@ -29,7 +31,8 @@
     try { data = await callApi("getCategoryDivision", { id: cat.id }); }
     catch (err) { if (mine === opening) $("divide-body").innerHTML = `<p class="hint error-text" role="alert">${escapeHtml(err.message)}</p>`; return; }
     if (mine !== opening || $("divide-backdrop").hidden) return;
-    s = { cat, data, step: 1, opts: [], group: {}, one: {}, item: {}, hide: true };
+    s = { cat, data, step: 1, opts: [], group: {}, one: {}, item: {}, hide: true, payer: {}, replaces: (kept && kept.replaces) || "" };
+    data.items.forEach((r) => (r.payments || []).forEach((id) => { if (!s.payer[id]) s.payer[id] = r; }));
     const hinted = new Set(data.groups.concat(data.items).map((g) => g.hint).filter(Boolean));
     data.parts.forEach((p) => {
       const on = hinted.has(p.key) || (!data.groups.length && !data.items.length);
@@ -38,6 +41,7 @@
     });
     if (kept) Object.assign(s, { step: kept.step, opts: kept.opts, group: kept.group, one: kept.one, item: kept.item, hide: kept.hide });   // a save that failed: as it was left
     draw();
+    if (kept && kept.reason) $("divide-error").textContent = kept.reason;
   }
   function close() { opening++; s = null; $("divide-backdrop").hidden = true; }
 
@@ -45,9 +49,23 @@
   const hasAny = () => s.data.groups.length > 0 || s.data.items.length > 0;
   const valid = (ref) => !!ref && picked().some((o) => o.ref === ref);
   const hintRef = (hint) => { const o = hint && picked().find((x) => x.part === hint); return o ? o.ref : ""; };
-  const groupRef = (g) => { const c = s.group[g.key]; return c === undefined ? hintRef(g.hint) : valid(c) ? c : ""; };
-  const entryRef = (g, e) => { const c = s.one[e.id]; return c === undefined ? groupRef(g) : valid(c) ? c : ""; };
-  const itemRef = (r) => { const c = s.item[r.id]; return c === undefined ? hintRef(r.hint) : valid(c) ? c : ""; };
+  const ok = (ref) => (valid(ref) ? ref : "");
+  // What the person chose comes first. A programmed expense and its past payments go together: with no choice of its own, each follows the
+  // other's (testers 2027-01-02, #1); then the app's own suggestion.
+  const chosen = (g, e) => (s.one[e.id] !== undefined ? s.one[e.id] : s.group[g.key]);
+  const entryRef = (g, e) => {
+    const c = chosen(g, e), r = s.payer[e.id];
+    if (c !== undefined) return ok(c);
+    if (r && s.item[r.id] !== undefined) return ok(s.item[r.id]);
+    return hintRef(g.hint) || (r ? hintRef(r.hint) : "");
+  };
+  const itemRef = (r) => {
+    if (s.item[r.id] !== undefined) return ok(s.item[r.id]);
+    const pays = s.data.groups.flatMap((g) => g.entries.filter((e) => s.payer[e.id] === r).map((e) => ({ hint: g.hint, c: chosen(g, e) })));
+    const c = pays.find((p) => p.c !== undefined);
+    return c ? ok(c.c) : hintRef(r.hint) || pays.map((p) => hintRef(p.hint)).find(Boolean) || "";
+  };
+  const money = (amount, currency) => formatAmount(Math.abs(amount), currency, amount < 0 ? "−" : "");   // (a refund subtracts)
   const options = (ref, mixed) => (mixed ? `<option value="mixed" selected>${escapeHtml(tr("divide.mixed"))}</option>` : "")
     + `<option value=""${!mixed && !ref ? " selected" : ""}>${escapeHtml(tr("divide.stay", { name: s.cat.name }))}</option>`
     + picked().map((o) => `<option value="${escapeHtml(o.ref)}"${!mixed && o.ref === ref ? " selected" : ""}>${escapeHtml((o.icon ? o.icon + " " : "") + o.name)}</option>`).join("");
@@ -82,32 +100,46 @@
     }
     return true;
   }
+  const linesHtml = (g) => `<ul class="tidy-samples">${g.entries.map((e) => `<li class="divide-line"><span>${escapeHtml(dateOf(e.date))}${e.description && e.description !== g.label ? " · " + escapeHtml(e.description) : ""}</span><span>${escapeHtml(money(e.amount, e.currency))}</span>`
+    + `<select class="divide-select" data-for="entry" data-entry="${escapeHtml(e.id)}" aria-label="${escapeHtml(tr("divide.where", { name: dateOf(e.date) }))}">${options(entryRef(g, e))}</select></li>`).join("")}</ul>`;
+  const linesWord = (g) => tr(g.open ? "tidy.hideLines" : "tidy.showLines");
+  const nameOf = (g) => g.label || tr("divide.noDescription");
+  const groupOptions = (g) => { const refs = new Set(g.entries.map((e) => entryRef(g, e))); return options([...refs][0], refs.size > 1); };
   const BY = { shop: "divide.byShop", description: "divide.byDescription", one: "divide.oneByOne" };
   function drawPlaces() {
     const { groups, items, main } = s.data;
     const row = (g) => {
-      const refs = new Set(g.entries.map((e) => entryRef(g, e)));
       const many = g.entries.length > 1;
       const meta1 = many ? tr("divide.count", { n: g.entries.length }) : dateOf(g.entries[0].date);
       return `<div class="tidy-group" data-group="${escapeHtml(g.key)}"><div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(g.label || tr("divide.noDescription"))}</span>`
-        + `<span class="tidy-group-total">${escapeHtml(many || !g.entries[0].currency ? formatAmount(g.total, main) : formatAmount(Math.abs(g.entries[0].amount), g.entries[0].currency))}</span></div>`
+        + `<span class="tidy-group-total">${escapeHtml(many || !g.entries[0].currency ? money(g.total, main) : money(g.entries[0].amount, g.entries[0].currency))}</span></div>`
         + `<div class="hint tidy-group-meta">${escapeHtml(meta1)}</div>`
-        + `<select class="divide-select" data-for="group" aria-label="${escapeHtml(tr("divide.where", { name: g.label || tr("divide.noDescription") }))}">${options([...refs][0], refs.size > 1)}</select>`
-        + (many ? `<button type="button" class="add-inline divide-lines" aria-expanded="${!!g.open}">${escapeHtml(tr(g.open ? "tidy.hideLines" : "tidy.showLines"))}</button>` : "")
-        + (g.open ? `<ul class="tidy-samples">${g.entries.map((e) => `<li class="divide-line"><span>${escapeHtml(dateOf(e.date))}${e.description && e.description !== g.label ? " · " + escapeHtml(e.description) : ""}</span><span>${escapeHtml(formatAmount(Math.abs(e.amount), e.currency))}</span>`
-          + `<select class="divide-select" data-for="entry" data-entry="${escapeHtml(e.id)}" aria-label="${escapeHtml(tr("divide.where", { name: dateOf(e.date) }))}">${options(entryRef(g, e))}</select></li>`).join("")}</ul>` : "") + "</div>";
+        + `<select class="divide-select" data-for="group" aria-label="${escapeHtml(tr("divide.where", { name: nameOf(g) }))}">${groupOptions(g)}</select>`
+        + (many ? `<button type="button" class="add-inline divide-lines" aria-expanded="${!!g.open}" aria-label="${escapeHtml(linesWord(g) + ": " + nameOf(g))}">${escapeHtml(linesWord(g))}</button>` : "")
+        + (g.open ? linesHtml(g) : "") + "</div>";
     };
     const sections = ["shop", "description", "one"].map((by) => {
       const list = groups.filter((g) => g.by === by);
       return list.length ? `<h3>${escapeHtml(tr(BY[by]))}</h3>${list.map(row).join("")}` : "";
     });
-    if (items.length) sections.push(`<h3>${escapeHtml(tr("divide.items"))}</h3>` + items.map((r) => `<div class="tidy-group"><div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(r.name || tr("divide.noDescription"))}</span><span class="tidy-group-total">${escapeHtml(formatAmount(Math.abs(r.amount), r.currency))}</span></div>`
+    if (items.length) sections.push(`<h3>${escapeHtml(tr("divide.items"))}</h3>` + (items.some((r) => (r.payments || []).length) ? `<p class="hint">${escapeHtml(tr("divide.itemsHint"))}</p>` : "") + items.map((r) => `<div class="tidy-group"><div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(r.name || tr("divide.noDescription"))}</span><span class="tidy-group-total">${escapeHtml(money(r.amount, r.currency))}</span></div>`
       + `<select class="divide-select" data-for="item" data-item="${escapeHtml(r.id)}" aria-label="${escapeHtml(tr("divide.where", { name: r.name }))}">${options(itemRef(r))}</select></div>`).join(""));
     const top = $("divide-sheet").scrollTop;
     $("divide-body").innerHTML = `<p class="hint">${escapeHtml(tr("divide.hint2"))}</p>${sections.join("")}<p class="hint" id="divide-left" role="status"></p>`
       + `<label class="checkbox-row" id="divide-hide-row"><input type="checkbox" id="divide-hide"${s.hide ? " checked" : ""}><span>${escapeHtml(tr("divide.hide", { name: s.cat.name }))}</span></label>`
       + `<p class="hint">${escapeHtml(tr("divide.undoNote"))}</p>`;
     $("divide-sheet").scrollTop = top;
+    count();
+  }
+  // After a choice, the other lists that follow it are put right where they are: drawing the screen again lost the place of a screen reader.
+  function follow(touched) {
+    $("divide-body").querySelectorAll(".divide-select").forEach((sel) => {
+      if (sel === touched) { const m = sel.querySelector('option[value="mixed"]'); if (m) m.remove(); return; }
+      const box = sel.closest("[data-group]"), g = box && s.data.groups.find((x) => x.key === box.dataset.group);
+      const html = sel.dataset.for === "item" ? options(itemRef(s.data.items.find((r) => String(r.id) === sel.dataset.item)))
+        : sel.dataset.for === "group" ? groupOptions(g) : options(entryRef(g, g.entries.find((e) => String(e.id) === sel.dataset.entry)));
+      sel.innerHTML = html;
+    });
     count();
   }
   const staying = () => s.data.groups.reduce((n, g) => n + g.entries.filter((e) => !entryRef(g, e)).length, 0);
@@ -124,17 +156,34 @@
     if (t.dataset.opt !== undefined) { s.opts[Number(t.dataset.opt)].on = t.checked; return; }
     if (t.id === "divide-hide") { s.hide = t.checked; return; }
     if (!t.dataset.for || t.value === "mixed") return;
-    if (t.dataset.for === "item") { s.item[t.dataset.item] = t.value; count(); return; }
+    if (t.dataset.for === "item") { s.item[t.dataset.item] = t.value; follow(t); return; }
     const g = s.data.groups.find((x) => x.key === t.closest("[data-group]").dataset.group);
     if (t.dataset.for === "entry") s.one[t.dataset.entry] = t.value;
     else { s.group[g.key] = t.value; g.entries.forEach((e) => { delete s.one[e.id]; }); }
-    drawPlaces();
+    follow(t);
   });
   $("divide-body").addEventListener("click", (ev) => {
     if (!s) return;
-    if (ev.target.closest("#divide-add")) { $("divide-error").textContent = ""; if (addTyped()) drawParts(); return; }
+    if (ev.target.closest("#divide-add")) {
+      $("divide-error").textContent = "";
+      if (!addTyped()) return;
+      const name = $("divide-name").value.replace(/\s+/g, " ").trim().toLowerCase();
+      drawParts();
+      const at = s.opts.findIndex((o) => o.on && String(o.name).toLowerCase() === name);
+      if (at >= 0) $("divide-body").querySelector(`[data-opt="${at}"]`).focus();   // (the part just added, not the top of the page)
+      return;
+    }
     const lines = ev.target.closest(".divide-lines");
-    if (lines) { const g = s.data.groups.find((x) => x.key === lines.closest("[data-group]").dataset.group); g.open = !g.open; drawPlaces(); }
+    if (lines) {
+      const g = s.data.groups.find((x) => x.key === lines.closest("[data-group]").dataset.group);
+      g.open = !g.open;
+      const list = lines.parentElement.querySelector(".tidy-samples");
+      if (list) list.remove();
+      if (g.open) lines.insertAdjacentHTML("afterend", linesHtml(g));
+      lines.textContent = linesWord(g);
+      lines.setAttribute("aria-expanded", String(!!g.open));
+      lines.setAttribute("aria-label", linesWord(g) + ": " + nameOf(g));
+    }
   });
   // The parts are right: at least one, and a name left in the box counts as added.
   function partsOk() {
@@ -145,8 +194,17 @@
     $("divide-error").textContent = tr("divide.errPick");
     return false;
   }
-  $("divide-next").addEventListener("click", () => { if (s && partsOk()) { s.step = 2; draw(); $("divide-sheet").scrollTop = 0; } });
-  $("divide-prev").addEventListener("click", () => { if (s) { s.step = 1; draw(); $("divide-sheet").scrollTop = 0; } });
+  // The other step, from its top: the window takes the focus, so its new title is what a screen reader says next.
+  function goStep(n) {
+    s.step = n;
+    draw();
+    const sheet = $("divide-sheet");
+    sheet.scrollTop = 0;
+    sheet.tabIndex = -1;
+    sheet.focus({ preventScroll: true });
+  }
+  $("divide-next").addEventListener("click", () => { if (s && partsOk()) goStep(2); });
+  $("divide-prev").addEventListener("click", () => { if (s) goStep(1); });
   $("divide-close").addEventListener("click", close);
 
   // Every list that shows categories or sums by them.
@@ -168,14 +226,24 @@
       items: st.data.items.map((r) => ({ id: r.id, to: itemRef(r) })).filter((r) => r.to),
       hide: canHide() && st.hide
     };
+    const choices = { step: st.step, opts: st.opts, group: st.group, one: st.one, item: st.item, hide: st.hide };
     close();
-    saveBehindScreen_(async () => {
-      const res = await callApi("divideCategory", payload);
-      showUndoToast_(tr(res.moved ? "divide.done" : "divide.doneEmpty", { n: res.moved, name: cat.name, parts: res.parts.join(", ") }), () => {
-        saveBehindScreen_(() => callApi("undoDivideCategory", res.undo), refreshAll, { done: "divide.undone", what: nsWhat_("category", cat.name) });
-      });
-    }, refreshAll, { what: nsWhat_("category", cat.name), reopen: () => open(cat, st), form: "divide-backdrop" });
+    queueMoneyAction_("divideCategory", Object.assign({ _requestId: newRequestId_() }, payload), nsWhat_("category", cat.name),
+      { cat: { id: cat.id, name: cat.name }, choices }, st.replaces);
   });
+
+  // What the line does once one of these two lands, or when a refused one is opened again ("Show me").
+  moneyHooks_.divideCategory = {
+    after: refreshAll,
+    landed: (item, res) => {
+      const name = item.ctx.cat.name;
+      showUndoToast_(tr(res.moved ? "divide.done" : "divide.doneEmpty", { n: res.moved, name, parts: res.parts.join(", ") }), () => {
+        queueMoneyAction_("undoDivideCategory", res.undo, nsWhat_("category", name), {});
+      });
+    },
+    reopen: (item) => open((meta.categories || []).find((c) => c.id === item.ctx.cat.id) || item.ctx.cat, Object.assign({}, item.ctx.choices, { replaces: item.id, reason: item.lastError || "" }))
+  };
+  moneyHooks_.undoDivideCategory = { after: refreshAll, done: "divide.undone" };
 
   // Home's suggestion: one category at a time, the fullest first. Only on copies that started with the broad list, and never for a
   // category whose parts are already there (two of them or more). Travel is offered with the first trip, whatever it holds.
@@ -188,7 +256,7 @@
       .map((c) => ({ c, n: counts[c.id] || 0, trip: c.key === "travel" && trips > 0 }))
       .filter((x) => x.trip || x.n >= DIVIDE_AT).sort((a, b) => b.trip - a.trip || b.n - a.n);
     return list.map(({ c, n, trip }) => ({
-      key: "divide:" + c.id, text: trip ? tr("divide.cardTrip", { name: c.name }) : tr("divide.card", { n, name: c.name }), btn: tr("divide.cardBtn"),
+      key: "divide:" + c.id, text: trip ? tr("divide.cardTrip", { name: c.name }) : tr("divide.card", { n, name: c.name, parts: tr("divide.cardParts." + c.key) }), btn: tr("divide.cardBtn"),
       alt: { label: tr("divide.cardKeep"), go: () => {} }, go: () => open(c)
     }));
   };

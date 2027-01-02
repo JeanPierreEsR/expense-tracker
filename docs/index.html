@@ -3759,7 +3759,7 @@
     </div>
   </div>
 
-  <div id="welcome-overlay" class="welcome-overlay" hidden>
+  <div id="welcome-overlay" class="welcome-overlay" role="dialog" aria-modal="true" data-i18n-aria-label="app.title" aria-label="Expense Tracker" hidden>
     <button type="button" id="welcome-preview-exit" class="welcome-preview-exit" hidden data-i18n="welcome.previewExit">Exit preview (nothing is saved)</button>
     <div class="welcome-card">
       <div id="welcome-questions" hidden>
@@ -5256,6 +5256,7 @@
       <button type="button" class="cancel-edit-btn" id="cat-cancel-btn" data-i18n="common.cancel">Cancel</button>
       <div id="cat-manage" hidden>
         <p class="hint" data-i18n="categories.hideHint">Hide keeps past records intact but removes the category from every list you pick from. Delete removes it for good; if entries use it, you choose where they move.</p>
+        <p class="hint" id="cat-divide-hint" data-i18n="divide.openHint" hidden>Dividing creates more exact categories and moves its past expenses to them.</p>
         <button type="button" class="cancel-edit-btn" id="cat-divide-btn" data-i18n="divide.open">Divide into several categories…</button>
         <button type="button" class="cancel-edit-btn" id="cat-merge-btn" data-i18n="categories.mergeOpen">Merge into another category…</button>
         <button type="button" class="cancel-edit-btn" id="cat-hide-btn" data-i18n="categories.hide">Hide</button>
