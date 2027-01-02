@@ -19,14 +19,19 @@
     "review.asked": { en: "You asked where this is.", es: "Preguntaste dónde está." },
     "review.onlyWelcome": { en: "This happens during the welcome. Tap Start again to go back to it.", es: "Esto pasa durante la bienvenida. Toca Empezar de nuevo para volver a ella." },
     "review.closeFirst": { en: "Close the tutorial or window that is open first.", es: "Primero cierra el tutorial o la ventana que está abierta." },
-    "review.fill": { en: "Fill this in for me", es: "Llénalo por mí" },
+    "review.fill": { en: "Fill in step {n} for me", es: "Llena el paso {n} por mí" },
+    "review.fillOnly": { en: "Only this step of the welcome. What you already filled in stays.", es: "Solo este paso de la bienvenida. Lo que ya llenaste se queda." },
+    "review.fill2": { en: "Picks: full-time work, pets, going out and subscriptions.", es: "Marca: trabajo a tiempo completo, mascotas, salidas y suscripciones." },
+    "review.fill3": { en: "Adds three accounts: BCP in soles (1234, with Yape), BCP in dollars (4321) and an Interbank credit card (5678). Also the name Ana Torres Demo.", es: "Agrega tres cuentas: BCP en soles (1234, con Yape), BCP en dólares (4321) y una tarjeta de crédito Interbank (5678). También el nombre Ana Torres Demo." },
+    "review.fill4": { en: "Picks two platforms: Hapi and Fintual.", es: "Marca dos plataformas: Hapi y Fintual." },
     "review.here": { en: "Comment on this screen", es: "Comentar esta pantalla" },
     "review.comment": { en: "Your comment", es: "Tu comentario" },
     "review.commentAt": { en: "Screen: {where}", es: "Pantalla: {where}" },
     "review.save": { en: "Save comment", es: "Guardar comentario" },
-    "review.comments": { en: "My comments ({n})", es: "Mis comentarios ({n})" },
+    "review.edit": { en: "Edit", es: "Editar" },
+    "review.otherPoint": { en: "Comments from \"{point}\"", es: "Comentarios de \"{point}\"" },
     "review.delete": { en: "Delete", es: "Eliminar" },
-    "review.copy": { en: "Copy my comments", es: "Copiar mis comentarios" },
+    "review.copy": { en: "Copy my comments ({n})", es: "Copiar mis comentarios ({n})" },
     "review.copied": { en: "Copied. Paste them in the chat with Claude.", es: "Copiados. Pégalos en el chat con Claude." },
     "review.copyByHand": { en: "Select the text and copy it.", es: "Selecciona el texto y cópialo." },
     "review.notSaved": { en: "This could not be saved on this phone. Copy your comments before you leave.", es: "No se pudo guardar en este celular. Copia tus comentarios antes de salir." },
@@ -41,7 +46,7 @@
     "review.a1": { en: "Look at the first screen. Is it clear what it asks and why?", es: "Mira la primera pantalla. ¿Se entiende qué pide y para qué?" },
     "review.a2": { en: "Tell the app about your life: you work full-time, have a dog, and go out on weekends.", es: "Cuéntale a la app cómo es tu vida: trabajas a tiempo completo, tienes un perro y sales los fines de semana." },
     "review.a3": { en: "Add one account by hand: BCP savings in soles, ending in 1234. You use it with Yape.", es: "Agrega una cuenta a mano: ahorros BCP en soles, termina en 1234. La usas con Yape." },
-    "review.a4": { en: "For the other accounts, open this menu and tap \"Fill this in for me\". Check the result, then finish the welcome.", es: "Para las demás cuentas, abre este menú y toca \"Llénalo por mí\". Revisa cómo quedó y termina la bienvenida." },
+    "review.a4": { en: "For the other accounts, open this menu on that step and tap \"Fill in step 3 for me\". Check the result, then finish the welcome.", es: "Para las demás cuentas, abre este menú en ese paso y toca \"Llena el paso 3 por mí\". Revisa cómo quedó y termina la bienvenida." },
     "review.a5": { en: "The last question is about sharing. Is it clear what is shared and with whom?", es: "La última pregunta es sobre compartir. ¿Queda claro qué se comparte y con quién?" },
     "review.a6": { en: "Take the tour. Which cards would you drop?", es: "Haz el recorrido. ¿Qué tarjetas quitarías?" },
     "review.a7": { en: "Tap Start again and skip everything you can. Does Home still make sense?", es: "Toca Empezar de nuevo y salta todo lo que puedas. ¿Inicio se sigue entendiendo?" },
@@ -77,7 +82,8 @@
   const kind = companyDemoKind_();
   const tasks = TASKS[kind] || [];
   let state = { ticks: {}, comments: [], fast: false };
-  let where = "", writing = null, draft = "", note = "", byHand = "";
+  let where = "", writing = null, note = "", byHand = "";
+  const drafts = {};   // what is typed and not saved yet, per box (a to-do, "here", or a comment being edited)
 
   let saving = Promise.resolve();
   function save() {
@@ -102,7 +108,7 @@
     return [base, sheetTitle.trim().slice(0, 60), tutorial ? "“" + tutorial.textContent.trim().slice(0, 80) + "”" : ""].filter(Boolean).join(" › ");
   }
 
-  // ---- "Fill this in for me": the welcome's step on screen, with Ana's made-up answers. What was typed by hand stays. ----
+  // ---- "Fill in step n for me" (the button says what it adds: keep review.fill2-4 in step with this): the welcome's step on screen, with Ana's made-up answers. What was typed by hand stays. ----
   const canFill = () => welcomeOpen() && welcome_ && !welcome_.done && welcome_.step >= 2 && welcome_.step <= 4 &&
     document.getElementById("welcome-saving").hidden && document.getElementById("welcome-tour").hidden;
   function fill() {
@@ -178,21 +184,41 @@
   const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e; };
   const button = (cls, text, fn) => { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", fn); return b; };
 
-  function writeBox(task) {
+  // One box to write in: for a to-do, for the screen ("here"), or for a comment already made (c), which keeps the screen it was about.
+  function writeBox(key, c) {
     const box = el("div", "review-write");
-    box.appendChild(el("p", "hint", tr("review.commentAt", { where })));
-    const ta = el("textarea"); ta.rows = 3; ta.value = draft; ta.id = "review-comment";
+    box.appendChild(el("p", "hint", tr("review.commentAt", { where: c ? c.where : where })));
+    const ta = el("textarea"); ta.rows = 3; ta.id = "review-comment";
+    ta.value = drafts[key] !== undefined ? drafts[key] : c ? c.text : "";
     ta.setAttribute("aria-label", tr("review.comment")); ta.placeholder = tr("review.comment");
-    ta.addEventListener("input", () => { draft = ta.value; });
+    ta.addEventListener("input", () => { drafts[key] = ta.value; });
     box.appendChild(ta);
     box.appendChild(button("primary", tr("review.save"), () => {
-      if (!draft.trim()) { ta.focus(); return; }
-      state.comments.push({ kind, task: task || "", where, text: draft.trim() });
-      draft = ""; writing = null; save(); draw();
+      const text = ta.value.trim();
+      if (!text) { ta.focus(); return; }
+      if (c) c.text = text; else state.comments.push({ id: newId(), kind, task: key === "here" ? "" : key, where, text });
+      delete drafts[key]; writing = null; save(); draw();
     }));
     return box;
   }
+  const newId = () => "c" + Date.now() + Math.floor(Math.random() * 1000);
   const write = (key) => { writing = writing === key ? null : key; draw(); const ta = document.getElementById("review-comment"); if (ta) ta.focus(); };
+  // The comments already made, in the place they were made (owner, 2027-01-01: they were only at the bottom of the menu).
+  function said(box, list) {
+    list.forEach((c) => {
+      if (writing === c.id) { box.appendChild(writeBox(c.id, c)); return; }
+      const r = el("div", "review-said");
+      const txt = el("div", "");
+      txt.appendChild(el("p", "", c.text));
+      txt.appendChild(el("p", "hint", c.where));
+      r.appendChild(txt);
+      const row = el("div", "review-row");
+      row.appendChild(button("add-inline", tr("review.edit"), () => write(c.id)));
+      row.appendChild(button("add-inline", tr("review.delete"), () => { state.comments = state.comments.filter((x) => x !== c); save(); draw(); }));
+      r.appendChild(row);
+      box.appendChild(r);
+    });
+  }
 
   function draw() {
     bar.textContent = tr("review.bar", { n: tasks.filter((t) => (state.ticks[t.id] || {}).done).length, total: tasks.length }) + (panel.hidden ? " ▾" : " ▴");
@@ -209,9 +235,15 @@
     if (note) { const n = el("p", "review-note", note); n.setAttribute("role", "status"); panel.appendChild(n); }
     if (byHand) { const t = el("textarea"); t.rows = 6; t.readOnly = true; t.value = byHand; panel.appendChild(t); }
     panel.appendChild(el("p", "hint", tr("review.who." + kind)));
-    if (canFill()) panel.appendChild(button("primary", tr("review.fill"), fill));
+    if (canFill()) {
+      panel.appendChild(button("primary", tr("review.fill", { n: welcome_.step }), fill));
+      panel.appendChild(el("p", "hint", tr("review.fill" + welcome_.step) + " " + tr("review.fillOnly")));
+    }
     panel.appendChild(button("add-inline review-here", tr("review.here"), () => write("here")));
-    if (writing === "here") panel.appendChild(writeBox(""));
+    if (writing === "here") panel.appendChild(writeBox("here"));
+    // About a screen, not a to-do: the ones about the screen on show first.
+    const loose = state.comments.filter((c) => c.kind === kind && !c.task);
+    said(panel, loose.filter((c) => c.where === where).concat(loose.filter((c) => c.where !== where)));
     const list = el("ol", "review-tasks");
     tasks.forEach((t) => {
       const s = state.ticks[t.id] || {};
@@ -225,23 +257,18 @@
       row.appendChild(d);
       row.appendChild(button("add-inline", tr("review.off"), () => write(t.id)));
       li.appendChild(row);
+      said(li, state.comments.filter((c) => c.kind === kind && c.task === t.id));
       if (writing === t.id) li.appendChild(writeBox(t.id));
       list.appendChild(li);
     });
     panel.appendChild(list);
-    if (state.comments.length) {
-      panel.appendChild(el("h3", "", tr("review.comments", { n: state.comments.length })));
-      state.comments.forEach((c, i) => {
-        const r = el("div", "review-said");
-        const txt = el("div", "");
-        txt.appendChild(el("p", "", c.text));
-        txt.appendChild(el("p", "hint", tr("review.p." + c.kind) + " · " + c.where));
-        r.appendChild(txt);
-        r.appendChild(button("add-inline", tr("review.delete"), () => { state.comments.splice(i, 1); save(); draw(); }));
-        panel.appendChild(r);
-      });
-    }
-    panel.appendChild(button("primary", tr("review.copy"), copyAll));
+    Object.keys(TASKS).filter((k) => k !== kind).forEach((k) => {
+      const theirs = state.comments.filter((c) => c.kind === k);
+      if (!theirs.length) return;
+      panel.appendChild(el("h3", "", tr("review.otherPoint", { point: tr("review.p." + k) })));
+      said(panel, theirs);
+    });
+    panel.appendChild(button("primary", tr("review.copy", { n: state.comments.length }), copyAll));
     const speed = el("label", "checkbox-row");
     const box = el("input"); box.type = "checkbox"; box.checked = !state.fast;
     box.addEventListener("change", () => { state.fast = !box.checked; applySpeed(); save(); });
@@ -267,7 +294,9 @@
   document.getElementById("more-demo-card").hidden = true;   // its Exit and Start over are in the menu
   draw();
   stackTopBanners_();
-  companyDemoSwap_("review").then((kept) => { if (kept) state = Object.assign(state, kept); applySpeed(); draw(); }).catch(() => { /* starts with no ticks */ });
+  companyDemoSwap_("review").then((kept) => { if (kept) state = Object.assign(state, kept);
+    state.comments.forEach((c) => { if (!c.id) c.id = newId(); });   // made before comments could be edited (2.123.0)
+    applySpeed(); draw(); }).catch(() => { /* starts with no ticks */ });
   // The language can change without a reload (the welcome's first step).
   new MutationObserver(draw).observe(document.documentElement, { attributes: true, attributeFilter: ["lang"] });
 })();
