@@ -645,6 +645,8 @@
 
     // ---- review ----
     "review.title": { en: "Needs review", es: "Por revisar" },
+    "review.newNote": { en: { one: "{n} new entry to review", other: "{n} new entries to review" }, es: { one: "{n} movimiento nuevo por revisar", other: "{n} movimientos nuevos por revisar" } },
+    "review.newNoteTap": { en: { one: "Tap to see it", other: "Tap to see them" }, es: { one: "Toca para verlo", other: "Toca para verlos" } },
     "review.intro": { en: "Caught automatically from your email — check the details and confirm, or discard if it's not a real transaction.", es: "Detectados automáticamente en tu correo: revisa los detalles y confirma, o descarta si no es un movimiento real." },
     "review.pickPlatform": { en: "Pick the platform…", es: "Elige la plataforma…" },
     "review.noDescription": { en: "(no description)", es: "(sin descripción)" },
@@ -1011,6 +1013,7 @@
 
     // ---- nav ----
     "nav.home": { en: "Home", es: "Inicio" },
+    "nav.homeWaiting": { en: "Home, {n} to review", es: "Inicio, {n} por revisar" },
     "fab.new": { en: "New entry", es: "Nuevo movimiento" },
     "entry.newTitle": { en: "New entry", es: "Nuevo movimiento" },
     "entry.savedToast": { en: "Entry saved", es: "Movimiento guardado" },

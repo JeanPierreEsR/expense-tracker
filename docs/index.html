@@ -2284,6 +2284,12 @@
   <!-- The round "+" for a new entry: only on Home and Overview (syncFab_ in app.js). -->
   <button type="button" id="fab-new-entry" class="fab" hidden data-i18n-aria-label="fab.new" aria-label="New entry">+</button>
   <div id="app-toast" class="app-toast" role="status" hidden></div>
+  <!-- New entries to review, while the person is on another screen (noteNewReview_ in app.js). -->
+  <div role="status"><button type="button" id="review-note" class="review-note-card" hidden>
+    <span class="review-note-icon" data-icon="inbox" aria-hidden="true"></span>
+    <span class="review-note-words"><span id="review-note-title"></span><span id="review-note-sub"></span></span>
+    <span class="review-note-go" aria-hidden="true">›</span>
+  </button></div>
   <div id="app-undo-toast" class="app-toast app-undo-toast" role="status" hidden>
     <span id="app-undo-text"></span>
     <button type="button" id="app-undo-btn" class="app-undo-btn" data-i18n="tidy.undo">Undo</button>
