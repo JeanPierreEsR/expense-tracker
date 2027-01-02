@@ -5803,6 +5803,7 @@
     "divide.items": { en: "Programmed expenses", es: "Gastos programados" },
     "divide.noDescription": { en: "No description", es: "Sin descripción" },
     "divide.where": { en: "Category for {name}", es: "Categoría para {name}" },
+    "divide.goesTo": { en: "Goes to", es: "Va a" },
     "divide.stay": { en: "Leave in {name}", es: "Dejar en {name}" },
     "divide.mixed": { en: "Different for each", es: "Distinta para cada uno" },
     "divide.hide": { en: "Nothing is left in {name}: hide it from my lists", es: "No queda nada en {name}: ocultarla de mis listas" },

@@ -103,6 +103,11 @@
   const linesHtml = (g) => `<ul class="tidy-samples">${g.entries.map((e) => `<li class="divide-line"><span>${escapeHtml(dateOf(e.date))}${e.description && e.description !== g.label ? " · " + escapeHtml(e.description) : ""}</span><span>${escapeHtml(money(e.amount, e.currency))}</span>`
     + `<select class="divide-select" data-for="entry" data-entry="${escapeHtml(e.id)}" aria-label="${escapeHtml(tr("divide.where", { name: dateOf(e.date) }))}">${options(entryRef(g, e))}</select></li>`).join("")}</ul>`;
   const linesWord = (g) => tr(g.open ? "tidy.hideLines" : "tidy.showLines");
+  // One card per group (owner, 2027-01-02: it was not clear what belonged to which): its name and total on top, then where it goes, and its
+  // entries inside the same card.
+  const card = (attr, name, total, note, body) => `<div class="tidy-group divide-group"${attr}><div class="divide-head"><div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(name)}</span><span class="tidy-group-total">${escapeHtml(total)}</span></div>`
+    + (note ? `<div class="hint">${escapeHtml(note)}</div>` : "") + `</div><div class="divide-box">${body}</div></div>`;
+  const goesTo = (attr, name, opts) => `<div class="divide-to"><span class="hint" aria-hidden="true">${escapeHtml(tr("divide.goesTo"))}</span><select class="divide-select" ${attr} aria-label="${escapeHtml(tr("divide.where", { name }))}">${opts}</select></div>`;
   const nameOf = (g) => g.label || tr("divide.noDescription");
   const groupOptions = (g) => { const refs = new Set(g.entries.map((e) => entryRef(g, e))); return options([...refs][0], refs.size > 1); };
   const BY = { shop: "divide.byShop", description: "divide.byDescription", one: "divide.oneByOne" };
@@ -111,19 +116,16 @@
     const row = (g) => {
       const many = g.entries.length > 1;
       const meta1 = many ? tr("divide.count", { n: g.entries.length }) : dateOf(g.entries[0].date);
-      return `<div class="tidy-group" data-group="${escapeHtml(g.key)}"><div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(g.label || tr("divide.noDescription"))}</span>`
-        + `<span class="tidy-group-total">${escapeHtml(many || !g.entries[0].currency ? money(g.total, main) : money(g.entries[0].amount, g.entries[0].currency))}</span></div>`
-        + `<div class="hint tidy-group-meta">${escapeHtml(meta1)}</div>`
-        + `<select class="divide-select" data-for="group" aria-label="${escapeHtml(tr("divide.where", { name: nameOf(g) }))}">${groupOptions(g)}</select>`
+      const total = many || !g.entries[0].currency ? money(g.total, main) : money(g.entries[0].amount, g.entries[0].currency);
+      return card(` data-group="${escapeHtml(g.key)}"`, nameOf(g), total, meta1, goesTo('data-for="group"', nameOf(g), groupOptions(g))
         + (many ? `<button type="button" class="add-inline divide-lines" aria-expanded="${!!g.open}" aria-label="${escapeHtml(linesWord(g) + ": " + nameOf(g))}">${escapeHtml(linesWord(g))}</button>` : "")
-        + (g.open ? linesHtml(g) : "") + "</div>";
+        + (g.open ? linesHtml(g) : ""));
     };
     const sections = ["shop", "description", "one"].map((by) => {
       const list = groups.filter((g) => g.by === by);
       return list.length ? `<h3>${escapeHtml(tr(BY[by]))}</h3>${list.map(row).join("")}` : "";
     });
-    if (items.length) sections.push(`<h3>${escapeHtml(tr("divide.items"))}</h3>` + (items.some((r) => (r.payments || []).length) ? `<p class="hint">${escapeHtml(tr("divide.itemsHint"))}</p>` : "") + items.map((r) => `<div class="tidy-group"><div class="tidy-group-top"><span class="tidy-group-name">${escapeHtml(r.name || tr("divide.noDescription"))}</span><span class="tidy-group-total">${escapeHtml(money(r.amount, r.currency))}</span></div>`
-      + `<select class="divide-select" data-for="item" data-item="${escapeHtml(r.id)}" aria-label="${escapeHtml(tr("divide.where", { name: r.name }))}">${options(itemRef(r))}</select></div>`).join(""));
+    if (items.length) sections.push(`<h3>${escapeHtml(tr("divide.items"))}</h3>` + (items.some((r) => (r.payments || []).length) ? `<p class="hint">${escapeHtml(tr("divide.itemsHint"))}</p>` : "") + items.map((r) => card("", r.name || tr("divide.noDescription"), money(r.amount, r.currency), "", goesTo(`data-for="item" data-item="${escapeHtml(r.id)}"`, r.name, options(itemRef(r))))).join(""));
     const top = $("divide-sheet").scrollTop;
     $("divide-body").innerHTML = `<p class="hint">${escapeHtml(tr("divide.hint2"))}</p>${sections.join("")}<p class="hint" id="divide-left" role="status"></p>`
       + `<label class="checkbox-row" id="divide-hide-row"><input type="checkbox" id="divide-hide"${s.hide ? " checked" : ""}><span>${escapeHtml(tr("divide.hide", { name: s.cat.name }))}</span></label>`

@@ -3243,7 +3243,17 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
 .divide-add input { flex: 1; min-width: 0; margin: 0; }
 .divide-add .add-inline { margin: 0; }
 #divide-body .divide-select { width: 100%; margin: 0; }
-#divide-body h3 { margin: 20px 0 8px; }
+#divide-body h3 { margin: 24px 0 10px; }
+/* One card per group: a grey head with its name and total, and everything that belongs to it inside the same border. */
+#divide-body .divide-group { padding: 0; margin: 0 0 12px; border: 1px solid var(--border-strong); border-radius: var(--r-md); overflow: hidden; }
+.divide-head { padding: 10px 12px; background: var(--surface); border-bottom: 1px solid var(--border); }
+.divide-head .hint { margin: 2px 0 0; }
+.divide-box { padding: 10px 12px; }
+.divide-to { display: flex; align-items: center; gap: 10px; }
+.divide-to .hint { margin: 0; flex: none; }
+#divide-body .divide-to .divide-select { flex: 1; width: auto; min-width: 0; }
+#divide-body .divide-group .divide-lines { margin: 8px 0 0; }
+#divide-body .divide-group .tidy-samples { margin-top: 4px; padding-left: 12px; border-left: 3px solid var(--border-strong); }   /* the group's own entries, one step in */
 .tidy-samples li.divide-line { flex-wrap: wrap; padding: 8px 0; }
 .divide-line .divide-select { flex-basis: 100%; }
 .tidy-group { padding: 12px 0; border-top: 1px solid var(--border); }
