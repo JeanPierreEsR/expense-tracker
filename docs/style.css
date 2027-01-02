@@ -3408,10 +3408,19 @@ button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 .bm-status.wait { color: var(--warn-text); font-weight: 600; }
 .bm-bank .hint { margin: 6px 0 0; }
 .bm-more { margin: 10px 0; }
-#be-body[data-view="ap"] .be-mail-foot { display: none; }
 .bm-more > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
 
-/* ---- More → Bank emails screen (two views: By bank / By transaction) ---- */
+/* ---- More → Automatic entries → Bank emails: one card per question; the mailbox choices are full-width rows ---- */
+.be-card-head { margin: 0 0 4px; }
+.be-row, .mail-route-row { text-align: left; min-height: 44px; padding-left: 0; }   /* the words line up with the card's heading */
+.be-row > span:first-child, .mail-route-row > span:first-child { flex: 1; min-width: 0; }
+.be-card-head ~ .be-row { border-top: 1px solid var(--border); }
+#be-banks:not(:empty) + .be-row { border-top: 0; }   /* the last bank already draws that line */
+.mail-route-row[aria-expanded="true"] { font-weight: 600; }
+.mail-route-row[aria-expanded="true"] .more-list-chevron { transform: rotate(90deg); }
+.mail-route-panel { padding: 0 0 12px; }
+.md-sub.problem { color: var(--warn-text); font-weight: 600; }
+/* The tabs of the Statements screen */
 .be-tabs { display: flex; gap: 0; margin: 14px 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
 .be-tab { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 4px 8px; border: 0; background: var(--card); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
 .be-tab + .be-tab { border-left: 1px solid var(--border); }

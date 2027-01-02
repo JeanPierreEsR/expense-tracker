@@ -1057,7 +1057,7 @@
             <span class="more-list-chevron">›</span>
           </button>
           <button type="button" class="more-list-item" id="more-bank-mail-btn" hidden>
-            <span class="row-icon" data-icon="mail" aria-hidden="true"></span><span id="more-bank-mail-label" data-i18n="more.bankEmails">Bank emails</span>
+            <span class="row-icon" data-icon="mail" aria-hidden="true"></span><span id="more-bank-mail-label" data-i18n="more.autoEntries">Automatic entries</span>
             <span class="more-list-chevron">›</span>
           </button>
           <button type="button" class="more-list-item" id="more-categories-btn">
@@ -1621,43 +1621,32 @@
       </div>
     </div>
 
-    <div id="screen-bank-emails" class="screen" hidden>
+    <!-- More → Automatic entries: what records entries by itself (owner's review, 2027-01-01). A short list; each tool has its own screen. -->
+    <div id="screen-auto-entries" class="screen" hidden>
       <div class="card">
         <div class="budgets-header">
-          <button type="button" class="icon-btn back-btn" id="be-back-btn" data-i18n-aria-label="common.backAria" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+          <button type="button" class="icon-btn back-btn" id="auto-back-btn" data-i18n-aria-label="common.backAria" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
         </div>
-        <h2 class="screen-title" style="margin-top:0;"><span id="be-title" data-i18n="bankMail.title">Bank emails</span><button type="button" class="info-btn" data-info="bankViews" data-i18n-aria-label="info.bankViews.name" aria-label="About this screen" aria-expanded="false"></button></h2>
-        <p class="hint" id="be-loading" data-i18n="common.loading">Loading…</p>
-        <div id="be-body" hidden>
-          <div class="bm-reading">
-            <div class="bm-status">
-            <p class="hint" data-i18n="bankMail.intro">The app reads your bank's notification emails from this Google account:</p>
-            <p id="be-address" class="bm-status-addr"></p>
-            <p class="hint bm-health" id="be-health" role="status"></p>
-            <button type="button" class="add-inline" id="be-check-btn" data-i18n="mailHealth.checkNow">Check now</button>
-          </div>
-          </div>
-          <div class="be-tabs" id="be-tabs" role="tablist">
-            <button type="button" class="be-tab active" id="be-tab-bank" role="tab" aria-selected="true" data-view="bank" data-i18n="be.tab.bank">By bank</button>
-            <button type="button" class="be-tab" id="be-tab-tx" role="tab" aria-selected="false" data-view="tx" data-i18n="be.tab.tx">By transaction</button>
-            <button type="button" class="be-tab" id="be-tab-ap" role="tab" aria-selected="false" data-view="ap" hidden data-i18n="be.tab.ap">Apple Pay</button>
-          </div>
+        <h2 class="screen-title" style="margin-top:0;" data-i18n="more.autoEntries">Automatic entries</h2>
+        <p class="hint" data-i18n="auto.lead">Your payments reach the app by themselves. You only confirm them.</p>
+        <button type="button" class="more-list-item md-row" id="auto-mail-btn">
+          <span class="row-icon" data-icon="mail" aria-hidden="true"></span><span><span class="md-title" data-i18n="more.bankEmails">Bank emails</span><span class="hint md-sub" id="auto-mail-sub"></span></span>
+          <span class="more-list-chevron" aria-hidden="true">›</span>
+        </button>
+        <button type="button" class="more-list-item md-row" id="auto-ap-btn">
+          <span class="row-icon" data-icon="card" aria-hidden="true"></span><span><span class="md-title" data-i18n="ap.title">Apple Pay</span><span class="hint md-sub" id="auto-ap-sub"></span></span>
+          <span class="more-list-chevron" aria-hidden="true">›</span>
+        </button>
+      </div>
+    </div>
 
-          <div id="be-view-bank">
-            <h3 data-i18n="bankMail.alertsTitle">Turn on every email alert in your bank's app</h3>
-            <p class="hint" data-i18n="bankMail.alertsLead">The app can only see the payments your bank tells you about by email. In each bank's app, turn on email alerts for every kind of operation and set the minimum amount as low as it allows (0 if you can). Anything under the minimum never reaches the app.</p>
-            <button type="button" class="add-inline" id="be-unread-link" hidden></button>
-            <div id="be-banks" class="bm-alerts"></div>
-            <p class="hint" id="be-foot" hidden data-i18n="be.foot">A line appears only when the app can read that kind of email, or when it is confirmed that no email exists. Whether your bank really sends it depends on the email alerts you turned on in your bank's app.</p>
-            <div id="be-teach" hidden>
-              <h3 data-i18n="bankMail.teachTitle">Is your bank missing?</h3>
-              <p class="hint" data-i18n="bankMail.teachLead">Send me one of its emails and I will teach the app to read them. After that, your payments from that bank show up in the app by themselves.</p>
-              <button type="button" class="add-inline" id="be-teach-btn" data-i18n="bankMail.teachLink">My bank isn't listed</button>
-            </div>
-          </div>
-
-          <div id="be-view-ap" hidden>
-            <p class="hint" data-i18n="ap.needs">You need an iPhone with your cards in Apple Wallet.</p>
+    <div id="screen-apple-pay" class="screen" hidden>
+      <div class="card">
+        <div class="budgets-header">
+          <button type="button" class="icon-btn back-btn" id="ap-back-btn" data-i18n-aria-label="common.backAria" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+        </div>
+        <h2 class="screen-title" style="margin-top:0;" data-i18n="ap.title">Apple Pay</h2>
+        <p class="hint" data-i18n="ap.needs">You need an iPhone with your cards in Apple Wallet.</p>
             <p class="hint" data-i18n="ap.intro">After each Apple Pay payment, your iPhone sends it here by itself. It waits in Needs review until you confirm it.</p>
         <div id="apple-pay-loading"></div>
         <div id="apple-pay-body" hidden>
@@ -1706,9 +1695,46 @@
           <p class="hint" data-i18n="ap.replaceHint">Make a new link: the old one stops working at once. Then paste the new one into the automation.</p>
           <button type="button" class="add-inline" id="apple-pay-replace-btn" data-i18n="ap.replace">Make a new link</button>
             </div>
-          </div>
+      </div>
+    </div>
 
-          <div id="be-view-tx" hidden>
+    <!-- Bank emails: one card per question (owner's review, 2027-01-01). "Another address" and "did not arrive by itself" open inside it. -->
+    <div id="screen-bank-emails" class="screen" hidden>
+      <div class="card">
+        <div class="budgets-header">
+          <button type="button" class="icon-btn back-btn" id="be-back-btn" data-i18n-aria-label="common.backAria" aria-label="Back"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
+        </div>
+        <h2 class="screen-title" style="margin-top:0;"><span id="be-title" data-i18n="bankMail.title">Bank emails</span><button type="button" class="info-btn" id="be-info" data-info="bankViews" data-i18n-aria-label="info.bankViews.name" aria-label="About this screen" aria-expanded="false"></button></h2>
+        <p class="hint" id="be-loading" data-i18n="common.loading">Loading…</p>
+      </div>
+      <div id="be-body" hidden>
+        <div id="be-view-bank">
+          <div class="card bm-reading">
+            <h3 class="be-card-head" data-i18n="be.card.mail">Which email the app reads</h3>
+            <p id="be-address" class="bm-status-addr"></p>
+            <p class="hint bm-health" id="be-health" role="status"></p>
+            <button type="button" class="add-inline" id="be-check-btn" data-i18n="mailHealth.checkNow">Check now</button>
+            <button type="button" class="more-list-item be-row" id="be-addr-btn"><span data-i18n="be.card.mailRow">They arrive at another address</span><span class="more-list-chevron" aria-hidden="true">›</span></button>
+          </div>
+          <div class="card bm-reading">
+            <h3 class="be-card-head"><span data-i18n="be.card.banks">Your banks</span><button type="button" class="info-btn" data-info="beBanks" data-i18n-aria-label="info.beBanks.name" aria-label="About your banks" aria-expanded="false"></button></h3>
+            <p class="hint" data-i18n="be.card.banksLine">Turn on every email alert in your bank's app, with the lowest minimum it allows.</p>
+            <div id="be-banks" class="bm-alerts"></div>
+            <button type="button" class="more-list-item be-row" id="be-teach-btn" hidden><span data-i18n="bankMail.teachLink">My bank isn't listed</span><span class="more-list-chevron" aria-hidden="true">›</span></button>
+          </div>
+          <div class="card">
+            <h3 class="be-card-head" data-i18n="be.card.missing">What did not arrive by itself</h3>
+            <p class="hint" data-i18n="be.card.missingLine">What you added by hand, and bank emails the app could not read.</p>
+            <button type="button" class="more-list-item be-row" id="be-unread-link" hidden><span id="be-unread-link-text"></span><span class="more-list-chevron" aria-hidden="true">›</span></button>
+            <button type="button" class="more-list-item be-row" id="be-tx-btn"><span data-i18n="be.card.missingRow">See them</span><span class="more-list-chevron" aria-hidden="true">›</span></button>
+          </div>
+        </div>
+
+        <div id="be-view-addr" class="card" hidden>
+          <div id="be-route"></div>
+        </div>
+
+        <div id="be-view-tx" class="card" hidden>
             <p class="hint" data-i18n="be.tx.hint">What you added yourself in the last 90 days: by hand, by receipt photo, or because a statement showed it was missing. Tap a group to see the newest ones.</p>
             <p class="hint" data-i18n="bankMail.nc4">Once a month, load your statement in More, Statements: the app finds whatever is missing.</p>
             <div id="be-share" class="hint" hidden></div>
@@ -1723,20 +1749,6 @@
             </div>
             <div id="be-groups"></div>
             <p class="hint" id="be-empty" hidden data-i18n="notauto.empty">Nothing in the last 90 days — everything arrived by itself.</p>
-          </div>
-
-          <div class="bm-reading be-mail-foot">
-            <details class="bm-more">
-              <summary data-i18n="bankMail.addrTitle">Do your bank emails arrive at another address?</summary>
-              <div id="be-route"></div>
-              <div id="be-forward" hidden>
-                <h3 data-i18n="bankMail.fwdTitle">Bank emails that already went to another address</h3>
-                <p class="hint" data-i18n="bankMail.fwdLead">Forward them to the Gmail the app reads, as they are. The app reads them like your bank's own emails, with the date of the purchase, and they wait in Needs review.</p>
-                <p class="hint" data-i18n="bankMail.fwdMany">Many at once: in Gmail on a computer, select them, then click ⋮ and Forward as attachment.</p>
-              </div>
-            </details>
-            <p class="hint" data-i18n="bankMail.review">Everything it finds waits in your review list until you confirm it.</p>
-          </div>
         </div>
       </div>
     </div>
