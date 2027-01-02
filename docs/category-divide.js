@@ -174,7 +174,7 @@
       showUndoToast_(tr(res.moved ? "divide.done" : "divide.doneEmpty", { n: res.moved, name: cat.name, parts: res.parts.join(", ") }), () => {
         saveBehindScreen_(() => callApi("undoDivideCategory", res.undo), refreshAll, { done: "divide.undone", what: nsWhat_("category", cat.name) });
       });
-    }, refreshAll, { what: nsWhat_("category", cat.name), reopen: () => open(cat, st) });
+    }, refreshAll, { what: nsWhat_("category", cat.name), reopen: () => open(cat, st), form: "divide-backdrop" });
   });
 
   // Home's suggestion: one category at a time, the fullest first. Only on copies that started with the broad list, and never for a

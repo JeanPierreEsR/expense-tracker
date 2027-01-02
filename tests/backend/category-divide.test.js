@@ -150,3 +150,9 @@ test("Home's answer counts each category's confirmed expenses, for the suggestio
   const n = inCat(e, food.id).filter((x) => x.status === "confirmed" && x.type === "expense").length;
   assert.equal(e.api("getHomeGlance", {}).expenseCounts[food.id], n);
 });
+
+// Without the window's name, saving again from "Show me" left the old "Not saved" row behind, and its Try again would have divided once more (2027-01-02).
+test("the window names itself to the save, so a second try replaces its Not saved row", () => {
+  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "docs", "category-divide.js"), "utf8");
+  assert.match(js, /refreshAll, \{[^}]*form: "divide-backdrop"/);
+});
