@@ -48,11 +48,35 @@ test("tab memory knows the hub, and Home's first-statement step goes through its
   assert.match(app, /getElementById\("data-statements-btn"\)\.click\(\); renderFirstSteps_/);
 });
 
-test("Statements has a two-way switch instead of the two text links", () => {
-  assert.match(html, /id="stmt-mode-tabs"/);
+test("Bank statements and Import are two separate screens, with no switch between them", () => {
+  assert.ok(!/stmt-mode-/.test(html) && !/stmt-mode-/.test(stmt), "no switch");
+  assert.match(html, /stmt-bank-only" data-i18n="stmt\.title"/);
+  assert.match(html, /stmt-import-only" data-i18n="imp\.title"/);
   assert.ok(!html.includes("statement-to-import-btn") && !html.includes("statement-to-bank-btn"));
-  assert.match(stmt, /\$\("stmt-mode-tabs"\)\.addEventListener\("click"/);
-  assert.match(stmt, /tab\.setAttribute\("aria-selected"/);
+  assert.match(stmt, /\$\("data-statements-btn"\)\.addEventListener\("click", \(\) => showStatementsScreen\("bank"\)\)/);
+  assert.match(stmt, /\$\("data-import-btn"\)\.addEventListener\("click", \(\) => showStatementsScreen\("import"\)\)/);
+});
+
+test("each of the two screens keeps its own unfinished run, and a save on one makes the other's preview again", () => {
+  const show = stmt.slice(stmt.indexOf("function showStatementsScreen("), stmt.indexOf("// ---- the four steps"));
+  assert.match(show, /if \(runWorking_\(\)\) \{[^}]*return false; \}[\s\S]*parkRun_\(\);\s*unparkRun_\(next\);/);
+  assert.ok(!show.includes("clearRun();\n      stepNow = 1;"), "opening the other screen clears nothing");
+  const after = stmt.slice(stmt.indexOf("function clearAfterSave_()"), stmt.indexOf("async function lostSaveState_"));
+  assert.match(after, /otherRunStale_\(\)/);
+  assert.equal(stmt.split("otherRunStale_();").length - 1, 2, "after a save and after an undo");
+  // every variable clearRun empties is one that parkRun_ keeps
+  const clear = stmt.slice(stmt.indexOf("function clearRun()"), stmt.indexOf("function showStep("));
+  const park = stmt.slice(stmt.indexOf("function parkRun_()"), stmt.indexOf("function unparkRun_("));
+  [...clear.matchAll(/^    (\w+) = /gm)].forEach((m) => assert.ok(new RegExp("\\b" + m[1] + "\\b").test(park), m[1]));
+  // (every one of them declared: reading an undeclared one stopped the switch before the first save)
+  park.match(/= \{ boxes, ([^}]*?)acct:/)[1].split(",").map((v) => v.trim()).filter(Boolean).forEach((v) => assert.match(stmt, new RegExp("^  let " + v + "\\b", "m"), v));
+  const boxes = stmt.match(/RUN_BOXES_ = \[([^\]]*)\]/)[1];
+  [...clear.matchAll(/\$\("([^"]+)"\)\.innerHTML/g)].forEach((m) => assert.ok(boxes.includes(m[1]), m[1]));
+});
+
+test("loading standard: while the Statements screens open, only the head card and one Loading line show", () => {
+  const css = require("node:fs").readFileSync(require("node:path").join(__dirname, "../../docs/style.css"), "utf8");
+  assert.ok(css.includes("#screen-statements.stmt-opening > :not(#stmt-head-card) { display: none; }"));
 });
 
 test("Currencies: the main currency is the first card above the rates, and Change goes straight to the picker", () => {
