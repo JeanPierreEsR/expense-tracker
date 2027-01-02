@@ -2420,10 +2420,10 @@
         <div class="drilldown-header-actions">
           <button type="button" class="icon-btn" id="drilldown-edit-btn" hidden data-i18n-aria-label="drill.modifyBudget" aria-label="Modify budget"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 3a2.83 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5L17 3z"/></svg></button>
           <div class="drilldown-menu-wrap">
-            <button type="button" id="drilldown-menu-btn" class="drilldown-menu-btn" data-i18n-aria-label="drill.budgetOptions" aria-label="Budget options" hidden>⋯</button>
+            <button type="button" id="drilldown-menu-btn" class="drilldown-menu-btn" data-i18n-aria-label="tagsScreen.options" aria-label="Tag options" hidden>⋯</button>
             <div id="drilldown-menu" class="drilldown-menu" hidden>
-              <button type="button" id="drilldown-menu-edit" class="drilldown-menu-item"><span class="ico" data-icon="pencil"></span><span data-i18n="drill.modifyBudget">Modify budget</span></button>
-              <button type="button" id="drilldown-menu-delete" class="drilldown-menu-item delete"><span class="ico" id="drilldown-menu-delete-ico" data-icon="trash"></span><span id="drilldown-menu-delete-label" data-i18n="drill.deleteBudget">Delete budget</span></button>
+              <button type="button" id="drilldown-menu-edit" class="drilldown-menu-item"><span class="ico" data-icon="pencil"></span><span data-i18n="tagsScreen.rename">Rename tag</span></button>
+              <button type="button" id="drilldown-menu-delete" class="drilldown-menu-item delete"><span class="ico" data-icon="trash"></span><span data-i18n="tagsScreen.delete">Delete tag</span></button>
             </div>
           </div>
           <button type="button" id="drilldown-modal-close" class="currency-modal-close">✕</button>
@@ -3286,7 +3286,7 @@
           <select id="balance-check-currency" hidden></select>
           <input type="text" id="balance-check-input" data-i18n-placeholder="balance.checkPlaceholder" placeholder="What the real app/statement shows (− if negative)">
           <p class="hint" id="balance-check-result"></p>
-          <button type="button" class="add-inline" id="balance-check-use" hidden data-i18n="balance.useNumber">Use this number</button>
+          <button type="button" class="primary" id="balance-check-use" hidden data-i18n="balance.useNumber">Use this number</button>
         </div>
 
         <div id="balance-stmt-tip" class="balance-stmt-tip" hidden>

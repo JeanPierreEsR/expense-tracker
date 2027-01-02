@@ -17261,7 +17261,7 @@ let currentDrilldown = null;
 
 // Which budget (if any) the currently-open drill-down was opened from —
 // null when it was opened from an Overview breakdown instead. Drives
-// whether the ⋮ menu (modify/delete this budget) is shown at all.
+// whether the pencil (edit this budget) is shown at all.
 let drilldownBudget = null;
 let drilldownProjection = null;
 let drilldownProjectionDetail = null;
@@ -17305,6 +17305,7 @@ function companysOnly_() { return personalApartOn_() ? { noPersonal: true } : {}
 async function openBreakdownDrilldown(kind, item) {
   currentDrilldown = { refetch: () => openBreakdownDrilldown(kind, item) };
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   document.getElementById("drilldown-period-prev").hidden = true;
@@ -17499,6 +17500,7 @@ function openSummaryFlows_(filter) {
   if (!flowsAvailable_() || !lastOverviewData) return;
   currentDrilldown = flowsDrill_;
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   ["drilldown-period-prev", "drilldown-period-next", "drilldown-menu-btn", "drilldown-menu", "drilldown-categories", "drilldown-chart", "drilldown-projection-row",
@@ -17534,15 +17536,16 @@ function markSummaryTappable_() {
 // breakdown — budgets are always expense categories, and the date range is
 // the budget's own *effective* period (see computeBudgetProgressWithContext_
 // server-side: a yearly budget stays yearly even while browsing by month).
-// The ⋮ menu (modify/delete) only makes sense here, not from Overview.
+// The pencil only makes sense here, not from Overview.
 async function openBudgetDrilldown(budget) {
   currentDrilldown = { refetch: () => openBudgetDrilldown(budget) };
   drilldownBudget = budget;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   document.getElementById("drilldown-period-prev").hidden = true;
   document.getElementById("drilldown-period-next").hidden = true;
-  document.getElementById("drilldown-menu-btn").hidden = false;
+  document.getElementById("drilldown-menu-btn").hidden = true;
   document.getElementById("drilldown-menu").hidden = true;
   document.getElementById("drilldown-projection-row").hidden = true;
   ["drilldown-projection-actual-row", "drilldown-projection-annual-note", "drilldown-projection-total-row"].forEach((id) => { document.getElementById(id).hidden = true; });
@@ -17616,6 +17619,7 @@ async function openBudgetDrilldown(budget) {
       const annualPayload = Object.assign({}, payload, { onlyAnnual: true });
       delete annualPayload.excludeAnnual;
       drilldownBudget = null;
+      syncDrilldownEdit_();
       document.getElementById("drilldown-menu-btn").hidden = true;
       document.getElementById("drilldown-chart").hidden = true;
       annualNoteEl.hidden = true;
@@ -17941,8 +17945,8 @@ function closeDrilldown() {
   document.getElementById("drilldown-menu").hidden = true;
   collapseDrilldownExpand_();
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownTag_ = null;
-  document.getElementById("drilldown-menu-btn").setAttribute("aria-label", tr("drill.budgetOptions"));
   drilldownProjection = null;
   drilldownProjectionDetail = null;
 }
@@ -18158,20 +18162,14 @@ function shieldTaps_() { tapShieldUntil_ = Date.now() + TAP_SHIELD_MS_; }
   document.addEventListener("touchcancel", end, { passive: true });
 })();
 
-// ---- Budget drill-down's ⋮ menu (modify / delete this budget) ----
+// ---- The drill-down's header: a budget has one pencil, which opens its edit window (End / Delete are inside it; owner, 2027-01-02:
+// no pencil AND ⋯). A tag's list has the ⋯ menu (rename / delete the tag). ----
+function syncDrilldownEdit_() { document.getElementById("drilldown-edit-btn").hidden = !drilldownBudget; }
+document.getElementById("drilldown-edit-btn").addEventListener("click", () => { if (drilldownBudget) openBudgetModal(drilldownBudget); });
 
 document.getElementById("drilldown-menu-btn").addEventListener("click", (e) => {
   e.stopPropagation();
   const menu = document.getElementById("drilldown-menu");
-  // "End budget" where the backend knows budget history (forward only); an ended budget has nothing to end.
-  const del = document.getElementById("drilldown-menu-delete");
-  const hist = budgetHistoryOn_();
-  // A line icon, never an emoji, in a menu (owner, 2026-11-14): a stop sign to end, a trash can to delete.
-  const tag = !drilldownBudget && drilldownTag_;
-  document.querySelector("#drilldown-menu-edit [data-i18n]").textContent = tr(tag ? "tagsScreen.rename" : "drill.modifyBudget");
-  document.getElementById("drilldown-menu-delete-label").textContent = tr(tag ? "tagsScreen.delete" : hist ? "drill.endBudget" : "drill.deleteBudget");
-  document.getElementById("drilldown-menu-delete-ico").innerHTML = lineIcon_(!tag && hist ? "stop" : "trash");
-  del.hidden = !tag && !!(hist && drilldownBudget && drilldownBudget.ended);
   menu.hidden = !menu.hidden;
 });
 document.addEventListener("click", (e) => {
@@ -18180,28 +18178,13 @@ document.addEventListener("click", (e) => {
     menu.hidden = true;
   }
 });
-
 document.getElementById("drilldown-menu-edit").addEventListener("click", () => {
   document.getElementById("drilldown-menu").hidden = true;
-  if (drilldownBudget) openBudgetModal(drilldownBudget);
-  else if (drilldownTag_) openTagModal_(drilldownTag_);
+  if (drilldownTag_) openTagModal_(drilldownTag_);
 });
-
-// A pencil beside ⋯ does what the menu's "Modify budget" row does (owner, 2026-12-31); only where that row is offered: a budget's window.
-(function watchDrilldownEditBtn_() {
-  const btn = document.getElementById("drilldown-edit-btn");
-  const menuBtn = document.getElementById("drilldown-menu-btn");
-  const sync = () => { btn.hidden = !(drilldownBudget && !menuBtn.hidden); };
-  const opts = { attributes: true, attributeFilter: ["hidden"] };
-  new MutationObserver(sync).observe(menuBtn, opts);
-  new MutationObserver(sync).observe(document.getElementById("drilldown-modal-backdrop"), opts);
-  btn.addEventListener("click", () => { if (!btn.hidden) document.getElementById("drilldown-menu-edit").click(); });
-})();
-
 document.getElementById("drilldown-menu-delete").addEventListener("click", () => {
   document.getElementById("drilldown-menu").hidden = true;
-  if (drilldownBudget) removeBudget_(drilldownBudget, false, drilldownBudget.name);
-  else if (drilldownTag_) askDeleteTag_(drilldownTag_);
+  if (drilldownTag_) askDeleteTag_(drilldownTag_);
 });
 
 // ---- Budgets ----
@@ -18479,7 +18462,7 @@ function openBudgetModal(budget) {
 }
 
 // Cancelling (✕, backdrop tap) just closes the edit form — if it was
-// opened from a budget's drill-down (its ⋮ menu), that drill-down is still
+// opened from a budget's drill-down (its pencil), that drill-down is still
 // there underneath, same as cancelling an entry edit returns to its
 // drill-down. Saving or deleting, below, close both together instead.
 function closeBudgetModal() {
@@ -18618,7 +18601,7 @@ function removeBudgetFromForm_(full) {
     : (budgetsLoaded_ || []).concat(budgetsLater_ || []).find((x) => x.id === editingBudgetId) || budgetEditingObj_ || { id: editingBudgetId, period_type: budgetPeriodType };
   return removeBudget_(b, full, document.getElementById("budget-name").value);
 }
-// The budget window's two buttons and the drill-down's ⋮ menu. name: the budget's own name as typed (the practice's is deleted outright).
+// The budget window's two buttons. name: the budget's own name as typed (the practice's is deleted outright).
 // What ending this budget really does: stops from its current period on, or (it never counted in an earlier period) deletes it.
 function budgetEndQuestion_(b, what) {
   if (b.start_later) return tr("budget.confirmEndNotStarted", { what, when: budgetPeriodName_(b.period_type, b.start_later, true) });
@@ -18913,7 +18896,7 @@ function drawBudgets_() {
       ${progLine}
       ${annualNote}${tripNotes}
     `;
-    // Editing/deleting now lives behind the drill-down's ⋮ menu (see
+    // Editing/deleting now lives behind the drill-down's pencil (see
     // openBudgetDrilldown) rather than a second tap target on the row.
     row.addEventListener("click", () => {
       if (!budgetsEditing_) { openBudgetDrilldown(b); return; }   // Edit mode: a tap ticks instead of opening
@@ -27224,12 +27207,12 @@ function openTagDrilldown_(t) {
   currentDrilldown = { refetch: () => { const fresh = ((meta && meta.tags) || []).find((x) => x.id === t.id); if (fresh) openTagDrilldown_(fresh); else closeDrilldown(); } };
   drilldownTag_ = t;
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   ["drilldown-period-prev", "drilldown-period-next", "drilldown-menu", "drilldown-categories", "drilldown-chart", "drilldown-projection-row",
     "drilldown-projection-actual-row", "drilldown-projection-annual-note", "drilldown-projection-total-row"].forEach((id) => { document.getElementById(id).hidden = true; });
   document.getElementById("drilldown-menu-btn").hidden = !(tagsManageOn_() && t.id !== "system-annual");
-  document.getElementById("drilldown-menu-btn").setAttribute("aria-label", tr("tagsScreen.options"));
   openDrilldownWithPayload_({ tagId: t.id }, t.name, tr("tagsScreen.allDates"));
 }
 function closeTagModal_() { document.getElementById("tag-modal-backdrop").hidden = true; tagModalTag_ = null; }
@@ -28319,6 +28302,7 @@ function openTripDrill_(kind, key, label) {
   tripDrill_ = { kind, key, drill };
   currentDrilldown = drill;
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = null;
   drilldownProjectionDetail = null;
   ["drilldown-period-prev", "drilldown-period-next", "drilldown-menu-btn", "drilldown-menu", "drilldown-categories", "drilldown-chart", "drilldown-projection-row",
@@ -35378,6 +35362,7 @@ function projectionBoundsForDisplay_() {
 async function openCategoryProjectionDrilldown_(categoryProjection) {
   currentDrilldown = { refetch: () => openCategoryProjectionDrilldown_(categoryProjection) };
   drilldownBudget = null;
+  syncDrilldownEdit_();
   drilldownProjection = categoryProjection;
   drilldownProjectionDetail = null;
   // Lets the owner browse to a different month/year without closing the

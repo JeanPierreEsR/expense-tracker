@@ -2538,6 +2538,8 @@ body.income-revealed .sens-mask { display: none; }
   font-size: 1rem;
 }
 
+#balance-check-use { margin: 8px 0 14px; }
+
 .balance-form-row {
   border: 1px solid var(--border);
   border-radius: var(--r-md);
