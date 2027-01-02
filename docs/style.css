@@ -3430,11 +3430,6 @@ button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 .mail-route-row[aria-expanded="true"] { font-weight: 600; }
 .mail-route-panel { padding: 0 0 12px; }
 .md-sub.problem { color: var(--warn-text); font-weight: 600; }
-/* The tabs of the Statements screen */
-.be-tabs { display: flex; gap: 0; margin: 14px 0 10px; border: 1px solid var(--border); border-radius: var(--r-md); overflow: hidden; }
-.be-tab { flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 4px 8px; border: 0; background: var(--card); color: var(--text); font: inherit; font-size: 0.875rem; font-weight: 600; overflow-wrap: anywhere; cursor: pointer; }
-.be-tab + .be-tab { border-left: 1px solid var(--border); }
-.be-tab.active { background: var(--accent); color: var(--white); }
 .be-kinds { list-style: none; margin: 8px 0 0; padding: 0; }
 .be-kinds li { display: flex; flex-direction: column; gap: 1px; padding: 6px 0; border-top: 1px solid var(--border); }
 .be-kinds li:first-child { border-top: 0; }
@@ -3476,7 +3471,7 @@ button.notice-open .notice-text::after { content: " ›"; color: var(--muted); }
 .md-sub { margin: 0; font-size: 0.8125rem; }
 #tour-choice-backdrop .md-row { padding: 10px 4px; }
 
-/* The Statements screen is one screen in two modes (data-mode on #screen-statements), switched by the tabs at its top */
+/* The Statements screen shows as two separate screens, Bank statements and Import from another app (data-mode on #screen-statements) */
 #screen-statements[data-mode="import"] .stmt-bank-only,
 #screen-statements[data-mode="bank"] .stmt-import-only { display: none !important; }
 

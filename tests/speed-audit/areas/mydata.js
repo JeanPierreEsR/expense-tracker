@@ -51,8 +51,6 @@ async function run(copyName) {
       await tap("#data-import-btn", "My data: open Import from another app");
       await maybe("#statement-past-btn", "Import: open Past imports");
       await maybe("#statement-past-back", "Import: Past imports Back");
-      await tap("#stmt-mode-bank", "Import: switch tab to Bank statements");
-      await tap("#stmt-mode-import", "Import: switch tab back to From another app");
       await upload(F.importCsv(80, "A"), "Import: choose a file of 80 lines");
       await sleep(500);
       // look at the column picks

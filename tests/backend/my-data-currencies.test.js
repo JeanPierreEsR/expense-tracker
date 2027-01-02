@@ -48,11 +48,13 @@ test("tab memory knows the hub, and Home's first-statement step goes through its
   assert.match(app, /getElementById\("data-statements-btn"\)\.click\(\); renderFirstSteps_/);
 });
 
-test("Statements has a two-way switch instead of the two text links", () => {
-  assert.match(html, /id="stmt-mode-tabs"/);
+test("Bank statements and Import are two separate screens, with no switch between them", () => {
+  assert.ok(!/stmt-mode-/.test(html) && !/stmt-mode-/.test(stmt), "no switch");
+  assert.match(html, /stmt-bank-only" data-i18n="stmt\.title"/);
+  assert.match(html, /stmt-import-only" data-i18n="imp\.title"/);
   assert.ok(!html.includes("statement-to-import-btn") && !html.includes("statement-to-bank-btn"));
-  assert.match(stmt, /\$\("stmt-mode-tabs"\)\.addEventListener\("click"/);
-  assert.match(stmt, /tab\.setAttribute\("aria-selected"/);
+  assert.match(stmt, /\$\("data-statements-btn"\)\.addEventListener\("click", \(\) => showStatementsScreen\("bank"\)\)/);
+  assert.match(stmt, /\$\("data-import-btn"\)\.addEventListener\("click", \(\) => showStatementsScreen\("import"\)\)/);
 });
 
 test("Currencies: the main currency is the first card above the rates, and Change goes straight to the picker", () => {

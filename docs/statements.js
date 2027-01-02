@@ -73,18 +73,14 @@
 
   // ---- screen navigation (same pattern as the other More sub-screens) ----
 
-  // The "Bank statements" and "Import from another app" rows of My data open this one screen; `mode` ("bank" | "import") only changes what is shown
+  // The "Bank statements" and "Import from another app" rows of My data are two separate screens to the person (no switch between them, owner 2027-01-02)
+  // that share this markup; `mode` ("bank" | "import") only changes what is shown
   // (the wording and the cards that are about bank e-mail) — the reading, the review and the saving are the same engine.
   let screenMode = "bank";
 
   function setScreenMode(mode) {
     screenMode = mode;
     $("screen-statements").dataset.mode = mode;
-    ["bank", "import"].forEach((m) => {   // the two-way switch at the top shows which side this is
-      const tab = $("stmt-mode-" + m);
-      tab.classList.toggle("active", m === mode);
-      tab.setAttribute("aria-selected", m === mode ? "true" : "false");
-    });
     $("statement-file-input").accept = mode === "import"
       ? ".csv,.tsv,.txt,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
       : "application/pdf,.pdf,.csv,.tsv,.txt,.xlsx,.xls,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -118,7 +114,7 @@
     screenLoaded = Promise.allSettled(loaded);
     stmtUnfinishedNote_();
     renderSteps();
-    // Loading standard: the tabs and "Loading…" first; everything below appears together once it has all arrived.
+    // Loading standard: the title and "Loading…" first; everything below appears together once it has all arrived.
     $("stmt-head-card").dataset.loading = tr("common.loading");
     $("screen-statements").classList.add("stmt-opening");
     Promise.allSettled(loaded).then(() => $("screen-statements").classList.remove("stmt-opening"));
@@ -3962,10 +3958,6 @@
   });
   $("data-statements-btn").addEventListener("click", () => showStatementsScreen("bank"));
   $("data-import-btn").addEventListener("click", () => showStatementsScreen("import"));
-  $("stmt-mode-tabs").addEventListener("click", (e) => {
-    const tab = e.target.closest(".be-tab");
-    if (tab && tab.dataset.mode !== screenMode) { showStatementsScreen(tab.dataset.mode); window.scrollTo(0, 0); }
-  });
   $("statements-back-btn").addEventListener("click", () => { sessionPasswords = []; showMyDataScreen(); });
   $("statement-file-input").addEventListener("click", () => setPickerWaiting(true));
   $("statement-file-input").addEventListener("cancel", () => setPickerWaiting(false));
