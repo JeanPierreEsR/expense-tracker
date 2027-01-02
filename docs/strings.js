@@ -6245,6 +6245,8 @@
     "stmt.pdfLoadFailed": { en: "Couldn't load the PDF reader.", es: "No se pudo cargar el lector de PDF." },
     "stmt.pwWrong": { en: "That password didn't work. Try again.", es: "Esa contraseña no funcionó. Inténtalo de nuevo." },
     "stmt.pwProtected": { en: "This PDF is password-protected.", es: "Este PDF está protegido con contraseña." },
+    "stmt.busyBank": { en: "Bank statements is still working. Try again when it finishes.", es: "Estados de cuenta sigue trabajando. Inténtalo de nuevo cuando termine." },
+    "stmt.busyImport": { en: "Import from another app is still working. Try again when it finishes.", es: "Importar de otra app sigue trabajando. Inténtalo de nuevo cuando termine." },
     "stmt.reading": { en: "Reading… (a big statement can take a few seconds)", es: "Leyendo… (un estado de cuenta grande puede tardar unos segundos)" },
     "stmt.noteNotTracked": { en: "Not one of your tracked accounts ({key}).", es: "No es una de las cuentas cuyo saldo llevas ({key})." },
     "stmt.noteBeforeHistory": { en: "{n} older movements left out: they are from before your history starts ({date}).", es: "Se dejaron fuera {n} movimientos antiguos: son de antes de que empiece tu historial ({date})." },

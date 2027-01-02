@@ -23,6 +23,7 @@
   let coverage = null;       // last listStatementCoverage result
   let screenLoaded = Promise.resolve();   // the screen's first lists; a file picked before they arrive waits for them (else it was lost)
   let usable = [];           // statements read OK this session: [{ file, result }]
+  let lastBatchId = null;    // the upload just saved: what step 4's Undo takes back
   let pdfjsPromise = null;   // pdf.js is loaded only when first needed
   // Passwords that opened a statement, newest first. Each file tries them silently one by one before asking (banks usually use one
   // password for every file, and a person with two banks has two), so a dozen statements need typing it once. Memory only: forgotten
@@ -87,12 +88,50 @@
     updateReviewButton();
   }
 
+  // Each screen keeps its own unfinished run (owner, 2027-01-02): opening the other one sets this one's files, choices and preview aside,
+  // and they come back as they were. In memory only, like the run itself. The boxes' contents are moved, not redrawn, so what was typed stays.
+  const RUN_BOXES_ = ["statement-results", "statement-history", "statement-plan-status", "statement-review-status", "stmt-s4-waiting"];
+  const parkedRuns_ = { bank: null, import: null };
+  function parkRun_() {
+    const boxes = RUN_BOXES_.map((id) => { const f = document.createDocumentFragment(); f.append(...$(id).childNodes); return f; });
+    parkedRuns_[screenMode] = { boxes, usable, historyPlan, dueTyped, addedAccounts, linkedAccounts, acct: { ...acctAnswer }, savedThisRun, lastBatchId, stepNow, stale: false };
+    clearRun();
+    dueTyped = {};
+    lastBatchId = null;
+    stepNow = 1;
+  }
+  function unparkRun_(mode) {
+    const r = parkedRuns_[mode];
+    parkedRuns_[mode] = null;
+    if (!r) return;
+    RUN_BOXES_.forEach((id, i) => $(id).replaceChildren(r.boxes[i]));
+    ({ usable, historyPlan, dueTyped, addedAccounts, linkedAccounts, savedThisRun, lastBatchId, stepNow } = r);
+    Object.assign(acctAnswer, r.acct);
+    // The other screen added or removed entries meanwhile: a preview worked out before that could add them twice, so it is made again.
+    // (A save whose answer never came keeps its preview: its id is what stops a second copy.)
+    if (r.stale && historyPlan && !historyPlan.lostSave) {
+      historyPlan = null;
+      $("statement-history").innerHTML = "";
+      if (stepNow === 3) stepNow = 2;
+    }
+  }
+  function otherRunStale_() { const r = parkedRuns_[screenMode === "import" ? "bank" : "import"]; if (r) r.stale = true; }
+  // Work on its way (reading, working out the preview, saving, undoing, adding accounts) writes into the run on screen: it ends first.
+  function runWorking_() {
+    const adding = $("statement-add-accounts");
+    return filesQueued + filesReading > 0 || savingHistory_ || !!(adding && adding.disabled)
+      || RUN_BOXES_.some((id) => Array.from($(id).querySelectorAll(".stmt-loading")).some((e) => !e.closest("#stmt-lost-save")));
+  }
+
+  let openingSeq_ = 0;
+  // False when the other screen is still working: nothing changes and a message says so.
   function showStatementsScreen(mode) {
     const next = mode === "import" ? "import" : "bank";
     if (next !== screenMode) {
-      // A bank statement and another app's file never travel in the same upload: leaving one side clears what was read on it.
-      clearRun();
-      stepNow = 1;
+      if (runWorking_()) { showToast_(tr(screenMode === "import" ? "stmt.busyImport" : "stmt.busyBank")); return false; }
+      if (pickerWaiting) setPickerWaiting(false);
+      parkRun_();
+      unparkRun_(next);
     }
     setScreenMode(next);
     // A finished run starts over from step 1; a run still in progress keeps its step (the person may have only switched tabs).
@@ -116,14 +155,18 @@
     renderSteps();
     // Loading standard: the title and "Loading…" first; everything below appears together once it has all arrived.
     $("stmt-head-card").dataset.loading = tr("common.loading");
-    $("screen-statements").classList.add("stmt-opening");
-    Promise.allSettled(loaded).then(() => $("screen-statements").classList.remove("stmt-opening"));
+    // A run in progress (step 2 or 3) shows at once: it needs none of these lists.
+    const seq = ++openingSeq_;
+    $("screen-statements").classList.toggle("stmt-opening", stepNow === 1);
+    Promise.allSettled(loaded).then(() => { if (seq === openingSeq_) $("screen-statements").classList.remove("stmt-opening"); });
+    if (historyPlan && historyPlan.lostSave) followLostSave_(historyPlan.saveId, "checking");   // it stopped asking when the screen was left
     if (next === "import") offerImportTip_();
     Promise.allSettled(loaded).then(() => {   // loading standard: offered once the status line and the Inbox have arrived
       if (screenMode !== next || $("screen-statements").hidden) return;
       if (next === "bank") offerBankTip_();
       watchStmtIdle_();
     });
+    return true;
   }
 
   // ---- the four steps: Upload > Check > Preview > Done ----
@@ -821,6 +864,12 @@
     return body;
   }
 
+  // "Open Import…" / "Open Bank statements" on a file picked on the wrong screen: that file's card does not wait here for later.
+  function openOtherScreen_(mode, body) {
+    if (!runWorking_()) removeResultCard(body.closest(".stmt-result"), body.dataset.slot);
+    if (showStatementsScreen(mode)) window.scrollTo(0, 0);
+  }
+
   // Takes one file out of this session's list (it is only on the phone; the PDF itself is never kept).
   function removeResultCard(card, slot) {
     const had = usable.some((u) => slotOf(u) === slot);
@@ -1223,7 +1272,7 @@
     if (screenMode !== "import" && looksLikeApp) {
       body.innerHTML = `<p class="stmt-verdict warn">${escapeHtml(tr("imp.blockedBank"))}</p>
         <div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice imp-go">${escapeHtml(tr("imp.openImport"))}</button></div>`;
-      body.querySelector(".imp-go").addEventListener("click", () => { showStatementsScreen("import"); window.scrollTo(0, 0); });
+      body.querySelector(".imp-go").addEventListener("click", () => openOtherScreen_("import", body));
       return;
     }
     state.m.source = screenMode === "import" ? "app" : "";   // the screen decides: an import is always an app's export, a statement never
@@ -2207,7 +2256,7 @@
           const body = resultCardShell(f.name);
           body.innerHTML = `<p class="stmt-verdict warn">${escapeHtml(tr("imp.blockedPdf"))}</p>
             <div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice imp-go">${escapeHtml(tr("imp.openStatements"))}</button></div>`;
-          body.querySelector(".imp-go").addEventListener("click", () => { showStatementsScreen("bank"); window.scrollTo(0, 0); });
+          body.querySelector(".imp-go").addEventListener("click", () => openOtherScreen_("bank", body));
           continue;
         }
         await (isTableFile(f) ? readTableFile(f) : readStatementFile(f));
@@ -3624,6 +3673,7 @@
 
   // After a save landed: the preview and the files read are done with (also after a late answer, followLostSave_).
   function clearAfterSave_() {
+    otherRunStale_();
     historyPlan = null;
     addedAccounts = [];
     linkedAccounts = [];
@@ -3674,6 +3724,7 @@
         await sleep(st === "checking" ? 3000 : 15000);
         if (!box.isConnected || !historyPlan || historyPlan.saveId !== saveId) return;   // the person moved on (read again, left)
         st = await lostSaveState_(saveId);
+        if (!box.isConnected || !historyPlan || historyPlan.saveId !== saveId) return;   // left while asking: the other screen's run is not this one
         continue;
       }
       stmtSavingMark_(false);
@@ -3891,6 +3942,7 @@
       $("statement-review-status").innerHTML = undoneHtml;
       practiceINote_("undone", batchId);
       lastBatchId = null;
+      otherRunStale_();
       historyPlan = null;
       $("statement-history").innerHTML = "";
       coverage = null;
@@ -3921,10 +3973,11 @@
   let batchesShown = BATCHES_FIRST;
 
   async function refreshStatementBatches() {
-    const box = $("statement-batches");
+    const box = $("statement-batches"), mode = screenMode;
     try {
-      const batches = await callApi("listStatementBatches", { limit: batchesShown, kind: screenMode === "import" ? "import" : "statement" });
-      batchesHeld[screenMode] = batches.length;
+      const batches = await callApi("listStatementBatches", { limit: batchesShown, kind: mode === "import" ? "import" : "statement" });
+      batchesHeld[mode] = batches.length;
+      if (mode !== screenMode) return;   // the other screen was opened meanwhile: this list is not its own
       const more = batches.length >= batchesShown   // as many as were asked for: there may be older ones
         ? `<div class="stmt-choices" style="padding-left:0"><button type="button" class="stmt-choice" id="statement-batches-more">${escapeHtml(tr("stmt.showMore"))}</button></div>` : "";
       box.innerHTML = (batches.length ? batches.map((b) => `<div class="stmt-row"><div class="stmt-row-main">
@@ -4544,7 +4597,7 @@
     // Never left waiting (owner, 2026-11-21: "Review them in Accounts" led away and the next step said "One moment…" for good):
     // leaving the screen at any step ends the walkthrough (Tidy my history, its own last step, excepted); on the last card, every
     // button that leads elsewhere ends it too; Undo ends it without counting it as taught, so it is offered again.
-    const batchNow = () => (typeof lastBatchId === "undefined" ? null : lastBatchId);   // (set by the save; never declared before it)
+    const batchNow = () => lastBatchId;
     const batchAtStart = batchNow();
     const watch = setInterval(() => {
       if (!Spotlight.isRunning()) return;
@@ -4569,7 +4622,7 @@
   window.statementsNudgePractice_ = function (kind) {
     const caps = (typeof meta !== "undefined" && meta && meta.capabilities) || {};
     if (!caps[kind === "bank" ? "practiceBank" : "practiceImport"]) return false;
-    showStatementsScreen(kind);
+    if (!showStatementsScreen(kind)) return false;
     return startStatementsPractice_(kind);
   };
 
