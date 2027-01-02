@@ -60,6 +60,16 @@ test("first week: entries on each of eight days, five bank e-mails waiting, one 
   assert.ok(mine.some((x) => Number(x.amount) === 28 && x.type === "expense" && String(x.date).slice(0, 10) === String(copy.date).slice(0, 10)));
 });
 
+test("first week opened just after midnight: each e-mail keeps its own day (found at 00:08 on 2027-01-02)", () => {
+  const lima = (Date.now() - 5 * 3600000) % 86400000;   // time of day in Lima, ms
+  const toMidnight = (3 * 60000 - lima) / 86400000;     // days to add so the clock reads 00:03
+  let e;
+  try { e = week(() => core.create(sources(), null, true), (d) => shift(d + toMidnight)); } finally { shift(0); }
+  const all = e.rows("Entries"), day = (x) => String(x.date).slice(0, 10);
+  const copy = all.find((x) => x.status === "pending" && Number(x.amount) === 28);
+  assert.ok(all.some((x) => x.status === "confirmed" && x.type === "expense" && Number(x.amount) === 28 && day(x) === day(copy)));
+});
+
 test("first week: each bank e-mail brought in becomes one waiting entry, also after the copy is opened again and on a moved clock", () => {
   let e = week(() => core.create(sources(), null, true), shift);
   const waiting = () => e.rows("Entries").filter((x) => x.status === "pending").length;

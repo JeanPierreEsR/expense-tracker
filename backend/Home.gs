@@ -75,8 +75,10 @@ function getHomeGlance() {
   var dayExpense = {};   // 'yyyy-mm-dd' -> expenses, this month and last month only
   var apart = personalApartOn_();   // a one-company copy: personal money is not the company's income, expenses, pace or budgets (PersonalApart.gs)
   var hasEntries = false;   // any confirmed entry, of any kind or date: until then Home hides the month's result (owner, 2027-01-01)
+  var expenseCounts = {};   // confirmed expenses per category: when to offer dividing one (docs/category-divide.js)
   getAllRows('Entries').forEach(function (e) {
     if (e.status === 'confirmed') hasEntries = true;
+    if (e.status === 'confirmed' && e.type === 'expense' && e.category_id) expenseCounts[e.category_id] = (expenseCounts[e.category_id] || 0) + 1;
     var side = apart ? personalSide_(e) : '';
     if (e.status !== 'confirmed' || (e.type === 'transfer' && !side) || e.date < firstDate) return;
     var key = String(e.date).substring(0, 7);
@@ -130,7 +132,7 @@ function getHomeGlance() {
     if (totalPen > 0) budget = { totalPen: totalPen, spentPen: budgetSpent, programmedPen: listed.summary.monthProgrammedPen || 0, daysLeft: pace.curDays - curDay, overCount: overCount };
   }
 
-  return { hasEntries: hasEntries, months: months, pace: pace, budget: budget, trips: homeActiveTrips_(today), unreadable: unreadableSheetRows_(), charges: pendingChargesSummary_(),
+  return { hasEntries: hasEntries, expenseCounts: expenseCounts, months: months, pace: pace, budget: budget, trips: homeActiveTrips_(today), unreadable: unreadableSheetRows_(), charges: pendingChargesSummary_(),
     repeat: homeRepeatCandidate_(curKey, prevKey), budgetHint: homeBudgetHint_(prevKey), inboxNew: homeInboxNew_(), monthlyUncat: homeMonthlyUncategorized_(curKey, prevKey),
     exchangeLinks: exchangeLinkSuggestionCount_() };
 }

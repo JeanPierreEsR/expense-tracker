@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="app-release" content="2.127.0"><!-- ship.sh writes the release number here -->
+  <meta name="app-release" content="2.128.0"><!-- ship.sh writes the release number here -->
   <meta name="app-channel" content="live"><!-- "live" here; ship.sh --promote writes "stable" in docs/stable/index.html -->
   <script>
   // Two channels (specs/review-telegram-email.md § Stable and live): the owner uses "live" (this file at the site root); friends use a frozen copy
@@ -46,7 +46,7 @@
   })();
   </script>
   <title data-i18n="app.title">Expense Tracker</title>
-  <link rel="stylesheet" href="style.css?v=2027-01-02T04:42:29Z">
+  <link rel="stylesheet" href="style.css?v=2027-01-02T05:39:22Z">
   <link rel="manifest" href="manifest.json">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="Expenses">
@@ -5256,6 +5256,7 @@
       <button type="button" class="cancel-edit-btn" id="cat-cancel-btn" data-i18n="common.cancel">Cancel</button>
       <div id="cat-manage" hidden>
         <p class="hint" data-i18n="categories.hideHint">Hide keeps past records intact but removes the category from every list you pick from. Delete removes it for good; if entries use it, you choose where they move.</p>
+        <button type="button" class="cancel-edit-btn" id="cat-divide-btn" data-i18n="divide.open">Divide into several categories…</button>
         <button type="button" class="cancel-edit-btn" id="cat-merge-btn" data-i18n="categories.mergeOpen">Merge into another category…</button>
         <button type="button" class="cancel-edit-btn" id="cat-hide-btn" data-i18n="categories.hide">Hide</button>
         <button type="button" class="delete-entry-btn" id="cat-delete-btn" data-i18n="categories.delete">Delete</button>
@@ -5264,6 +5265,23 @@
           <select id="cat-reassign-select"></select>
           <button type="button" class="delete-entry-btn" id="cat-reassign-btn" data-i18n="categories.moveAndDelete">Move and delete</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Dividing a category into separate ones (category-divide.js). -->
+  <div id="divide-backdrop" class="currency-modal-backdrop budget-modal-backdrop" hidden>
+    <div class="currency-modal" id="divide-sheet">
+      <div class="currency-modal-header">
+        <span id="divide-title"></span>
+        <button type="button" id="divide-close" class="currency-modal-close">✕</button>
+      </div>
+      <div id="divide-body"></div>
+      <p class="hint error-text" role="alert" id="divide-error"></p>
+      <div id="divide-actions" hidden>
+        <button type="button" class="primary" id="divide-next" data-i18n="divide.next">Next</button>
+        <button type="button" class="primary" id="divide-save-btn"></button>
+        <button type="button" class="cancel-edit-btn" id="divide-prev" data-i18n="divide.prev">Back to the parts</button>
       </div>
     </div>
   </div>
@@ -5506,26 +5524,27 @@
     </div>
   </div>
 
-  <script src="strings.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="i18n.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="tour-scenes.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="signin-link.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="country-guess.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="rate-quotes.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="bank-sample.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="perf-share.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="spotlight.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="receipt-parse.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="receipt-fields.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="in-process.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="bill-split.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="loan-reminder.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="whats-new.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="company-invite.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="app.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="statement-sample.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="statement-table.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="statement-parsers.js?v=2027-01-02T04:42:29Z"></script>
-  <script src="statements.js?v=2027-01-02T04:42:29Z"></script>
+  <script src="strings.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="i18n.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="tour-scenes.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="signin-link.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="country-guess.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="rate-quotes.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="bank-sample.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="perf-share.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="spotlight.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="receipt-parse.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="receipt-fields.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="in-process.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="bill-split.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="loan-reminder.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="whats-new.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="company-invite.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="app.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="category-divide.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="statement-sample.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="statement-table.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="statement-parsers.js?v=2027-01-02T05:39:22Z"></script>
+  <script src="statements.js?v=2027-01-02T05:39:22Z"></script>
 </body>
 </html>

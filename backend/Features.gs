@@ -189,6 +189,7 @@ function getCapabilities_() {
     paceCategories: true,   // getMonthlyHistory({categoryIds}): the Spending pace screen's 'Which expenses' (an older backend would ignore it and draw all expenses)
     paceRanges: true,       // getSpendingPace({ranges}): the Spending pace card in the Week, Year and Custom views
     budgetsBulkDelete: true,   // deleteBudgets (several at once, Budgets → Edit); an older backend lacks it, so the app hides the Edit button
+    categoryDivide: true,   // getCategoryDivision / divideCategory / undoDivideCategory (CategoryDivide.gs); an older backend lacks them, so the app offers nothing
     bulkShowAgain: true,   // restoreFriends / restorePaymentMethods / showCategories + `deletedRows` in deleteFriends / removePaymentMethods (Undo after a bulk delete or hide, and a bulk "Show again" in Edit mode); an older backend lacks them, so the app shows no Undo and no Show again button
     accountAddCurrency: true,
     exchangeOtherPending: true,   // listExchangeOtherPending + recordCurrencyExchange other_pending_id: both sides from Needs review (testers 2.68.2)   // addAccountCurrency: the exchange form's "Add USD to this account" (testers 2.68.2); older backends: no button

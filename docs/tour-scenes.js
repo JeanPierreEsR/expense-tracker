@@ -1084,6 +1084,28 @@
     }
   };
 
+  // Dividing a category (2027-01-01): three Food expenses in Home's list; one after the other, each takes its own, more exact category.
+  SCENES["new.divide-category"] = {
+    hold: 3000,
+    build(stage, ctx) {
+      const p = device(stage, ctx, { nav: "entries", h: WN_H });
+      p.list = entriesCard(p.scroll, ctx);
+      p.rows = [["snacks", 9], ["restaurants", 32], ["groceries", 85]].map(([to, n]) => {
+        const r = p.list.add({ cat: "food", amt: out(ctx, n), net: -n });
+        const cat = r.querySelector(".entry-category");
+        cat.lastChild.remove();
+        return { to, name: h("span", null, "", cat) };
+      }).reverse();
+      return p;
+    },
+    timeline(p, ctx) {
+      return [
+        [0, () => p.rows.forEach((x) => { x.name.textContent = ctx.tr("scene.cat.food"); x.name.classList.remove("ts-blink"); })],
+        ...p.rows.map((x, i) => [1300 + i * 600, () => { x.name.textContent = ctx.tr("scene.cat." + x.to); x.name.classList.add("ts-blink"); }])
+      ];
+    }
+  };
+
   // Split several expenses at once (2026-12-10): three expenses ticked in Home's Edit mode; the "Split with friends" window slides up,
   // Ana is picked, % with 60 / 40, "Split them"; the window closes and each row shows the person's share with its "Total" line, and the
   // ticks go away (Edit mode ends with the save). Owner, 2026-12-11: the picture must show the split being changed, not only the result.
