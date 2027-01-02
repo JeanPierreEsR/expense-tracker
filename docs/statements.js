@@ -334,7 +334,7 @@
       : "";
     const nothing = fresh.length ? "" : `<p class="hint">${escapeHtml(tr(earlier.length ? "stmt.inbox.nothingNew" : "stmt.inboxEmpty"))}</p>`;
     const fold = earlier.length
-      ? `<button type="button" class="add-inline stmt-inbox-earlier-toggle">${inboxEarlierOpen ? "⌄" : "›"} ${escapeHtml(tr("stmt.inbox.earlier", { n: earlier.length }))}</button>${inboxEarlierOpen ? earlier.map(inboxRow).join("") : ""}`
+      ? `<button type="button" class="fold-head stmt-inbox-earlier-toggle" aria-expanded="${!!inboxEarlierOpen}"><span>${escapeHtml(tr("stmt.inbox.earlier", { n: earlier.length }))}</span><span class="open-arrow" aria-hidden="true"></span></button>${inboxEarlierOpen ? earlier.map(inboxRow).join("") : ""}`
       : "";
     list.innerHTML = nothing + openAll + fresh.map(inboxRow).join("") + fold;
     setInboxOpen(inboxOpen === null ? fresh.length > 0 : inboxOpen);

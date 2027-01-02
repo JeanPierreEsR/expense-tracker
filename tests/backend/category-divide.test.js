@@ -151,8 +151,80 @@ test("Home's answer counts each category's confirmed expenses, for the suggestio
   assert.equal(e.api("getHomeGlance", {}).expenseCounts[food.id], n);
 });
 
-// Without the window's name, saving again from "Show me" left the old "Not saved" row behind, and its Try again would have divided once more (2027-01-02).
-test("the window names itself to the save, so a second try replaces its Not saved row", () => {
-  const js = require("node:fs").readFileSync(require("node:path").join(__dirname, "..", "..", "docs", "category-divide.js"), "utf8");
-  assert.match(js, /refreshAll, \{[^}]*form: "divide-backdrop"/);
+// The save waits in the phone's own line, so it survives closing the app; a second try from "Show me" takes the failed one's place, and the
+// request keeps one id, so a repeat after a lost answer never divides twice (owner, 2027-01-02).
+test("the save goes through the line kept on the phone, with one request id, and a second try replaces the failed one", () => {
+  const read = (f) => fs.readFileSync(path.join(ROOT, "docs", f), "utf8");
+  const js = read("category-divide.js"), app = read("app.js");
+  assert.match(js, /queueMoneyAction_\("divideCategory", Object\.assign\(\{ _requestId: newRequestId_\(\) \}, payload\)[\s\S]{0,160}st\.replaces\)/);
+  assert.match(js, /queueMoneyAction_\("undoDivideCategory"/);
+  assert.doesNotMatch(js, /callApi\("(undoD|d)ivideCategory"/);
+  assert.match(app, /MONEY_REOPENABLE_ = \[[^\]]*"divideCategory"/);
+});
+
+// Testers 2027-01-02, #1: an item in one part and its payments in another made the app expect a paid bill again.
+// A rent of 900 programmed in Home, paid on time this month and the two before, with a category's other expenses around.
+function withRent(extra) {
+  const e = fresh(), home = cat(e, "home");
+  const today = e.run("formatCalendarDate_(new Date())"), day = Math.min(28, Number(today.slice(8)));
+  const on = (back) => e.run(`(function () { var d = new Date(${Number(today.slice(0, 4))}, ${Number(today.slice(5, 7)) - 1 - back}, ${day}); return formatCalendarDate_(d); })()`);
+  const pm = e.rows("Payment Methods")[0].id;
+  const item = e.api("addRecurringExpense", Object.assign({ category_id: home.id, description: "Alquiler", amount: 900, currency: "PEN", frequency: "monthly", day }, extra));
+  const paid = [2, 1, 0].map((b) => e.api("createEntry", { type: "expense", date: on(b), amount: 900, currency: "PEN", category_id: home.id, description: "Cuota edificio", payment_method_id: pm, paid_by: "me", status: "confirmed" }).id);
+  // (an everyday expense as old as the rent: the average of what stays in Home starts at its first month)
+  e.api("createEntry", { type: "expense", date: on(2), amount: 50, currency: "PEN", category_id: home.id, description: "Focos", payment_method_id: pm, paid_by: "me", status: "confirmed" });
+  e.api("addBudget", { category_id: home.id, amount: 2000, currency: "PEN", period_type: "monthly" });
+  return { e, home, item, paid };
+}
+const projected = (e) => ["month", "year"].map((t) => Math.round(e.run(`computeAllCategoryProjections_(projectionPeriodBounds_("${t}")).reduce(function (n, c) { return c.category_type === "income" ? n : n + c.totalPen; }, 0)`) * 100) / 100);
+
+for (const [name, move] of [["only the item moves", (w) => ({ items: [{ id: w.item.id, to: "rent" }] })], ["only its payments move", (w) => ({ moves: [{ to: "rent", ids: w.paid }] })]]) {
+  test(`a paid programmed expense is never expected again when ${name}; Undo leaves no link behind`, () => {
+    const w = withRent(), { e } = w;
+    const links = () => e.rows("Entries").filter((x) => x.recurring_expense_id).map((x) => x.id).sort();
+    const total = projected(e), before = state(e), left = e.api("listBudgets", {}).budgets[0].programmed;
+    const res = e.api("divideCategory", Object.assign({ id: w.home.id, parts: [{ ref: "rent", key: "rent" }] }, move(w)));
+    assert.deepEqual(links(), [...w.paid].sort());
+    assert.deepEqual(projected(e), total);
+    assert.equal(e.api("listBudgets", {}).budgets[0].programmed, left);
+    e.api("undoDivideCategory", res.undo);
+    assert.deepEqual(links(), []);
+    assert.deepEqual(state(e), before);
+    assert.deepEqual(projected(e), total);
+  });
+}
+
+test("an item and its payments that go together are not linked; the window says which payments are whose", () => {
+  const w = withRent(), { e } = w;
+  const d = e.api("getCategoryDivision", { id: w.home.id });
+  assert.deepEqual([...d.items.find((r) => r.id === w.item.id).payments].sort(), [...w.paid].sort());
+  const res = e.api("divideCategory", { id: w.home.id, parts: [{ ref: "rent", key: "rent" }], items: [{ id: w.item.id, to: "rent" }], moves: [{ to: "rent", ids: w.paid }] });
+  assert.equal(res.undo.links.length, 0);
+});
+
+test("a bill that changes every month keeps its average when its payments go elsewhere", () => {
+  const w = withRent({ variable: true, match_words: "edificio", amount: 500 }), { e } = w;
+  const amount = () => e.api("listRecurringExpenses", {}).find((r) => r.id === w.item.id).amount;
+  assert.equal(amount(), 900);
+  e.api("divideCategory", { id: w.home.id, parts: [{ ref: "rent", key: "rent" }], moves: [{ to: "rent", ids: w.paid }] });
+  assert.equal(amount(), 900);
+});
+
+// Testers 2027-01-02, #2 and #3.
+test("a shop's group is called by the shop; totals count the own share and refunds subtract", () => {
+  const e = fresh(), food = cat(e, "food"), pm = e.rows("Payment Methods")[0].id, friend = e.api("addFriend", { name: "Ana" }).id;
+  const add = (amount, description) => {
+    const id = e.api("createEntry", { type: "expense", date: "2026-12-20", amount, currency: "PEN", category_id: food.id, description, payment_method_id: pm, paid_by: "me", status: "confirmed" }).id;
+    e.run("updateRowFields_('Entries', '" + id + "', { merchant: 'Plaza Vea' })");
+    return id;
+  };
+  const shared = add(100, "Cumple de Ana");
+  add(40, "Cumple de Ana");
+  add(-15, "Devolución");
+  e.api("saveEntrySplits", { entryId: shared, splits: [{ friend_id: friend, amount: 60 }] });
+  const g = e.api("getCategoryDivision", { id: food.id }).groups.find((x) => x.by === "shop");
+  assert.equal(g.label, "Plaza Vea");
+  assert.equal(g.hint, "groceries");
+  assert.equal(g.total, 65);
+  assert.deepEqual(plain(g.entries.map((x) => x.amount)).sort((a, b) => a - b), [-15, 40, 40]);
 });

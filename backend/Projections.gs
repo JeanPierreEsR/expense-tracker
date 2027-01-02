@@ -233,10 +233,12 @@ function computeAllCategoryProjections_(bounds, onlyCategoryId) {
   // for a custom item (a car service every ~5 months) can lie outside the
   // period being viewed.
   var entriesAllByCategory = {};
+  var linkedByItem = {};   // payments linked to a programmed item, in any category (withLinked_)
   var incomeAllByPayor = {};   // a programmed income with a payer is also paid by that payer's income in another category
   allEntries.forEach(function (e) {
     if (!entriesAllByCategory[e.category_id]) entriesAllByCategory[e.category_id] = [];
     entriesAllByCategory[e.category_id].push(e);
+    noteLinked_(linkedByItem, e);
     if (e.type === 'income' && e.paid_by) (incomeAllByPayor[e.paid_by] = incomeAllByPayor[e.paid_by] || []).push(e);
   });
   var allRecurring = getRecurringExpenseRows_().filter(function (r) { return String(r.active) !== 'false'; });
@@ -431,7 +433,7 @@ function computeAllCategoryProjections_(bounds, onlyCategoryId) {
     var programmedRemainingPen = 0;
     recurringForPeriod.forEach(function (r) {
       recurringExpenseOccurrencesInRange_(r, bounds.startDate, bounds.endDate).forEach(function (occDate) {
-        var pool = (entriesAllByCategory[category.id] || []).concat(r.payor_id ? (incomeAllByPayor[r.payor_id] || []) : []);
+        var pool = withLinked_(entriesAllByCategory[category.id], linkedByItem, r).concat(r.payor_id ? (incomeAllByPayor[r.payor_id] || []) : []);
         var handled = pool.some(function (e) {
           return entryMatchesRecurringOccurrence_(e, r, [occDate], splitSumByEntry, recurringSplitSums);
         });

@@ -79,3 +79,31 @@ test("every info button (ⓘ) is the darker grey", () => {
   assert.ok(painted.length >= 1, "the ⓘ rule sets its colour");
   for (const [sel, decl] of painted) assert.match(" " + decl, /[;\s]color:\s*var\(--muted\)/, `${sel}: an ⓘ is var(--muted)`);
 });
+
+// One rule for groups (owner, 2027-01-02; specs/design-system.md § Groups): a title is small dark capitals with no fill; a card is the
+// soft grey with no border; one arrow (.open-arrow) for what opens in place.
+test("groups: every title and every card takes its look from the one shared rule", () => {
+  const TITLES = ["budgets-group-head", "accounts-group-title", "md-head", "projection-type-heading", "day-head"];
+  const CARDS = ["fold-card", "tidy-group", "noacct-month", "rates-group", "expected-recurring-group", "stmt-group", "be-kind", "budgets-later", "bill-item", "business-company", "business-cur-card", "xp-row"];
+  const only = (c) => (sel) => !sel.includes(":has(") && sel.split(",").some((x) => x.trim() === "." + c);
+  for (const c of TITLES) {
+    const mine = blocks.filter(([sel]) => only(c)(sel));
+    assert.equal(mine.filter(([, d]) => /text-transform:\s*uppercase/.test(d)).length, 1, `.${c}: capitals, from the shared rule only`);
+    for (const [, d] of mine) assert.doesNotMatch(d, /background|border/, `.${c}: no fill and no line`);
+  }
+  for (const c of CARDS) {
+    const mine = blocks.filter(([sel]) => only(c)(sel));
+    assert.equal(mine.filter(([, d]) => /background:\s*var\(--surface\)/.test(d)).length, 1, `.${c}: the soft grey, from the shared rule only`);
+    for (const [, d] of mine) assert.doesNotMatch(d, /border(-top|-bottom)?:/, `.${c}: no border`);
+  }
+});
+
+test("groups: what opens in place uses the one arrow, never a typed ▸ ▾ ⌄", () => {
+  const bad = [];
+  for (const f of ["app.js", "statements.js", "category-divide.js", "index.html"]) {
+    fs.readFileSync(path.join(DOCS, f), "utf8").split("\n").forEach((l, i) => {
+      if (/[▸▾⌄]/.test(l) && !/^\s*(\/\/|\[\/\^|\/?\*|<!--)/.test(l)) bad.push(`${f}:${i + 1}`);
+    });
+  }
+  assert.deepEqual(bad, [], 'use <span class="open-arrow"> inside the button that carries aria-expanded (foldHead_ in app.js)');
+});

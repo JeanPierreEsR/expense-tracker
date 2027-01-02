@@ -609,12 +609,13 @@ function listBudgets(payload) {
 // The same rule as the drill-down's chart (getBudgetChartSeries below): an occurrence of an active Programmed item in the budget's
 // categories, in its period, from today on, with no confirmed entry matching it yet. In the budget's own currency. Read once per list.
 function budgetProgrammedPrep_() {
-  var pre = { recurring: [], splitSums: getRecurringExpenseSplitSums_(), entrySplit: {}, entriesByCat: {} };
+  var pre = { recurring: [], splitSums: getRecurringExpenseSplitSums_(), entrySplit: {}, entriesByCat: {}, linked: {} };
   pre.recurring = getRecurringExpenseRows_().filter(function (r) { return String(r.active) !== 'false'; });
   if (!pre.recurring.length) return pre;
   getAllRows('Entry Splits').forEach(function (sp) { pre.entrySplit[sp.entry_id] = (pre.entrySplit[sp.entry_id] || 0) + Number(sp.amount); });
   getAllRows('Entries').forEach(function (e) {
     if (e.status !== 'confirmed') return;
+    noteLinked_(pre.linked, e);
     (pre.entriesByCat[e.category_id] = pre.entriesByCat[e.category_id] || []).push(e);
   });
   return pre;
@@ -640,7 +641,7 @@ function budgetProgrammedSum_(pre, ctx, inBudget, currency, startDate, endDate, 
       if (rePen != null) amt = currency === homeCurrency_() ? rePen : (rate != null ? rePen / rate : null);
     }
     if (amt == null) return;
-    var entries = pre.entriesByCat[r.category_id] || [];
+    var entries = withLinked_(pre.entriesByCat[r.category_id], pre.linked, r);
     recurringExpenseOccurrencesInRange_(r, from, endDate).forEach(function (date) {
       var paid = entries.some(function (e) { return entryMatchesRecurringOccurrence_(e, r, [date], pre.entrySplit, pre.splitSums); });
       if (!paid) total += amt;
