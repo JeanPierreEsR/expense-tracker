@@ -213,7 +213,7 @@ test("a refused Save lights up the whole form, so nothing the person must fix is
 });
 
 test("windows opened during a real tutorial sit above its dim, the calendar included", () => {
-  assert.match(section("function openDateRangePicker_(", "function attachDateRange_("), /guidedLift_\(dom\.backdrop\)/);
+  assert.match(section("function openDateRangePicker_(", "function attachDateRange_("), /if \(Spotlight\.isRunning\(\)\) dom\.backdrop\.style\.zIndex = 100001;/);
 });
 
 test("where a real tutorial exists the practice waits for the two-week nudge on Home, or for Practice tips", () => {
