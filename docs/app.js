@@ -48808,11 +48808,9 @@ function ensureRangeDom_() {
         <button type="button" id="range-close" class="currency-modal-close">✕</button>
       </div>
       <div class="range-nav">
-        <button type="button" data-step="-12" aria-label="−12">«</button>
-        <button type="button" data-step="-1" aria-label="−1">‹</button>
-        <span id="range-month"></span>
-        <button type="button" data-step="1" aria-label="+1">›</button>
-        <button type="button" data-step="12" aria-label="+12">»</button>
+        ${[[-12, "period.prevYear", "M17 18l-6-6 6-6M11 18l-6-6 6-6"], [-1, "period.prev", "M15 18l-6-6 6-6"], null, [1, "period.next", "M9 18l6-6-6-6"], [12, "period.nextYear", "M7 18l6-6-6-6M13 18l6-6-6-6"]].map((x) => !x
+          ? '<button type="button" id="range-month"></button>'
+          : `<button type="button" data-step="${x[0]}" aria-label="${escapeHtml(tr(x[1]))}"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${x[2]}"/></svg></button>`).join("")}
       </div>
       <div class="range-weekdays">${RANGE_WEEKDAY_KEYS_.map((k) => `<span>${escapeHtml(tr(k))}</span>`).join("")}</div>
       <div class="range-grid" id="range-grid"></div>
@@ -48842,6 +48840,19 @@ function ensureRangeDom_() {
     s.viewM = moved.getMonth() + 1;
     renderRange_();
   }));
+  // The month opens the same grid of months as Overview's (owner, 2027-01-02): any month in a few taps.
+  dom.month.addEventListener("click", () => {
+    const s = rangeSession_;
+    if (!s) return;
+    openPeriodGrid_({ kind: "month", selected: new Date(s.viewY, s.viewM - 1, 1), onPick: (d) => {
+      closePeriodPicker_();
+      if (rangeSession_ !== s) return;
+      s.viewY = d.getFullYear();
+      s.viewM = d.getMonth() + 1;
+      renderRange_();
+    } });
+    if (Spotlight.isRunning()) document.getElementById("period-picker-backdrop").style.zIndex = 100002;   // (above the calendar, itself above the tutorial's dim)
+  });
   dom.removeEnd.addEventListener("click", () => { if (rangeSession_) { rangeSession_.state.end = ""; renderRange_(); } });
   dom.clear.addEventListener("click", () => { if (rangeSession_) { rangeSession_.state = { start: "", end: "" }; renderRange_(); } });
   dom.clear.addEventListener("click", () => { if (rangeSession_ && rangeSession_.cfg.single) pickSingleDate_(""); });
