@@ -79,10 +79,10 @@ test("the welcome's company step: the company with its sector, its projects and 
   const exp = visible(rt, "expense"), inc = visible(rt, "income");
   for (const n of ["Land", "Materials", "Labor", "Design & permits", "Notary & registries", "Loan interest", "Bank fees", "Other"]) assert.ok(exp.includes(n), n);
   for (const n of ["Reservation deposits", "Down payments", "Sale balances", "Other"]) assert.ok(inc.includes(n), n);
-  for (const n of ["Groceries", "Restaurants", "Home", "Transport", "Travel"]) assert.ok(!exp.includes(n), `${n} is hidden`);
+  for (const n of ["Food", "Home", "Transport", "Health", "Shopping", "Going out & entertainment", "Subscriptions", "Personal care", "Travel", "Interest"]) assert.ok(!exp.includes(n), `${n} is hidden`);
   for (const n of ["Salary", "Business", "Gifts"]) assert.ok(!inc.includes(n), `${n} is hidden`);
   assert.ok(inc.includes("Refunds"), "the categories the app depends on stay");
-  assert.equal(rt.rows("Categories").filter((c) => c.name === "Groceries").length, 1, "hidden, never deleted");
+  assert.equal(rt.rows("Categories").filter((c) => c.name === "Food").length, 1, "hidden, never deleted");
   assert.equal(rt.rows("Categories").filter((c) => c.name === "Bank fees" && c.type === "expense").length, 1, "Bank fees is not made twice");
 
   const all = rt.rows("Categories").map((c) => c.name.toLowerCase());
@@ -102,7 +102,7 @@ test("Spanish names of the construction categories", () => {
 
 test("sending it again (a lost reply) never doubles anything; a category already used is never hidden", () => {
   const rt = friendCopy("setting");
-  const groceries = rt.rows("Categories").find((c) => c.name === "Groceries");
+  const groceries = rt.rows("Categories").find((c) => c.name === "Food");
   rt.run(`appendRowObject('Entries', { id: 'e-used', type: 'expense', date: '2026-11-01', amount: 10, currency: 'PEN', category_id: '${groceries.id}', status: 'confirmed' })`);
   rt.run("ROWS_MEMO_ = null");
   rt.api("saveCompanySetup", { sector: "construction", name: "Acme", projects: ["P1"] });
@@ -110,7 +110,7 @@ test("sending it again (a lost reply) never doubles anything; a category already
   assert.equal(rt.rows("Companies").length, 1);
   assert.deepEqual(rt.rows("Projects").map((p) => p.name), ["P1", "P2"]);
   assert.equal(rt.rows("Categories").filter((c) => c.name === "Materials").length, 1);
-  assert.ok(visible(rt, "expense").includes("Groceries"), "used by an entry: stays visible");
+  assert.ok(visible(rt, "expense").includes("Food"), "used by an entry: stays visible");
 });
 
 test("the other sector: general business categories; Transport is kept because the sector uses it", () => {

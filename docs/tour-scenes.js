@@ -1,7 +1,7 @@
 // Small animated pictures for the welcome tour (and More → How to use the app), plus the Bank emails sheet's picture.
 //
 // A tour card only says that a feature exists (owner, 2026-11-14): its picture shows the RESULT of the feature (the new entry in the
-// list, the budget bar filling, the friend's balance, the split bill…), as a short loop with no finger and no steps. How to use a
+// list, the budget bar filling, the friend's balance, the split bill…), as a short loop with no finger and no steps (one exception: "Record an expense"). How to use a
 // feature is taught by the real tutorials, practices and bubbles, on the real screens.
 //
 // One tiny engine plays any number of scenes. A scene is just data:
@@ -197,9 +197,10 @@
   const out = (ctx, n) => "−" + ctx.home + " " + ctx.money(n);
   const inc = (ctx, n) => "+" + ctx.home + " " + ctx.money(n);
 
-  // Categories as the app draws them: a round coloured icon and the name.
+  // Categories as the app draws them: a round coloured icon and the name. Only ones every new copy starts with (STARTER_EXPENSE_CATEGORIES_
+  // in backend/Profile.gs; owner, 2027-01-01).
   const CATS = {
-    groceries: ["🛒", "scene.cat.groceries", "#C9E4F7"], transport: ["🚌", "scene.cat.transport", "#FFE0B2"], restaurants: ["🍽️", "scene.cat.restaurants", "#E0D9F7"],
+    food: ["🍽️", "scene.cat.food", "#C9E4F7"], transport: ["🚌", "scene.cat.transport", "#FFE0B2"], health: ["🏥", "scene.cat.health", "#E0D9F7"],
     home: ["🏠", "scene.cat.home", "#F7D9C4"], shopping: ["🛍️", "scene.cat.shopping", "#F7C6D9"], salary: ["💰", "scene.cat.salary", "#D9F2D9"],
     extraIncome: ["💵", "scene.cat.extraIncome", "#D9F7F0"]
   };
@@ -241,20 +242,58 @@
         const p = device(stage, ctx, { nav: "entries", fab: true });
         p.list = entriesCard(p.scroll, ctx);
         p.list.add({ cat: "transport", amt: out(ctx, 6.5), net: -6.5 });
-        p.list.add({ cat: "restaurants", amt: out(ctx, 48), net: -48 });
+        p.list.add({ cat: "health", amt: out(ctx, 48), net: -48 });
         return p;
       },
       timeline(p, ctx) { return [[0, () => {}], [700, () => p.list.add(then(ctx), true)]]; }
     };
   }
 
-  // ---- Record an expense or income: the new expense arrives in Home's list ----
-  SCENES.add = homeArrives((ctx) => ({ cat: "groceries", desc: ctx.tr("scene.descShop"), amt: out(ctx, 25.5), net: -25.5 }));
+  // ---- Record an expense or income: from the + to Home's list (owner, 2027-01-01: the finished row alone did not say where it came from;
+  //      the one tour picture that shows steps) ----
+  SCENES.add = {
+    hold: 4000,
+    build(stage, ctx) {
+      const tr = ctx.tr;
+      const p = device(stage, ctx, { nav: "entries", fab: true });
+      p.list = entriesCard(p.scroll, ctx);
+      p.list.add({ cat: "transport", amt: out(ctx, 6.5), net: -6.5 });
+      p.list.add({ cat: "health", amt: out(ctx, 48), net: -48 });
+      const s = sheetOpen(p, tr("entry.newTitle"), { tall: true, foot: true });
+      p.sh.back.classList.remove("show");
+      const types = h("div", "type-tabs", null, s);
+      ["expense", "income", "investment", "transfer"].forEach((t, i) => { const b = h("div", "type-tab" + (i ? "" : " active"), tr("type." + t), types); b.dataset.type = t; });
+      p.grid = h("div", "category-grid", null, s);
+      ["food", "home", "transport", "health", "shopping"].forEach((k) => {
+        const t = h("div", "category-tile", null, p.grid);
+        catIcon(t, k, "category-tile-icon"); h("span", "category-tile-name", tr(CATS[k][1]), t);
+        if (k === "food") p.tile = t;
+      });
+      p.form = h("div", null, null, s); p.form.hidden = true;
+      const ban = h("div", "category-banner", null, p.form);
+      catIcon(ban, "food", "category-banner-icon"); h("span", null, tr(CATS.food[1]), ban); h("span", "add-inline", tr("common.change"), ban);
+      p.amount = box(p.form, tr("field.amount"), "").querySelector("input");
+      p.save = primary(p.sh.foot, tr("entry.save")); p.save.style.visibility = "hidden";
+      return p;
+    },
+    timeline(p, ctx) {
+      const typed = ctx.money(25.5), steps = [
+        [0, () => {}],
+        [700, () => p.fab.classList.add("ts-press")],
+        [1100, () => p.sh.back.classList.add("show")],
+        [2100, () => p.tile.classList.add("ts-picked")],
+        [2800, () => { p.grid.hidden = true; p.form.hidden = false; p.save.style.visibility = ""; }]
+      ];
+      typed.split("").forEach((c, i) => steps.push([3300 + i * 160, () => { p.amount.value = typed.slice(0, i + 1); }]));
+      return steps.concat([
+        [4700, () => p.save.classList.add("ts-press")],
+        [5200, () => p.sh.back.classList.remove("show")],
+        [5600, () => p.list.add({ cat: "food", desc: ctx.tr("scene.descShop"), amt: out(ctx, 25.5), net: -25.5 }, true)]
+      ]);
+    }
+  };
   // ---- An investment: it arrives in the list as money out to the platform ----
   SCENES.invest = homeArrives((ctx) => ({ dot: "investment", name: ctx.tr("entry.investmentIn", { platform: ctx.tr("scene.platform") }), amt: out(ctx, 500), net: -500 }));
-  // ---- A transfer between your own accounts: no sign, and the day's total does not change ----
-  SCENES.transfer = homeArrives((ctx) => ({ dot: "transfer", name: ctx.tr("scene.debit") + " → " + ctx.tr("scene.savings"), acct: ctx.tr("scene.debit"), amt: ctx.home + " " + ctx.money(200) }));
-
   // ---- Programmed income/expenses: the known amounts are listed ----
   function listRow(parent, name, sub, amount, amountSub, enter) {
     const r = h("div", "recurring-row" + (enter ? " ts-enter" : ""), null, parent);
@@ -300,6 +339,7 @@
       const track = h("div", "budget-progress-track", null, s);
       p.fill = h("div", "budget-progress-fill", null, track);
       const sub = h("div", "budget-row-sub", null, s); h("span", null, tr("trips.budgetLeft", { cur, amount: ctx.money(750) }), sub); h("span", null, tr("trips.ofBudget", { cur, amount: ctx.money(2000) }), sub);
+      h("div", "trip-phases-title", tr("trips.spentTitle"), s);
       const ph = h("div", "ts-phases", null, s);
       [["trips.before", 400], ["trips.during", 850], ["trips.after", 0]].forEach(([k, v]) => { const c = h("div", "ts-phase", null, ph); h("span", "summary-label", tr(k), c); h("b", null, cur + " " + ctx.money(v), c); });
       h("p", "hint", tr("trips.phaseHint"), s);
@@ -350,7 +390,7 @@
         if (pctInit != null) fill.style.width = pctInit + "%";
         return { r, fill, spent, pct };
       };
-      p.main_ = row("groceries");
+      p.main_ = row("food");
       const other = row("transport", 32);
       other.spent.textContent = ctx.home + " " + ctx.money(128) + " / " + ctx.home + " " + ctx.money(400); other.pct.textContent = "32%";
       p.limit = 400;
@@ -378,9 +418,9 @@
       const now = new Date(), dim = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
       const left = Math.min(dim - 4, Math.max(4, dim - now.getDate())), frac = left / dim;   // the days still to come this month
       const cats = [
-        { key: "groceries", actual: Math.round(600 * (1 - frac) * 1.1), prog: 0, exp: Math.round(600 * frac) },
+        { key: "food", actual: Math.round(600 * (1 - frac) * 1.1), prog: 0, exp: Math.round(600 * frac) },
         { key: "home", actual: 0, prog: 1500, exp: 0 },
-        { key: "restaurants", actual: Math.round(300 * (1 - frac) * 0.9), prog: 0, exp: Math.round(300 * frac) }
+        { key: "health", actual: Math.round(300 * (1 - frac) * 0.9), prog: 0, exp: Math.round(300 * frac) }
       ];
       cats.forEach((c) => { c.total = c.actual + c.prog + c.exp; });
       const add = (k) => cats.reduce((s, c) => s + c[k], 0);
@@ -593,26 +633,66 @@
         [600, () => { lit(p.savings); lit(p.incomeArrow); run(p.incomeLine, true); }],
         [1300, () => { setAmt(p.savingsAmt, f(3500)); lit(p.net); setAmt(p.netVal, f(3500)); }],
         [1700, () => run(p.incomeLine, false)],
+        // the picture moves aside first, then the card appears and stays alone for 2 seconds (owner, 2027-01-01: it went by too fast)
+        [2100, () => p.colA.classList.add("left")],
+        [2900, () => lit(p.card)],
         // the card pays an expense: the card goes negative, the Result down
-        [2100, () => { p.colA.classList.add("left"); lit(p.card); }],
-        [2800, () => { lit(p.expense); lit(p.expenseArrow); run(p.expenseLine, true); }],
-        [3500, () => { setAmt(p.cardAmt, "−" + f(120)); p.cardAmt.classList.add("neg"); setAmt(p.netVal, f(3380)); }],
-        [3900, () => run(p.expenseLine, false)],
+        [4900, () => { lit(p.expense); lit(p.expenseArrow); run(p.expenseLine, true); }],
+        [5600, () => { setAmt(p.cardAmt, "−" + f(120)); p.cardAmt.classList.add("neg"); setAmt(p.netVal, f(3380)); }],
+        [6000, () => run(p.expenseLine, false)],
         // savings pays the card: only the two accounts change, the Result stays
-        [4400, () => { lit(p.transfer); lit(p.transferArrow); run(p.transferLine, true); }],
-        [5200, () => { setAmt(p.savingsAmt, f(3380)); setAmt(p.cardAmt, f(0)); p.cardAmt.classList.remove("neg"); }],
-        [5600, () => run(p.transferLine, false)],
+        [6800, () => { lit(p.transfer); lit(p.transferArrow); run(p.transferLine, true); }],
+        [7600, () => { setAmt(p.savingsAmt, f(3380)); setAmt(p.cardAmt, f(0)); p.cardAmt.classList.remove("neg"); }],
+        [8000, () => run(p.transferLine, false)],
         // savings puts money into a platform: the Result goes down
-        [6000, () => { lit(p.invest); lit(p.investArrow); run(p.investLine, true); }],
-        [6800, () => { setAmt(p.savingsAmt, f(2880)); setAmt(p.netVal, f(2880)); }],
-        [7200, () => run(p.investLine, false)]
+        [8600, () => { lit(p.invest); lit(p.investArrow); run(p.investLine, true); }],
+        [9400, () => { setAmt(p.savingsAmt, f(2880)); setAmt(p.netVal, f(2880)); }],
+        [9800, () => run(p.investLine, false)]
+      ];
+    }
+  };
+
+  // ---- A transfer between your own accounts (owner, 2027-01-01): the money travels from one to the other, one goes down, the other goes
+  //      up and the total stays. Drawn as a chart, like the first card. ----
+  SCENES.transfer = {
+    hold: 3000,
+    build(stage, ctx) {
+      const tr = ctx.tr, fmt = (v) => ctx.home + " " + ctx.money(v);
+      const svg = sv("svg", { viewBox: "0 0 320 196", class: "ts-chart-svg" }, h("div", "ts-chartframe", null, stage));
+      const p = { fmt };
+      const account = (x, name, v) => {
+        sv("rect", { x, y: 14, width: 120, height: 56, rx: 8, class: "ts-chart-acct" }, svg);
+        sv("text", { x: x + 8, y: 35, class: "ts-chart-muted" }, svg, name);
+        return sv("text", { x: x + 8, y: 58, class: "ts-chart-num" }, svg, fmt(v));
+      };
+      p.from = account(14, tr("scene.debit"), 1000);
+      p.to = account(186, tr("scene.savings"), 500);
+      p.move = sv("g", { class: "ts-fl" }, svg);
+      p.line = sv("line", { x1: 138, y1: 42, x2: 176, y2: 42, class: "ts-fl-line", style: "stroke:var(--transfer)" }, p.move);
+      sv("polygon", { points: "184,42 175,36 175,48", style: "fill:var(--transfer)" }, p.move);
+      sv("line", { x1: 160, y1: 48, x2: 160, y2: 88, class: "ts-chart-stem" }, p.move);
+      sv("rect", { x: 74, y: 88, width: 172, height: 30, rx: 10, style: "fill:var(--transfer)" }, p.move);
+      sv("text", { x: 160, y: 107, "text-anchor": "middle", class: "ts-chart-pill" }, p.move, tr("type.transfer") + " · " + fmt(200));
+      sv("rect", { x: 14, y: 142, width: 292, height: 36, rx: 10, class: "ts-chart-hub" }, svg);
+      sv("text", { x: 26, y: 165, class: "ts-chart-title" }, svg, tr("scene.totalAccts"));
+      p.total = sv("text", { x: 294, y: 165, "text-anchor": "end", class: "ts-chart-num" }, svg, fmt(1500));
+      return p;
+    },
+    timeline(p) {
+      return [
+        [0, () => {}],
+        [1000, () => { lit(p.move); run(p.line, true); }],
+        [2000, () => setAmt(p.from, p.fmt(800))],
+        [2700, () => setAmt(p.to, p.fmt(700))],
+        [3200, () => run(p.line, false)],
+        [3700, () => setAmt(p.total, p.fmt(1500))]
       ];
     }
   };
 
   // ---- Overview tab: this month's totals and the Result, then the page glides to the Breakdown "By category" (pie + list) ----
   //      The made-up month: Income 3,500 − Expenses 1,920 − Investments 500 = Result 1,080 (the app's own formula).
-  const PIE = [["home", 700, "#F7D9C4"], ["groceries", 480, "#C9E4F7"], ["restaurants", 320, "#E0D9F7"], ["transport", 260, "#FFE0B2"], ["shopping", 160, "#F7C6D9"]];
+  const PIE = [["home", 700, "#F7D9C4"], ["food", 480, "#C9E4F7"], ["health", 320, "#E0D9F7"], ["transport", 260, "#FFE0B2"], ["shopping", 160, "#F7C6D9"]];
   SCENES.overview = {
     hold: 1500,
     build(stage, ctx) {
@@ -707,7 +787,7 @@
       p.review = reviewCard(p.scroll, ctx); p.review.hidden = true;
       const list = entriesCard(p.scroll, ctx);
       list.add({ cat: "transport", amt: out(ctx, 6.5), net: -6.5 });
-      list.add({ cat: "groceries", amt: out(ctx, 25.5), net: -25.5 });
+      list.add({ cat: "food", amt: out(ctx, 25.5), net: -25.5 });
       return p;
     },
     timeline(p) { return [[0, () => { p.review.hidden = true; p.review.classList.remove("ts-pop"); }], [800, () => { p.review.hidden = false; p.review.classList.add("ts-pop"); }]]; }
@@ -859,14 +939,14 @@
       p.offline = h("p", "hint review-check-status", ctx.tr("check.offline"), p.scroll);
       p.offline.style.margin = "0 0 12px";   // in the app it hangs from the card above it; here the header would cut it
       p.list = entriesCard(p.scroll, ctx);
-      p.list.add({ cat: "restaurants", amt: out(ctx, 48), net: -48 });
+      p.list.add({ cat: "health", amt: out(ctx, 48), net: -48 });
       return p;
     },
     timeline(p, ctx) {
       return [
         [0, () => {}],
         [1000, () => {
-          const r = p.list.add({ cat: "groceries", amt: out(ctx, 25.5), net: -25.5 }, true);
+          const r = p.list.add({ cat: "food", amt: out(ctx, 25.5), net: -25.5 }, true);
           p.wait = h("div", "entry-queue-status", ctx.tr("entry.waitingNet"), r.querySelector(".entry-left"));
         }],
         [3400, () => { p.offline.style.visibility = "hidden"; p.wait.remove(); }]   // back online: sent by itself
@@ -1013,7 +1093,7 @@
       const tr = ctx.tr;
       const p = device(stage, ctx, { nav: "entries", h: WN_H });
       p.list = entriesCard(p.scroll, ctx);
-      p.rows = [["transport", 30], ["groceries", 50], ["restaurants", 100]].map(([cat, n]) => {
+      p.rows = [["transport", 30], ["food", 50], ["health", 100]].map(([cat, n]) => {
         const r = p.list.add({ cat, amt: out(ctx, n), net: -n });
         r.classList.add("entry-check");
         const box = h("input", "friends-check", null, null); box.type = "checkbox"; box.tabIndex = -1;

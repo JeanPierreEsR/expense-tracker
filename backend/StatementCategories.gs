@@ -22,6 +22,7 @@
 // Only equivalents that are safe to assume belong here: a wrong merge hides a person's own distinction.
 var CATEGORY_ALIASES_ = {
   expense: {
+    food: ['food and drink', 'food and drinks', 'meals', 'comidas', 'comida y bebida', 'comida y bebidas', 'alimentacion', 'alimentos'],   // the broad starter list (Profile.gs)
     restaurants: ['food and drink', 'food and drinks', 'food', 'dining', 'dining out', 'eating out', 'comida', 'comidas', 'comida y bebida', 'comida y bebidas', 'bares y restaurantes', 'restaurantes y bares',
       'restaurant', 'restaurante', 'restaurant fast food', 'fast food', 'comida rapida', 'bar cafe', 'cafe', 'cafes', 'coffee', 'coffee shops'],
     groceries: ['supermarket', 'supermarkets', 'supermercado', 'supermercados', 'grocery', 'mercado', 'abarrotes', 'despensa'],
@@ -30,6 +31,7 @@ var CATEGORY_ALIASES_ = {
     mobile_phone: ['phone', 'cell phone', 'celular', 'telefono', 'telefono movil', 'movil', 'mobile'],
     shopping: ['compras', 'clothes', 'clothing', 'ropa'],
     entertainment: ['leisure', 'ocio', 'entretenimiento', 'fun', 'diversion', 'recreation', 'recreacion'],
+    going_out_entertainment: ['entertainment', 'leisure', 'ocio', 'entretenimiento', 'fun', 'diversion', 'recreation', 'recreacion', 'going out', 'salidas', 'nightlife', 'vida nocturna'],
     party: ['parties', 'fiestas', 'fiesta', 'nightlife', 'vida nocturna'],
     gifts: ['gift', 'regalos', 'regalo', 'presents'],
     home: ['house', 'housing', 'hogar', 'casa', 'vivienda', 'household', 'servicios', 'servicios basicos', 'servicios del hogar', 'utilities'],
@@ -43,6 +45,7 @@ var CATEGORY_ALIASES_ = {
     credit_card: ['credit card', 'credit cards', 'tarjeta de credito', 'tarjetas de credito'],
     psychologist: ['therapy', 'therapist', 'psicologo', 'psicologa', 'terapia', 'psychology', 'psicologia'],
     healthcare: ['health', 'health care', 'salud', 'medical', 'medico', 'medicina', 'doctor', 'pharmacy', 'farmacia'],
+    health: ['healthcare', 'health care', 'medical', 'medico', 'medicina', 'doctor', 'pharmacy', 'farmacia'],
     other: ['others', 'otros', 'otro', 'misc', 'miscellaneous', 'varios', 'general'],
     bank_fees: ['bank fee', 'bank charges', 'fees', 'comisiones', 'comision', 'bank commissions'],
     annual_budget: ['annual', 'presupuesto anual', 'anual']

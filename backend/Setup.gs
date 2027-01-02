@@ -461,6 +461,7 @@ function seedSettings() {
   ];
   // A new person's copy gets the defaults that are not the owner's habits (PersonDefaults.gs, owner 2026-11-16).
   if (isFriendCopy_()) rows.push({ key: NEW_PERSON_DEFAULTS_SETTING_, value: 'yes' });
+  if (isFriendCopy_()) rows.push({ key: STARTER_LIST_SETTING_, value: 'broad' });   // it starts with the broad categories (Profile.gs)
   rows = rows.concat(companyCopySeedRows_());   // a company copy built with the COMPANY_COPY property (CompanyCopy.gs)
   seedIfEmpty('Settings', rows);
 }

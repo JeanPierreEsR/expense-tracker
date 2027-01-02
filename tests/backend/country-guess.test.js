@@ -106,7 +106,7 @@ test("the welcome has an explicit Main currency row, no hidden double-tap, and t
   assert.match(html, /rate-quotes\.js/);
   assert.ok(!/lastTap/.test(app), "the double-tap is gone");
   // owner, 2026-11-04: the welcome always starts on soles and day-first (an iPhone in Spanish says "es-ES" even in Peru)
-  assert.match(app, /order: "dmy", home: "PEN",/);
+  assert.match(app, /home: "PEN",/);
   assert.ok(!/CountryGuess\.guess\(/.test(app), "the welcome no longer guesses from the phone");
   assert.match(app, /perfIsOwnerCopy_\(\) \? \[\] : RateQuotes\.usdQuotes/);
   const strings = doc("strings.js");
@@ -114,4 +114,15 @@ test("the welcome has an explicit Main currency row, no hidden double-tap, and t
     assert.match(strings, new RegExp(`"${k.replace(/\./g, "\\.")}": \\{ en: .*, es: `), k);
   }
   assert.ok(!/double-tap|dos veces/i.test(strings.slice(strings.indexOf('"welcome.curLabel"'), strings.indexOf('"welcome.curLabel"') + 700)), "no instruction left about double-tapping");
+});
+
+test("how dates are typed comes from the phone (owner, 2027-01-01): the country it is in first, its language's region only without one", () => {
+  const order = (languages, timeZone) => CountryGuess.dateOrder({ languages, timeZone });
+  assert.equal(order(["en-US"], "America/Lima"), "dmy");
+  assert.equal(order(["en-US"], "Europe/Madrid"), "dmy");
+  assert.equal(order(["es-US"], "America/New_York"), "mdy");
+  assert.equal(order(["en-US"], "America/Indiana/Indianapolis"), "mdy", "a zone not in the table: the region decides");
+  assert.equal(order(["en-US"], "Africa/Lagos"), "dmy");
+  assert.equal(order(["ja-JP"], ""), "ymd");
+  assert.equal(CountryGuess.dateOrder(), "dmy");
 });

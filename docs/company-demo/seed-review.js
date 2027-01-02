@@ -10,7 +10,7 @@
       ] },
       platforms: null,
       ownerNames: { names: ["Ana Torres Demo"] },
-      profile: { answers: ["pets", "goingout", "subscriptions"], occupation: { list: ["full_time"], kinds: [] } },
+      profile: { answers: ["pets"], occupation: { list: ["full_time"], kinds: [] } },
       onboarding: { language: "es", dateOrder: "dmy", homeCurrency: "PEN", currencies: ["USD", "EUR"] }
     });
   }

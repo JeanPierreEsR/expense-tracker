@@ -21,7 +21,7 @@
     "review.closeFirst": { en: "Close the tutorial or window that is open first.", es: "Primero cierra el tutorial o la ventana que está abierta." },
     "review.fill": { en: "Fill in step {n} for me", es: "Llena el paso {n} por mí" },
     "review.fillOnly": { en: "Only this step of the welcome. What you already filled in stays.", es: "Solo este paso de la bienvenida. Lo que ya llenaste se queda." },
-    "review.fill2": { en: "Picks: full-time work, pets, going out and subscriptions.", es: "Marca: trabajo a tiempo completo, mascotas, salidas y suscripciones." },
+    "review.fill2": { en: "Picks: full-time work and pets.", es: "Marca: trabajo a tiempo completo y mascotas." },
     "review.fill3": { en: "Adds three accounts: BCP in soles (1234, with Yape), BCP in dollars (4321) and an Interbank credit card (5678). Also the name Ana Torres Demo.", es: "Agrega tres cuentas: BCP en soles (1234, con Yape), BCP en dólares (4321) y una tarjeta de crédito Interbank (5678). También el nombre Ana Torres Demo." },
     "review.fill4": { en: "Picks two platforms: Hapi and Fintual.", es: "Marca dos plataformas: Hapi y Fintual." },
     "review.here": { en: "Comment on this screen", es: "Comentar esta pantalla" },
@@ -44,7 +44,7 @@
     "review.welcome": { en: "Welcome, step {n}", es: "Bienvenida, paso {n}" },
     "review.tour": { en: "Tour", es: "Recorrido" },
     "review.a1": { en: "Look at the first screen. Is it clear what it asks and why?", es: "Mira la primera pantalla. ¿Se entiende qué pide y para qué?" },
-    "review.a2": { en: "Tell the app about your life: you work full-time, have a dog, and go out on weekends.", es: "Cuéntale a la app cómo es tu vida: trabajas a tiempo completo, tienes un perro y sales los fines de semana." },
+    "review.a2": { en: "Tell the app about your life: you work full-time and have a dog.", es: "Cuéntale a la app cómo es tu vida: trabajas a tiempo completo y tienes un perro." },
     "review.a3": { en: "Add one account by hand: BCP savings in soles, ending in 1234. You use it with Yape.", es: "Agrega una cuenta a mano: ahorros BCP en soles, termina en 1234. La usas con Yape." },
     "review.a4": { en: "For the other accounts, open this menu on that step and tap \"Fill in step 3 for me\". Check the result, then finish the welcome.", es: "Para las demás cuentas, abre este menú en ese paso y toca \"Llena el paso 3 por mí\". Revisa cómo quedó y termina la bienvenida." },
     "review.a5": { en: "The last question is about sharing. Is it clear what is shared and with whom?", es: "La última pregunta es sobre compartir. ¿Queda claro qué se comparte y con quién?" },
@@ -116,7 +116,7 @@
     if (welcome_.step === 2) {
       const occ = welcome_.occ || { list: [], kinds: [] };
       welcome_.occ = { ...occ, list: add(occ.list, ["full_time"]) };
-      welcome_.fits = add(welcome_.fits, ["pets", "goingout", "subscriptions"]);
+      welcome_.fits = add(welcome_.fits, ["pets"]);
     } else if (welcome_.step === 3) {
       const has = (bank, k) => welcome_.accounts.find((a) => a.bank === bank && a.kind === k);
       [["BCP", "debit_pen", "1234"], ["BCP", "debit_usd", "4321"], ["Interbank", "credit", "5678"]].forEach(([bank, k, last4], i) => {

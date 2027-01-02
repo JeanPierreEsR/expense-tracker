@@ -43,7 +43,8 @@ var SECTOR_PACKS_ = {
 };
 // The personal starter categories (Profile.gs) a company copy does not need. Hidden, never deleted, and only while nothing uses them.
 var COMPANY_HIDE_STARTERS_ = {
-  expense: ['groceries', 'restaurants', 'home', 'transport', 'travel'],
+  expense: ['food', 'groceries', 'restaurants', 'home', 'transport', 'health', 'shopping', 'going_out_entertainment', 'subscriptions',
+    'personal_care', 'travel', 'interest'],
   income: ['salary', 'business', 'gifts']
 };
 
