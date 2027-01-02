@@ -69,6 +69,8 @@ function getCapabilities_() {
     // Dates are read in the Sheet's own time zone (2026-10-25). A server without this reads a Sheet in another zone a day early, and the app then
     // warns the person at once (REQUIRED_BACKEND_CAPS_ in app.js).
     sheetDates: true,
+    // A save the phone kept (no connection, or the app was closed) is remembered 30 days, so it is never saved twice (KeptSaves.gs).
+    keptSaves: true,
     // More → Apple Pay capture (ApplePay.gs; owner's copy first, 2026-11-15).
     applePay: applePayOffered_(),
     // More → My profile → WhatsApp bot (WhatsApp.gs): offered on the owner's copy and on copies he marks; on = the person turned it on

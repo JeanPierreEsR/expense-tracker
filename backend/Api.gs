@@ -379,8 +379,13 @@ function takesTurn_(action) {
 }
 
 function routeActionOnce_(action, payload) {
+  // A save the phone keeps until it is answered (capability keptSaves, KeptSaves.gs): `_kept` = 'first', or 'again' when it may already have
+  // been received. Its id is honoured for EVERY action, not only the creating ones, and remembered for 30 days.
+  var kept = payload && typeof payload === 'object' ? payload._kept : '';
+  if (kept) delete payload._kept;
+  var id = (ONCE_ACTIONS_[action] || kept) && payload && payload._requestId;
+  if (kept && !ONCE_ACTIONS_[action]) delete payload._requestId;   // (the action itself never sees it, as before)
   if (!takesTurn_(action)) return routeAction(action, payload);
-  var id = ONCE_ACTIONS_[action] && payload && payload._requestId;
   // The phone's ids are 36 characters; Google's cache refuses keys over 250, so a longer id is refused before anything is saved.
   if (id && (typeof id !== 'string' || id.length > 100)) throw new Error(tr_('err.badRequest'));
   var lock = LockService.getScriptLock();
@@ -393,7 +398,10 @@ function routeActionOnce_(action, payload) {
     var key = 'req:' + action + ':' + id;   // one action's answer is never handed to another that reused its id (testers 2.94.2)
     var seen = cache.get(key);
     if (seen !== null) return JSON.parse(seen);
+    var before = kept === 'again' ? keptSaveSeen_(action, id) : null;
+    if (before) return before;
     var result = routeAction(action, payload);
+    if (kept) keptSaveNote_(action, id, result);
     try {
       cache.put(key, JSON.stringify(result === undefined ? null : result), 21600);
     } catch (cacheErr) {

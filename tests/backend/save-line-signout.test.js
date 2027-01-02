@@ -37,11 +37,11 @@ test("a waiting save made for another copy is never sent: it becomes a Not saved
   const store = new Map();
   const ls = { getItem: (k) => (store.has(k) ? store.get(k) : null), setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
   const src = ["getQueuedEdits_", "setQueuedEdits_", "getMoneyQueue_", "setMoneyQueue_", "getQueuedReviewActions_", "setQueuedReviewActions_",
-    "getReviewNotSaved_", "getOtherCopyNotSaved_", "setOtherCopyNotSaved_", "dropOtherCopySaves_"].map(fn).join("\n");
+    "getReviewNotSaved_", "getOtherCopyNotSaved_", "setOtherCopyNotSaved_", "getKeptScreen_", "setKeptScreen_", "dropOtherCopySaves_"].map(fn).join("\n");
   let url = "https://copy-a/exec", rendered = 0, noted = 0;
   const run = new Function("localStorage", "getApiUrl", "renderSaveFailedBanner_", "noteNotSaved_",
     `const EDIT_QUEUE_KEY = "entryEditQueue", MONEY_QUEUE_KEY = "moneyActionQueue", REVIEW_ACTIONS_KEY = "reviewQueueActions",
-      REVIEW_NOT_SAVED_KEY = "reviewNotSaved", OTHER_COPY_KEY_ = "otherCopyNotSaved"; function saveCopy_() { return getApiUrl(); }
+      REVIEW_NOT_SAVED_KEY = "reviewNotSaved", OTHER_COPY_KEY_ = "otherCopyNotSaved", SCREEN_QUEUE_KEY_ = "screenSaveQueue"; let keptDeleteIds_ = null; function saveCopy_() { return getApiUrl(); }
      ${src}; return { dropOtherCopySaves_, getQueuedEdits_, getMoneyQueue_, getQueuedReviewActions_, getOtherCopyNotSaved_ };`);
   const api = run(ls, () => url, () => rendered++, () => noted++);
   ls.setItem("entryEditQueue", JSON.stringify([{ id: "e1", kind: "create", fields: { description: "Lunch" }, copy: "https://copy-a/exec" },
@@ -72,12 +72,13 @@ test("a waiting save made for another copy is never sent: it becomes a Not saved
 
 test("saves waiting for the connection: an amber bar that stays until they are sent, and their rows say so", () => {
   const src = fn("waitingSaves_");
-  const make = (edits, money, review, screen, online, reviewNet, adds) => new Function("noConnection_", "getQueuedEdits_", "getMoneyQueue_", "getQueuedReviewActions_", "screenJobsWaiting_", "reviewWaitingNet_", "addsWaitingNet_",
-    `${src}; return waitingSaves_();`)(() => !online, () => edits, () => money, () => review, screen, reviewNet, adds || []);
+  const make = (edits, money, review, screen, online, reviewNet, adds) => new Function("noConnection_", "getQueuedEdits_", "getMoneyQueue_", "getQueuedReviewActions_", "screenJobsWaiting_", "reviewWaitingNet_", "addsWaitingNet_", "keptNotLoaded_",
+    `${src}; return waitingSaves_();`)(() => !online, () => edits, () => money, () => review, screen, reviewNet, adds || [], () => []);
   assert.deepEqual(make([{ status: "saving", waitingNet: true }, { status: "saving" }, { status: "failed", waitingNet: true }], [], [], [], true, false),
     { n: 1, entriesOnly: true, keepOpen: false });
   assert.deepEqual(make([{ status: "saving" }], [{ status: "saving" }], [{ id: 1 }], [], false, false), { n: 3, entriesOnly: false, keepOpen: false }, "offline: everything on its way waits");
-  assert.deepEqual(make([], [], [{ id: 1 }, { id: 2 }], [{}], true, true), { n: 3, entriesOnly: false, keepOpen: true });
+  assert.deepEqual(make([], [], [{ id: 1 }, { id: 2 }], [{}], true, true), { n: 3, entriesOnly: false, keepOpen: true }, "one the phone could not store: keep the app open");
+  assert.deepEqual(make([], [], [], [{ retry: { stored: true } }], true, false), { n: 1, entriesOnly: false, keepOpen: false }, "a button's save is kept on the phone (2027-01-02)");
   assert.deepEqual(make([], [], [], [], true, false, [{ name: "Ana" }]), { n: 1, entriesOnly: false, keepOpen: true }, "a friend added offline counts");
   assert.match(html, /id="save-waiting-banner"[^>]*role="status"[^>]*hidden/);
   assert.match(fn("renderSaveFailedBanner_"), /renderSaveWaitingBanner_\(\);/);
