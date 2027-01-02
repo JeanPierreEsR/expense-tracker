@@ -10330,6 +10330,7 @@ function queueReviewAction_(id, action, fields, extra) {
   // Home's list is fetched again (journeys run, 2026-11-17: the old count stayed for 6 people). A failed save refetches the list.
   reviewEntries_ = reviewEntries_.filter((e) => e.id !== id);
   updatePeriodPendingLine_();
+  syncReviewCount_();
   syncReviewReadyBtn_();
   if (homeGlance_) renderHomeGlance_();   // and Home's month card says one fewer waits
 }
@@ -12388,6 +12389,8 @@ async function refreshReviewQueue(prefetchedPending, skipFlush) {
   document.getElementById("review-count").textContent = entries.length;
   reviewEntries_ = entries;
   updatePeriodPendingLine_();
+  syncReviewCount_();
+  noteNewReview_();
   syncReviewReadyBtn_();
   if (homeGlance_) renderHomeGlance_();   // Home's month card names what waits
   const stillWaiting = new Set(entries.map((e) => e.id));
@@ -13679,6 +13682,110 @@ function openReviewFromHome_() {
   card.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 document.getElementById("review-body").addEventListener("spot-reveal", () => setReviewOpen_(true));
+
+// ---- New entries to review, seen from any screen (owner, 2027-01-02; specs/home-tab.md § New entries to review) ----
+// The red number on the Home tab: how many items Needs review holds (an exchange counts once), gone at zero.
+function reviewWaiting_() {
+  const list = (reviewEntries_ || []).filter((e) => !isPracticeReviewEntry_(e));
+  const other = reviewExchangePairs_(list).skip;
+  return list.filter((e) => !other.has(e.id));
+}
+function syncReviewCount_() {
+  const btn = document.querySelector('#bottom-nav .nav-btn[data-screen="entries"]');
+  const n = reviewWaiting_().length;
+  if (n) { btn.dataset.count = n > 99 ? "99+" : String(n); btn.setAttribute("aria-label", tr("nav.homeWaiting", { n })); }
+  else { delete btn.dataset.count; btn.removeAttribute("aria-label"); }
+}
+// The white card at the top: once per arrival, only away from Home (there the list itself shows). It waits while the person fills in a
+// form, answers a question or follows a tutorial. What was already waiting when the app opened is not news. Only in memory.
+const REVIEW_NOTE_MS_ = 7000;
+let reviewKnown_ = null;            // ids already waiting at opening, announced, or seen on Home
+let reviewNews_ = [];               // ids that arrived and have not been announced yet
+let reviewNoteTimer_ = null, reviewNoteWait_ = null;
+function noteNewReview_() {
+  const ids = reviewWaiting_().map((e) => e.id);
+  if (!reviewKnown_) { reviewKnown_ = new Set((reviewEntries_ || []).map((e) => e.id)); return; }
+  reviewNews_ = reviewNews_.concat(ids.filter((id) => !reviewKnown_.has(id)));
+  (reviewEntries_ || []).forEach((e) => reviewKnown_.add(e.id));
+  showReviewNote_();
+}
+function reviewNoteMustWait_() {
+  const at = document.activeElement;
+  return document.hidden || Spotlight.isRunning() || editModeOn_() || !!popOpen_
+    || !document.getElementById("welcome-overlay").hidden
+    || !!document.querySelector(".currency-modal-backdrop:not([hidden])")
+    || !!(at && at.matches("input:not([type=checkbox]):not([type=radio]):not([type=button]), textarea, select"));
+}
+function showReviewNote_() {
+  clearTimeout(reviewNoteWait_);
+  const waiting = new Set(reviewWaiting_().map((e) => e.id));
+  reviewNews_ = reviewNews_.filter((id) => waiting.has(id));   // confirmed or discarded meanwhile: no longer news
+  if (!document.getElementById("screen-entries").hidden || document.getElementById("app").hidden) reviewNews_ = [];
+  if (!reviewNews_.length) return;
+  if (reviewNoteMustWait_()) { reviewNoteWait_ = setTimeout(showReviewNote_, 1000); return; }
+  const n = reviewNews_.length, box = document.getElementById("review-note");
+  reviewNews_ = [];
+  document.getElementById("review-note-title").textContent = tr("review.newNote", { n });
+  document.getElementById("review-note-sub").textContent = tr("review.newNoteTap", { n });
+  box.style.removeProperty("--drag-y");
+  box.classList.remove("is-dragging", "is-leaving");
+  box.hidden = false;
+  reviewNoteTimerStart_();
+}
+function reviewNoteTimerStart_() {
+  clearTimeout(reviewNoteTimer_);
+  reviewNoteTimer_ = setTimeout(leaveReviewNote_, REVIEW_NOTE_MS_);
+}
+function hideReviewNote_() {
+  clearTimeout(reviewNoteTimer_);
+  document.getElementById("review-note").hidden = true;
+}
+function leaveReviewNote_() {   // it slides back up
+  clearTimeout(reviewNoteTimer_);
+  document.getElementById("review-note").classList.add("is-leaving");
+  reviewNoteTimer_ = setTimeout(hideReviewNote_, 220);
+}
+// A tap anywhere on it opens Needs review; a swipe up sends it away; held, it follows the finger and its time does not run.
+(function wireReviewNote_() {
+  const box = document.getElementById("review-note"), TAP_PX = 8, AWAY_PX = 24;
+  let drag = null, swiped = false;
+  box.addEventListener("pointerdown", (e) => {
+    if (e.button > 0) return;
+    swiped = false;
+    drag = { id: e.pointerId, y0: e.clientY, dy: 0 };
+    clearTimeout(reviewNoteTimer_);
+  });
+  box.addEventListener("pointermove", (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    drag.dy = e.clientY - drag.y0;
+    if (!swiped && Math.abs(drag.dy) > TAP_PX) {
+      swiped = true;
+      box.classList.add("is-dragging");
+      try { box.setPointerCapture(e.pointerId); } catch (_) { /* the finger already left */ }
+    }
+    if (swiped) box.style.setProperty("--drag-y", (drag.dy < 0 ? drag.dy : drag.dy * 0.2) + "px");
+  });
+  const release = (e) => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const up = -drag.dy;
+    drag = null;
+    box.classList.remove("is-dragging");
+    if (swiped && up >= AWAY_PX) { leaveReviewNote_(); return; }
+    box.style.removeProperty("--drag-y");
+    reviewNoteTimerStart_();
+  };
+  box.addEventListener("pointerup", release);
+  box.addEventListener("pointercancel", release);
+  box.addEventListener("click", () => {
+    if (swiped) { swiped = false; return; }   // the end of a swipe is not a tap
+    hideReviewNote_();
+    showScreen("entries");
+    setTimeout(openReviewFromHome_, 150);
+  });
+  // Going Home by hand: the list is there, the card is not needed.
+  new MutationObserver(() => { if (!document.getElementById("screen-entries").hidden) { reviewNews_ = []; hideReviewNote_(); } })
+    .observe(document.getElementById("screen-entries"), { attributes: true, attributeFilter: ["hidden"] });
+})();
 
 // A long Needs review must not push Recent entries away (Home test: about 100 screens at 206 items): 10 rows (owner), then "Show more". The other rows stay in
 // the list, only hidden, so its count and every action keep working, and when a row is confirmed the next one comes up. All of them show in Edit mode
@@ -36499,6 +36606,7 @@ const LINE_ICONS_ = {
   map: '<polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"/><line x1="8" y1="2" x2="8" y2="18"/><line x1="16" y1="6" x2="16" y2="22"/>',
   briefcase: '<rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
   card: '<rect x="1" y="4" width="22" height="16" rx="2"/><line x1="1" y1="10" x2="23" y2="10"/>',
+  inbox: '<path d="M22 12h-6l-2 3h-4l-2-3H2"/><path d="M5.5 5.1 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.5-6.9A2 2 0 0 0 16.8 4H7.2a2 2 0 0 0-1.7 1.1z"/>',
   mail: '<rect x="2" y="4" width="20" height="16" rx="2"/><polyline points="22 6 12 13 2 6"/>',
   tag: '<path d="M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L2 12V2h10l8.6 8.6a2 2 0 0 1 0 2.8z"/><line x1="7" y1="7" x2="7.01" y2="7"/>',
   exchange: '<path d="M20 11a8 8 0 0 0-14.3-4.9"/><polyline points="4.6 2.6 5.7 6.1 9.2 5.2"/><path d="M4 13a8 8 0 0 0 14.3 4.9"/><polyline points="19.4 21.4 18.3 17.9 14.8 18.8"/><path d="M14.2 9.6a2.4 2.4 0 0 0-2.2-1.1c-1.3 0-2.2.7-2.2 1.5s1 1.3 2.2 1.5 2.2.7 2.2 1.5-.9 1.5-2.2 1.5a2.4 2.4 0 0 1-2.2-1.1"/><line x1="12" y1="7" x2="12" y2="17"/>',

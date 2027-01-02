@@ -3149,6 +3149,8 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 
 /* "Update available" (a friend's copy): a dot on the More tab */
 .nav-btn { position: relative; }
+/* How many entries wait in Needs review, on the Home tab (syncReviewCount_; specs/home-tab.md § New entries to review) */
+.nav-btn[data-count]::after { content: attr(data-count); position: absolute; top: 2px; left: calc(50% + 4px); box-sizing: border-box; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--r-pill); background: var(--expense); color: var(--white); font-size: 0.6875rem; font-weight: 600; line-height: 18px; text-align: center; }
 body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: absolute; top: 6px; left: calc(50% + 8px); width: 9px; height: 9px; border-radius: 50%; background: var(--expense); }
 
 /* ---- Home tab: round "+" button, new-entry sheet, quick glance, entries by day ---- */
@@ -3207,6 +3209,22 @@ body.update-ready .nav-btn[data-screen="more"]::after { content: ""; position: a
   text-align: center;
 }
 .app-toast[hidden] { display: none; }
+/* New entries to review, while on another screen: a white card that drops in from the top, unlike the dark messages at the bottom. */
+.review-note-card { position: fixed; z-index: var(--z-toast); top: calc(var(--review-bar, env(safe-area-inset-top, 0px)) + 10px); left: 12px; right: 12px; max-width: 456px; margin: 0 auto; box-sizing: border-box;
+  display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 12px; border: 0; border-radius: var(--r-xl); background: var(--white); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.22); transform: translateY(var(--drag-y, 0px)); transition: transform 0.2s ease-in; animation: review-note-in 0.3s ease-out; touch-action: none; user-select: none; -webkit-user-select: none; }
+.review-note-card[hidden] { display: none; }
+.review-note-card.is-dragging { transition: none; }
+.review-note-card.is-leaving { transform: translateY(-200%); }
+@keyframes review-note-in { from { transform: translateY(-200%); } }
+@media (prefers-reduced-motion: reduce) { .review-note-card { animation: none; transition: none; } }
+.review-note-icon { flex: none; width: 40px; height: 40px; display: flex; align-items: center; justify-content: center; border-radius: var(--r-md); background: var(--warn-bg); color: var(--warn-text); }
+.review-note-words { flex: 1; min-width: 0; }
+.review-note-words > span { display: block; }
+#review-note-title { font-size: 1rem; font-weight: 600; }
+#review-note-sub, .review-note-go { font-size: 0.875rem; color: var(--muted); }
+.review-note-go { font-size: 1.25rem; }
+body:has(.currency-modal-backdrop:not([hidden])) .review-note-card { visibility: hidden; }   /* never over a window */
 .app-undo-toast { display: flex; align-items: center; gap: 12px; text-align: left; width: max-content; transform: translateX(-50%) translateY(var(--drag-y, 0px)); transition: transform 0.25s cubic-bezier(0.2, 0.9, 0.3, 1.2), opacity 0.25s ease; touch-action: none; user-select: none; -webkit-user-select: none; cursor: pointer; }
 .app-undo-toast.is-dragging { transition: none; }
 .app-undo-toast.is-leaving { transition: transform 0.2s ease-in, opacity 0.2s ease-in; }
