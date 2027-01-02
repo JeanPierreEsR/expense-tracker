@@ -74,7 +74,8 @@ test("C21: the statements buttons, trips labels, loans and rates read as propose
   assert.match(get("stmt.choice.leaveWaiting").es, /Esperar el otro estado de cuenta/);
   assert.match(get("stmt.choice.refundIncome").en, /Record as refund/);
   assert.match(get("stmt.dismiss").en, /Remove from the list/);
-  assert.match(get("trips.before").en, /Spent before/);
+  assert.match(get("trips.spentTitle").en, /Spent/);
+  assert.match(get("trips.before").en, /Before/);
   assert.match(get("trips.covered").en, /Covered/);   // the hint names it "✓ Covered" (Inés, 2026-11-15)
   assert.match(get("transfer.kind.between").en, /Between my accounts/);
   assert.match(get("loanModal.direction").en, /Who owes whom\?/);

@@ -16,14 +16,14 @@ function friendCopy() {
   const { rt } = freshApp({ small: true });
   rt.svc.props.set("FEATURES", "base,gmail");
   rt.sheet("Categories").rows.length = 1;
-  rt.run("ROWS_MEMO_ = null; seedCategories();");
+  rt.run("ROWS_MEMO_ = null; seedCategories(); setSetting_('starter_list', 'broad');");   // (seedSettings writes the row on a real install)
   return rt;
 }
 
-test("the basic lists: 7 expense categories (owner's list; Sports became a pick, 2026-11-16) and 5 income ones, each with an emoji, a Spanish name and no duplicates", () => {
+test("the basic lists: 12 broad expense categories (owner, 2027-01-01) and 5 income ones, each with an emoji, a Spanish name and no duplicates", () => {
   const rt = freshApp({ small: true }).rt;
   const exp = run(rt, "STARTER_EXPENSE_CATEGORIES_"), inc = run(rt, "STARTER_INCOME_CATEGORIES_");
-  assert.deepEqual(exp.map((c) => c[0]), ["Groceries", "Restaurants", "Home", "Transport", "Travel", "Bank fees", "Other"]);
+  assert.deepEqual(exp.map((c) => c[0]), ["Food", "Home", "Transport", "Health", "Shopping", "Going out & entertainment", "Subscriptions", "Personal care", "Travel", "Bank fees", "Interest", "Other"]);
   assert.equal(inc.length, 5);
   for (const [name, icon] of exp.concat(inc)) {
     assert.ok(icon, `${name} has an emoji`);
@@ -31,7 +31,7 @@ test("the basic lists: 7 expense categories (owner's list; Sports became a pick,
     const t = run(rt, `CATEGORY_TRANSLATIONS_[${JSON.stringify(key)}] || null`);
     assert.ok(t ? t.en === name : /^[A-Za-z ]+$/.test(name), `${name}: a translation entry whose English name is the stored name (or a name that is the same in both languages)`);
   }
-  assert.equal(new Set(exp.map((c) => c[0])).size, 7);
+  assert.equal(new Set(exp.map((c) => c[0])).size, 12);
   assert.ok(!exp.some((c) => ["Bills & utilities", "Phone", "Healthcare", "Education", "Insurance", "Family & Personal", "AI", "Credit card", "Car"].includes(c[0])), "household bills belong in Home; the rest are picks");
   assert.ok(exp.some((c) => c[0] === "Other") && inc.some((c) => c[0] === "Other") && inc.some((c) => c[0] === "Refunds"), "names the code looks up stay");
 });
@@ -68,7 +68,7 @@ test("the labels say what each pick means: entertainment is shows and concerts, 
   assert.match(strings, /"fits\.a\.entertainment": \{ en: "[^"]*shows, concerts/);
   assert.match(strings, /"fits\.a\.subscriptions": \{ en: "[^"]*streaming/);
   assert.match(strings, /"fits\.a\.hobbies": \{ en: "[^"]*games/);
-  assert.match(strings, /"wf\.basics": \{ en: "Always included: Groceries, Restaurants, Home \(with your household bills\)/);
+  assert.match(strings, /"wf\.basics": \{ en: "Always included: Food, Home \(with your household bills\)/);
 });
 
 test("a new install starts with the basic lists; the owner's copy keeps his own long one", () => {
@@ -93,17 +93,17 @@ test("a pick adds only its one category, in the person's language, and the answe
   assert.equal(meta.settings.profile, "car,selfemployed", "the app can see the answers");
 });
 
-test("every answer together adds 19 categories; running it again adds nothing", () => {
+test("every answer together adds the 12 categories the broad list does not cover; running it again adds nothing", () => {
   const rt = friendCopy();
   const all = run(rt, "PROFILE_ORDER_");
   const first = post(rt, "applyProfile", { answers: all }).data;
-  assert.equal(first.added.length, 19);
+  assert.equal(first.added.length, 12);
   const before = rt.rows("Categories").length;
   const again = post(rt, "applyProfile", { answers: all }).data;
   assert.equal(again.added.length, 0);
   assert.equal(rt.rows("Categories").length, before);
   assert.equal(new Set(catNames(rt, "expense")).size, catNames(rt, "expense").length, "no duplicate names");
-  assert.ok(["Education", "Shopping", "Entertainment", "Going out", "Hobbies", "Sports", "Subscriptions", "Flights", "Lodging", "Tours & activities"].every((n) => catNames(rt, "expense").includes(n)));
+  assert.ok(["Education", "Shopping", "Hobbies", "Sports", "Subscriptions", "Flights", "Lodging", "Tours & activities"].every((n) => catNames(rt, "expense").includes(n)));
 });
 
 test("people who already use the app: nothing they have is duplicated, changed or removed; the gaps are filled", () => {
@@ -149,4 +149,27 @@ test("the welcome has the 'What fits you?' screen with two groups; the Business 
   assert.match(app, /FITS_GROUPS_ = \[\s*\{ title: "fits\.g\.life"[\s\S]*"fits\.g\.spheres"/);
   // Every screen is counted, the sharing question included (owner, 2026-11-12): "Step {n} of {total}", 5 while it is still to come.
   assert.match(doc("docs", "strings.js"), /"welcome\.step": \{ en: "Step \{n\} of \{total\}"/);
+});
+
+test("a copy installed before the broad list keeps its own: Save my choices never adds Food and the others to it", () => {
+  const rt = friendCopy();
+  rt.run("setSetting_('starter_list', '')");
+  const sheet = rt.sheet("Categories");
+  sheet.rows.length = 1;
+  rt.run("ROWS_MEMO_ = null; seedIfEmpty('Categories', STARTER_EXPENSE_CATEGORIES_2026_.map(function (c) { return { id: Utilities.getUuid(), name: c[0], icon: c[1], type: 'expense', key: categoryKeyFromName_(c[0]) }; }))");
+  const before = catNames(rt, "expense");
+  post(rt, "applyProfile", { answers: ["pets"], basics: true });
+  assert.deepEqual(catNames(rt, "expense"), before.concat("Pets"));
+});
+
+test("a new install says it has the broad list, and an imported file's words find the broad categories", () => {
+  const rt = friendCopy();
+  rt.sheet("Settings").rows.length = 1;
+  rt.run("ROWS_MEMO_ = null; seedSettings();");
+  assert.equal(rt.rows("Settings").find((s) => s.key === "starter_list").value, "broad");
+  const hit = (w) => rt.run(`(function () { var c = getAllRows('Categories'); var id = categoryIdByAlias_(c, 'expense', '${w}'); return (c.filter(function (x) { return x.id === id; })[0] || {}).name || ''; })()`);
+  assert.equal(hit("food and drink"), "Food");
+  assert.equal(hit("farmacia"), "Health");
+  assert.equal(hit("ocio"), "Going out & entertainment");
+  assert.equal(hit("supermercado"), "", "a file's own, narrower category is made as the file has it");
 });

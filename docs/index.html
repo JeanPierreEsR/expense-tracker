@@ -3761,14 +3761,6 @@
           <button type="button" class="welcome-choice" data-welcome-lang="es">Español</button>
         </div>
 
-        <h3 data-i18n="welcome.dateLabel">How do you write dates?</h3>
-        <div class="welcome-choices">
-          <button type="button" class="welcome-choice" data-welcome-order="dmy" data-i18n="welcome.dateDmy">Day first: 3/4/2026 is 3 April</button>
-          <button type="button" class="welcome-choice" data-welcome-order="mdy" data-i18n="welcome.dateMdy">Month first: 3/4/2026 is 4 March</button>
-          <button type="button" class="welcome-choice" data-welcome-order="ymd" data-i18n="welcome.dateYmd">Year first: 2026/4/3 is 3 April</button>
-        </div>
-        <p class="hint" data-i18n="welcome.dateHint">This is for dates you type. Dates on screen always show the month as a word (3 Apr 2026).</p>
-
         <h3 id="welcome-main-title" data-i18n="welcome.mainTitle">Main currency</h3>
         <p class="hint" data-i18n="welcome.mainHint">Totals, budgets and reports are shown in it. You can change it any time in More → Main currency.</p>
         <select id="welcome-main-select" aria-labelledby="welcome-main-title"></select>
@@ -3812,7 +3804,7 @@
         <p class="hint" data-i18n="wf.intro">Tap any that apply. Each one adds a few categories you will probably use. This step is optional, and you can add more any time in More → Categories.</p>
         <div id="wpay-block" hidden><div id="wpay-box"></div></div>
         <div id="wf-chips"></div>
-        <p class="hint" data-i18n="wf.basics">Always included: Groceries, Restaurants, Home (with your household bills), Transport, Travel, Sports, Bank fees and Other.</p>
+        <p class="hint" id="wf-basics" data-i18n="wf.basics">Always included: Food, Home (with your household bills), Transport, Health, Shopping, Going out &amp; entertainment, Subscriptions, Personal care, Travel, Bank fees, Interest and Other.</p>
         <div id="wb-block" hidden>
           <h3 data-i18n="wb.title">Do you also have a business or projects?</h3>
           <p class="hint" data-i18n="wb.intro">Optional. You can turn this on or off any time in More → Business features.</p>
@@ -3862,7 +3854,8 @@
           <button type="button" class="icon-btn" id="wa-bank-back" data-i18n-aria-label="wa.banksBack" aria-label="Back to banks"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 18l-6-6 6-6"/></svg></button>
           <h2 id="wa-bank-name"></h2>
           <div id="wa-bank-note"></div>
-          <div id="wa-bank-accounts"></div>
+          <p class="hint" id="wa-tap-hint" data-i18n="wa.tapHint" hidden>Tap an account to add its last 4 digits or change it.</p>
+          <div id="wa-bank-accounts" class="wa-banks"></div>
           <button type="button" class="add-inline" id="wa-add-account-btn" data-i18n="wa.addAccount">+ Add account</button>
           <div id="wa-form" hidden>
             <h3 id="wa-type-title" data-i18n="wa.kind">Type of account</h3>
@@ -3888,6 +3881,7 @@
             <p class="hint error-text" role="alert" id="wa-form-error"></p>
             <button type="button" class="primary" id="wa-save-account-btn" data-i18n="wa.saveAccount">Save account</button>
             <button type="button" class="cancel-edit-btn" id="wa-cancel-account-btn" data-i18n="common.cancel">Cancel</button>
+            <button type="button" class="wa-link wa-remove" id="wa-remove-account-btn" data-i18n="wa.removeAccount" hidden>Remove this account</button>
           </div>
         </div>
       </div>

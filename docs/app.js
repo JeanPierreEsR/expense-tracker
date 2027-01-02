@@ -21051,7 +21051,8 @@ function startWelcome_(preview) {
   if (!preview && !I18n.hasChosenLang() && /^es/i.test(navigator.language || "") && I18n.getLang() !== "es") I18n.setLang("es");
   const lang = I18n.getLang();
   welcomeEl_("welcome-preview-exit").hidden = !preview;
-  welcome_ = { preview: !!preview, appLang: lang, lang, order: "dmy", home: "PEN",
+  welcome_ = { preview: !!preview, appLang: lang, lang, home: "PEN",
+    order: CountryGuess.dateOrder({ languages: navigator.languages, timeZone: phoneTz_() }),   // not asked (owner, 2027-01-01): from the phone; More → My profile changes it
     currencies: ["USD", "EUR"],
     platforms: [], platformsCustom: [], platformsBatch: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()),
     accounts: [], customBanks: [], links: {}, batch: (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random()), bankOpen: null, form: null,
@@ -21084,7 +21085,6 @@ function renderWelcomeQuestions_() {
   I18n.applyStatic(root);
   welcomeEl_("welcome-preview-exit").textContent = tr("welcome.previewExit");
   root.querySelectorAll("[data-welcome-lang]").forEach((b) => b.classList.toggle("active", b.dataset.welcomeLang === welcome_.lang));
-  root.querySelectorAll("[data-welcome-order]").forEach((b) => b.classList.toggle("active", b.dataset.welcomeOrder === welcome_.order));
   const box = welcomeEl_("welcome-currencies");
   box.innerHTML = "";
   renderWelcomeMain_();
@@ -21148,7 +21148,6 @@ document.querySelectorAll("[data-welcome-lang]").forEach((b) => b.addEventListen
   welcome_.platforms = welcome_.platforms.map((n) => (fundsBefore.includes(n) ? fundsAfter[fundsBefore.indexOf(n)] : n));   // only the welcome text changes now; the rest of the app follows on the reload at the end
   renderWelcomeQuestions_();
 }));
-document.querySelectorAll("[data-welcome-order]").forEach((b) => b.addEventListener("click", () => { welcome_.order = b.dataset.welcomeOrder; renderWelcomeQuestions_(); }));
 // ---- Welcome step 2: bank accounts (optional), bank by bank ----
 // Nothing is saved until the last button of step 2: Back keeps everything typed in both steps. The server builds the
 // final names (backend/Accounts.gs); the previews here follow the same rule.
@@ -21398,9 +21397,17 @@ const FITS_GROUPS_ = [
   { title: "fits.g.spheres", answers: ["shopping", "goingout", "entertainment", "personal", "subscriptions", "hobbies", "sports", "gifts", "trips"] }
 ];
 const FITS_ANSWERS_ = FITS_GROUPS_.flatMap((g) => g.answers);
+// A copy that started with the broad categories (backend/Profile.gs, `starter_list`) already has what these picks add, so they are not
+// offered there. The welcome asks only "My responsibilities" (owner, 2027-01-01); hobbies, sports, gifts and trips stay in My profile.
+const FITS_IN_BASICS_ = ["health", "debt", "shopping", "goingout", "entertainment", "personal", "subscriptions"];
+const broadStart_ = () => !!(meta && meta.settings && meta.settings.starter_list === "broad") || !!(welcome_ && welcome_.preview);
+function fitsGroups_(inWelcome) {
+  if (!broadStart_()) return FITS_GROUPS_;
+  return FITS_GROUPS_.filter((g) => !inWelcome || g.title === "fits.g.life").map((g) => ({ title: g.title, answers: g.answers.filter((a) => !FITS_IN_BASICS_.includes(a)) }));
+}
 function fillFitsChips_(box, selected, onToggle, compact) {
   box.innerHTML = "";
-  FITS_GROUPS_.forEach((g) => {
+  fitsGroups_(!compact).forEach((g) => {
     const h = document.createElement("h3");
     h.textContent = tr(g.title);
     box.appendChild(h);
@@ -21485,6 +21492,7 @@ function renderWelcomeFits_() {
   welcomeEl_("wpay-block").hidden = !occOn;
   if (occOn) fillOccupationChips_(welcomeEl_("wpay-box"), welcome_.occ || { list: [], kinds: [] }, (c) => { welcome_.occ = c; renderWelcomeFits_(); });
   fillFitsChips_(welcomeEl_("wf-chips"), welcome_.fits, (a) => { welcome_.fits = fitsToggled_(welcome_.fits, a); renderWelcomeFits_(); });
+  if (!broadStart_()) welcomeEl_("wf-basics").textContent = tr("wf.basicsOld");   // a copy built before the broad list and never answered
   waEl_("wb-block").hidden = !businessOffered();   // the business question is only asked where the pack is offered
   if (!businessOffered()) welcome_.business = false;
   document.querySelectorAll("[data-welcome-business]").forEach((b) => b.classList.toggle("active", (b.dataset.welcomeBusiness === "yes") === !!welcome_.business));
@@ -21652,21 +21660,24 @@ function renderWaBank_() {
   const mine = welcome_.accounts.filter((a) => a.bank.toLowerCase() === bank.toLowerCase());
   if (!mine.length) { const p = document.createElement("p"); p.className = "hint"; p.textContent = tr("wa.noAccounts"); list.appendChild(p); }
   mine.forEach((a) => {
-    const row = document.createElement("div");
-    row.className = "wa-account";
-    const left = document.createElement("div");
-    const nm = document.createElement("div"); nm.className = "wa-account-name"; nm.textContent = names[a.cid];
-    const sub = document.createElement("div"); sub.className = "wa-account-sub"; sub.textContent = waKindLabel_(a.kind, a.currencies);
+    // The whole box is one button, like the banks before it (owner, 2027-01-01: plain text with only "Remove" beside it did not look
+    // tappable); Remove is inside the form it opens.
+    const row = document.createElement("button");
+    row.type = "button";
+    row.className = "wa-bank wa-account" + (welcome_.form && welcome_.form.cid === a.cid ? " has" : "");
+    const left = document.createElement("span");
+    const nm = document.createElement("span"); nm.className = "wa-account-name"; nm.textContent = names[a.cid];
+    const sub = document.createElement("span"); sub.className = "wa-account-sub"; sub.textContent = waKindLabel_(a.kind, a.currencies);
     left.appendChild(nm); left.appendChild(sub);
-    left.style.cursor = "pointer";
-    left.addEventListener("click", () => { welcome_.form = { cid: a.cid, kind: a.kind, currencies: a.currencies, alias: a.alias, last4: a.last4, showLast4: a.showLast4, wallets: WA_RAILS.filter((k) => welcome_.links[k] === a.cid) }; renderWaBank_(); });
-    const rm = document.createElement("button"); rm.type = "button"; rm.className = "wa-link"; rm.textContent = tr("wa.remove");
-    rm.addEventListener("click", () => { welcome_.accounts = welcome_.accounts.filter((x) => x.cid !== a.cid); welcome_.form = null; renderWaBank_(); });
-    row.appendChild(left); row.appendChild(rm);
+    row.addEventListener("click", () => { welcome_.form = { cid: a.cid, kind: a.kind, currencies: a.currencies, alias: a.alias, last4: a.last4, showLast4: a.showLast4, wallets: WA_RAILS.filter((k) => welcome_.links[k] === a.cid) }; renderWaBank_(); });
+    const edit = document.createElement("span"); edit.className = "wa-edit"; edit.textContent = tr("wa.edit");
+    row.appendChild(left); row.appendChild(edit);
     list.appendChild(row);
   });
   const f = welcome_.form;
   waEl_("wa-form").hidden = !f;
+  waEl_("wa-tap-hint").hidden = !mine.length || !!f;
+  waEl_("wa-remove-account-btn").hidden = !(f && f.cid);
   waEl_("wa-add-account-btn").hidden = !!f;
   if (!f) return;
   const typeSel = waEl_("wa-type");
@@ -21758,6 +21769,14 @@ waEl_("wa-cur").addEventListener("change", (e) => {
   renderWaBank_();
 });
 waEl_("wa-cancel-account-btn").addEventListener("click", () => { welcome_.form = null; renderWaBank_(); });
+waEl_("wa-remove-account-btn").addEventListener("click", () => {
+  const cid = welcome_.form && welcome_.form.cid;
+  if (!cid) return;
+  welcome_.accounts = welcome_.accounts.filter((x) => x.cid !== cid);
+  WA_RAILS.forEach((k) => { if (welcome_.links[k] === cid) welcome_.links[k] = ""; });   // or Yape stayed ticked with no account behind it
+  welcome_.form = null;
+  renderWaBank_();
+});
 waEl_("wa-save-account-btn").addEventListener("click", () => {
   const f = welcome_.form;
   if (f.last4 && !/^\d{4}$/.test(f.last4)) { waEl_("wa-form-error").textContent = tr("wa.errLast4"); return; }
@@ -28343,6 +28362,7 @@ function renderTripDetail_(d) {
     <p class="hint" style="margin-top:2px;">${escapeHtml(tr("trips.total"))} · ${escapeHtml(tr("trips.entryCount", { n: d.entryCount }))}</p>
     ${d.estimatedMain > 0.004 ? `<p class="hint" style="margin-top:0;">${escapeHtml(tr("trips.paidEstimated", { cur, paid: moneyFmt(d.totalMain - d.estimatedMain), est: moneyFmt(d.estimatedMain) }))}</p>` : ""}
     ${budgetHtml}
+    <div class="trip-phases-title">${escapeHtml(tr("trips.spentTitle"))}</div>
     <div class="trip-phases">${phase("trips.before", d.before)}${phase("trips.during", d.during)}${phase("trips.after", d.after)}</div>
     <p class="hint">${escapeHtml(tr("trips.phaseHint"))}</p>
     ${d.missingRate > 0 ? `<p class="hint">${escapeHtml(tr("trips.missingRate", { n: d.missingRate }))}</p>` : ""}

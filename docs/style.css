@@ -2977,6 +2977,9 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .ts-fl-line { stroke-width: 3; stroke-dasharray: 6 5; fill: none; }
 .ts-fl-line.run { animation: ts-dash .45s linear infinite; }
 @keyframes ts-dash { to { stroke-dashoffset: -11; } }
+.ts-press { animation: ts-press .5s ease; }   /* a button being tapped */
+@keyframes ts-press { 50% { transform: scale(.88); filter: brightness(.85); } }
+.category-tile.ts-picked .category-tile-icon { box-shadow: 0 0 0 3px var(--accent); }
 .ts-blink { animation: ts-blink .9s ease; }
 @keyframes ts-blink { 0% { opacity: 0.15; } 100% { opacity: 1; } }
 
@@ -2993,9 +2996,11 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 .wa-bank.has { border-color: var(--income); background: rgba(46, 158, 91, 0.08); }
 .wa-bank-count { color: var(--muted); font-size: 0.875em; font-weight: 600; }
 .wa-bank-ticks { display: block; color: var(--income); font-size: 0.8125em; font-weight: 600; margin-top: 2px; }
-.wa-account { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 12px 0; border-top: 1px solid var(--border, var(--border-warm)); }
-.wa-account-name { font-weight: 700; }
-.wa-account-sub { color: var(--muted); font-size: 0.875em; }
+.wa-account { gap: 8px; cursor: pointer; }   /* one account: a .wa-bank box that opens its form */
+.wa-account-name { display: block; font-weight: 700; }
+.wa-account-sub { display: block; color: var(--muted); font-size: 0.875em; }
+.wa-edit { flex: none; color: var(--accent); font-weight: 600; white-space: nowrap; }
+.wa-remove { display: block; margin: 4px auto 0; min-height: 44px; }
 .wa-link { background: none; border: none; color: var(--accent); font: inherit; font-weight: 600; padding: 6px; cursor: pointer; }
 #welcome-accounts input[type="text"] { width: 100%; padding: 12px; border: 2px solid var(--border, var(--border-warm)); border-radius: var(--r-md); font: inherit; background: var(--card); color: var(--text); }
 .wa-rail { margin: 10px 0; }
@@ -3006,7 +3011,8 @@ html:has(#welcome-overlay:not([hidden])) :is(body > header, #app, #bottom-nav, #
 /* ---- Trips & events ---- */
 .entry-trip { border-color: var(--accent); color: var(--accent); }
 .trip-total { font-size: 1.5rem; font-weight: 700; margin-top: 4px; }
-.trip-phases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 14px; }
+.trip-phases-title { margin-top: 14px; font-size: 0.875rem; font-weight: 600; }
+.trip-phases { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin-top: 6px; }
 .trip-phase { background: var(--bg); border-radius: var(--r-md); padding: 8px 6px; text-align: center; }
 .trip-phase-label { font-size: 0.75rem; color: var(--muted); }
 .trip-phase-value { font-weight: 600; font-size: 0.875rem; margin-top: 2px; }

@@ -70,5 +70,16 @@
     }
     return z ? build(z, "timezone") : null;
   }
-  return { guess: guess, COUNTRIES: COUNTRIES, ZONES: ZONES, regionOf: regionOf };
+  // How dates are typed (owner, 2027-01-01: the welcome no longer asks; More → My profile → How I type dates changes it). The country the
+  // phone is IN (its time zone) decides; its language's region only when the zone names no country in the table, because a phone's
+  // language often belongs to another country (US English in Lima or Madrid). US or British English in an unlisted zone says nothing
+  // outside the Americas and the Pacific, so day first, which most of the world uses.
+  function dateOrder(signals) {
+    var s = signals || {}, zone = String(s.timeZone || ""), z = ZONES[zone];
+    if (z) return build(z, "timezone").dateOrder;
+    var r = (Array.isArray(s.languages) ? s.languages : []).map(regionOf).filter(function (x) { return COUNTRIES[x]; })[0];
+    if (!r || (r === "US" && zone && !/^(America|Pacific|US)\//.test(zone))) return "dmy";
+    return build(r, "region").dateOrder;
+  }
+  return { guess: guess, dateOrder: dateOrder, COUNTRIES: COUNTRIES, ZONES: ZONES, regionOf: regionOf };
 });

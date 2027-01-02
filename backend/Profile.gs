@@ -2,7 +2,7 @@
  * "What fits you?" — the profile answers that decide which categories a person starts with (owner's plan of 2026-10-28,
  * private file "Onboarding and profile - plans 5 7 10 11 together").
  *
- *   - A copy made by the installer starts with the STARTER lists below (7 expense + 5 income categories) instead of the
+ *   - A copy made by the installer starts with the STARTER lists below (12 broad expense + 5 income categories) instead of the
  *     owner's own long list (EXPENSE_CATEGORIES in Setup.gs, which stays as it is: the owner's copy and every old install are
  *     never changed). The categories the app itself depends on (Other, Bank fees, Refunds, Between Accounts, Contribution,
  *     Withdrawal, Investment returns) are still created the way they always were.
@@ -18,10 +18,21 @@
 
 var PROFILE_SETTING_ = 'profile';
 
+// The broad list every new copy starts with (owner, 2027-01-01, onboarding review): a few wide categories almost everyone needs, to be
+// divided later where the person wants more detail. A copy built with it says so in Settings (`starter_list` = 'broad', seedSettings).
 var STARTER_EXPENSE_CATEGORIES_ = [
+  ['Food', '🍽️'], ['Home', '🏠'], ['Transport', '🚌'], ['Health', '🏥'], ['Shopping', '🛍️'], ['Going out & entertainment', '🎭'],
+  ['Subscriptions', '🔁'], ['Personal care', '💇'], ['Travel', '✈️'], ['Bank fees', '🧾'], ['Interest', '💸'], ['Other', '📦']
+];
+// What copies installed before that started with. They keep it: "Save my choices" on such a copy never adds the broad ones.
+var STARTER_EXPENSE_CATEGORIES_2026_ = [
   ['Groceries', '🛒'], ['Restaurants', '🍽️'], ['Home', '🏠'], ['Transport', '🚌'],
   ['Travel', '✈️'], ['Bank fees', '🧾'], ['Other', '📦']
 ];
+var STARTER_LIST_SETTING_ = 'starter_list';
+function starterExpenseCategories_() {
+  return String(getSettingsMap()[STARTER_LIST_SETTING_] || '') === 'broad' ? STARTER_EXPENSE_CATEGORIES_ : STARTER_EXPENSE_CATEGORIES_2026_;
+}
 var STARTER_INCOME_CATEGORIES_ = [
   ['Salary', '💰'], ['Business', '👔'], ['Gifts', '🎁'], ['Refunds', '↩️'], ['Other', '📦']
 ];
@@ -29,6 +40,8 @@ var STARTER_INCOME_CATEGORIES_ = [
 // The two questions, in the order the app shows them ("My responsibilities", "My lifestyle"). Each answer adds EXACTLY ONE category (owner's design
 // of 2026-10-29; one exception since 2026-11-14: Trips adds Flights, Lodging and Tours & activities): the picks describe parts of a person's life, never personality traits. Household bills (electricity, water, internet,
 // phone) belong in Home; streaming belongs in Subscriptions, games in Hobbies, and Entertainment means live shows and concerts.
+// On a copy with the broad list the picks it already covers (health, debt, shopping, going out, entertainment, personal care,
+// subscriptions) are not offered by the app (FITS_IN_BASICS_ in app.js); older copies still have every pick.
 var PROFILE_GROUPS_ = {
   life: ['car', 'kids', 'pets', 'study', 'health', 'selfemployed', 'family', 'debt'],
   spheres: ['shopping', 'goingout', 'entertainment', 'personal', 'subscriptions', 'hobbies', 'sports', 'gifts', 'trips']
@@ -63,7 +76,10 @@ var STARTER_COVERED_BY_ = {
   'expense:health': ['healthcare'],
   'expense:work_expenses': ['work'],
   'expense:family_support': ['family_personal'],
-  'expense:going_out': ['party'],
+  'expense:food': ['groceries', 'restaurants', 'food_drink'],
+  'expense:going_out_entertainment': ['going_out', 'entertainment', 'party'],
+  'expense:going_out': ['party', 'going_out_entertainment'],
+  'expense:entertainment': ['going_out_entertainment'],
   'expense:personal_care': ['family_personal'],
   'expense:gifts_donations': ['gifts', 'donations']
 };
@@ -131,7 +147,7 @@ function applyProfile(payload) {
   var answers = profileAnswersClean_(payload.answers);
   var wanted = [];   // { name, icon, type }
   if (payload.basics === true) {
-    STARTER_EXPENSE_CATEGORIES_.forEach(function (c) { wanted.push({ name: c[0], icon: c[1], type: 'expense' }); });
+    starterExpenseCategories_().forEach(function (c) { wanted.push({ name: c[0], icon: c[1], type: 'expense' }); });
     STARTER_INCOME_CATEGORIES_.forEach(function (c) { wanted.push({ name: c[0], icon: c[1], type: 'income' }); });
   }
   answers.forEach(function (a) {
